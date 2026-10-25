@@ -9,6 +9,7 @@ import { isMock, mockAudit } from '../lib/mock'
 import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
+import { takeAutomated } from '../lib/tour'
 
 const PAGE = 200
 const AUTO_MS = 10_000
@@ -27,7 +28,7 @@ export function Activity() {
   const [category, setCategory] = useState<AuditCategory | 'all'>('all')
   const [query, setQuery] = useState('')
   const [auto, setAuto] = useState(false)
-  const [automated, setAutomated] = useState(false)
+  const [automated, setAutomated] = useState(takeAutomated)
   const [undone, setUndone] = useState<Set<string>>(new Set())
   const [undoError, setUndoError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)

@@ -281,3 +281,63 @@ Not touched by this plan (`cc-terminal-autonomy`): `plugins/claude-code/perms.ts
 - The Autonomy page should register through the Settings page registry, not a hard-coded import.
 - The power-user switch is called "Dev mode" in current copy (memory: renamed from Tweaker in PR #138); CLAUDE.md still says Tweaker.
 - Per-PR QA: scoped spec at `packages/desktop/e2e/pr/<slug>.spec.ts`, `pnpm typecheck && pnpm test:scoped`.
+
+## 5. Phase 2 status
+
+Slices: A = `ab789864` (defaults, per-call outbound, recoverable deletes, prompt), B = `927ef3d1` (Undo + Activity Automated filter), C = Settings > Autonomy page (this commit). "Not changed" rows say why.
+
+| Approval point | Before | After (what the code does now) |
+|---|---|---|
+| A1 Surface modes | 9 selects, inert when `decide` on | `Settings.autonomy` (`high` default / `balanced` / `careful`); PUT applies `autonomyPatch(level)`. The Settings > Autonomy page shows one select and "Custom" when modes drifted (`displayedAutonomy`); per-surface selects are Dev mode only on that page. |
+| A2 `decide` + danger list | 6 ids, Dev-mode UI | Page section "Always ask me before" (all users). Ids added: `permanent-delete` (tool `irreversible()`), `account-security` (device pair/revoke, password/2FA/token tools); `secrets` now also catches `vault_request/http/use/reveal`. Default = every id; stored lists are kept as they are. No tool declares `irreversible` yet, so `permanent-delete` is inert until one does. |
+| A3 Auto-review / quick checks | Only when `decide` off | Unchanged: engine for the Balanced level. Allow/block rules editor sits under "Standing rules". |
+| A4 Static `outbound` set | Whole-tool forced card | Done: `ToolDef.outboundIf`; `calendar_create` outbound only with attendees; `notify` no longer outbound. |
+| A5 `toolPolicy` per tool | MCP/app writes default `ask` | Not changed: stays the explicit override (Apps tab). |
+| A6 Taint gate | Every outbound after untrusted read | Done for fetch: `web` `taintGate` fires only for URLs with query/fragment/credentials. Send-as-owner and secrets still gated. |
+| A7 `destructive` forced ask | Trash/spam, calendar delete | Done: `gmail_modify` TRASH/SPAM and `calendar_delete` no longer `destructive` (30-day recovery). Shell and computer sensitive clicks unchanged. |
+| A8 Plan gate `irreversible()` | By tool name | Done: uses `def.irreversible`, else outbound/destructive; name regex removed. |
+| A9 `skipApproval` allow-lists | iMessage recipients, attended only | Not changed (deferred): a rule hook usable for unattended runs is not built. The page links to Messages allowed recipients and Google accounts. |
+| A10 Unattended TTL / denial halt | 1 denial ends a routine | Not changed (deferred with A9): needs the unattended rule hook first. |
+| A11 Strict gates | Vault, concierge Suggest, CC perms | Vault unchanged. CC perms are owned by `cc-terminal-autonomy` (merged PR #205), not touched here. Concierge Suggest unchanged. |
+| A12 Touch ID cards | Vault secrets | Not changed: KEEP-ASK by design. |
+| A13 Inbox inline Approve/Deny | 4 low-risk surfaces | Not changed. Rarer in practice; Undo items also publish to the Inbox. |
+| A14 "Always allow" / make rule | Flips whole surface | Not changed (deferred with A9: needs per-kind rules). |
+| B1 Prompt "ask before destructive" | Model asks anyway | Done: act-then-tell text in `prompt.ts`. Keep-ask list text is not yet sourced from `assistant.danger`. |
+| B2 "Offer a routine and wait" | Offer + wait | Done: `routines` notice creates and tells. |
+| B3 `ask_owner` cards | 3 of 13 were "Archive these?" | Done: tool description + server guard for reversible confirm cards under High. |
+| B4 Routine offer notices | Offer + wait | Done (see B2); `routine_create` has Undo. |
+| B5 Widget second-click confirm | Draft Send, RSVP | Not changed: send keeps its 90 s hold; RSVP rule deferred with A9. |
+| B6 `suggest` / `skill_propose` | Accept/Dismiss | Not changed. |
+| B7 Onboarding default | "Ask me first" | Done: onboarding applies `autonomyPatch('high')`, label "High autonomy". |
+| B8 CC low-memory confirm | Ask | Not changed: owned by `cc-terminal-autonomy` (PR #205). |
+| C1 `gmail_send` | Outbound card + 90 s hold | Not changed: KEEP-ASK; hold stays as the undo. |
+| C2 `gmail_draft` | auto | Not changed. |
+| C3 `gmail_modify` archive/read/label | auto | Done: Undo (inverse label set; no pre-state snapshot). |
+| C4 `gmail_modify` TRASH/SPAM | forced ask | Done: auto + Undo (see A7). |
+| C5 `calendar_create`, no attendees | forced ask | Done: auto + Undo (delete by id). |
+| C6 `calendar_create`, attendees | forced ask | Not changed: still asks; no undo (invites already sent). |
+| C7 `calendar_update` / `delete` | update auto, delete ask | Delete no longer forced (A7). Undo for update and delete is deferred: needs a pre-state GET. |
+| C8 `calendar_rsvp` | forced ask | Not changed (rule deferred with A9). |
+| C9 tasks/docs/sheets writes | auto | Not changed. `docs_append` Undo not built. |
+| C10 Google per-account level | New account = Read | Not changed; page links to Google accounts. |
+| D1 `host_*` Mac tools | auto | Not changed; `dangerHit` still guards shell. |
+| D2 iMessage send + recipients | Ask unless allowed | Not changed; page links to Messages allowed recipients. |
+| D3 `notify` | forced ask | Done (A4). |
+| D4 / D5 Files, canvas, memory | Ungated | Not changed. |
+| D6 routines create/update/delete | auto | Undo for create and pause/resume. Taint gate (`gateWhenTainted`) not added. |
+| D7 MCP tools | write + ask | Not changed (per-server rule deferred with A9). |
+| D8 MCP connect / install review | Owner review | Not changed (KEEP-ASK). |
+| D9 Vault | Strict | Not changed; `vault_*` now also counts as `secrets` on the danger list. |
+| D10 Computer use | Sensitive clicks forced | Not changed. |
+| D11 Chrome import | Keychain dialog | Not changed. |
+| D12 Coding CLIs | CC strict; Codex bypass | Not changed: `cc-terminal-autonomy` (PR #205). |
+| D13 `task` / subagents | always-allow | Not changed. |
+| D14 Concierge Suggest / hop limits | Asks per route | Not changed. |
+| D15 Crew brakes | Soft stop | Not changed. |
+| D16 Budget caps | Alert-only | Not changed. |
+| D17 / D18 Heartbeat, proactive | Read-only / never sends | Not changed. |
+| D19 Devices pairing | Owner action | Not changed; now on the `account-security` danger id by tool name. |
+| D20 / D21 Kill switch, local daemon | Owner | Not changed. |
+| E1 Renderer `confirm()` dialogs | Native confirm | Not changed (owner-initiated). |
+
+iOS: no level picker. `AppSettingsSheet.swift` only holds app-local settings (voice, appearance), not the server `Settings`, so adding one needs new model plumbing and a compile check. Deferred.
