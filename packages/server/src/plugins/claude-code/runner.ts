@@ -12,11 +12,12 @@ import { addWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
-import { addEvent, config, env as clock, repoOf, sessions, syncCard, type Rec } from './store.js'
-import { termAppend } from './term.js'
+import { addEvent, config, env as clock, events, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { claudeArgs } from './interactive.js'
+import { codeEventText, spawnTmux, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
-export const env = { query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
+export const env = { spawnPty: spawnTmux as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
 
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
@@ -61,6 +62,8 @@ interface Live {
   /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
   cols?: number
   rows?: number
+  /** Interactive mode: the real `claude` TUI in a pty. `query` is a stub, so there are no events, no canUseTool gating and no turn-end signal (see spawnInteractive). */
+  pty?: PtyProc
 }
 const livesByCtx = new WeakMap<Ctx, Map<string, Live>>()
 /** The live session's shared record, if it is running. */
@@ -344,22 +347,33 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   try { sdkEnv = buildEnv(ctx, c.auth) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
-  const abort = new AbortController()
-  const input = new PushQueue<SDKUserMessage>()
-  input.push(userMsg(beginTurn(s, first)))
+  const text = beginTurn(s, first)
   s.stderrTail = ''
   const model = s.model ?? c.model
-  const options: Options = {
-    cwd: s.cwd, ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
-    permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
-    abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
-    settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+  const interactive = c.interactive && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model) : undefined // apiKey would put the key in the process list
+  let l = interactive
+  if (!l) {
+    const abort = new AbortController()
+    const input = new PushQueue<SDKUserMessage>()
+    input.push(userMsg(text))
+    const options: Options = {
+      cwd: s.cwd, ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
+      permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+      abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
+      settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+    }
+    assertSafe(options)
+    let q: Query
+    try { q = env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   }
-  assertSafe(options)
-  let q: Query
-  try { q = env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
-  const l: Live = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
-  livesOf(ctx).set(s.id, l)
+  const live = l
+  livesOf(ctx).set(s.id, live)
+  termRegister(ctx, {
+    id: s.id, agentId: s.agentId, cli: 'Claude Code', title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
+    seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
+    ...(live.pty ? { write: (d: string) => live.pty!.write(d), resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
+  })
   s.live = true
   s.startedAt ??= clock.now()
   s.step = 'Starting'
@@ -371,7 +385,29 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
       logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false,
     })
   } catch (e) { log.error('claude-code', '[claude-code] job register failed:', { extra: errMsg(e) }) }
-  void pump(ctx, l)
+  if (!live.pty) void pump(ctx, live)
+}
+
+/**
+ * Opt-in: the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
+ * Tradeoffs, all deliberate: the CLI gates its own tools in the terminal (no canUseTool, no 'waiting' state or approval card), there are no events
+ * or file list, and no turn-end signal, so the session stays 'running' until the CLI exits (claude_code_wait returns then). Steering types into the pty.
+ * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
+ */
+function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined): Live | undefined {
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt })
+  const pairs = Object.entries(e).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
+  const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
+  if (!proc) return undefined
+  termSource(ctx, s.id, 'pty')
+  proc.stdout.on('data', (b: Buffer) => termAppend(ctx, s.id, b.toString()))
+  const l: Live = { query: { interrupt: async () => proc.write('\x1b'), close: () => void proc.kill() } as unknown as Query, input: new PushQueue<SDKUserMessage>(), abort: new AbortController(), rec: s, resumed: false, done: false, pty: proc }
+  proc.on('close', (code) => {
+    if (l.done) return
+    if (code) finish(ctx, l, 'failed', `claude exited with status ${code}`)
+    else { finish(ctx, l, 'idle'); env.report(ctx, s, 'ended its terminal session') }
+  })
+  return l
 }
 
 /** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
@@ -428,10 +464,14 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running; resume it first')
-  if (size) { l.cols = size.cols; l.rows = size.rows }
+  if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
   if (!text.trim()) {
     if (size) return
     throw new HttpError(400, 'Nothing to send')
+  }
+  if (l.pty) {
+    l.pty.write(`${text}\r`) // typed into the TUI; it decides whether that queues or interrupts
+    return note(ctx, s, `Owner: ${text.slice(0, 500)}`)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const wake = s.state === 'idle'
@@ -450,6 +490,7 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running')
+  if (l.pty) return void l.pty.write('\x1b') // Esc: the TUI's own interrupt
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
   await l.query.interrupt().catch(() => {}) // the process may already be gone
   delete s.step

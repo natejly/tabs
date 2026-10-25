@@ -28,3 +28,15 @@ export const cursorApi = {
   input: (id: string, body: { text?: string; cols?: number; rows?: number }) => req<{ ok: true }>('POST', `/api/cursor/runs/${encodeURIComponent(id)}/input`, body),
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `/api/cursor/runs/${encodeURIComponent(id)}/term?after=${after}`),
 }
+
+export interface CodingTerminal { id: string; agentId: string; cli: string; title: string; startedAt: number; live: boolean; interactive: boolean }
+/** Generic coding terminals (any CLI plugin registers them). Input and resize are owner-only and only work while the session is live. */
+export const terminalsApi = {
+  list: (agentId: string) => req<CodingTerminal[]>('GET', `/api/coding/terminals?agentId=${encodeURIComponent(agentId)}`),
+  term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `/api/coding/terminals/${encodeURIComponent(id)}/term?after=${after}`),
+  input: (id: string, data: string) => req<{ ok: true }>('POST', `/api/coding/terminals/${encodeURIComponent(id)}/input`, { data }),
+  resize: (id: string, cols: number, rows: number) => req<{ ok: true }>('POST', `/api/coding/terminals/${encodeURIComponent(id)}/resize`, { cols, rows }),
+}
+
+/** "Claude Code · fix login bug" */
+export const terminalLabel = (t: Pick<CodingTerminal, 'cli' | 'title'>): string => `${t.cli} · ${t.title}`
