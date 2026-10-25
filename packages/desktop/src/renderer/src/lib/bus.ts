@@ -1,6 +1,6 @@
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-tweaker'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev'
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
 /** 'chat-error' carries { agentId, message } (Chat shows it in its error banner). */

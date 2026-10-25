@@ -31,7 +31,7 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
   )
 }
 
-/** Tweaker-only: the child transcript, collapsed under the turn that spawned it. */
+/** Dev-only: the child transcript, collapsed under the turn that spawned it. */
 export function SubagentFold({ title, entries }: { title: string; entries: Entry[] }) {
   const [open, setOpen] = useState(false)
   return (

@@ -5,7 +5,7 @@ export const SHORTCUTS: Record<string, { key: string; shift?: boolean }> = {
   settings: { key: ',' },
   stop: { key: '.' },
   details: { key: 'I' },
-  tweaker: { key: 'T', shift: true },
+  dev: { key: 'T', shift: true },
 }
 
 /** Badge text for a registry id ("I", "⇧T", "3"), or null when unknown. */

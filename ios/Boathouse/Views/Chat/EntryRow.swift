@@ -23,7 +23,7 @@ struct EntryRow: View {
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
             Card { VStack(alignment: .leading, spacing: 6) {
-                Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Tweaker-only
+                Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Dev-only
                 MarkdownText(text: r.text)
             } }
         case .digest(let d):
@@ -167,7 +167,7 @@ struct AssistantBubble: View {
             }
             QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
-            if let p = m.proactive, p.source != "routine" { // routine plumbing is Tweaker-only
+            if let p = m.proactive, p.source != "routine" { // routine plumbing is Dev-only
                 Button { why = true } label: { Text("Why you're seeing this").font(.caption).foregroundStyle(Theme.accent) }
                     .accessibilityLabel("Why you're seeing this")
                     .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }

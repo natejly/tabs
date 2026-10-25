@@ -13,6 +13,6 @@ test('recent errors list the bot id and are empty when there are none', () => {
   assert.match(renderToStaticMarkup(createElement(RecentErrors, { rows: [] })), />Empty</)
 })
 
-test('the loop page that hosts recent errors is tweaker-only', () => {
+test('the loop page that hosts recent errors is dev-only', () => {
   assert.ok(ADVANCED_PAGES.includes('loop'))
 })

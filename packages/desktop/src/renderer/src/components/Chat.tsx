@@ -44,7 +44,7 @@ const PAGE = 100
  * which supplies its own header.
  */
 export function Chat({ embedded = false }: { embedded?: boolean }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, settings, focusEntry, setFocusEntry } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
@@ -237,8 +237,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, live, agent?.status, floor?.thinking.length])
 
-  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, advancedMode)), [entries, advancedMode])
-  const items = useMemo(() => groupEntries(feed, advancedMode), [feed, advancedMode])
+  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, devMode)), [entries, devMode])
+  const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const b = entries[i]!.body
@@ -250,14 +250,14 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const arriveGen = useRef(0)
   const resetArrive = loaded && arriveGen.current !== loadGen
   if (resetArrive) arriveGen.current = loadGen
-  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !advancedMode, reset: resetArrive })
+  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !devMode, reset: resetArrive })
   if (arrived !== arrive.current) arrive.current = arrived
 
-  const bubbles = bubblesOn(settings?.messageBubbles, advancedMode)
+  const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
 
   const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
-  const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
+  const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
   useEffect(() => {
@@ -284,7 +284,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }, [backTab])
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
-  const drafting = !advancedMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
+  const drafting = !devMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
   const presence = agent && (pending || drafting) && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
@@ -320,7 +320,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
-          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{surfaceError(error, advancedMode)}</Banner>}
+          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{surfaceError(error, devMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
             <>
               <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
@@ -332,7 +332,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             </>
           )}
           {items.map((it, i) => {
-            if (it.type === 'tools') return advancedMode
+            if (it.type === 'tools') return devMode
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
               : null
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`}><SubagentFold title={it.title} entries={it.entries} /></div>
@@ -346,12 +346,12 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             )
             return wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
           })}
-          {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {advancedMode && agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
+          {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
+          {devMode && agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} />}
-          {crew && advancedMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
-          {crew && !advancedMode && (busy || pending || drafting) && presence?.status !== 'thinking' && presence?.status !== 'working' && <WorkingMark />}
+          {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
+          {crew && !devMode && (busy || pending || drafting) && presence?.status !== 'thinking' && presence?.status !== 'working' && <WorkingMark />}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>

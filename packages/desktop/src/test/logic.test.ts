@@ -147,7 +147,7 @@ test('groupEntries folds progress text between tools, not the final answer', () 
   assert.deepEqual(s.map((i) => i.type), ['tools', 'entry'])
 })
 
-test('subagent transcript is hidden unless tweaker, then folded under the spawn', () => {
+test('subagent transcript is hidden unless dev, then folded under the spawn', () => {
   const spawn = ent(2, { kind: 'tool_call', toolUseId: 'k', name: 'task', taskId: 'abc', input: { description: 'onsite dates' }, status: 'done', startedAt: 2 })
   const child: Entry = { ...ent(3, { kind: 'assistant_text', text: 'March 3', streaming: false }), sessionId: 'sub:abc' }
   const ev = ent(4, { kind: 'task_event', taskId: 'abc', taskKind: 'subagent', title: 'onsite dates', event: 'finished', result: 'March 3' })

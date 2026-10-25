@@ -111,7 +111,7 @@ struct ComposerView: View {
             Button { Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } } } label: { circle(icon: "stop", Theme.bad) }
                 .accessibilityLabel("Stop")
         } else if busy {
-            // Tap steers. "Queue for after" is Tweaker-only on the desktop.
+            // Tap steers. "Queue for after" is Dev-only on the desktop.
             Button { submit(.steer) } label: { circle(icon: "send", Theme.accent) }
                 .disabled(state.halted)
             .accessibilityLabel("Steer")

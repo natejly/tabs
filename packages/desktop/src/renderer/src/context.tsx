@@ -40,8 +40,8 @@ interface AppState {
   patchSettings(patch: Partial<Settings>): Promise<void>
   /** Desktop-local display preference (main/local-settings.ts). */
   /** Desktop-local: reveals the advanced Settings crews. */
-  advancedMode: boolean
-  setAdvancedMode(on: boolean): Promise<void>
+  devMode: boolean
+  setDevMode(on: boolean): Promise<void>
   /** Selected Settings page (remembered across launches). */
   page: SettingsPage
   setPage(p: SettingsPage): void
@@ -139,7 +139,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
-  const [advancedMode, setAdvancedModeState] = useState(false)
+  const [devMode, setDevModeState] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
   const [page, setPageState] = useState<SettingsPage>(() => {
@@ -175,12 +175,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(t)
   }, [error, load])
 
-  useEffect(() => { window.desktop.getAdvancedMode?.().then(setAdvancedModeState).catch(() => {}) }, [])
-  // Global switch for CSS: `.desc` helper text is hidden unless Tweaker mode is on (see styles.css).
-  useEffect(() => { document.documentElement.toggleAttribute('data-tweaker', advancedMode) }, [advancedMode])
-  const setAdvancedMode = useCallback(async (on: boolean) => {
-    setAdvancedModeState(on)
-    try { await window.desktop.setAdvancedMode(on) } catch (e) { setAdvancedModeState(!on); throw e }
+  useEffect(() => { window.desktop.getDevMode?.().then(setDevModeState).catch(() => {}) }, [])
+  // Global switch for CSS: `.desc` helper text is hidden unless Dev mode is on (see styles.css).
+  useEffect(() => { document.documentElement.toggleAttribute('data-dev', devMode) }, [devMode])
+  const setDevMode = useCallback(async (on: boolean) => {
+    setDevModeState(on)
+    try { await window.desktop.setDevMode(on) } catch (e) { setDevModeState(!on); throw e }
   }, [])
 
   // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
@@ -280,25 +280,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run, ⌘⇧T Tweaker mode (ctrl on non-mac).
-  const advRef = useRef(advancedMode)
-  advRef.current = advancedMode
-  const setAdvRef = useRef(setAdvancedMode)
-  setAdvRef.current = setAdvancedMode
-  // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'tweaker:toggle') and /tweaker.
-  const toggleTweaker = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => setToast(on ? 'Tweaker mode on' : 'Tweaker mode off')).catch(() => {}) }
-  const toggleRef = useRef(toggleTweaker)
-  toggleRef.current = toggleTweaker
+  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  const advRef = useRef(devMode)
+  advRef.current = devMode
+  const setAdvRef = useRef(setDevMode)
+  setAdvRef.current = setDevMode
+  // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
+  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => setToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
+  const toggleRef = useRef(toggleDevMode)
+  toggleRef.current = toggleDevMode
   useEffect(() => {
-    const off = on('toggle-tweaker', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'tweaker:toggle') toggleRef.current() })
+    const off = on('toggle-dev', () => toggleRef.current())
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current() })
     return off
   }, [])
   useEffect(() => {
     if (!ready) return
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleTweaker(); return }
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
       if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       if (e.key === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
       else if (e.key === 'n') {
@@ -315,7 +315,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   useEvents({
-    activity: !advancedMode, // Tweaker mode shows real thinking; telling the server saves the summary calls
+    activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
       if (m.channel === 'entry') {
@@ -340,7 +340,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
     },
-  }, [ready, advancedMode])
+  }, [ready, devMode])
 
   const value = useMemo<AppState>(() => ({
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
@@ -351,7 +351,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSettings(next)
       setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
     },
-    activity, advancedMode, setAdvancedMode, page, setPage,
+    activity, devMode, setDevMode, page, setPage,
     inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
@@ -376,7 +376,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, previews, botEvents, activity, advancedMode, setAdvancedMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, previews, botEvents, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 

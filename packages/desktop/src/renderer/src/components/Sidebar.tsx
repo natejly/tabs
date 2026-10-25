@@ -94,7 +94,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen, advancedMode } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen, devMode } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -186,7 +186,7 @@ export function Sidebar() {
   }
 
   // ---- tiles ----
-  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : advancedMode ? agentStatusLabel(a.status) : undefined} />
+  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : devMode ? agentStatusLabel(a.status) : undefined} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
@@ -227,7 +227,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={advancedMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
           <span className="folder-ico"><Icon name="folder" size={22} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
@@ -272,10 +272,10 @@ export function Sidebar() {
       m.confirm
         ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(() => {}) } }
         : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) },
-      ...(advancedMode ? [{ label: `Edit ${a.name}`, icon: 'edit' as const, onSelect: () => setEditor({ agent: a }) }] : []),
+      ...(devMode ? [{ label: `Edit ${a.name}`, icon: 'edit' as const, onSelect: () => setEditor({ agent: a }) }] : []),
     ]
-    const tail: MenuItem[] = advancedMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
-    if (!advancedMode) return [...base, { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }]
+    const tail: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
+    if (!devMode) return [...base, { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }]
     if (isHome) return [...base, ...tail]
     const pinned = layout.pins.includes(a.id)
     const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
@@ -383,8 +383,8 @@ export function Sidebar() {
           {sections.map((sec) => (
             <section key={sec.crew?.id ?? 'unassigned'} className="rail-sec">
               {sec.crew
-                ? <Tip label={sec.crew.name} side="right"><button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={advancedMode ? crewCtx(sec.crew) : undefined}>{sec.crew.name}</button></Tip>
-                : <Tip label={advancedMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{advancedMode ? 'Unassigned' : 'Chats'}</span></Tip>}
+                ? <Tip label={sec.crew.name} side="right"><button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={devMode ? crewCtx(sec.crew) : undefined}>{sec.crew.name}</button></Tip>
+                : <Tip label={devMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{devMode ? 'Unassigned' : 'Chats'}</span></Tip>}
               {sec.ids.map(row)}
             </section>
           ))}
@@ -401,8 +401,8 @@ export function Sidebar() {
         {isOpen('crews') && model.crews.map((t) => crewTile(t.crew, t.memberIds))}
         {recentIds.length > 0 && head('recent', recentIds.length)}
         {isOpen('recent') && recentIds.map((id) => item(id, 'rail'))}
-        {advancedMode && benchAgents.length > 0 && head('bench', benchAgents.length)}
-        {advancedMode && benchAgents.length > 0 && isOpen('bench') && (
+        {devMode && benchAgents.length > 0 && head('bench', benchAgents.length)}
+        {devMode && benchAgents.length > 0 && isOpen('bench') && (
           <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
             <span className="bench-n tnum">{benchAgents.length}</span>
           </Tile>

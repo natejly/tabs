@@ -9,7 +9,7 @@ import { Banner, EmptyState, Field, useNow } from '../ui'
 import { Sec } from './common'
 
 export function DevicesPage() {
-  const { settings, patchSettings, advancedMode } = useApp()
+  const { settings, patchSettings, devMode } = useApp()
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [revoking, setRevoking] = useState<string | null>(null)
@@ -34,8 +34,8 @@ export function DevicesPage() {
                   <span className="hint">{d.online ? 'Online' : `Last seen ${formatRelative(d.lastSeen, now)}`}</span>
                 </div>
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
-                {isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
-                {d.canRunAgents && d.online && !isBox && (
+                {devMode && isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
+                {devMode && d.canRunAgents && d.online && !isBox && (
                   <button className="btn sm" onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))}>Set as agent box</button>
                 )}
                 {d.revocable && (revoking === d.id
@@ -47,14 +47,14 @@ export function DevicesPage() {
         </ul>
       </Sec>
       <PairDevice />
-      {advancedMode && <Capture />}
-      {advancedMode && <PairWithHome />}
+      {devMode && <Capture />}
+      {devMode && <PairWithHome />}
     </>
   )
 }
 
 function PairDevice() {
-  const { advancedMode } = useApp()
+  const { devMode } = useApp()
   const [local, setLocal] = useState<boolean | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
   const [pair, setPair] = useState<PairStartResponse | null>(null)
@@ -73,7 +73,7 @@ function PairDevice() {
     QRCode.toDataURL(pairLink(pair.url, pair.code), { margin: 1, width: 200 }).then(setQr).catch(() => setQr(''))
   }, [pair])
   const run = async (fn: () => Promise<void>) => { setBusy(true); setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(false) } }
-  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, tweaker: advancedMode })
+  const gate = pairGate(ts, { checking: local === null, local, canCheck: !!window.desktop.tailscaleStatus, dev: devMode })
   const body = () => {
     if (gate.action === 'code' && ts?.serveUrl) {
       const url = ts.serveUrl
@@ -83,7 +83,7 @@ function PairDevice() {
             <>
               {qr && <img src={qr} width={200} height={200} alt="Pairing QR code" />}
               <span className="mono" style={{ fontSize: 32, letterSpacing: 4 }}>{pair.code}</span>
-              {advancedMode && <span className="hint mono">{pair.url}</span>}
+              {devMode && <span className="hint mono">{pair.url}</span>}
               <span className="hint tnum">Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
             </>
           ) : (
@@ -107,7 +107,7 @@ function PairDevice() {
         {gate.action === 'serve' && (
           <div className="row gap">
             <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))}>Turn on access</button>
-            {advancedMode && <button className="btn sm ghost" onClick={refresh}>Check again</button>}
+            {devMode && <button className="btn sm ghost" onClick={refresh}>Check again</button>}
           </div>
         )}
       </div>

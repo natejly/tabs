@@ -1,7 +1,7 @@
 import { ApiError, errText } from '../api'
 import type { Settings } from '@boathouse/protocol'
 import type { ReactNode } from 'react'
-import { useTweaker } from '../lib/tweaker'
+import { useDevMode } from '../lib/devMode'
 import { shownError } from '../lib/visibility'
 import { Banner } from '../ui'
 
@@ -18,12 +18,12 @@ export function Sec({ title, children }: { title: string; children: ReactNode })
 
 /** Inline error: short info banner for old servers, otherwise an error banner with Retry. */
 export function ErrorBanner({ error, onRetry, onDismiss }: { error: unknown; onRetry?: () => void; onDismiss?: () => void }) {
-  const tweaker = useTweaker()
+  const dev = useDevMode()
   if (error === null || error === undefined || error === '') return null
   if (error instanceof ApiError && error.notImplemented) {
     return <Banner kind="info" onDismiss={onDismiss}>Not available yet</Banner>
   }
-  return <Banner kind="error" onRetry={onRetry} onDismiss={onDismiss}>{shownError(errText(error), tweaker)}</Banner>
+  return <Banner kind="error" onRetry={onRetry} onDismiss={onDismiss}>{shownError(errText(error), dev)}</Banner>
 }
 
 export const isUnavailable = (e: unknown) => e instanceof ApiError && e.notImplemented
