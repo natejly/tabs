@@ -114,7 +114,7 @@ export function VoiceSection() {
       <Field label="Push-to-talk fallback">
         {(id) => <ShortcutField id={id} ariaLabel="Push-to-talk shortcut" value={vs.pttShortcut} defaultValue={DEFAULT_VOICE_SETTINGS.pttShortcut} onChange={(s) => save({ pttShortcut: s })} />}
       </Field>
-      <span className="hint desc">{pttMode === 'fn' ? 'Hold the fn (Globe) key to dictate into the open chat, then release to send.' : 'The fn key needs Input Monitoring. Press the shortcut to start, and press it again to send.'} {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}</span>
+      <span className="hint desc">{pttMode === 'fn' ? 'Hold the fn (Globe) key to dictate into the chat box, then release to insert the text (it does not send). If the globe key opens emoji or dictation, set System Settings > Keyboard > "Press globe key to" to Do Nothing.' : 'The fn key needs Input Monitoring. Press the shortcut to start, and press it again to send.'} {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}</span>
       <Field label="Dictation">
         {(id) => (
           <>
