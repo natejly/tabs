@@ -1,9 +1,12 @@
+import fs from 'node:fs'
 import type { Canvas } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { readRange, RANGE_PROPS } from '../../tools/range.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
+import { parseFrontmatter } from '../../skills.js'
+import { resourcePath } from '../../resources.js'
 import { compiledFor, compileCanvas } from './compile.js'
 import { changeField, unavailable } from '../files/change.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
@@ -20,12 +23,24 @@ const fmtOf = (cv: Pick<Canvas, 'format'>, ops: unknown) => (Array.isArray(ops) 
 /** Compile-check a tsx body before it is written: the error (with line:col) goes back to the agent. */
 const check = (cv: Pick<Canvas, 'format'>, body: string) => { if (cv.format === 'tsx') compileCanvas(body) }
 export const STATE_MAX = 65_536
+export const SELF_REVIEW = 'Before you finish, self-review against the canvas_style checklist and fix issues with canvas_edit.'
+const styleBody = (id: string) => parseFrontmatter(fs.readFileSync(resourcePath('docs', 'skills', `dashboard-${id}`, 'SKILL.md'), 'utf8')).body
+/** The owner's selected dashboard style; custom = their prompt plus the baseline's checklist and self-review sections. */
+export function canvasStyle(ctx: Ctx): string {
+  const { dashboardStyle: id, dashboardStylePrompt } = ctx.settings.get()
+  const custom = dashboardStylePrompt.trim()
+  if (id !== 'custom' || !custom) return styleBody(id === 'custom' ? 'apple-hig' : id)
+  const base = styleBody('apple-hig')
+  const kept = base.split(/^(?=#{1,6} )/m).filter((s) => /^#{1,6} .*(checklist|self-review)/i.test(s))
+  return `${custom}\n\n${kept.length ? kept.join('\n') : `# Baseline rules (owner's style above takes precedence)\n\n${base}`}`
+}
 
 export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create, canvas_edit).
 - Write one self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no other imports, no network.
 - Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items={string[]}>, <Table columns={string[]} rows={(string|number)[][]}>, <BarChart data={{label,value}[]}>, <LineChart data | series={{name,data}[]}>, <Math tex block?>, useCanvasState(key, initial).
 - Embed data inline. Give stateful kit components a stable \`id\`; useCanvasState(key, initial) persists across reloads and edits.
 - Compile errors come back as the tool error with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
+- Before writing or substantially redesigning a canvas (dashboard, report, page), call canvas_style and follow it; self-review against its checklist before saying it is done.
 - Use canvases for anything interactive or visual; use write_document for prose.`
 
 /** Boot, once: Bots that could write documents get the canvas plugin. */
@@ -59,7 +74,7 @@ export const canvasTools: ToolDef[] = [
       const source = [...c.turn.sources][0]
       const cv = writeVersion(c.ctx, { id: uid(), agentId: c.t.agent.id, title: str(i.title, 'title'), version: 0, html: tsx, format: 'tsx', createdAt: now, updatedAt: now, ...(source ? { source } : {}) }, 'agent')
       card(c, cv)
-      return `Created canvas ${cv.id} (version 1)`
+      return `Created canvas ${cv.id} (version 1). ${SELF_REVIEW}`
     },
   },
   {
@@ -105,6 +120,14 @@ export const canvasTools: ToolDef[] = [
       const r = readRange(cv.html, i)
       return `version ${cv.version}${r.note ? ` (${r.note})` : ''}\n${r.body}`
     },
+  },
+  {
+    name: 'canvas_style',
+    description: "The owner's dashboard style guide and review checklist. Call before writing or substantially redesigning a canvas.",
+    properties: {},
+    required: [],
+    summary: () => 'Read dashboard style',
+    async run(_i, c) { return canvasStyle(c.ctx) },
   },
   {
     name: 'canvas_list',
