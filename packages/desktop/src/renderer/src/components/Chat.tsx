@@ -62,6 +62,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const paneOpenRef = useRef(false)
   paneOpenRef.current = paneOpen
   const paneWasOpen = useRef(false)
+  const paneBeforeSide = useRef(false) // 'show-side' flips pane→side before the viewer's reveal effect runs, which would otherwise see the pane as already closed
   const [sideOpen, setSideOpen] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -186,7 +187,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
-      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current)
+      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current || paneBeforeSide.current)
+      paneBeforeSide.current = false
       setSideOpen(true); setPaneOpen(false)
     }
     snapSide()
@@ -198,6 +200,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     const offSide = on('show-side', () => {
       if (!active.current) return
       holdSide.current = true
+      if (paneOpenRef.current) paneBeforeSide.current = true
       consumeSide()
       setPaneOpen(false); setSideOpen(true)
       setTimeout(() => { holdSide.current = false }, 0)
