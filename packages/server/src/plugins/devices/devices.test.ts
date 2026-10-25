@@ -128,7 +128,7 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
     assert.equal((await pair()).status, 200)
     const again = await pair()
     assert.equal(again.status, 409)
-    assert.deepEqual(await again.json(), { error: 'That computer is already paired' })
+    assert.deepEqual(await again.json(), { error: 'That computer is already paired.' })
     assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).filter((d) => d.id === 'm-dup').length, 1)
 
     // never take over the home daemon
@@ -265,6 +265,37 @@ test('devices: pairing attempts are rate limited per forwarded client, not per p
     ;(server as unknown as Server).closeAllConnections()
     cleanup()
   }
+})
+
+test('pairing: expired and wrong codes get distinct reasons; a phone can revoke itself', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  const owner = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+  const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home' }) })).json()) as { code: string }
+  const complete = (code: string) => app.request('/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Phone', platform: 'ios' }) })
+  const realNow = Date.now
+  let skew = 0
+  Date.now = () => realNow() + skew // installed before the first start so Pairing captures it
+  try {
+    const { code } = await start()
+    const bad = code === '000000' ? '111111' : '000000'
+    const wrong = await complete(bad)
+    assert.equal(wrong.status, 400)
+    assert.equal(((await wrong.json()) as { reason: string }).reason, 'wrong')
+    skew = 6 * 60_000
+    const late = await complete(code)
+    skew = 0
+    assert.equal(late.status, 400)
+    assert.equal(((await late.json()) as { reason: string }).reason, 'expired')
+
+    const ok = await complete((await start()).code)
+    const { deviceToken } = (await ok.json()) as { deviceToken: string }
+    const dev = { authorization: `Bearer ${deviceToken}` }
+    assert.equal((await app.request('/api/devices/me', { method: 'DELETE', headers: owner })).status, 400)
+    assert.equal((await app.request('/api/devices/me', { method: 'DELETE', headers: dev })).status, 200)
+    assert.equal((await app.request('/api/devices/me', { headers: dev })).status, 401)
+    assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='device_revoked' AND data LIKE '%\"self\":true%'").get())
+  } finally { Date.now = realNow; cleanup() }
 })
 
 test('pairing: a tailnet socket still needs the code; other ranges stay closed', async () => {
