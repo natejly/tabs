@@ -136,7 +136,7 @@ struct ChatView: View {
 
     @ViewBuilder
     private func statusRow(_ who: String) -> some View {
-        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking\u{2026}"
+        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking"
         let rowAgent = state.agent(who)
         Group {
             if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
