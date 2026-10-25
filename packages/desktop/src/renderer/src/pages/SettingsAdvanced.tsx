@@ -14,7 +14,7 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 /** Provider keys, default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
 export function ModelsPage({ save }: { save: Save }) {
-  const { settings, agents, refreshAgents } = useApp()
+  const { settings, agents, refreshAgents, advancedMode } = useApp()
   const { list, reload } = useProviders()
   const [err, setErr] = useState<string | null>(null)
   const bots = agents.filter((a) => a.kind === 'bot')
@@ -27,7 +27,7 @@ export function ModelsPage({ save }: { save: Save }) {
       {(id) => (
         <>
           {list ? <ModelSelect id={id} list={list} value={settings[key]} onChange={(v) => save({ [key]: v })} /> : <Skeleton lines={1} />}
-          <span className="hint">{hint}</span>
+          <span className="hint desc">{hint}</span>
         </>
       )}
     </Field>
@@ -36,7 +36,7 @@ export function ModelsPage({ save }: { save: Save }) {
     <Sec title="Models">
       <div className="stack gap">
         <span className="item-title">Providers</span>
-        <p className="hint">API keys are encrypted on the server and never shown again once saved.</p>
+        <p className="hint desc">API keys are encrypted on the server and never shown again once saved.</p>
         <ChatGptPlan />
         {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
         <LocalBackends reload={reload} />
@@ -48,7 +48,7 @@ export function ModelsPage({ save }: { save: Save }) {
         {(id) => (
           <>
             {list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />}
-            <span className="hint">Checks risky actions before they run. If its provider has no key, those actions wait for you.</span>
+            <span className="hint desc">Checks risky actions before they run. If its provider has no key, those actions wait for you.</span>
           </>
         )}
       </Field>
@@ -56,7 +56,7 @@ export function ModelsPage({ save }: { save: Save }) {
         {(id) => (
           <>
             <label className="check"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
-            <span className="hint">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
+            <span className="hint desc">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
             {settings.activity.enabled && (list
               ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
               : <Skeleton lines={1} />)}
@@ -71,7 +71,7 @@ export function ModelsPage({ save }: { save: Save }) {
         )}
       </Field>
       <PluginSettings place="models" />
-      <details>
+      {advancedMode && <details>
         <summary className="item-title">Per-Bot model ({bots.length})</summary>
         {bots.length === 0 ? <EmptyState title="No Bots" /> : (
           <table className="table">
@@ -90,7 +90,7 @@ export function ModelsPage({ save }: { save: Save }) {
             </tbody>
           </table>
         )}
-      </details>
+      </details>}
     </Sec>
   )
 }
@@ -161,7 +161,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
             {!rows && <option value="">Checking…</option>}
             {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
           </select>
-          <span className="hint">The running server is used for local models. Other server is any OpenAI-compatible address.</span>
+          <span className="hint desc">The running server is used for local models. Other server is any OpenAI-compatible address.</span>
           {active === 'openai-compat' && (
             <div className="row gap">
               <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -216,7 +216,7 @@ function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknow
           {p.source === 'settings' && <button className="btn sm ghost danger" disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')}>Remove</button>}
         </div>
       )}
-      {p.source === 'env' && !editing && <span className="hint">This key comes from the server's environment; saving a key here overrides it.</span>}
+      {p.source === 'env' && !editing && <span className="hint desc">This key comes from the server's environment; saving a key here overrides it.</span>}
       {note && <div className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</div>}
     </div>
   )

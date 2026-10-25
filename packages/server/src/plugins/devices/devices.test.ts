@@ -182,6 +182,7 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     assert.deepEqual(await (await fetch(base + '/api/devices/me', { headers: d })).json(), { deviceId, label: 'My iPhone' })
     assert.deepEqual(await (await fetch(base + '/api/devices/me', { headers: owner })).json(), { kind: 'owner' })
     assert.equal((await fetch(base + '/api/devices/me')).status, 401)
+    assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).find((x) => x.id === deviceId)?.kind, 'phone')
     for (const p of ['/api/devices', '/api/devices/phone']) assert.equal((await fetch(base + p, { headers: d })).status, 403, p)
 
     const ph = (await (await fetch(base + '/api/devices/phone', { headers: owner })).json()) as { topic: string; ntfyUrl: string }

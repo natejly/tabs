@@ -19,9 +19,10 @@ export function DevicesPage() {
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
     <>
-      {advancedMode && <Sec title="Devices">
+      <Sec title="Paired devices">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-        {devices && devices.length === 0 && <EmptyState title="No devices" />}
+        {devices && devices.length === 0 && <EmptyState title="No devices yet" />}
+        {!devices && !err && <span className="hint">Loading…</span>}
         <ul className="plain">
           {(devices ?? []).map((d) => {
             const isBox = settings.agentBox ? settings.agentBox === d.id : d.kind === 'home'
@@ -38,13 +39,13 @@ export function DevicesPage() {
                   <button className="btn sm" onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))}>Set as agent box</button>
                 )}
                 {d.revocable && (revoking === d.id
-                  ? <button className="btn sm danger" onClick={() => { setRevoking(null); void act(() => api.revokeDevice(d.id)) }} onBlur={() => setRevoking(null)} autoFocus>Really revoke?</button>
-                  : <button className="btn sm" onClick={() => setRevoking(d.id)}>Revoke</button>)}
+                  ? <button className="btn sm danger" onClick={() => { setRevoking(null); void act(() => api.revokeDevice(d.id)) }} onBlur={() => setRevoking(null)} autoFocus>Really remove?</button>
+                  : <button className="btn sm" onClick={() => setRevoking(d.id)}>Remove</button>)}
               </li>
             )
           })}
         </ul>
-      </Sec>}
+      </Sec>
       <PairDevice />
       {advancedMode && <Capture />}
       {advancedMode && <PairWithHome />}
