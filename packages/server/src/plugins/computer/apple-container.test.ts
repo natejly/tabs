@@ -31,7 +31,7 @@ test('container CLI: ready only when `container` is on PATH', () => {
 })
 
 test('apple prepare: same image and volumes, drops flags the CLI does not have, uppercases memory', () => {
-  const args = ['run', '-d', '--name', 'boathouse-box-a1', '-v', 'boathouse-box-a1:/home/box', '-v', 'boathouse-box-a1-chrome:/home/chrome', '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, 'boathouse-box-display:2', 'sleep', 'infinity']
+  const args = ['run', '-d', '--name', 'boathouse-box-a1', '-v', 'boathouse-box-a1:/home/box', '-v', 'boathouse-box-a1-chrome:/home/chrome', '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, 'boathouse-box-display:2', 'sleep', 'infinity']
   const spec = appleBackend.prepare(args)
   assert.ok(spec.args)
   const joined = spec.args.join(' ')
@@ -41,6 +41,7 @@ test('apple prepare: same image and volumes, drops flags the CLI does not have, 
   assert.ok(joined.includes('-v boathouse-box-a1-chrome:/home/chrome'))
   assert.ok(joined.includes('--cap-drop NET_RAW') && joined.includes('--label boathouse.clone=1'))
   assert.ok(!joined.includes('--security-opt') && !joined.includes('--pids-limit'))
+  assert.ok(joined.includes('--init'))
   assert.ok(joined.includes('--memory 2G') && joined.includes('--shm-size 512M'))
 })
 

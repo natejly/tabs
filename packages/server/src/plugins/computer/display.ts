@@ -13,6 +13,7 @@ import { errMsg, HttpError } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
 import { controlFor, NOTE_MAX } from './control.js'
 import { SCREEN } from './docker-display.js'
+import { browserFor } from './browser.js'
 import { probes } from './tool.js'
 import { RfbClientFilter } from './rfb-filter.js'
 import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
@@ -87,6 +88,7 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     const d = sandboxFor(ctx, id).display
     if (!d) throw new HttpError(409, 'This computer has no screen')
     try { await d.ensure(id) } catch (e) { lastWake.delete(id); throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
+    void browserFor(ctx, id).ensure(id).catch(() => {}) // a woken screen is an empty desktop until Chromium runs
     return c.json(await describe(ctx, id))
   })
   const body = z.object({ on: z.boolean(), note: z.string().max(NOTE_MAX).optional() })

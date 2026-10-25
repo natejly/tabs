@@ -49,13 +49,26 @@ test('input: every action maps to xdotool; bad coordinates and keys throw before
 
 test('ensure: concurrent callers share one box-display run; exit 127 means no display image', async () => {
   let n = 0
-  const s = setup((a) => (a.includes('box-display') ? (n++, { code: 0 }) : {}))
+  const s = setup((a) => (a.includes('sh') ? (n++, { code: 0 }) : {}))
   assert.deepEqual(await Promise.all([s.d.ensure('a'), s.d.ensure('a')]), ['ready', 'ready'])
   assert.equal(n, 1)
   const missing = setup(() => ({ code: 127, stderr: 'exec: "box-display": executable file not found' }))
   assert.equal(await missing.d.ensure('a'), 'unavailable')
   const broken = setup(() => ({ code: 1, stderr: 'boom' }))
   await assert.rejects(broken.d.ensure('a'), /did not start: boom/)
+})
+
+test('ensure: clears a stale X lock before box-display (as chrome when isolated) and retries a non-127 failure once', async () => {
+  let n = 0
+  const s = setup((a) => (a.includes('sh') ? (n++, n === 1 ? { code: 1, stderr: 'x11vnc exited' } : { code: 0 }) : {}))
+  assert.equal(await s.d.ensure('a'), 'ready')
+  assert.equal(n, 2)
+  const c = s.calls.find((x) => x.includes('sh'))!
+  assert.match(c.at(-1)!, /pgrep -r R,S,D -u chrome -x Xvfb.*rm -f \/tmp\/\.X1-lock.*exec box-display/)
+  let m = 0
+  const gone = setup(() => (m++, { code: 127, stderr: 'sh: exec: box-display: not found' }))
+  assert.equal(await gone.d.ensure('a'), 'unavailable')
+  assert.equal(m, 1)
 })
 
 test('screenshot: parses base64, honours maxWidth, rejects bad widths', async () => {
