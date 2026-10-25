@@ -61,7 +61,8 @@ struct EntryRow: View {
         case .suggestion(let s): SuggestionCard(s: s)
         case .toolCall(let t): BotCard(t: t)
         case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(10).card()
-        case .thinking, .plan, .routineEvent, .taskEvent: EmptyView()
+        case .plan(let p): PlanCardView(todos: p.todos)
+        case .thinking, .routineEvent, .taskEvent: EmptyView()
         }
     }
 }
