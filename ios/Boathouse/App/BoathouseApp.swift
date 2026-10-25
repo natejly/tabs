@@ -27,11 +27,12 @@ struct BoathouseApp: App {
                     if let i = args.firstIndex(of: "-uiPreviewServer"), let u = URL(string: args[i + 1]) { state.debugUseServer(u) }
                     if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewCrew") { state.path = [.crew("c1")] }
-                    if args.contains("-screen-preview") || args.contains("-talk-preview") {
+                    if args.contains("-screen-preview") || args.contains("-talk-preview") || args.contains("-terminal-preview") {
                         state.phase = .ready
                         state.locked = false
                     }
                     if args.contains("-screen-preview") { state.screen = ScreenRoute(id: "preview") }
+                    if args.contains("-terminal-preview") { state.terminals = ScreenRoute(id: "preview") }
                     if args.contains("-talk-preview") { state.talk = TalkRoute(id: "preview") }
                     #endif
                 }
