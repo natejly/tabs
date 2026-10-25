@@ -76,6 +76,7 @@ test('interactive claude argv: prompt positional, mode mapped, never a bypass fl
   assert.deepEqual(claudeArgs({ prompt: 'fix it', mode: 'ask' }), ['--permission-mode', 'default', '--', 'fix it'])
   assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'auto', model: 'sonnet', cont: true }), ['--permission-mode', 'acceptEdits', '--model', 'sonnet', '--continue', '--', 'x'])
   assert.equal(claudeArgs({ prompt: 'x', mode: 'allowed' })[1], 'default')
+  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'ask', settings: '/s.json' }), ['--permission-mode', 'default', '--settings', '/s.json', '--', 'x'])
   for (const a of [claudeArgs({ prompt: '--dangerously-skip-permissions', mode: 'ask' })]) assert.ok(!a.slice(0, -1).some((x) => /dangerous|bypass/i.test(x))) // the prompt is after --
   assert.throws(() => assertSafeArgs(['--dangerously-skip-permissions', '--', 'x']))
   assert.throws(() => assertSafeArgs(['--permission-mode', 'bypassPermissions']))
