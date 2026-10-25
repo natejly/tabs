@@ -27,6 +27,7 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind) })
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin })
+  void box.adoptRunning?.().catch(() => {})
   return Object.assign(box, { display, pipe: display.openPipe })
 }
 
