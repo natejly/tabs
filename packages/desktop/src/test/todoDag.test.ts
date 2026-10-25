@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PlanItem, Routine } from '@boathouse/protocol'
-import { buildTodoDag } from '../renderer/src/lib/todoDag'
+import { orderPlan } from '../renderer/src/lib/todoDag'
 import { splitRoutines } from '../renderer/src/lib/routineSplit'
 import { visibleTasks } from '../renderer/src/lib/tasks'
 import { subagentRows } from '../renderer/src/lib/subagents'
@@ -9,21 +9,11 @@ import { routineSubtitle } from '../renderer/src/lib/routines'
 
 const t = (id: string, dependsOn?: string[], status: PlanItem['status'] = 'pending'): PlanItem => ({ id, content: id, status, dependsOn })
 
-test('depth is longest path and unknown deps are ignored', () => {
-  const { nodes, edges } = buildTodoDag([t('a'), t('b', ['a']), t('c', ['a', 'b', 'zz'])])
-  assert.deepEqual(nodes.map((n) => n.depth), [0, 1, 2])
-  assert.deepEqual(edges, [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }, { from: 'b', to: 'c' }])
-})
-
-test('cycles terminate', () => {
-  const { nodes } = buildTodoDag([t('a', ['b']), t('b', ['a']), t('c', ['c'])])
-  assert.equal(nodes.length, 3)
-  assert.ok(nodes.every((n) => Number.isFinite(n.depth)))
-})
-
-test('missing ids fall back to position and state follows shown()', () => {
-  const { nodes } = buildTodoDag([{ content: 'x', status: 'completed' }, { content: 'y', status: 'pending', dependsOn: ['1'] }])
-  assert.deepEqual(nodes.map((n) => [n.id, n.state]), [['1', 'completed'], ['2', 'ready']])
+test('orderPlan sorts by dependency, keeps ties in order, splits done, tolerates cycles', () => {
+  const { open, done } = orderPlan([t('c', ['b']), t('b', ['a']), t('a', undefined, 'completed'), t('d'), t('x', ['zz'])])
+  assert.deepEqual(open.map((r) => r.id), ['d', 'x', 'b', 'c'])
+  assert.deepEqual(done.map((r) => r.id), ['a'])
+  assert.equal(orderPlan([t('a', ['b']), t('b', ['a'])]).open.length, 2)
 })
 
 test('splitRoutines hides only done one-offs', () => {
@@ -43,9 +33,8 @@ test('cancelled tasks never show', () => {
 })
 
 test('cancelled plan items are dropped but dependents keep their state', () => {
-  const { nodes, edges } = buildTodoDag([t('a', undefined, 'cancelled'), t('b', ['a']), { content: 'c', status: 'pending', dependsOn: ['b'] }])
-  assert.deepEqual(nodes.map((n) => [n.id, n.state, n.depth]), [['b', 'failed', 1], ['3', 'waiting', 2]])
-  assert.deepEqual(edges, [{ from: 'b', to: '3' }])
+  const { open } = orderPlan([t('a', undefined, 'cancelled'), t('b', ['a']), { content: 'c', status: 'pending', dependsOn: ['b'] }])
+  assert.deepEqual(open.map((r) => [r.id, r.state]), [['b', 'failed'], ['3', 'waiting']])
 })
 
 test('routineSubtitle', () => {
