@@ -140,7 +140,7 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await expect(sh(page).getByRole('button', { name: 'New crew', exact: true })).toHaveCount(0)
   await sh(page).getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Name the crew' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
   await page.keyboard.type('Rowers')
   await page.keyboard.press('Enter')
   await expect(sh(page).locator('.rail-sec-head', { hasText: 'Rowers' })).toBeVisible()

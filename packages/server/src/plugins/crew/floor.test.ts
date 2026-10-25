@@ -56,10 +56,11 @@ test('forced: an owner mention chip works without the name in the text; @everyon
 
 test('router: nobody ends the thread; low-confidence and unknown picks are dropped; at most two speak', run(async ({ cast, a, b, c, owner, said, idle }) => {
   cast.route = () => []
+  cast.say(a.id, { text: 'Welcome' })
   await owner('thanks all', 'r1')
   await idle()
-  assert.deepEqual(said(), [])
-  assert.equal(cast.reviews.length, 1)
+  assert.deepEqual(said(), ['Ann: Welcome']) // the owner's message always gets one reply
+  assert.equal(cast.reviews.length, 2) // the owner's pick, then the re-pick after Ann's reply (nobody)
   assert.match(cast.reviews[0]!.user, /Ann — Ann handles ann things\./) // the one-line role
   let first = true
   cast.route = () => { if (!first) return []; first = false; return [{ id: a.id, confidence: 0.3 }, { id: 'ghost', confidence: 0.99 }, { id: b.id, confidence: 0.8 }, { id: c.id, confidence: 0.7 }, { id: a.id, confidence: 0.65 }] }
@@ -67,7 +68,20 @@ test('router: nobody ends the thread; low-confidence and unknown picks are dropp
   await owner('who can help with the visa?', 'r2')
   await idle()
   // 0.3 dropped, ghost dropped, top two of the rest are Ben and Cy
-  assert.deepEqual(said().sort(), ['Ben: B says', 'Cy: C says'])
+  assert.deepEqual(said().slice(1).sort(), ['Ben: B says', 'Cy: C says'])
+}))
+
+test('regression: an owner message the router scores nobody for still gets one reply; a Bot follow-up the router scores nobody for ends the floor', run(async ({ cast, a, b, owner, said, idle }) => {
+  cast.route = () => []
+  cast.say(a.id, { text: 'Hi there' })
+  await owner('hello how is it going', 'g1')
+  await idle()
+  assert.deepEqual(said(), ['Ann: Hi there'])
+  cast.route = () => [{ id: b.id, confidence: 0.3 }]
+  cast.say(b.id, { text: 'Doing fine' })
+  await owner('and you?', 'g2')
+  await idle()
+  assert.deepEqual(said(), ['Ann: Hi there', 'Ben: Doing fine'])
 }))
 
 test('router: after a message the floor is re-picked; the conversation ends when the router says nobody', run(async ({ cast, a, b, owner, said, idle }) => {
@@ -215,7 +229,7 @@ test('the crew thread is a shared thread: a provider switch keeps member history
   assert.doesNotMatch(JSON.stringify(last.messages.at(-1)), /@Ann hi/, 'the cursor did not reset: only the new turn is sent')
 }))
 
-test('the crew view feeds the thread transcript and floor routes', run(async ({ ctx, crew }) => {
+test('the crew view feeds the thread transcript and floor routes', run(async ({ ctx, crew, idle }) => {
   const { createApp } = await import('../../http.js')
   const req = async (app: ReturnType<typeof createApp>, path: string, init?: RequestInit) => { const r = await app.request(path, init); return { status: r.status, json: () => r.json() } }
   const app = createApp(ctx, 'tok')
@@ -226,6 +240,7 @@ test('the crew view feeds the thread transcript and floor routes', run(async ({ 
   assert.equal((await req(app, `/api/crews/${crew.id}/stop`, { method: 'POST', headers: H }).then((r) => r.json())).hadActiveRun, false)
   const sent = await req(app, '/api/sendPrompt', { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: crew.id, messageId: 'http1', text: 'hello crew' }) })
   assert.equal(sent.status, 200)
+  await idle() // the owner's message now always draws a reply; let the floor finish before cleanup
   const page = (await req(app, `/api/agents/${crew.id}/transcript`, { headers: H }).then((r) => r.json())) as { entries: Entry[] }
   assert.equal(page.entries.some((e) => e.body.kind === 'user_message' && e.body.text === 'hello crew'), true)
   assert.equal((await req(app, '/api/agents/nope/transcript', { headers: H })).status, 404)

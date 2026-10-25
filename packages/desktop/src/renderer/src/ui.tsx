@@ -13,7 +13,7 @@ export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: n
   <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
     <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
       <g className="bhm-body">
-        <path d="M50,10 C68,10 90,32 90,50 C90,68 68,90 50,90 C32,90 10,68 10,50 C10,32 32,10 50,10 Z" />
+        <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
         <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
       </g>
     </svg>
@@ -40,6 +40,16 @@ export function Avatar({ agent, size = 'sm' }: {
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
   return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+}
+
+/** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */
+export function CrewAvatar({ members, size = 32 }: { members: Parameters<typeof Avatar>[0]['agent'][]; size?: number }) {
+  const n = Math.min(members.length, 9), cols = n > 4 ? 3 : 2, pad = size * 0.14, gap = size * 0.06, cell = (size - 2 * pad - (cols - 1) * gap) / cols
+  return (
+    <span className="crew-ava" style={{ width: size, height: size, borderRadius: size * 0.24, padding: pad, gap, gridTemplateColumns: `repeat(${cols}, ${cell}px)`, gridAutoRows: `${cell}px` }} aria-hidden="true">
+      {n ? members.slice(0, 9).map((m, i) => <Avatar key={m.id ?? i} agent={m} size={cell} />) : <Icon name="folder" size={size * 0.5} />}
+    </span>
+  )
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {

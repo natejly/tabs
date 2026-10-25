@@ -28,7 +28,7 @@ enum Bean {
         return colors[Int((h >> 4) % UInt32(colors.count))].hex
     }
 
-    static let shape = "M50,6 C70,6 94,30 94,50 C94,70 70,94 50,94 C30,94 6,70 6,50 C6,30 30,6 50,6 Z"
+    static let shape = "M50,6 C85,6 94,15 94,50 C94,85 85,94 50,94 C15,94 6,85 6,50 C6,15 15,6 50,6 Z"
 
     static func pattern(_ p: String) -> Path {
         var path = Path()
@@ -112,8 +112,8 @@ struct BoathouseMark: View {
     var size: CGFloat = 36
     var body: some View {
         ZStack {
-            SVGShape(d: "M50,10 C68,10 90,32 90,50 C90,68 68,90 50,90 C32,90 10,68 10,50 C10,32 32,10 50,10 Z", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-            SVGShape(d: "M33 47q5-5 10 0M57 47q5-5 10 0", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+            SVGShape(d: "M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
+            SVGShape(d: "M33 47q5-5 10 0M57 47q5-5 10 0", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
         }
         .frame(width: size, height: size).accessibilityLabel("Boathouse")
     }
@@ -129,5 +129,35 @@ struct BotAvatar: View {
             if agent?.isMain == true { BoathouseMark(size: size) } else { Pebble(agent: agent, status: agent?.status ?? .idle, size: size) }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members shows the group icon.
+struct CrewAvatar: View {
+    let members: [Agent]
+    var size: CGFloat = 32
+
+    var body: some View {
+        let n = min(members.count, 9), cols = n > 4 ? 3 : 2, pad = size * 0.14, gap = size * 0.06
+        let cell = (size - 2 * pad - CGFloat(cols - 1) * gap) / CGFloat(cols)
+        let shape = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        ZStack {
+            if n == 0 { BHIcon(name: "usersGroup", size: size * 0.5).foregroundStyle(Theme.text3) } else {
+                VStack(spacing: gap) {
+                    ForEach(0..<cols, id: \.self) { r in
+                        HStack(spacing: gap) {
+                            ForEach(0..<cols, id: \.self) { c in
+                                let i = r * cols + c
+                                if i < n { BotAvatar(agent: members[i], size: cell) } else { Color.clear.frame(width: cell, height: cell) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .background(.ultraThinMaterial, in: shape)
+        .overlay(shape.strokeBorder(Theme.text3.opacity(0.25), lineWidth: 0.5))
+        .accessibilityHidden(true)
     }
 }
