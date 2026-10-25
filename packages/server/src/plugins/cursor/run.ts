@@ -96,7 +96,7 @@ export function reportInteractive(exitCode: number, gitFiles: string[]): string 
   ].join('\n')
 }
 
-interface Proc {
+export interface Proc {
   pid?: number
   stdout: NodeJS.ReadableStream | null
   stderr: NodeJS.ReadableStream | null

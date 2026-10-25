@@ -5,7 +5,7 @@ export type CodingStatus = 'Running' | 'Waiting' | 'Done' | 'Failed'
 
 export interface CodingRow {
   id: string
-  cli: 'Claude Code' | 'Cursor'
+  cli: 'Claude Code' | 'Cursor' | 'Codex'
   title: string
   /** Repo label, or the worktree path when the job is not on the repo checkout. */
   place: string
@@ -43,7 +43,7 @@ export function lastActivity(task?: { result?: string }, session?: { step?: stri
   const raw = task?.result?.trim()
   if (raw) {
     const line = raw.split('\n').map((s) => s.trim()).filter((l) =>
-      l && l !== '(empty)' && l !== '(none)' && !l.startsWith('commits:') && !l.startsWith('status:') && !l.startsWith('exitCode:') && !l.startsWith('logTail:') && !/^\[(Background|Cursor)/.test(l),
+      l && l !== '(empty)' && l !== '(none)' && !l.startsWith('commits:') && !l.startsWith('status:') && !l.startsWith('exitCode:') && !l.startsWith('logTail:') && !/^\[(Background|Cursor|Codex)/.test(l),
     ).at(-1)
     if (line) return line.slice(0, 160)
   }
@@ -52,6 +52,8 @@ export function lastActivity(task?: { result?: string }, session?: { step?: stri
 
 const claudeJob = (tasks: Job[], id: string) => tasks.find((t) => t.handle === `claude-code:${id}`)
 const isCursor = (t: Job) => t.kind === 'cli' && (t.handle?.startsWith('cursor:') || (!t.handle?.startsWith('claude-code:') && !!t.cwd?.includes('/.cursor/')))
+
+const isCodex = (t: Job) => t.kind === 'cli' && (t.handle?.startsWith('codex:') || (!t.handle?.startsWith('claude-code:') && !!t.cwd?.includes('/.codex/')))
 
 function placeOf(cwd: string | undefined, repo?: Repo, fallback = ''): string {
   if (cwd && (!repo || cwd !== repo.path)) return cwd
@@ -75,8 +77,13 @@ export function codingRows(sessions: CodeSession[], tasks: Job[], repos: Repo[],
     status: confirmedStatus(t.status), activity: lastActivity(t), commit: lastCommit(t),
     at: t.startedAt, open: t.status === 'running',
   }))
+  const codex: CodingRow[] = tasks.filter((t) => t.agentId === agentId && t.status !== 'cancelled' && isCodex(t)).map((t) => ({
+    id: t.id, cli: 'Codex' as const, title: t.title, place: t.cwd || 'Codex',
+    status: confirmedStatus(t.status), activity: lastActivity(t), commit: lastCommit(t),
+    at: t.startedAt, open: t.status === 'running',
+  }))
   const byNew = (a: CodingRow, b: CodingRow) => b.at - a.at || (a.id < b.id ? -1 : 1)
   const live = (r: CodingRow) => r.open || r.status === 'Running' || r.status === 'Waiting'
-  const rows = [...claude, ...cursor]
+  const rows = [...claude, ...cursor, ...codex]
   return [...rows.filter(live).sort(byNew), ...rows.filter((r) => !live(r)).sort(byNew).slice(0, recent)]
 }

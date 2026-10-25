@@ -154,7 +154,7 @@ export const meetingsDesktop: DesktopPlugin = {
 }
 
 /** Server plugins whose enabled state owns the coding desktop contributions. */
-export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'code'] as const
+export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'codex', 'code'] as const
 
 /** Coding sessions. The main process adds `ipc` and does not stop sessions when this turns off. */
 export const codingDesktop: DesktopPlugin = {
