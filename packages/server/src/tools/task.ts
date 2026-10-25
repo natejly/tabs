@@ -12,10 +12,11 @@ export const MAX_RUNNING_SUBAGENTS = 4 // H2
 
 interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[] }
 
-function parseTools(v: unknown): string[] | undefined {
+export function parseTools(v: unknown): string[] | undefined {
   if (v === undefined) return undefined
   if (!Array.isArray(v) || v.some((t) => typeof t !== 'string')) throw new Error('"tools" must be an array of tool names')
-  return v.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t])).filter((t) => t !== 'task')
+  const out = v.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t])).filter((t) => t !== 'task')
+  return out.includes('box_shell') && !out.includes('computer') ? [...out, 'computer'] : out // the screen belongs to the same box as the shell
 }
 
 /** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
@@ -162,7 +163,7 @@ export const taskTools: ToolDef[] = [
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
-      tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*). Omit for the default non-shell set; [] for no tools. task cannot be granted.' },
+      tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit for the default non-shell set; [] for no tools. task cannot be granted.' },
     },
     required: ['description', 'prompt'],
     surface: 'subagent',

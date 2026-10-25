@@ -7,17 +7,30 @@ import { controlFor } from './control.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
 
+/** `show`: run `command` with its output also tee'd into an xterm ('Bot shell') on the screen. The command travels base64-encoded (no quoting bugs); the exit code is bash's own (pipefail). */
+export function showWrap(command: string): string {
+  const b64 = Buffer.from(command).toString('base64')
+  return [
+    'LOG=/tmp/box-shell.log',
+    `pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup xterm -T 'Bot shell' -fa Monospace -fs 10 -bg '#1e1e1e' -fg '#dddddd' -e tail -n 200 -F "$LOG" >/dev/null 2>&1 &)`,
+    `C=$(printf %s '${b64}' | base64 -d)`,
+    'printf \'\\n$ %s\\n\' "$(printf %s "$C" | head -n1)" >>"$LOG"',
+    'set -o pipefail; bash -c "$C" 2>&1 | tee -a "$LOG"',
+  ].join('\n')
+}
+
 const OWNER_HAS_IT = 'The owner is controlling the screen right now, so your computer is paused. Stop and wait; try again in a moment.'
 
 export const boxTools: ToolDef[] = [
   {
     name: 'box_shell',
     description:
-      "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes.",
+      "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes. To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium.",
     properties: {
       command: S('Bash command to run (executed with bash -lc)'),
       timeoutSec: { type: 'number', description: 'Timeout in seconds (default 120)' },
       background: { type: 'boolean', description: 'Run as an async task and return immediately' },
+      show: { type: 'boolean', description: 'Also show this command and its output live in the Terminal window on your screen, so the owner can watch. Foreground only.' },
     },
     required: ['command'],
     surface: 'box_shell',
@@ -49,7 +62,7 @@ export const boxTools: ToolDef[] = [
           .catch((e) => c.ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), !signal.aborted))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, command, { timeoutSec, signal: c.signal, onChunk: c.tail })
+      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, { timeoutSec, signal: c.signal, onChunk: c.tail })
       return fmt(r.output, r.exitCode)
     },
   },
