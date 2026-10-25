@@ -59,7 +59,7 @@ test('single task in one turn still shows the original line format', async ({ pa
     // Single task → original format (button.sysline, no details)
     const line = page.locator('.transcript button.sysline')
     await expect(line).toHaveText(/New task .Ship it./, { timeout: 20_000 })
-    await expect(page.locator('.transcript .sysline details')).not.toBeVisible()
+    await expect(page.locator('.transcript .sysline details', { hasText: 'Ship it' })).toHaveCount(0) // the earlier multi-task test's group is still in this transcript
   } finally {
     writeFileSync(env.fakeScript, raw)
   }
