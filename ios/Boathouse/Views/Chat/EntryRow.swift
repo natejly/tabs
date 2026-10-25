@@ -131,8 +131,8 @@ struct UserBubble: View {
             }
             ForEach(m.attachments ?? []) { a in
                 Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name) } label: {
-                    Label(a.name, systemImage: "paperclip").font(.footnote).padding(.horizontal, 10).padding(.vertical, 6).card(Theme.surface2, radius: 14)
-                }.foregroundStyle(Theme.text).accessibilityLabel("Attachment \(a.name)")
+                    AttachmentPreview(name: a.name, kind: a.kind, size: a.size, pages: a.pages, cacheKey: a.id, remote: a)
+                }.buttonStyle(.plain)
             }
             if !m.text.isEmpty {
                 Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 9)
