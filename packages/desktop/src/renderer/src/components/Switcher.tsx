@@ -165,7 +165,7 @@ export function Switcher() {
       else if (m.id === 'new-bot') setEditor({})
       else if (m.id === 'new-crew') emit('new-crew')
       else if (m.id === 'routines') navigate('settings:routines')
-      else if (m.id === 'new-routine') { navigate('settings:routines'); emit('routines:new') }
+      else if (m.id === 'new-routine') navigate('settings:routines')
       return
     }
     const c = it.c
