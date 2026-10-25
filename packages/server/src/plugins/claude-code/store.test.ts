@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { mem, memoryLevel } from './memory.js'
+import { termRead, termSource } from './term.js'
 import { addEvent, config, DEFAULT_CONFIG, events, fallback, originOf, pub, saveConfig, sessions, syncCard, type Rec } from './store.js'
 
 const rec = (agentId: string, over: Partial<Rec> = {}): Rec => ({
@@ -74,6 +75,17 @@ test('events page with after and sequence per session', () => {
     assert.deepEqual(events(ctx, 's1').map((e) => e.seq), [1, 2, 3, 4, 5])
     assert.deepEqual(events(ctx, 's1', 2, 2).map((e) => e.seq), [3, 4])
     assert.equal(events(ctx, 's2')[0]!.seq, 1)
+  } finally { cleanup() }
+})
+
+test('addEvent keeps notes out of a pty terminal buffer', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    termSource(ctx, 'p', 'pty')
+    addEvent(ctx, 'p', { kind: 'note', text: 'PTYNOTE' })
+    addEvent(ctx, 'l', { kind: 'note', text: 'LOGNOTE' })
+    assert.ok(!JSON.stringify(termRead(ctx, 'p', 0)).includes('PTYNOTE'))
+    assert.ok(JSON.stringify(termRead(ctx, 'l', 0)).includes('LOGNOTE'))
   } finally { cleanup() }
 })
 
