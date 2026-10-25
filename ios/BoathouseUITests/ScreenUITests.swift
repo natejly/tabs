@@ -44,4 +44,16 @@ final class ScreenUITests: XCTestCase {
         app.buttons["End call"].tap()
         XCTAssertFalse(app.buttons["End call"].waitForExistence(timeout: 2))
     }
+
+    func testCrewHeader() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiPreviewFixtures", "-uiPreviewCrew"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["crewMemberStack"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Crew ·'")).firstMatch.exists)
+        let more = app.buttons["More"]
+        XCTAssertTrue(more.exists)
+        XCTAssertGreaterThan(more.frame.midX, app.frame.width * 0.75)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "crew-header"; shot.lifetime = .keepAlways; add(shot)
+    }
 }
