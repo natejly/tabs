@@ -63,6 +63,12 @@ export function saveScroll(key: string, scrollTop: number, atBottom: boolean) {
   if (s) { s.scrollTop = scrollTop; s.atBottom = atBottom }
 }
 
+/** A full fresh page that starts after everything we cached leaves a hole no pager fills: keep only entries inside the page's range. */
+export function dropGap(cached: Entry[] | undefined, cur: Entry[], page: Entry[], pageSize: number): { entries: Entry[]; gap: boolean } {
+  const gap = !!cached?.length && page.length >= pageSize && cached.every((e) => e.seq < page[0]!.seq)
+  return { entries: gap ? cur.filter((e) => e.seq >= page[0]!.seq) : cur, gap }
+}
+
 /** Warm a chat (sidebar hover). Merges into whatever is cached; skips when fresh or already loading. */
 export async function prefetchChat(agentId: string, sessionId: string, fetchPage: () => Promise<{ entries: Entry[] }>, pageSize = 100) {
   const key = chatKey(agentId, sessionId)
@@ -72,7 +78,8 @@ export async function prefetchChat(agentId: string, sessionId: string, fetchPage
   try {
     const r = await fetchPage()
     const cur = getChat(key)
-    putChat(key, { entries: mergeEntries(cur?.entries ?? [], r.entries), hasMore: cur?.entries[0] && r.entries[0] && cur.entries[0].seq < r.entries[0].seq ? cur.hasMore : r.entries.length >= pageSize, hasPrev: cur?.hasPrev ?? false }, true)
+    const { entries, gap } = dropGap(cur?.entries, cur?.entries ?? [], r.entries, pageSize)
+    putChat(key, { entries: mergeEntries(entries, r.entries), hasMore: !gap && cur?.entries[0] && r.entries[0] && cur.entries[0].seq < r.entries[0].seq ? cur.hasMore : r.entries.length >= pageSize, hasPrev: gap ? false : cur?.hasPrev ?? false }, true)
   } catch { /* best effort */ } finally { inflight.delete(key) }
 }
 

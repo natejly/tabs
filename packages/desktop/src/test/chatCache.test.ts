@@ -1,7 +1,7 @@
 import type { Entry } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chatKey, flushChatCache, getChat, prefetchChat, putChat, resetChatCache, saveScroll } from '../renderer/src/lib/chatCache'
+import { chatKey, dropGap, flushChatCache, getChat, prefetchChat, putChat, resetChatCache, saveScroll } from '../renderer/src/lib/chatCache'
 
 const store = new Map<string, string>()
 ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
@@ -42,4 +42,19 @@ test('chatCache: prefetch merges into the cache instead of clobbering newer live
   assert.equal(c.entries[1]!.updatedSeq, 9) // newer cached/live version wins
   await prefetchChat('a', 's', page)
   assert.equal(calls, 1)
+})
+
+test('chatCache: a full page newer than the whole cache drops the stale entries (no hole), keeps live ones', async () => {
+  resetChatCache(); store.clear()
+  putChat('a:s', { entries: [e(1), e(2)], hasMore: true, hasPrev: true })
+  const page = [e(10), e(11), e(12)]
+  const d = dropGap([e(1), e(2)], [e(1), e(2), e(12)], page, 3)
+  assert.equal(d.gap, true)
+  assert.deepEqual(d.entries.map((x) => x.seq), [12])
+  assert.equal(dropGap([e(1), e(2)], [e(1)], [e(2), e(3)], 3).gap, false) // short page: the cache overlaps or is the whole chat
+  await prefetchChat('a', 's', () => Promise.resolve({ entries: page }), 3)
+  const c = getChat('a:s')!
+  assert.deepEqual(c.entries.map((x) => x.seq), [10, 11, 12])
+  assert.equal(c.hasMore, true)
+  assert.equal(c.hasPrev, false)
 })
