@@ -178,7 +178,7 @@ export function Catalog({ installed, onStage, onError }: { installed: AppRow[]; 
             <button className="btn sm ghost" onClick={() => setEditing(true)}>Change</button></div>
           {entries && (entries.length === 0 ? <EmptyState title="The catalog is empty" /> : (
             <ul className="list">{entries.map((e) => (
-              <li key={e.id}><AppIcon icon={e.icon ?? 'plug'} name={e.name} size={32} />
+              <li key={e.id}><AppIcon icon={e.icon ?? 'plug'} name={e.name} size={32} homepage={e.homepage} />
                 <div className="grow stack"><strong>{e.name} <span className="hint">v{e.version}</span></strong><span className="hint">{e.description}</span></div>
                 <button className="btn sm" disabled={busy === e.id} aria-busy={busy === e.id} onClick={async () => {
                   setBusy(e.id)

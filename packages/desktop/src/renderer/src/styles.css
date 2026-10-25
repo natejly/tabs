@@ -1164,8 +1164,6 @@ html:not([data-tweaker]) .desc { display: none !important; }
 .app-add { display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 92px; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: none; color: var(--text-3); }
 .app-add:hover { background: var(--surface); color: var(--text); }
 .app-tile { flex: none; display: inline-grid; place-content: center; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-2); font-weight: 600; }
-.app-stack { display: inline-flex; align-items: center; }
-.app-stack > * + * { margin-left: -8px; }
 .app-detail { display: flex; flex-direction: column; gap: var(--s-5); }
 .app-detail .page-head { align-items: center; }
 .app-detail .page-head > .app-tile { flex: none; }

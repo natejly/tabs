@@ -163,7 +163,7 @@ export function Onboarding() {
             <p className="hint">Optional. Connect only what you want; your Bots ask before they send anything.</p>
             {cards.map((r) => (
               <div key={r.id} className="card row gap ob-card">
-                <AppIcon icon={r.icon} name={r.name} />
+                <AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />
                 <span className="grow stack"><strong>{r.name}</strong><span className="hint">{CARD_COPY[r.id] ?? r.description}</span></span>
                 <button className="btn" onClick={() => connect(r.id, r.state === 'needs_connection')}>{r.state === 'needs_connection' ? 'Connect' : 'Needs attention'}</button>
               </div>
