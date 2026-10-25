@@ -115,15 +115,17 @@ export interface Settings {
   rerank: boolean
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
-export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
+export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
 export const DANGER_LABELS: Record<DangerId, string> = {
-  'delete-outside': 'Irreversible deletes outside the workspace',
+  'delete-outside': 'Deleting files outside the workspace',
   'force-push': 'Force pushes',
-  send: 'Sending email or messages to others',
-  payment: 'Purchases or payments',
-  secrets: 'Credential exfiltration',
+  send: 'Sending as you (emails, messages, posts, invites to other people)',
+  payment: 'Money and payments',
+  secrets: 'Passwords and secrets',
   system: 'System-level changes',
+  'permanent-delete': 'Permanent deletion (cannot be undone)',
+  'account-security': 'Account and security changes',
 }
 export interface AssistantSettings {
   /** True: auto-approve tool calls that are not on the danger list. */

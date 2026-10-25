@@ -1,12 +1,12 @@
-import { SURFACES, type Mode, type Surface } from '@boathouse/protocol'
+import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
+export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'approvals', 'limits', 'loop']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'limits', 'loop']
 /** Hidden when Dev mode is off, and left in the main list when it is on. */
 export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity', 'routines']
 
@@ -28,7 +28,7 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
 }
 
 /** Retired page ids still resolve (deep links, persisted choice). 'plugins' merged into 'apps'; tasks into routines. */
-const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', server: 'system', computers: 'system', tasks: 'routines' }
+const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', server: 'system', computers: 'system', tasks: 'routines', approvals: 'autonomy' }
 /** Page for a (possibly retired) id, or null. */
 export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : ALIASES[p] ?? null)
 
@@ -45,3 +45,10 @@ export const viewTarget = (target: string): string =>
   target === 'apps' ? 'settings:apps'
   : target === 'tasks' || target === 'routines' ? 'settings:routines'
   : target
+
+/** The level shown on Settings > Autonomy: 'custom' once the stored modes or Bot-decides switch no longer match the level's preset. */
+export function displayedAutonomy(s: { autonomy: Autonomy; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean } }): Autonomy | 'custom' {
+  const p = autonomyPatch(s.autonomy)
+  const same = s.assistant.decide === p.assistant.decide && SURFACES.every((x) => s.approvalModes[x] === p.approvalModes[x])
+  return same ? s.autonomy : 'custom'
+}

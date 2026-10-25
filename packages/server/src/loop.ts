@@ -1304,7 +1304,7 @@ export class Loop {
         const tainted = (outbound && turn.tainted) || (!!def.gateWhenTainted && softTaint)
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
         const assistant = ctx.settings.get().assistant
-        const hit = dangerHit(u.name, input, assistant.danger, { outbound, cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
+        const hit = dangerHit(u.name, input, assistant.danger, { outbound, irreversible: !!def?.irreversible?.(input), cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
         // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
         const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy })
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.

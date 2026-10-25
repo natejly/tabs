@@ -45,6 +45,13 @@ test('danger list: force push, outside delete, send, payment, secrets, system; s
   assert.equal(dangerHit('box_shell', { command: 'sudo reboot' }, on), 'system')
   assert.equal(dangerHit('box_shell', { command: 'git push --force' }, on.filter((id) => id !== 'force-push')), undefined)
   assert.equal(dangerHit('send_thing', {}, [], { outbound: true }), undefined)
+  assert.equal(dangerHit('file_delete', {}, on, { irreversible: true }), 'permanent-delete')
+  assert.equal(dangerHit('file_delete', {}, on), undefined)
+  assert.equal(dangerHit('file_delete', {}, on.filter((id) => id !== 'permanent-delete'), { irreversible: true }), undefined)
+  assert.equal(dangerHit('vault_request', {}, on), 'secrets')
+  assert.equal(dangerHit('vault_list', {}, on), undefined)
+  assert.equal(dangerHit('devices_revoke', {}, on), 'account-security')
+  assert.equal(dangerHit('devices_revoke', {}, on.filter((id) => id !== 'account-security')), undefined)
 })
 
 test('narration, done-claims, recovery, feedback lines', () => {
