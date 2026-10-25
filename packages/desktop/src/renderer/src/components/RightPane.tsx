@@ -64,6 +64,7 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
     try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ }
     if (t !== 'Coding') { setFocus(undefined); notePane(t) }
   }, [agent.id])
+  useEffect(() => { if (tab !== 'Coding') notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
   useEffect(() => {
     if (!request || seenReq.current === request.n) return
     if (!TABS.includes(request.tab)) return

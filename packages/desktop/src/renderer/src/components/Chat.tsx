@@ -11,7 +11,7 @@ import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
-import { panelInit, restorePaneTab, sideReveal, sideView, type PanelAction } from '../lib/panel'
+import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
@@ -171,7 +171,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
-      paneWasOpen.current = paneOpenRef.current
+      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current)
       setSideOpen(true); setPaneOpen(false)
     }
     snapSide()
