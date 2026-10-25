@@ -23,7 +23,7 @@ function Bar({ spent, cap }: { spent: number; cap: number }) {
 }
 
 export function Usage() {
-  const { agents, settings } = useApp()
+  const { agents, settings, advancedMode } = useApp()
   const [days, setDays] = useState('7')
   const [data, setData] = useState<UsageResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -47,7 +47,7 @@ export function Usage() {
   const maxDay = Math.max(0.0001, ...summary.byDay.map((d) => d.usd))
 
   return (
-    <section className="sec">
+    <>
       <div className="page-head">
         <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
@@ -67,10 +67,10 @@ export function Usage() {
       )}
 
       {!unavailable && (<>
-      <section className="section">
-        <div className="section-head"><h2 className="section-title">Today</h2></div>
+      <section className="sec">
+        <h2 className="sec-title">Today</h2>
         {!data && !error ? <SkeletonList rows={3} /> : data && (
-          <div className="card">
+          <div className="stack gap-1">
             <div className="stack gap-1">
               <div className="row"><span className="grow">All Bots</span><span className="hint">Daily total cap {budget.dailyUsdTotal > 0 ? formatUsd(budget.dailyUsdTotal) : 'off'}</span></div>
               <Bar spent={total} cap={budget.dailyUsdTotal} />
@@ -91,10 +91,10 @@ export function Usage() {
         )}
       </section>
 
-      <section className="section">
-        <div className="section-head"><h2 className="section-title">Budget</h2></div>
+      <section className="sec">
+        <h2 className="sec-title">Budget</h2>
         {!data && !error ? <SkeletonList rows={3} /> : data && (
-          <div className="card">
+          <div>
             {limitRows.length === 0 ? (
               <EmptyState title="No provider or feature limits yet" />
             ) : (
@@ -111,12 +111,12 @@ export function Usage() {
         )}
       </section>
 
-      <section className="section">
-        <div className="section-head"><h2 className="section-title">Last {days} days</h2>{data && <span className="hint tnum">{formatUsd(summary.totalUsd)} total</span>}</div>
+      <section className="sec">
+        <h2 className="sec-title">Last {days} days{data && <span className="hint tnum"> · {formatUsd(summary.totalUsd)} total</span>}</h2>
         {!data && !error ? <Skeleton height={140} /> : data && (summary.byDay.length === 0 ? (
           <EmptyState title="No usage" />
         ) : (
-          <>
+          <div className="stack">
             <div className="day-chart" role="img" aria-label={`Daily spend, ${summary.byDay.length} days`}>
               {summary.byDay.map((d) => {
                 const lvl = budgetBar(d.usd, budget.dailyUsdTotal).level
@@ -129,16 +129,16 @@ export function Usage() {
                 )
               })}
             </div>
-            <BreakdownTable title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} />
-            <BreakdownTable title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} />
-            {data.rows.some((r) => r.priced === false) && <p className="hint">Some models have no known price: their tokens are counted, their cost shows as —, and daily caps only count models with a known price.</p>}
-          </>
+            {advancedMode && <BreakdownTable title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} />}
+            {advancedMode && <BreakdownTable title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} />}
+            {data.rows.some((r) => r.priced === false) && <p className="hint desc">Some models have no known price: their tokens are counted, their cost shows as —, and daily caps only count models with a known price.</p>}
+          </div>
         ))}
       </section>
       </>)}
 
       <BudgetEditor />
-    </section>
+    </>
   )
 }
 
@@ -201,23 +201,23 @@ function BudgetEditor() {
   )
 
   return (
-    <section className="section">
-      <div className="section-head"><h2 className="section-title">Limits</h2></div>
-      <div className="card">
+    <section className="sec">
+      <h2 className="sec-title">Limits</h2>
+      <div className="stack">
         <div className="budget-grid">
           {num('Per Bot (USD)', perBot, setPerBot)}
           {num('All Bots (USD)', totalCap, setTotalCap)}
         </div>
-        <span className="hint">Per provider, USD per day (0 = off)</span>
+        <span className="hint desc">Per provider, USD per day (0 = off)</span>
         <div className="budget-grid cols-4">
           {PROVIDER_IDS.filter((id) => id !== 'local').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v }))))}
         </div>
-        <span className="hint">Per feature, USD per day (0 = off)</span>
+        <span className="hint desc">Per feature, USD per day (0 = off)</span>
         <div className="budget-grid cols-4">
           {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v }))))}
         </div>
         <div className="row gap">
-          <div className="grow stack"><span>Stop calls at the limit</span><span className="hint">Off: limits only alert; calls keep going.</span></div>
+          <div className="grow stack"><span>Stop calls at the limit</span><span className="hint desc">Off: limits only alert; calls keep going.</span></div>
           <Switch checked={hardStop} onChange={setHardStop} label="Stop calls at the limit" />
         </div>
         <div className="row gap">

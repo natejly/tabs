@@ -1,4 +1,6 @@
 import type { PlanItem } from '@boathouse/protocol'
+import { shown } from '../../lib/todoDag'
+import { Icon } from '../icons'
 
 const LABEL: Record<string, string> = {
   waiting: 'Waiting',
@@ -11,30 +13,21 @@ const LABEL: Record<string, string> = {
   pending: 'Pending',
 }
 
-/** Older cards omit `state`. Pending with an unfinished dependency is Waiting. A stored `blocked` whose reason is "waiting on …" is Waiting too. */
-function shown(t: PlanItem, todos: PlanItem[]): string {
-  if (t.state === 'blocked' && /^waiting on\b/.test(t.reason ?? '')) return 'waiting'
-  if (t.state) return t.state
-  if (t.status !== 'pending') return t.status
-  const by = new Map(todos.map((x, i) => [x.id ?? String(i + 1), x]))
-  const unmet = (t.dependsOn ?? []).filter((d) => by.get(d)?.status !== 'completed')
-  if (!unmet.length) return t.dependsOn ? 'ready' : 'pending'
-  return unmet.some((d) => by.get(d)?.status === 'failed' || by.get(d)?.status === 'cancelled') ? 'failed' : 'waiting'
-}
-
 /** Owner-facing plan. Dependency names and blocked status always; ids and edges only in Tweaker mode. */
 export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boolean }) {
   const byId = new Map(todos.map((t, i) => [t.id ?? String(i + 1), t]))
   const edges = todos.flatMap((t, i) => {
     const id = t.id ?? String(i + 1)
+    if (t.status === 'cancelled') return []
     return [
-      ...(t.dependsOn ?? []).map((d) => `${d} → ${id}`),
+      ...(t.dependsOn ?? []).filter((d) => byId.get(d)?.status !== 'cancelled').map((d) => `${d} → ${id}`),
       ...(tweaker && t.blockedBy ? [`${id} failed because ${t.blockedBy}`] : []),
     ]
   })
   return (
     <div className="plan-card" role="list" aria-label="Plan">
       {todos.map((t, i) => {
+        if (t.status === 'cancelled') return null
         const id = t.id ?? String(i + 1)
         const deps = t.dependsOn ?? []
         const state = shown(t, todos)
@@ -42,7 +35,11 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
         const names = deps.map((d) => byId.get(d)?.content ?? d)
         return (
           <div key={id} className={`plan-row${blocked ? ' is-blocked' : ''}`} role="listitem">
-            <span className={`plan-state plan-${state}`}>{LABEL[state] ?? state}</span>
+            <span className={`plan-state plan-${state}`}>
+              {state === 'in_progress' && <span className="plan-spin" aria-hidden />}
+              {state === 'completed' && <Icon name="check" size={12} />}
+              {state === 'in_progress' || state === 'completed' ? <span className="sr-only">{LABEL[state]}</span> : LABEL[state] ?? state}
+            </span>
             {tweaker && <span className="plan-id hint">{id}</span>}
             <span className="plan-content">{t.content}</span>
             {deps.length > 0 && <span className="plan-deps hint">after {names.join(', ')}</span>}

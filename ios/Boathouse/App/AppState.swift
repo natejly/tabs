@@ -22,6 +22,9 @@ final class AppState {
     // MARK: state the views read
     var phase: Phase = .unpaired
     var creds: Credentials?
+    private(set) var saved = SavedServers()
+    var servers: [Credentials] { saved.servers }
+    var showPairing = false
     var agents: [Agent] = []
     var crews = CrewsState()
     var crewFloors: [String: CrewFloor] = [:]
@@ -30,6 +33,8 @@ final class AppState {
     var halted = false
     var inboxUnread = 0
     var unreadAgents: Set<String> = []
+    /// Newest message text per Bot (home list preview line).
+    var previews: [String: String] = [:]
     var banner: ConnectionBanner = .none
     var outbox: [OutboxItem] = []
     var toast: String?
@@ -55,6 +60,9 @@ final class AppState {
 
     // MARK: plumbing
     private(set) var api: BoathouseAPI?
+    #if DEBUG
+    func debugUseServer(_ u: URL) { api = BoathouseAPI(baseURL: u, token: "debug") }
+    #endif
     private let cache: Cache
     private let outboxStore: Outbox
     private var stream: EventStream?
@@ -77,7 +85,8 @@ final class AppState {
             let id = note.userInfo?["agentId"] as? String
             Task { @MainActor in self?.beginTalk(agentId: id) }
         }
-        if let c = Keychain.load() {
+        saved = Keychain.load()
+        if let c = saved.activeCreds {
             creds = c
             phase = .ready
             locked = lockEnabled
@@ -100,6 +109,7 @@ final class AppState {
             }
         }
         monitor.start(queue: DispatchQueue(label: "boathouse.path"))
+        if phase == .unpaired { showPairing = true }
         guard phase == .ready else { return }
         agents = cache.agents()
         if let c = cache.crews() { crews = c }
@@ -188,25 +198,70 @@ final class AppState {
         let label = UIDevice.current.name
         let r = try await BoathouseAPI.pairComplete(baseURL: url, code: code.trimmingCharacters(in: .whitespacesAndNewlines), label: label)
         let c = Credentials(url: url, token: r.deviceToken)
-        guard Keychain.save(c) else { throw APIError.transport("Could not save the pairing to the Keychain.") }
+        var next = saved
+        next.servers.removeAll { $0.url == url }
+        next.servers.append(c)
+        next.active = url
+        guard Keychain.save(next) else { throw APIError.transport("Could not save the pairing to the Keychain.") }
+        activate(c, next, keepData: creds?.url == url)
+        showPairing = false
+    }
+
+    /// Makes `c` the active server (nil = none). Unless `keepData`, the previous server's cache and unsent messages are discarded.
+    private func activate(_ c: Credentials?, _ list: SavedServers, keepData: Bool = false) {
+        background()
+        if !keepData {
+            cache.clear()
+            Task { for i in await outboxStore.items() { await outboxStore.remove(messageId: i.messageId) } }
+            agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []
+            maxSeq = 0; sinceSnapshot = 0
+            path = []
+        }
+        saved = list
         creds = c
-        api = BoathouseAPI(baseURL: url, token: r.deviceToken)
+        api = c.map { BoathouseAPI(baseURL: $0.url, token: $0.token) }
+        unauthorized = false; healthOK = nil; hostReachable = nil
+        recomputeBanner()
+        if c == nil { phase = .unpaired; showPairing = true; return }
         phase = .ready
         locked = false
-        unauthorized = false
         launch()
     }
 
-    func unpair() {
-        background()
-        Keychain.delete()
-        cache.clear()
-        Task { for i in await outboxStore.items() { await outboxStore.remove(messageId: i.messageId) } }
-        creds = nil; api = nil; agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []
-        unauthorized = false; healthOK = nil; hostReachable = nil; maxSeq = 0; sinceSnapshot = 0
-        path = []
-        recomputeBanner()
-        phase = .unpaired
+    func switchServer(to c: Credentials) {
+        guard c.url != creds?.url else { return }
+        var next = saved; next.active = c.url
+        guard Keychain.save(next) else { toast = "Could not save to the Keychain."; return }
+        activate(c, next)
+    }
+
+    /// Removes a server and its token from this phone, and asks the server to revoke it (best effort).
+    func forget(_ c: Credentials) {
+        Task { await BoathouseAPI(baseURL: c.url, token: c.token).forgetMe() }
+        var next = saved
+        next.servers.removeAll { $0.url == c.url }
+        let wasActive = c.url == creds?.url
+        let to = wasActive ? next.servers.first : creds
+        next.active = to?.url
+        Keychain.save(next)
+        if wasActive { activate(to, next) } else { saved = next }
+    }
+
+    func unpair() { if let c = creds { forget(c) } }
+
+    /// Moves the active server to a new address after checking this phone's token works there.
+    func editServerURL(_ url: URL) async throws {
+        guard let old = creds, url != old.url else { return }
+        if saved.servers.contains(where: { $0.url == url }) { throw APIError.server(status: 409, message: "That server is already saved.") }
+        do { _ = try await BoathouseAPI(baseURL: url, token: old.token).me() }
+        catch APIError.unauthorized { throw APIError.server(status: 401, message: "That server does not know this phone. Pair with it instead.") }
+        catch APIError.transport { throw APIError.transport("Can't reach that address. Is Tailscale on?") }
+        let c = Credentials(url: url, token: old.token)
+        var next = saved
+        next.servers = next.servers.map { $0.url == old.url ? c : $0 }
+        next.active = url
+        guard Keychain.save(next) else { throw APIError.transport("Could not save to the Keychain.") }
+        activate(c, next, keepData: true)
     }
 
     func handle(_ url: URL) {
@@ -220,7 +275,8 @@ final class AppState {
             beginTalk(agentId: id)
         case .inbox(let id): Task { await openInbox(id) }
         case .pair(let u, let code):
-            if phase == .unpaired { pendingPair = (u, code) }
+            pendingPair = (u, code)
+            showPairing = true
         }
     }
     /// A pairing QR/link received while unpaired; PairingView picks it up.
@@ -266,6 +322,7 @@ final class AppState {
             halted = settings["halted"]?.boolValue ?? false
             cache.saveAgents(agents); cache.saveCrews(crews)
             if let inbox = try? await api.inbox() { applyInbox(inbox) }
+            if let p = try? await api.agentPreviews() { previews = p }
             healthOK = true; hostReachable = true; unauthorized = false
         } catch APIError.unauthorized { unauthorized = true }
         catch { noteFailure(error) }
@@ -312,6 +369,11 @@ final class AppState {
             guard let en = try? dec.decode(Entry.self, from: d) else { return }
             let fresh = !(entries[en.agentId] ?? []).contains { $0.entryId == en.entryId }
             merge([en], into: en.agentId)
+            switch en.body {
+            case .userMessage(let m) where !m.text.isEmpty: previews[en.agentId] = String(m.text.prefix(400))
+            case .assistantText(let m) where !m.text.isEmpty && m.held != true: previews[en.agentId] = String(m.text.prefix(400))
+            default: break
+            }
             if fresh && ChatParity.wantsHaptic(en) { Haptics.nudge() }
             dirty.insert(en.agentId); scheduleSave()
         case "agent":
@@ -358,7 +420,7 @@ final class AppState {
                 return
             } catch let e as APIError where !e.isTransient {
                 if e == .unauthorized { unauthorized = true; recomputeBanner() }
-                show(e.localizedDescription)
+                show(Visibility.surfaceError(e.localizedDescription))
                 return
             } catch { /* fall through to the outbox */ }
         }
@@ -375,7 +437,7 @@ final class AppState {
     func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); outbox = await outboxStore.items() }
 
     func interrupt(_ agentId: String, messageId: String? = nil) async {
-        do { _ = try await api?.interrupt(agentId: agentId, messageId: messageId) } catch { show(error.localizedDescription) }
+        do { _ = try await api?.interrupt(agentId: agentId, messageId: messageId) } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func loadFloor(_ crewId: String) async {
@@ -383,25 +445,25 @@ final class AppState {
     }
 
     func stopCrew(_ crewId: String) async {
-        do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(error.localizedDescription) }
+        do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func stopAll() async {
-        do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on your Mac.") } catch { show(error.localizedDescription) }
+        do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on your Mac.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
         guard let api else { return }
         do { try await api.resolveApproval(a.approvalId, r); Haptics.nudge() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
-        catch { show(error.localizedDescription) }
+        catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {
         guard let api else { return }
         do { _ = try await api.makeRule(approvalId: a.approvalId); show("Rule saved."); await loadTranscript(agentId) }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
-        catch { show(error.localizedDescription) }
+        catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func show(_ message: String) {

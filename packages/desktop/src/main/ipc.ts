@@ -18,16 +18,14 @@ import { privacyPaneUrl } from './privacy'
 import { openExternalSafe } from './window'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
-import type { VoiceOverlay } from './voiceOverlay'
 
 // The quick-entry window shares the renderer bundle but may only call these.
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
-const VOICE_CHANNELS = new Set(['voice-overlay:cmd'])
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
-export interface IpcDeps { quick: QuickEntry; overlay: () => Overlay | null; voice: () => VoiceOverlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
+export interface IpcDeps { quick: QuickEntry; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
@@ -38,9 +36,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
       const fromQuick = event.sender === deps.quick.window()?.webContents && QUICK_CHANNELS.has(channel)
       const ov = deps.overlay()
       const fromOverlay = !!ov && event.sender === ov.window()?.webContents && OVERLAY_CHANNELS.has(channel)
-      const voiceWin = deps.voice()?.window()
-      const fromVoice = !!voiceWin && !voiceWin.isDestroyed() && event.sender === voiceWin.webContents && VOICE_CHANNELS.has(channel)
-      if (!fromMain && !fromQuick && !fromOverlay && !fromVoice) throw new Error('Untrusted sender')
+      if (!fromMain && !fromQuick && !fromOverlay) throw new Error('Untrusted sender')
       return fn(...args)
     })
 
@@ -94,6 +90,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
   handle('desktop:tailscaleStatus', () => tailscale.status())
   handle('desktop:tailscaleServe', () => tailscale.serve())
+  handle('desktop:tailscaleUnserve', () => tailscale.unserve())
   handle('desktop:tailscaleIp', () => tailscale.tailscaleIp())
   handle('desktop:tailscaleReachable', (ip) => {
     const u = new URL(serverUrl())

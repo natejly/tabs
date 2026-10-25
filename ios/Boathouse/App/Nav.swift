@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Everything the sidebar can open. To add a screen: add a case, a row in SidebarView's "More" section, and a branch in `DestinationView`.
 enum NavDestination: Hashable {
@@ -6,8 +7,8 @@ enum NavDestination: Hashable {
     case crew(String)          // Crew id
     case botEditor(String)     // Bot id
     case files(String)         // Bot id
-    case inbox, tasks, routines, library, apps
-    case settings              // the server's Settings pages (general, plugins, usage, activity), not the app sheet
+    case inbox, library, apps
+    case settings              // the server's Settings pages (general, plugins), not the app sheet
 }
 
 struct DestinationView: View {
@@ -19,8 +20,6 @@ struct DestinationView: View {
         case .botEditor(let id): BotEditorView(id: id)
         case .files(let id): FilesView(agentId: id)
         case .inbox: InboxView()
-        case .tasks: TasksView()
-        case .routines: RoutinesView()
         case .library: LibraryView()
         case .apps: AppsView()
         case .settings: SettingsPagesView()
@@ -43,4 +42,13 @@ struct PlaceholderView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }
+}
+
+/// The custom chat header hides the system nav bar; keep the edge-swipe back gesture working.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
 }

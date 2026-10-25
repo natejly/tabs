@@ -82,25 +82,25 @@ test('disabling meetings removes its UI, IPC, shortcuts and More entry; enabling
     windows: () => { overlay = true; return () => { overlay = false } },
   })
   const rows = [row({ id: 'meetings', name: 'Meetings' })]
-  const labels = () => moreEntries(rowsForMore(rows, ['meetings'], h.snapshot().enabled), '', false, h.snapshot().more).map((e) => e.label)
+  const labels = () => moreEntries(rowsForMore(rows, ['meetings'], h.snapshot().enabled), 'meet', false, h.snapshot().more).map((e) => e.label)
   h.sync(['meetings'])
   const on = h.snapshot()
   assert.equal(hotkey && overlay && ipc, true)
   assert.ok(on.screens.some((s) => s.pluginId === 'meetings' && s.id === 'host' && s.slot === 'shell'))
   assert.ok(on.screens.some((s) => s.pluginId === 'meetings' && s.kind === 'route' && s.slot === 'overlay'))
   assert.ok(on.more.some((s) => s.label === 'Meetings'))
-  assert.deepEqual(labels(), ['Meetings', 'New bot', 'New crew'])
+  assert.deepEqual(labels(), ['Meetings'])
   h.sync([])
   const off = h.snapshot()
   assert.equal(hotkey || overlay || ipc, false)
   assert.equal(off.screens.some((s) => s.pluginId === 'meetings'), false)
   assert.equal(off.more.some((s) => s.label === 'Meetings'), false)
   assert.deepEqual(off.main, [])
-  assert.deepEqual(labels(), ['New bot', 'New crew'])
+  assert.deepEqual(labels(), [])
   h.sync(['meetings'])
   assert.equal(hotkey && overlay && ipc, true)
   assert.ok(h.snapshot().screens.some((s) => s.pluginId === 'meetings' && s.id === 'host'))
-  assert.deepEqual(labels(), ['Meetings', 'New bot', 'New crew'])
+  assert.deepEqual(labels(), ['Meetings'])
 })
 
 test('disabling coding removes its UI, settings, IPC and More entry and does not stop sessions', () => {
@@ -113,7 +113,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
     ipc: () => { ipc = true; return () => { ipc = false } },
   })
   const rows = [row({ id: 'claude-code', name: 'Claude Code', app: true }), row({ id: 'cursor', name: 'Cursor', app: true })]
-  const labels = () => moreEntries(rowsForMore(rows, ['coding'], h.snapshot().enabled), '', false, h.snapshot().more).map((e) => e.label)
+  const labels = () => moreEntries(rowsForMore(rows, ['coding'], h.snapshot().enabled), 'cod', false, h.snapshot().more).map((e) => e.label)
   h.sync(enabledDesktopIds(['coding'], []))
   const on = h.snapshot()
   assert.equal(ipc, true)
@@ -121,7 +121,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
   assert.ok(on.settings.some((s) => s.pluginId === 'coding' && s.title === 'Coding session view' && s.place === 'general'))
   assert.ok(on.more.some((s) => s.label === 'Coding'))
   assert.deepEqual(on.main, [{ pluginId: 'coding', ipc: true, shortcuts: false, windows: false }])
-  assert.deepEqual(labels(), ['Coding', 'New bot', 'New crew'])
+  assert.deepEqual(labels(), ['Coding'])
   for (const id of ['coding', 'claude-code', 'cursor', 'code']) {
     h.sync(enabledDesktopIds(['coding'], [id]))
     assert.equal(ipc, false, id)
@@ -129,14 +129,14 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
     assert.equal(h.snapshot().settings.some((s) => s.pluginId === 'coding'), false, id)
     assert.equal(h.snapshot().more.some((s) => s.label === 'Coding'), false, id)
     assert.deepEqual(h.snapshot().main, [], id)
-    assert.deepEqual(labels(), ['New bot', 'New crew'], id)
+    assert.deepEqual(labels(), [], id)
     assert.deepEqual(sessions, ['s1'])
     assert.deepEqual(stopped, [])
   }
   h.sync(enabledDesktopIds(['voice', 'coding'], []))
   assert.equal(ipc, true)
   assert.ok(h.snapshot().screens.some((s) => s.pluginId === 'coding' && s.id === 'host'))
-  assert.deepEqual(labels(), ['Coding', 'New bot', 'New crew'])
+  assert.deepEqual(labels(), ['Coding'])
   assert.deepEqual(enabledDesktopIds(['voice', 'meetings', 'coding'], ['voice']), ['meetings', 'coding'])
   assert.deepEqual(sessions, ['s1'])
 })
@@ -144,7 +144,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
 test('More menu lists a plugin contribution only while it is enabled', () => {
   const rows = [row({ id: 'meetings', name: 'Meetings' })]
   const voice = { id: 'voice', label: 'Voice', pluginId: 'voice', to: 'settings:general' }
-  assert.deepEqual(moreEntries(rows, '', false, [voice]).map((e) => e.label), ['Meetings', 'Voice', 'New bot', 'New crew'])
-  assert.deepEqual(moreEntries(rows).map((e) => e.label), ['Meetings', 'New bot', 'New crew'])
+  assert.deepEqual(moreEntries(rows, 'e', false, [voice]).map((e) => e.label), ['Meetings', 'Voice', 'New bot', 'New crew'])
+  assert.deepEqual(moreEntries(rows, 'e').map((e) => e.label), ['Meetings', 'New bot', 'New crew'])
   assert.equal(moreEntries(rows, 'voi', false, [voice])[0]?.label, 'Voice')
 })

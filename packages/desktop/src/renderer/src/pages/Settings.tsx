@@ -85,20 +85,11 @@ export function Settings() {
     t[t.indexOf(document.activeElement as HTMLElement) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
     e.preventDefault()
   }
-  const hintFor = (id: SettingsPage) => {
-    if (advancedMode) return undefined
-    const hints = PLAIN.sectionHint
-    return id in hints ? hints[id as keyof typeof hints] : undefined
-  }
   const tab = (p: (typeof PAGES)[number]) => {
-    const hint = hintFor(p.id)
     return (
-      <button key={p.id} role="tab" aria-label={p.label} aria-describedby={hint ? `set-hint-${p.id}` : undefined} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
+      <button key={p.id} role="tab" aria-label={p.label} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
         <Icon name={p.icon} size={15} />
-        <span className="grow stack">
-          <span>{p.label}</span>
-          {hint && <span className="hint" id={`set-hint-${p.id}`}>{hint}</span>}
-        </span>
+        <span className="grow">{p.label}</span>
         {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
       </button>
     )
@@ -122,16 +113,18 @@ export function Settings() {
             {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             {adv.length > 0 && <optgroup label="Tweaker">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
           </select>
-          {!advancedMode && hintFor(cur) && <p className="hint set-page-hint">{hintFor(cur)}</p>}
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, advancedMode)}</Banner>}
           {cur === 'general' && !advancedMode && (
+            <>
             <Sec title="General">
               <Notifications save={save} />
               <SaveLongReplies />
               <PluginSettings place="notch" />
-              <h2 className="sec-title">{PLAIN.tweakerSection}</h2>
+            </Sec>
+            <Sec title={PLAIN.tweakerSection}>
               <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
             </Sec>
+            </>
           )}
           {cur === 'general' && advancedMode && (
             <>
@@ -153,7 +146,7 @@ export function Settings() {
                     <div className="row gap-3">
                       <div className="grow stack">
                         <span className="item-title">Allow incoming webhooks</span>
-                        <span className="hint">Lets a routine's secret URL wake a Bot. Needs a server reachable from the internet.</span>
+                        <span className="hint desc">Lets a routine's secret URL wake a Bot. Needs a server reachable from the internet.</span>
                       </div>
                       <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
                     </div>
@@ -186,7 +179,7 @@ export function Settings() {
 }
 
 function Appearance({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, advancedMode } = useApp()
   return (
     <Sec title="Appearance">
       <Field label="Theme">
@@ -198,7 +191,7 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </Field>
-      <Field label="Message bubbles">
+      {advancedMode && <Field label="Message bubbles">
         {(id) => (
           <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
             <option value="auto">Auto (on unless Tweaker mode)</option>
@@ -206,8 +199,30 @@ function Appearance({ save }: { save: Save }) {
             <option value="off">Off</option>
           </select>
         )}
+      </Field>}
+      <Field label="Dashboard style">
+        {(id) => (
+          <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>
+            <option value="apple-hig">Apple HIG (default)</option>
+            <option value="editorial">Editorial</option>
+            <option value="terminal">Data-dense terminal</option>
+            <option value="boathouse">Match Boathouse</option>
+            <option value="custom">Custom</option>
+          </select>
+        )}
       </Field>
+      {settings.dashboardStyle === 'custom' && <StylePrompt save={save} />}
     </Sec>
+  )
+}
+
+function StylePrompt({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const [draft, setDraft] = useState(settings.dashboardStylePrompt ?? '')
+  return (
+    <Field label="Custom style prompt">
+      {(id) => <><textarea id={id} rows={6} maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (settings.dashboardStylePrompt ?? '')) void save({ dashboardStylePrompt: draft }) }} /><span className="hint desc">Bots follow this when they build dashboards and pages. Blank uses Apple HIG.</span></>}
+    </Field>
   )
 }
 
@@ -264,7 +279,7 @@ function MorningNote() {
       <div className="row gap-3">
         <div className="grow stack">
           <span className="item-title">{PLAIN.morningLabel}</span>
-          <span className="hint">{PLAIN.morningHint}</span>
+          <span className="hint desc">{PLAIN.morningHint}</span>
         </div>
         <select aria-label={PLAIN.morningLabel} value={cfg.morning.time} onChange={(e) => saveTime(e.target.value)}>
           {times.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
@@ -282,11 +297,13 @@ function SaveLongReplies() {
   const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
   return (
     <div className="field">
-      <label className="check">
+      <div className="row gap-3">
+        <div className="grow stack">
+          <span className="item-title">Save long replies as files</span>
+          <span className="hint desc">Keeps a long reply, or a whole code file, in Files.</span>
+        </div>
         <Switch checked={on} label="Save long replies as files" onChange={set} />
-        Save long replies as files
-      </label>
-      <span className="hint">Keeps a long reply, or a whole code file, in Files.</span>
+      </div>
     </div>
   )
 }
@@ -298,7 +315,7 @@ function Notifications({ save }: { save: Save }) {
       <div className="row gap-3">
         <div className="grow stack">
           <span className="item-title">Notifications</span>
-          <span className="hint">{advancedMode ? 'Push budget and approval alerts to your phone. Set the phone up under Apps.' : PLAIN.notifyHint}</span>
+          <span className="hint desc">{advancedMode ? 'Push budget and approval alerts to your phone. Set the phone up under Apps.' : PLAIN.notifyHint}</span>
         </div>
         <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
       </div>
@@ -333,7 +350,7 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
       <div className="row gap-3">
         <div className="grow stack">
           <span className="item-title">{label}</span>
-          {hint && <span className="hint">{hint}</span>}
+          {hint && <span className="hint desc">{hint}</span>}
         </div>
         <Switch checked={checked} label={label} onChange={(v) => { setErr(null); set(v).catch((e) => setErr(errText(e))) }} />
       </div>
@@ -444,7 +461,7 @@ function ApprovalSection({ save }: { save: Save }) {
   const { settings, navigate } = useApp()
   return (
     <>
-      <p className="hint">How each kind of action is handled. Per-tool Allow / Ask / Block is set in <button className="btn sm ghost" onClick={() => navigate('settings:apps')}>Settings &gt; Apps</button>.</p>
+      <p className="hint desc">How each kind of action is handled. Per-tool Allow / Ask / Block is set in <button className="btn sm ghost" onClick={() => navigate('settings:apps')}>Settings &gt; Apps</button>.</p>
       {SURFACES.map((s: Surface) => (
         <Field key={s} label={SURFACE_TITLES[s]}>
           {(id) => (
@@ -471,7 +488,7 @@ function DangerList({ save }: { save: Save }) {
       <div className="row gap-3">
         <div className="grow stack">
           <span className="item-title">Let the Bot decide</span>
-          <span className="hint">Auto-approve tool calls except the list below. Email and messages to other people still need your approval.</span>
+          <span className="hint desc">Auto-approve tool calls except the list below. Email and messages to other people still need your approval.</span>
         </div>
         <Switch checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
       </div>
@@ -504,7 +521,7 @@ function Corrections() {
   return (
     <div className="stack gap">
       <span className="item-title">Corrections</span>
-      <span className="hint">Corrections this Bot picked up from chat. It applies them next time.</span>
+      <span className="hint desc">Corrections this Bot picked up from chat. It applies them next time.</span>
       {err && <Banner kind="error">{err}</Banner>}
       {rows.length === 0 && <span className="hint">None yet.</span>}
       {rows.map((row) => (

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, restorePaneTab, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, paneWasOpenAfterReveal, restorePaneTab, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
 
 const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
 const ids = (s: PanelState) => s.tabs.map((t) => t.id)
@@ -108,4 +108,12 @@ test('seen records the version the owner is looking at and survives live updates
   s = r(r(s, { t: 'seen', id: 'a', version: 1 }), { t: 'updated', id: 'a', version: 2 })
   assert.deepEqual([s.tabs[0]!.version, s.tabs[0]!.seen], [2, 1])
   assert.equal(r(s, { t: 'seen', id: 'a' }).tabs[0]!.seen, undefined)
+})
+
+test('the Bot panel being open is remembered across Bot edits while a viewer shows', () => {
+  assert.equal(paneWasOpenAfterReveal(true, false, false), true)
+  assert.equal(paneWasOpenAfterReveal(false, true, true), true)
+  assert.equal(paneWasOpenAfterReveal(false, false, false), false)
+  assert.equal(paneWasOpenAfterReveal(false, true, false), false)
+  assert.equal(restorePaneTab(paneWasOpenAfterReveal(false, true, true), 'Details'), 'Details')
 })

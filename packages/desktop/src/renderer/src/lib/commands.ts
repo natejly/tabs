@@ -69,6 +69,7 @@ export const COMMANDS: Command[] = [
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'code', description: 'Open Coding', advancedOnly: true, run: (a, e) => e.code(a) },
+  { name: 'tweaker', description: 'Toggle Tweaker mode (⌘⇧T)', run: () => emit('toggle-tweaker') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]
 

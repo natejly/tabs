@@ -19,9 +19,10 @@ export function DevicesPage() {
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
     <>
-      {advancedMode && <Sec title="Devices">
+      <Sec title="Paired devices">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-        {devices && devices.length === 0 && <EmptyState title="No devices" />}
+        {devices && devices.length === 0 && <EmptyState title="No devices yet" />}
+        {!devices && !err && <span className="hint">Loading…</span>}
         <ul className="plain">
           {(devices ?? []).map((d) => {
             const isBox = settings.agentBox ? settings.agentBox === d.id : d.kind === 'home'
@@ -38,13 +39,13 @@ export function DevicesPage() {
                   <button className="btn sm" onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))}>Set as agent box</button>
                 )}
                 {d.revocable && (revoking === d.id
-                  ? <button className="btn sm danger" onClick={() => { setRevoking(null); void act(() => api.revokeDevice(d.id)) }} onBlur={() => setRevoking(null)} autoFocus>Really revoke?</button>
-                  : <button className="btn sm" onClick={() => setRevoking(d.id)}>Revoke</button>)}
+                  ? <button className="btn sm danger" onClick={() => { setRevoking(null); void act(() => api.revokeDevice(d.id)) }} onBlur={() => setRevoking(null)} autoFocus>Really remove?</button>
+                  : <button className="btn sm" onClick={() => setRevoking(d.id)}>Remove</button>)}
               </li>
             )
           })}
         </ul>
-      </Sec>}
+      </Sec>
       <PairDevice />
       {advancedMode && <Capture />}
       {advancedMode && <PairWithHome />}
@@ -88,6 +89,9 @@ function PairDevice() {
           ) : (
             <div><button className="btn" disabled={busy} aria-busy={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>Show pairing code</button></div>
           )}
+          {window.desktop.tailscaleUnserve && (
+            <div><button className="btn sm ghost" disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })}>Turn off access</button></div>
+          )}
         </div>
       )
     }
@@ -95,6 +99,11 @@ function PairDevice() {
       <div className="stack gap">
         {gate.text && <p className="hint">{gate.text}</p>}
         {gate.command && <code className="mono">{gate.command}</code>}
+        {gate.action === 'serve' && ts?.enableUrl && (
+          <p className="hint">Tailscale needs Serve turned on for your tailnet.{' '}
+            <a href={ts.enableUrl} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(ts.enableUrl!).catch(() => {}) }}>Turn it on</a>
+          </p>
+        )}
         {gate.action === 'serve' && (
           <div className="row gap">
             <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))}>Turn on access</button>
