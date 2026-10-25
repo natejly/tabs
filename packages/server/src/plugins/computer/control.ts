@@ -37,10 +37,11 @@ export class Control {
   stop(id: string, note?: string): boolean {
     const was = this.on.delete(id)
     if (!was) return false
-    this.ended.set(id, this.now())
     this.bump(id)
     const text = note?.trim().slice(0, NOTE_MAX)
-    if (text) this.notes.set(id, text)
+    // A bare handback keeps the grace period (the owner may still be on the mouse). A note is "go on with this": the Bot may act at once,
+    // otherwise its first screenshot after resuming was refused with "the owner is controlling the screen" and it stopped.
+    if (text) { this.notes.set(id, text); this.ended.delete(id) } else this.ended.set(id, this.now())
     this.settle(id, { kind: 'handback', ...(text ? { note: text } : {}) })
     return true
   }
@@ -50,6 +51,8 @@ export class Control {
   /** Bumps on take and on handback, so a screenshot that overlaps either is dropped. */
   epoch(id: string): number { return this.epochs.get(id) ?? 0 }
   handoffPending(id: string): boolean { return this.held.has(id) }
+  /** A `request_handoff` call is paused waiting for the handback (it gets the note itself). */
+  awaitingHandback(id: string): boolean { return this.waiting.has(id) }
   /** The note from the last handback, until the Bot acts again. */
   noteFor(id: string): string | undefined {
     return this.takenSinceAction(id) !== undefined ? this.notes.get(id) : undefined
