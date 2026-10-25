@@ -1,5 +1,5 @@
 import { compileCanvas } from '../plugins/canvas/compile.js'
-import { canvases, writeVersion } from '../plugins/canvas/tools.js'
+import { canvases, SELF_REVIEW, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
 import { readRange, RANGE_PROPS } from './range.js'
 import { changeField, unavailable } from '../plugins/files/change.js'
@@ -46,7 +46,7 @@ export const documentTools: ToolDef[] = [
         const src = source ?? prev?.source
         const cv = writeVersion(c.ctx, { ...(prev?.agentId === agentId ? prev : { id: uid(), agentId, version: 0, createdAt: now }), title, html: content, format: 'tsx', updatedAt: now, ...(src ? { source: src } : {}) }, 'agent')
         card('canvas', cv.id, cv.title, cv.version)
-        return `${prev ? 'Updated' : 'Saved'} document ${cv.id} (canvas, version ${cv.version})`
+        return `${prev ? 'Updated' : 'Saved'} document ${cv.id} (canvas, version ${cv.version}). ${SELF_REVIEW}`
       }
       const found = prevId ? files(c.ctx).get(prevId) : undefined
       const prev = found && !found.ownerKind && !found.blobId && found.kind === 'md' ? found : undefined // never overwrite a crew file, an upload or a non-markdown file
