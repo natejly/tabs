@@ -1,6 +1,8 @@
 # Voice
 
-The voice thread is a separate, lightweight conversation with the same agent and the same memory, kept apart from the main chat. When you ask something quick, it answers you right there in voice. When you ask for real work, it posts a task into the main chat and keeps talking with you while the main chat does the work. When that work finishes, voice gets a short summary it can read out to you, and the main chat never sees the back-and-forth of your voice call.
+The voice thread is a separate, lightweight conversation with the same agent and the same memory, kept apart from the main chat. When you ask something quick, it answers you right there in voice. A lookup such as what is on the calendar stays in the voice thread: it says "Let me check." as soon as it needs a tool, then the answer as the words arrive. It is not posted to the main chat. When you ask for real work, it posts a task into the main chat and keeps talking with you while the main chat does the work. When that work finishes, or the main chat has an update while the call is still open, voice gets a short summary. It speaks that at a pause, and waits if you are talking. The main chat never sees the back-and-forth of your voice call.
+
+When you say goodbye, or "that's all", or the conversation is clearly over, voice says a brief goodbye and hangs up the same way as the end-call button.
 
 A spoken reply is one idea: one or two short sentences, plain words, and a quick follow-up when it fits. Markdown, lists, and headings are not read aloud. Anything past that cap is not spoken.
 

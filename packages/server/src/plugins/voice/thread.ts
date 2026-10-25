@@ -5,25 +5,44 @@ import { kvGet, kvSet } from '../../db.js'
 import { cachedModels } from '../../providers/keys.js'
 import { providerOf } from '../../providers/models.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
+import type { Target, ToolDef, TurnState } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { routeVoiceModel } from '../../voiceRoute.js'
 
 export const HANDOFF_TOOL = 'voice_task'
+export const END_TOOL = 'voice_end'
+const FILLER = 'Let me check.'
 const MAX_LINES = 24
 const keyOf = (id: string) => `voice.thread.${id}`
+// ponytail: calendar reads only. Add a name when another quick lookup is still taking the main-chat path.
+const LOOKUP_TOOLS = new Set(['calendar_events', 'calendar_freebusy'])
+const REAL_WORK = /\b(send|create|book|delete|move|reschedule|invite|draft|write|email|e-mail|add|cancel|remind)\b/i
+const LOOKUP_Q = /\b(what'?s on|what is on|calendar|schedule|free\s?busy|am i free)\b/i
 
 export interface VoiceLine { role: 'user' | 'assistant'; text: string }
 
-/** ponytail: one in-memory map of handoffs waiting on the main chat. Lost on restart; the task itself is already in the chat. */
+/** ponytail: in-memory. Lost on restart; the task itself is already in the chat. */
 const pending = new Map<string, string>()
+/** ponytail: in-memory set of open calls. Lost on restart; the client marks the call again. */
+const live = new Set<string>()
 
 const TOOL = {
   name: HANDOFF_TOOL,
-  description: 'Hand a real task to the main chat. Use this for anything that needs tools, files, search, or more than a short spoken answer. Pass the task in the owner\'s words. Do not do the work yourself.',
+  description: 'Hand real work to the main chat: sending, writing, changing something, or more than a short spoken answer. A quick lookup such as the calendar is not this. Pass the task in the owner\'s words. Do not do that work yourself.',
   input_schema: { type: 'object', properties: { task: { type: 'string', description: 'What the main chat should do' } }, required: ['task'] },
 } as ToolParam
 
-const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person. One idea, in one or two short sentences, then a quick follow-up question when it fits. Plain spoken words only: no markdown, lists, headings, or symbols. For real work, give a brief acknowledgement and call voice_task. Do not do the work in this thread.'
+const END = {
+  name: END_TOOL,
+  description: 'Hang up the voice call. Use when the owner says goodbye, says that is all, or the conversation is clearly over. Say a brief goodbye in the same reply, then call this.',
+  input_schema: { type: 'object', properties: {}, required: [] },
+} as ToolParam
+
+const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person. One idea, in one or two short sentences, then a quick follow-up question when it fits. Plain spoken words only: no markdown, lists, headings, or symbols. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. The app says "Let me check" while a tool runs, so do not say that yourself. For real work, give a brief acknowledgement and call voice_task. Do not do that work in this thread. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
+
+export function isQuickLookup(text: string): boolean {
+  return LOOKUP_Q.test(text) && !REAL_WORK.test(text)
+}
 
 export function voiceHistory(ctx: Ctx, agentId: string): VoiceLine[] {
   try {
@@ -39,7 +58,17 @@ export function saveVoiceHistory(ctx: Ctx, agentId: string, lines: VoiceLine[]):
 
 export function clearVoiceThread(ctx: Ctx, agentId: string): void {
   kvSet(ctx.db, keyOf(agentId), '')
+  live.delete(agentId)
   for (const [mid, id] of pending) if (id === agentId) pending.delete(mid)
+}
+
+export function setVoiceLive(agentId: string, on: boolean): void {
+  if (on) live.add(agentId)
+  else live.delete(agentId)
+}
+
+export function voiceCallLive(agentId: string): boolean {
+  return live.has(agentId)
 }
 
 /** First sentence, capped, for reading a finished task back. */
@@ -51,58 +80,166 @@ export function summaryOf(text: string): string {
   return (words.length > 40 ? `${words.slice(0, 40).join(' ')}.` : sentence).slice(0, 280)
 }
 
-export function noteVoiceSummary(ctx: Ctx, messageId: string, text: string): { agentId: string; summary: string } | null {
-  const agentId = pending.get(messageId)
-  if (!agentId) return null
-  pending.delete(messageId)
+/** One short line on the voice thread. The main chat is not touched. */
+export function pushVoiceSummary(ctx: Ctx, agentId: string, text: string): string {
   const summary = summaryOf(text)
   const hist = voiceHistory(ctx, agentId)
   hist.push({ role: 'assistant', text: summary })
   saveVoiceHistory(ctx, agentId, hist)
-  return { agentId, summary }
+  return summary
 }
 
+export function noteVoiceSummary(ctx: Ctx, messageId: string, text: string): { agentId: string; summary: string } | null {
+  const agentId = pending.get(messageId)
+  if (!agentId) return null
+  pending.delete(messageId)
+  return { agentId, summary: pushVoiceSummary(ctx, agentId, text) }
+}
+
+const empty = { said: '', handoff: false, end: false }
+
+function lookupDefs(ctx: Ctx, agent: Agent): ToolDef[] {
+  const out: ToolDef[] = []
+  for (const m of ctx.plugins.activeFor(agent)) {
+    for (const d of m.tools) {
+      if (!LOOKUP_TOOLS.has(d.name) || d.write || d.review) continue
+      if (ctx.plugins.policy(m.id, d.name) === 'block') continue
+      out.push(d)
+    }
+  }
+  return out
+}
+
+function pickLookup(text: string, defs: ToolDef[]): ToolDef | undefined {
+  const want = /\b(free|busy)\b/i.test(text) ? 'calendar_freebusy' : 'calendar_events'
+  return defs.find((d) => d.name === want) ?? defs.find((d) => d.name === 'calendar_events') ?? defs[0]
+}
+
+function dayRange(tz: string): { from: string; to: string } {
+  const from = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+  const [y, m, d] = from.split('-').map(Number)
+  const to = new Date(Date.UTC(y!, (m ?? 1) - 1, (d ?? 1) + 1)).toISOString().slice(0, 10)
+  return { from, to }
+}
+
+function paramOf(def: ToolDef): ToolParam {
+  return { name: def.name, description: def.description, input_schema: def.inputSchema ?? { type: 'object', properties: def.properties, required: def.required } } as ToolParam
+}
+
+async function quietRun(ctx: Ctx, agent: Agent, def: ToolDef, input: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+  const turn: TurnState = { quiet: true, tainted: false, sources: new Set(), source: 'user' }
+  const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+  return def.run(input, {
+    ctx, t, signal: signal ?? new AbortController().signal, toolUseId: uid(), toolEntryId: '',
+    authorizedBy: 'owner', tail() {}, source: 'user', isChild: false, turn, widget: () => '', attach() {},
+  })
+}
+
+async function preface(ctx: Ctx, agent: Agent) {
+  const snap = buildSnapshot(ctx, agent)
+  return [...await buildSystem(ctx, agent, snap), { type: 'text' as const, text: PREFACE }]
+}
+
+type TurnOut = { said: string; handoff: boolean; end: boolean; task?: string }
+
 /** One spoken turn. History stays on the voice thread. A handoff is one line in the main chat, then the main agent runs the task. */
-export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean }> {
+export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean; end: boolean }> {
   const hist = voiceHistory(ctx, agent.id)
   hist.push({ role: 'user', text })
-  const snap = buildSnapshot(ctx, agent)
-  const system = [...await buildSystem(ctx, agent, snap), { type: 'text' as const, text: PREFACE }]
+  if (signal?.aborted) return empty
   const botModel = ctx.settings.modelFor(agent)
-  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known: cachedModels(ctx, providerOf(botModel)) })
-  const messages: Msg[] = hist.map((l) => ({ role: l.role, content: l.text }))
-  let said = ''
-  const msg = await ctx.claude.stream({
-    model: routed.model,
-    system,
-    messages,
-    tools: [TOOL],
-    effort: ctx.settings.get().effort,
-    agentId: agent.id,
-    source: 'user',
-    signal,
-  }, {
-    start() {},
-    delta(kind, d) { if (kind === 'text' && !signal?.aborted) { said += d; onDelta(d) } },
-  })
-  if (signal?.aborted) return { said: '', handoff: false }
-  const use = msg.content.find((b) => b.type === 'tool_use' && b.name === HANDOFF_TOOL)
-  let handoff = false
-  let task = ''
-  if (use && use.type === 'tool_use') {
-    const raw = (use.input as { task?: unknown } | null)?.task
-    task = (typeof raw === 'string' ? raw : text).trim().slice(0, 2000) || text
-    handoff = true
-    if (!said.trim()) { said = 'On it.'; onDelta(said) }
-  }
-  said = takeSpoken(said)
-  hist.push({ role: 'assistant', text: said.trim() })
+  const known = cachedModels(ctx, providerOf(botModel))
+  const system = await preface(ctx, agent)
+  const r = isQuickLookup(text)
+    ? await answerLookup(ctx, agent, hist, text, system, botModel, known, onDelta, signal)
+    : await converse(ctx, agent, hist, text, system, botModel, known, onDelta, signal)
+  if (signal?.aborted) return empty
+  const said = takeSpoken(r.said).trim()
+  hist.push({ role: 'assistant', text: said })
   saveVoiceHistory(ctx, agent.id, hist)
-  if (handoff) {
+  if (r.handoff) {
+    const task = (r.task || text).trim().slice(0, 2000) || text
     ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'event_line', text: `Task from voice: ${task}` })
     const messageId = uid()
     pending.set(messageId, agent.id)
     await ctx.loop.sendPrompt({ agentId: agent.id, messageId, text: task, hidden: true, initiator: 'user' })
   }
-  return { said: said.trim(), handoff }
+  return { said, handoff: r.handoff, end: r.end }
+}
+
+/** Calendar-style lookup: filler immediately, the tool, then a streamed answer. Not a main-chat task. */
+async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
+  onDelta(`${FILLER} `)
+  let said = `${FILLER} `
+  const def = pickLookup(text, lookupDefs(ctx, agent))
+  let data = 'No calendar is connected.'
+  if (def && !signal?.aborted) {
+    try { data = (await quietRun(ctx, agent, def, dayRange(ctx.settings.timezone()), signal)).slice(0, 2000) }
+    catch (e) { data = e instanceof Error ? e.message : 'The calendar could not be read.' }
+  }
+  if (signal?.aborted) return empty
+  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, lookup: true })
+  const messages: Msg[] = hist.map((l, i) => ({ role: l.role, content: i === hist.length - 1 ? `${text}\n\nCalendar data, already fetched:\n${data}\nThe owner already heard "${FILLER}" Say only the answer, in one or two short sentences.` : l.text }))
+  let end = false
+  const msg = await ctx.claude.stream({
+    model: routed.model, system, messages, tools: [END], effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
+  }, {
+    start() {},
+    delta(kind, d) { if (kind === 'text' && !signal?.aborted) { said += d; onDelta(d) } },
+  })
+  if (signal?.aborted) return empty
+  if (msg.content.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
+  if (end && !said.replace(FILLER, '').trim()) { const bye = 'Bye.'; said += bye; onDelta(bye) }
+  return { said, handoff: false, end }
+}
+
+async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
+  const defs = lookupDefs(ctx, agent)
+  const tools = [TOOL, END, ...defs.map(paramOf)]
+  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known })
+  const messages: Msg[] = hist.map((l) => ({ role: l.role, content: l.text }))
+  let said = ''
+  let end = false
+  let handoff = false
+  let task = ''
+  for (let round = 0; round < 3; round++) {
+    const msg = await ctx.claude.stream({
+      model: routed.model, system, messages, tools, effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
+    }, {
+      start() {},
+      delta(kind, d) { if (kind === 'text' && !signal?.aborted) { said += d; onDelta(d) } },
+    })
+    if (signal?.aborted) return empty
+    const uses = msg.content.filter((b) => b.type === 'tool_use')
+    if (!uses.length) break
+    if (uses.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
+    const hand = uses.find((b) => b.type === 'tool_use' && b.name === HANDOFF_TOOL)
+    if (hand && hand.type === 'tool_use') {
+      const raw = (hand.input as { task?: unknown } | null)?.task
+      task = (typeof raw === 'string' ? raw : text).trim().slice(0, 2000) || text
+      handoff = true
+      if (!said.trim()) { said = 'On it.'; onDelta(said) }
+      break
+    }
+    if (end) {
+      if (!said.trim()) { said = 'Bye.'; onDelta(said) }
+      break
+    }
+    const reads = uses.filter((b) => b.type === 'tool_use' && defs.some((d) => d.name === b.name))
+    if (!reads.length) break
+    if (!said.trim()) { said = `${FILLER} `; onDelta(said) }
+    const results: { type: 'tool_result'; tool_use_id: string; content: string }[] = []
+    for (const u of reads) {
+      if (u.type !== 'tool_use') continue
+      const def = defs.find((d) => d.name === u.name)!
+      const input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
+      let out = 'The lookup failed.'
+      try { out = (await quietRun(ctx, agent, def, input, signal)).slice(0, 2000) } catch (e) { out = e instanceof Error ? e.message : out }
+      results.push({ type: 'tool_result', tool_use_id: u.id, content: out })
+    }
+    if (signal?.aborted) return empty
+    messages.push({ role: 'assistant', content: msg.content })
+    messages.push({ role: 'user', content: results })
+  }
+  return { said, handoff: handoff && !end, end, task }
 }
