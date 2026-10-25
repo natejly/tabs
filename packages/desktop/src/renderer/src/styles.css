@@ -217,7 +217,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .chunk-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ftree-row.on { background: var(--accent-soft); }
 .pad { padding: var(--s-2) var(--s-3); }
-.page { -webkit-app-region: drag; }
+.page { -webkit-app-region: no-drag; }
 .page > * { -webkit-app-region: no-drag; width: 100%; max-width: 880px; margin-inline: auto; }
 .page > * + * { margin-top: var(--s-8); }
 .page-head { display: flex; align-items: flex-start; gap: var(--s-4); }
@@ -1168,14 +1168,14 @@ button.sysline:hover { color: var(--text-2); }
 /* ===== settings: sidebar + page ===== */
 .settings { flex: 1; min-height: 0; display: flex; }
 .set-nav-wrap { position: relative; flex: none; display: flex; min-width: 0; }
-.set-nav { -webkit-app-region: drag; width: 100%; flex: none; padding: var(--s-10) var(--s-3) var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.set-nav { -webkit-app-region: no-drag; width: 100%; flex: none; padding: var(--s-10) var(--s-3) var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 .set-nav > * { -webkit-app-region: no-drag; }
 .set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-2); height: 30px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-3); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .set-nav [role='tab']:hover { color: var(--text); }
 .set-nav [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
 .set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
 .set-dot { position: static; flex: none; box-shadow: none; }
-.settings-body { -webkit-app-region: drag; flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
+.settings-body { -webkit-app-region: no-drag; flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
 .settings-page { -webkit-app-region: no-drag; max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }
 /* Descriptor/helper text: shown only in Dev mode (<html data-dev>, set from context). */
