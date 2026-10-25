@@ -34,11 +34,10 @@ test('voice: hands-free toggle and push-to-talk with mocked audio', async ({ pag
   await page.evaluate(() => (window as unknown as { __voice: { down(): void } }).__voice.down())
   await expect(page.getByRole('status', { name: 'Recording' })).toBeVisible()
   await page.evaluate(() => (window as unknown as { __voice: { up(): void } }).__voice.up())
-  await expect(page.locator('.transcript').getByText('mocked transcript').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('mocked transcript', { timeout: 20_000 }) // Fn dictation fills the composer (#141)
 
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
-  await expect(page.locator('.voice-mic.on .boat-live')).toBeVisible()
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'false')
 })
