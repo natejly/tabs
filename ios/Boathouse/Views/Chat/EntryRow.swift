@@ -80,6 +80,9 @@ struct HandoffCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(HandoffCopy.title(reason)).font(.subheadline.weight(.semibold))
                 Text(message).font(.subheadline)
+                if widget.state == nil || widget.state == "active" {
+                    HandoffShot(agentId: agentId) { state.takeScreen = true; state.screen = ScreenRoute(id: agentId) }
+                }
                 if widget.state != "done" {
                     HStack(spacing: 8) {
                         Button("Open screen") { state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle())
@@ -88,6 +91,29 @@ struct HandoffCard: View {
                             .font(.subheadline).foregroundStyle(Theme.text2)
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The bot's screen while the handoff is pending: a snapshot every 3 s, the last image kept on any error (a 429 included). The task ends with the view.
+struct HandoffShot: View {
+    @Environment(AppState.self) private var state
+    let agentId: String
+    let open: () -> Void
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Button(action: open) { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8)) }
+                    .buttonStyle(.plain).accessibilityLabel("Take control of the screen")
+            }
+        }
+        .task(id: agentId) {
+            while !Task.isCancelled {
+                if let d = try? await state.api?.displayShot(agentId), let ui = UIImage(data: d) { image = ui }
+                try? await Task.sleep(for: .seconds(3))
             }
         }
     }
