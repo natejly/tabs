@@ -66,6 +66,13 @@ struct ChatView: View {
             if let a = agent, a.markedUnread == true { _ = try? await state.api?.updateAgent(id, AgentPatch(markedUnread: false)) }
         }
         .sheet(item: $viewing) { ViewerSheet(item: $0) }
+        #if DEBUG
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("-uiPreviewViewer"), let a = list.compactMap({ e -> AttachmentRef? in if case .userMessage(let m) = e.body { return m.attachments?.first }; return nil }).first else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            viewing = ViewerItem(kind: .attachment(a.id), title: a.name)
+        }
+        #endif
     }
 
     private func focusIfNeeded(_ proxy: ScrollViewProxy, _ list: [Entry]) {

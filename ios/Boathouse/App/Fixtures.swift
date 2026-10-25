@@ -1,6 +1,7 @@
 #if DEBUG
 import BoathouseKit
 import Foundation
+import UIKit
 
 /// `-uiPreviewFixtures`: sample bots, crews and messages so the home and chat screens render without pairing.
 extension AppState {
@@ -48,6 +49,15 @@ extension AppState {
             entry(9, #"{"kind":"assistant_text","text":"","streaming":true}"#),
             entry(10, #"{"kind":"assistant_text","text":"Deleting the extra Gmail copies of your flights now."}"#),
         ]
+        // Attachment previews: inline images, a PDF and image served by `-uiPreviewServer`, and plain file chips.
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 240, height: 160)).pngData { c in
+            UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 240, height: 160))
+            UIColor.systemOrange.setFill(); c.cgContext.fillEllipse(in: CGRect(x: 60, y: 30, width: 100, height: 100))
+        }.base64EncodedString()
+        entries["recruit"]! += [
+            entry(11, #"{"kind":"user_message","initiator":"user","text":"Here is the trip pack","images":[{"mediaType":"image/png","dataBase64":"\#(png)"}],"attachments":[{"id":"att-pdf","name":"trip-itinerary.pdf","kind":"pdf","size":20480,"pages":3},{"id":"att-img","name":"boarding-pass.png","kind":"image","size":48211},{"id":"att-xlsx","name":"budget-2026-q4-final-reviewed-by-everyone.xlsx","kind":"xlsx","size":88123},{"id":"att-docx","name":"notes.docx","kind":"docx","size":1536000},{"id":"att-txt","name":"readme.txt","kind":"text"}]}"#),
+        ]
+        if ProcessInfo.processInfo.arguments.contains("-uiPreviewAttachOnly") { entries["recruit"] = Array(entries["recruit"]!.suffix(1)) }
         unreadAgents = ["cursor"]
         phase = .ready; locked = false
     }
