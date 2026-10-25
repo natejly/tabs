@@ -118,6 +118,9 @@ export function VoiceSection() {
         <Switch checked={vs.wake} label="Wake word" onChange={(v) => void save({ wake: v })} />
       </SettingRow>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
+      <SettingRow label="On-device transcription">
+        <Switch checked={vs.transcriber === 'apple'} label="On-device transcription" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
+      </SettingRow>
       <SettingRow label="Microphone" desc={mic && mic !== 'granted' ? 'Voice needs permission to use the microphone.' : undefined}>
         <>
           {mic && <span className={`badge ${mic === 'granted' ? 'ok' : ''}`}>{MIC_LABEL[mic]}</span>}
