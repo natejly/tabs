@@ -1578,6 +1578,18 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .pane-tabs { flex-wrap: wrap; }
 .cp-scope.col { flex-direction: column; align-items: stretch; }
 .cp-scope.col select { width: 100%; }
+.ctx-toc { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: var(--s-2) 0 0; }
+.ctx-toc td { padding: 3px var(--s-2); color: var(--text-2); }
+.ctx-toc td:first-child { color: var(--text); }
+.ctx-toc td:not(:first-child) { text-align: right; width: 52px; }
+.ctx-toc tr { cursor: pointer; border-radius: var(--radius-md); }
+.ctx-toc tr:hover td { color: var(--text); background: var(--surface-hover); }
+.ctx-toc tr.active td { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ctx-toc tr.active td:first-child { font-weight: 600; }
+.ctx-source-row { width: 100%; }
+.ctx-source-row summary { display: flex; align-items: center; gap: var(--s-2); cursor: pointer; padding: 2px 0; list-style: none; }
+.ctx-source-row summary::-webkit-details-marker { display: none; }
+.ctx-source-detail { padding: var(--s-1) 0 var(--s-2) 16px; display: flex; flex-direction: column; gap: 2px; }
 
 /* ===== hand-editing a Bot file ===== */
 .file-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; }
