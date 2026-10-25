@@ -1,0 +1,5 @@
+#!/bin/bash
+# Dock launcher (runs as `chrome`): asks the box-side listener to open a Terminal. The terminal must run as `box`, never as `chrome` (it owns the browser profile).
+# Nothing read from the pipe is executed; any line just means "open one".
+[ -p /tmp/.box-term ] && timeout 2 bash -c 'echo go >/tmp/.box-term'
+exit 0
