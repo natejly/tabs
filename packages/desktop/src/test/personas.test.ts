@@ -13,8 +13,8 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices'])
-  for (const hidden of ['memory', 'routines', 'computer', 'usage', 'activity'] as const) {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices', 'usage', 'models', 'system'])
+  for (const hidden of ['memory', 'routines', 'computer', 'activity'] as const) {
     assert.equal(visibleSettingsPages(false).includes(hidden), false)
   }
   const tweaker = visibleSettingsPages(true)
