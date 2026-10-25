@@ -65,7 +65,7 @@ export function dangerous(toolName: string, input: Record<string, unknown>): boo
 const real = (p: string): string => {
   try { return fs.realpathSync(p) } catch { const d = path.dirname(p); return d === p ? p : path.join(real(d), path.basename(p)) }
 }
-const inside = (cwd: string, p: string): boolean => {
+export const inside = (cwd: string, p: string): boolean => {
   const c = real(path.resolve(cwd)), r = real(path.resolve(cwd, p))
   return r === c || r.startsWith(c + path.sep)
 }

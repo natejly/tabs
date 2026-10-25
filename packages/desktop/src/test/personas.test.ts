@@ -13,12 +13,12 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices', 'usage', 'models', 'system'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'models', 'system'])
   for (const hidden of ['memory', 'routines', 'computer', 'activity'] as const) {
     assert.equal(visibleSettingsPages(false).includes(hidden), false)
   }
   const dev = visibleSettingsPages(true)
-  for (const id of ['general', 'appearance', 'memory', 'apps', 'devices', 'routines', 'computer', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const) {
+  for (const id of ['general', 'appearance', 'memory', 'apps', 'devices', 'routines', 'computer', 'models', 'context', 'autonomy', 'limits', 'system', 'loop'] as const) {
     assert.ok(dev.includes(id), id)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')
@@ -69,5 +69,5 @@ test('creative: bye hangs up, silence ends the call, a pending card swallows spe
   assert.deepEqual(held.actions, [])
   assert.equal(completeness('Bye.'), 'complete')
   assert.equal(holdFor({ text: 'Bye.', maxMs: 1000 }), MIN_HOLD_MS)
-  assert.equal(holdFor({ text: 'and then', maxMs: 1000 }), 1000)
+  assert.equal(holdFor({ text: 'and then', maxMs: 1000 }), MIN_HOLD_MS * 1.5) // cap is never below 1.5x the floor
 })

@@ -1,19 +1,19 @@
 import {
-  AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
-  type ContextPresetId, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
+  autonomyPatch, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { ACCENTS } from '../lib/appearance'
-import { rowingOn, setRowing, subscribeRowing } from '../lib/rowing'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
-import { ADVANCED_PAGES, AUTONOMY, autonomyOf, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { openAppNext, openAutomatedNext } from '../lib/tour'
 import { PRESET_LABELS, presetOf } from '../lib/context'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { PLAIN } from '../lib/plain'
@@ -47,6 +47,7 @@ const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', al
 
 const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'general', label: 'General', icon: 'settings' },
+  { id: 'autonomy', label: 'Autonomy', icon: 'check' },
   { id: 'appearance', label: 'Appearance', icon: 'image' },
   { id: 'memory', label: 'Memory', icon: 'brain' },
   { id: 'computer', label: 'Computer', icon: 'terminal' },
@@ -57,7 +58,6 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'routines', label: 'Routines', icon: 'routines' },
   { id: 'models', label: 'Models', icon: 'sparkle' },
   { id: 'context', label: 'Context', icon: 'brain' },
-  { id: 'approvals', label: 'Approvals & review', icon: 'check' },
   { id: 'limits', label: 'Limits', icon: 'ban' },
   { id: 'system', label: 'System', icon: 'globe' },
   { id: 'loop', label: 'Loop log', icon: 'activity' },
@@ -132,8 +132,8 @@ export function Settings() {
               <SaveLongReplies />
               <QuickChecks save={save} part="switch" />
               <MorningNote />
+              <ProactiveCheckins devMode={devMode} />
               <TimezoneSection save={save} />
-              <RowingSwitch />
               <Webhooks save={save} />
               <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
             </Sec>
@@ -143,7 +143,6 @@ export function Settings() {
             {devMode && (
               <Sec title="Advanced">
                 <PluginSettings place="voice-advanced" />
-                <Autonomy save={save} />
                 <PromptSize save={save} />
                 <QuickChecks save={save} part="model" />
                 <SettingRow label="Welcome tour">
@@ -165,7 +164,7 @@ export function Settings() {
           {cur === 'loop' && <LoopLog />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
-          {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><DangerList save={save} /><Corrections /><AutoReview save={save} /></Sec>}
+          {cur === 'autonomy' && <AutonomyPage save={save} devMode={devMode} />}
           {cur === 'limits' && <LimitsPage save={save} />}
           {cur === 'system' && <Sec title="System"><SetupChecklist />{devMode && <ServerSection />}<KillSwitch /><LocalExecution />{devMode && <BotComputers />}</Sec>}
         </div>
@@ -301,35 +300,11 @@ function PromptSize({ save }: { save: Save }) {
   )
 }
 
-function RowingSwitch() {
-  const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
-  return <LocalSwitch label="Rowing animation" checked={rowing} set={async (v) => setRowing(v)} />
-}
-
 function Webhooks({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <SettingRow label="Incoming webhooks">
       <Switch checked={settings.allowWebhooks !== false} label="Incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
-    </SettingRow>
-  )
-}
-
-function Autonomy({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const cur = autonomyOf(settings.approvalModes)
-  return (
-    <SettingRow label="Autonomy" desc="What a Bot may do before it asks you.">
-      {(id) => (
-        <select id={id} aria-label="Autonomy" value={cur} onChange={(e) => {
-          const mode = e.target.value as Mode
-          if (!(AUTONOMY.some((m) => m.id === mode))) return
-          void save({ approvalModes: Object.fromEntries(SURFACES.map((s) => [s, mode])) as SettingsT['approvalModes'] })
-        }}>
-          {cur === 'mixed' && <option value="mixed">Mixed</option>}
-          {AUTONOMY.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-        </select>
-      )}
     </SettingRow>
   )
 }
@@ -362,6 +337,45 @@ function MorningNote() {
           </select>
         )}
       </SettingRow>
+    </>
+  )
+}
+
+const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
+
+/** Background check-ins that leave a note in the Inbox. "Run now" is for Dev mode. */
+function ProactiveCheckins({ devMode }: { devMode: boolean }) {
+  type Cfg = { enabled: boolean; everyHours: number; idleCheckin: boolean }
+  const [cfg, setCfg] = useState<Cfg | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  const [ran, setRan] = useState<string | null>(null)
+  const load = useCallback(() => { setErr(null); req<Cfg>('GET', '/api/proactive/config').then(setCfg).catch(setErr) }, [])
+  useEffect(() => { load() }, [load])
+  if (!cfg) return <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+  const save = (next: Cfg) => {
+    const prev = cfg
+    setCfg(next); setErr(null)
+    req<Cfg>('PUT', '/api/proactive/config', next).then(setCfg).catch((e) => { setCfg(prev); setErr(e) })
+  }
+  const run = () => { setRan('Checking…'); req<{ published: number }>('POST', '/api/proactive/sweep').then((r) => setRan(r.published ? `Added ${r.published} to your Inbox` : 'Nothing new')).catch((e) => { setRan(null); setErr(e) }) }
+  return (
+    <>
+      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+      <SettingRow label="Proactive check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in the Inbox when something needs you. It never sends or books anything.">
+        <Switch checked={cfg.enabled} label="Proactive check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
+      </SettingRow>
+      <SettingRow label="Check every" desc="How often it looks.">
+        {(id) => (
+          <select id={id} aria-label="Check every" value={cfg.everyHours} disabled={!cfg.enabled} onChange={(e) => save({ ...cfg, everyHours: Number(e.target.value) })}>
+            {(CHECK_HOURS.includes(cfg.everyHours) ? CHECK_HOURS : [cfg.everyHours, ...CHECK_HOURS]).map((h) => <option key={h} value={h}>{h === 1 ? '1 hour' : `${h} hours`}</option>)}
+          </select>
+        )}
+      </SettingRow>
+      {devMode && (
+        <SettingRow label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
+          <button className="btn" disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>Run now</button>
+        </SettingRow>
+      )}
     </>
   )
 }
@@ -514,6 +528,53 @@ function LocalExecution() {
           )}
         </div>
       )}
+    </>
+  )
+}
+
+const LEVELS: Record<Autonomy, { label: string; desc: string }> = {
+  high: { label: 'High autonomy', desc: 'Acts on anything reversible and tells you after, with Undo.' },
+  balanced: { label: 'Balanced', desc: 'A reviewer model checks writes and sends.' },
+  careful: { label: 'Ask me first', desc: 'Asks before every write.' },
+}
+
+function goto(target: string, app?: string) {
+  if (app) { openAppNext(app); emit('apps:open') }
+  emit('navigate', target)
+}
+
+function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
+  const { settings } = useApp()
+  const shown = displayedAutonomy(settings)
+  const a = settings.assistant ?? DEFAULT_ASSISTANT
+  const link = (label: string, run: () => void) => <button type="button" className="btn sm" onClick={run}>{label}</button>
+  return (
+    <>
+      <Sec title="Autonomy">
+        <SettingRow label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some settings below differ from this level. Pick a level to reset them.' : LEVELS[shown].desc}>
+          {(id) => (
+            <select id={id} aria-label="Autonomy level" value={shown} onChange={(e) => {
+              const l = e.target.value as Autonomy
+              if (!(AUTONOMY_LEVELS as readonly string[]).includes(l)) return
+              const p = autonomyPatch(l)
+              void save({ ...p, assistant: { ...a, decide: p.assistant.decide } })
+            }}>
+              {shown === 'custom' && <option value="custom">Custom</option>}
+              {AUTONOMY_LEVELS.map((l) => <option key={l} value={l}>{LEVELS[l].label}</option>)}
+            </select>
+          )}
+        </SettingRow>
+      </Sec>
+      <Sec title="Always ask me before"><DangerList save={save} /></Sec>
+      <Sec title="Standing rules">
+        <AutoReview save={save} />
+        <SettingRow label="Messages allowed recipients" desc="People the Bot may text without asking.">{link('Open Messages', () => goto('apps', 'imessage'))}</SettingRow>
+        <SettingRow label="Google accounts" desc="What each account may do, from read-only to sending.">{link('Open Google', () => goto('apps', 'google'))}</SettingRow>
+      </Sec>
+      <Sec title="Activity">
+        <SettingRow label="Automated actions" desc="What the Bot did on its own, with Undo.">{link('View activity', () => { openAutomatedNext(); goto('activity') })}</SettingRow>
+      </Sec>
+      {devMode && <Sec title="Per-action approvals"><ApprovalSection save={save} /><Corrections /><QuickChecks save={save} part="model" /></Sec>}
     </>
   )
 }

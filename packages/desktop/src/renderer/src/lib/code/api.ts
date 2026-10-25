@@ -1,5 +1,6 @@
 import type { CodeConfig, CodeEvent, CodeSession, CodeSummary } from '@boathouse/protocol'
-import { req } from '../../api'
+import { getConnection, req } from '../../api'
+import { bearerProtocol, wsUrl } from '../screen'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
 const B = '/api/claude-code'
@@ -29,6 +30,14 @@ export const cursorApi = {
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `/api/cursor/runs/${encodeURIComponent(id)}/term?after=${after}`),
 }
 
+export const codexApi = {
+  run: (id: string) => req<{ live: boolean; lines: string[] }>('GET', `/api/codex/runs/${encodeURIComponent(id)}`),
+  input: (id: string, body: { text?: string; cols?: number; rows?: number }) => req<{ ok: true }>('POST', `/api/codex/runs/${encodeURIComponent(id)}/input`, body),
+  term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `/api/codex/runs/${encodeURIComponent(id)}/term?after=${after}`),
+  /** Installed and signed in. A method word at most ('ChatGPT', 'API key'), never CLI output. */
+  status: () => req<{ installed: boolean; loggedIn: boolean; method?: string }>('GET', '/api/codex/status'),
+}
+
 export interface CodingTerminal { id: string; agentId: string; cli: string; title: string; startedAt: number; live: boolean; interactive: boolean }
 /** Generic coding terminals (any CLI plugin registers them). Input and resize are owner-only and only work while the session is live. */
 export const terminalsApi = {
@@ -36,6 +45,13 @@ export const terminalsApi = {
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `/api/coding/terminals/${encodeURIComponent(id)}/term?after=${after}`),
   input: (id: string, data: string) => req<{ ok: true }>('POST', `/api/coding/terminals/${encodeURIComponent(id)}/input`, { data }),
   resize: (id: string, cols: number, rows: number) => req<{ ok: true }>('POST', `/api/coding/terminals/${encodeURIComponent(id)}/resize`, { cols, rows }),
+  /** The live pty stream. Rejects if it cannot open; the caller then polls `term`. The token travels as a subprotocol, never in the URL. */
+  socket: async (id: string): Promise<WebSocket> => {
+    const c = await getConnection()
+    const ws = new WebSocket(wsUrl(c.url, `/api/coding/terminals/${encodeURIComponent(id)}/ws`), [bearerProtocol(c.token)])
+    await new Promise<void>((ok, no) => { ws.onopen = () => ok(); ws.onerror = () => no(new Error('ws')) })
+    return ws
+  },
 }
 
 /** "Claude Code · fix login bug" */

@@ -38,6 +38,14 @@ desktopPlugins.setEnabled('coding', true)
 
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor } = useApp()
+  // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
+  useEffect(() => {
+    const el = document.documentElement
+    const set = () => el.classList.toggle('blurred', !document.hasFocus())
+    set()
+    window.addEventListener('blur', set); window.addEventListener('focus', set)
+    return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); el.classList.remove('blurred') }
+  }, [])
   return (
     <div className="app">
       <Sidebar />

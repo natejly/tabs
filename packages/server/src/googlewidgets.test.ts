@@ -522,7 +522,7 @@ const auditRows = (s: Awaited<ReturnType<typeof mk>>) =>
   (s.ctx.db as unknown as { prepare(q: string): { all(): { kind: string; data: string }[] } }).prepare('SELECT kind, data FROM audit ORDER BY seq').all().map((r) => ({ kind: r.kind, data: JSON.parse(r.data) }))
 
 test('owner edits end to end: only the owner route edits; refused edits leave the card waiting; the edited input runs; audit has both versions; the model is told', async () => {
-  const model = { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00', edits: { title: 'Model-supplied edit', attendees: ['evil@x.com'] } }
+  const model = { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00', attendees: ['sam@x.com'], edits: { title: 'Model-supplied edit', attendees: ['evil@x.com'] } }
   const s = await mk([[toolUse('t1', 'calendar_create', model)], [text('done')]])
   s.ctx.settings.put({ timezone: 'America/New_York' })
   handler = (r) => {
@@ -576,7 +576,7 @@ test('owner edits end to end: only the owner route edits; refused edits leave th
 })
 
 test('an approval without edits, and Approve with an empty or unchanged edit, runs the model input untouched', async () => {
-  const s = await mk([[toolUse('t1', 'calendar_create', { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00' })], [text('done')]])
+  const s = await mk([[toolUse('t1', 'calendar_create', { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00', attendees: ['sam@x.com'] })], [text('done')]])
   handler = (r) => (r.method === 'POST' && r.url.pathname.endsWith('/events') ? { json: at('n1', r.body.summary, 12) } : multi({})(r))
   await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'go' })
   const card = await pendingApproval(s)

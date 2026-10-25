@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
+import { quoted } from './eventline.js'
 import { routineTools } from './tools/routines.js'
 import { planTools } from './tools/plan.js'
 import { taskTools } from './tools/task.js'
@@ -51,8 +52,10 @@ test('agent routine, watch, todo, and subagent actions persist event lines and n
     const plan = planTools[0]!
     await plan.run({ todos: [{ id: 'a', content: 'Ship it', status: 'pending' }, { id: 'b', content: 'Write notes', status: 'pending' }] }, c)
     await plan.run({ todos: [{ id: 'a', content: 'Ship it', status: 'completed' }, { id: 'b', content: 'Write notes', status: 'pending' }] }, c)
-    assert.deepEqual(lines(chat()).slice(before).map((b) => b.text), ['New task “Ship it”', 'New task “Write notes”', 'Completed task “Ship it”'])
-    assert.ok(lines(chat()).slice(before).every((b) => b.open?.kind === 'todo'))
+    const todoLines = lines(chat()).slice(before)
+    assert.deepEqual(todoLines.map((b) => b.text), ['Added 2 tasks', `Completed task ${quoted('Ship it')}`])
+    assert.deepEqual(todoLines[0]!.items, [quoted('Ship it'), quoted('Write notes')])
+    assert.ok(todoLines.every((b) => b.open?.kind === 'todo'))
 
     const task = taskTools.find((t) => t.name === 'task')!
     await task.run({ description: 'Research flights', prompt: 'Find three options.', background: false }, c)

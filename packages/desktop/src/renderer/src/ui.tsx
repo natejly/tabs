@@ -1,4 +1,4 @@
-import type { AgentStatus } from '@boathouse/protocol'
+import type { AgentStatus, AvatarSpec } from '@boathouse/protocol'
 import { Pebble } from './components/Pebble'
 import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -42,7 +42,7 @@ export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
 
 /** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
 export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string }
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string; avatar?: AvatarSpec }
   size?: keyof typeof AVATAR_PX | number
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]

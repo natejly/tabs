@@ -55,7 +55,7 @@ extension CodingTerminal: Hashable {
     public func hash(into h: inout Hasher) { h.combine(id) }
 }
 
-/// One session, full screen: live xterm, keyboard, and the accessory key row.
+/// One session, full screen: live xterm; the system keyboard types straight into the pty, with an arrow-key row above it.
 public struct TerminalScreen: View {
     let terminal: CodingTerminal
     let source: TerminalSource
@@ -70,27 +70,8 @@ public struct TerminalScreen: View {
             TermWebView(model: model)
                 .accessibilityIdentifier("terminalWeb")
                 .background(Color(red: 0.055, green: 0.059, blue: 0.067))
-            if terminal.canType {
-                KeyCatcher(model: model).frame(width: 2, height: 2)
-            }
-            if terminal.canType {
-                KeyCatcher(model: model).frame(width: 2, height: 2)
-            }
             if let err { Text(err).font(.caption).foregroundStyle(.red).padding(.horizontal, 12).padding(.vertical, 4) }
-            if terminal.canType {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        Button { model.toggleKeyboard() } label: { Image(systemName: "keyboard") }
-                            .buttonStyle(KeyStyle()).accessibilityLabel("Keyboard")
-                        ForEach(TermKey.allCases, id: \.self) { k in
-                            Button(k.title) { model.writer?.write(k.bytes) }
-                                .buttonStyle(KeyStyle()).accessibilityLabel(k.accessibility)
-                        }
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                }
-                .background(.bar)
-            } else {
+            if !terminal.canType {
                 Text(terminal.live ? "Watch only: this session has no interactive terminal." : "This session has ended.")
                     .font(.footnote).foregroundStyle(.secondary).padding(8)
             }
@@ -106,39 +87,23 @@ public struct TerminalScreen: View {
     }
 }
 
-/// Native keyboard for the terminal: a programmatic focus inside the web view cannot raise the iOS keyboard, so a hidden
-/// field takes the keys and sends them as terminal bytes (Return is CR, Delete is DEL).
-private struct KeyCatcher: UIViewRepresentable {
-    let model: TerminalModel
-    func makeCoordinator() -> Coord { Coord(model: model) }
-    func makeUIView(context: Context) -> UITextField {
-        let f = UITextField()
-        f.autocorrectionType = .no; f.autocapitalizationType = .none; f.spellCheckingType = .no
-        f.smartQuotesType = .no; f.smartDashesType = .no; f.keyboardType = .asciiCapable
-        f.delegate = context.coordinator
-        f.textColor = .clear; f.tintColor = .clear; f.backgroundColor = .clear
-        f.accessibilityIdentifier = "terminalKeys"
-        model.keys = f
-        return f
-    }
-    func updateUIView(_ f: UITextField, context: Context) { model.keys = f }
-    final class Coord: NSObject, UITextFieldDelegate {
-        let model: TerminalModel
-        init(model: TerminalModel) { self.model = model }
-        func textField(_ f: UITextField, shouldChangeCharactersIn range: NSRange, replacementString s: String) -> Bool {
-            MainActor.assumeIsolated { model.writer?.write(s.isEmpty ? "\u{7f}" : s.replacingOccurrences(of: "\n", with: "\r")) }
-            return false
-        }
-        func textFieldShouldReturn(_ f: UITextField) -> Bool { MainActor.assumeIsolated { model.writer?.write("\r") }; return false }
-    }
+/// The one accessory row above the system keyboard: arrow keys, straight to the pty.
+private final class ArrowWebView: WKWebView {
+    var arrows: UIView?
+    override var inputAccessoryView: UIView? { arrows }
 }
 
-private struct KeyStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(.callout, design: .monospaced))
-            .frame(minWidth: 44, minHeight: 36).padding(.horizontal, 4)
-            .background(Color.secondary.opacity(configuration.isPressed ? 0.35 : 0.18), in: RoundedRectangle(cornerRadius: 8))
+private func arrowBar(_ send: @escaping (String) -> Void) -> UIView {
+    let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+    let icons: [(TermKey, String)] = [(.left, "arrow.left"), (.up, "arrow.up"), (.down, "arrow.down"), (.right, "arrow.right")]
+    var items: [UIBarButtonItem] = [.flexibleSpace()]
+    for (k, icon) in icons {
+        let b = UIBarButtonItem(image: UIImage(systemName: icon), primaryAction: UIAction { _ in send(k.bytes) })
+        b.accessibilityLabel = k.accessibility
+        items += [b, .flexibleSpace()]
     }
+    bar.items = items
+    return bar
 }
 
 /// Owns the web view, the single stream and the writer for one open session.
@@ -156,17 +121,41 @@ final class TerminalModel {
 
     func configure(terminal: CodingTerminal, source: TerminalSource, report: @escaping (String?) -> Void) {
         self.terminal = terminal; self.source = source; self.report = report
-        writer = terminal.canType ? TermWriter { [source, id = terminal.id] in try await source.terminalInput(id, $0) } : nil
+        writer = terminal.canType ? TermWriter { [weak self, source, id = terminal.id] data in
+            if let sock = await self?.liveSocket { try await sock.send(TermFrame.input(data)) } else { try await source.terminalInput(id, data) }
+        } : nil
         writer?.onError = { report($0) }
         connect()
     }
 
-    /// Idempotent: always one stream. A reconnect redraws from the start of scrollback.
+    @ObservationIgnored private var socket: TermSocket?
+    @ObservationIgnored private var fixEol = false
+    var liveSocket: TermSocket? { socket?.opened == true ? socket : nil }
+
+    /// Idempotent: always one viewer. Tries the pty websocket; if it fails or drops, polls scrollback (replayed from 0).
     func connect() {
+        disconnect()
+        guard let terminal, let source else { return }
+        guard let ep = source.terminalSocket(terminal.id) else { return poll() }
+        socket = TermSocket(url: ep.url, token: ep.token, onFrame: { [weak self] f in
+            switch f {
+            case .hello(let pty):
+                self?.fixEol = !pty
+                if let s = self?.lastSize, terminal.canType { Task { try? await self?.socket?.send(TermFrame.resize(s)) } }
+            case .out(let d): self?.draw(false, self?.fixEol == true ? TermFrame.fixEol(d) : d)
+            case .exit: break
+            }
+        }, onClose: { [weak self] in
+            self?.socket = nil
+            self?.draw(true, "")
+            self?.poll()
+        })
+    }
+    private func poll() {
         guard let terminal, let source else { return }
         stream.start(id: terminal.id, source: source, draw: { [weak self] reset, text in self?.draw(reset, text) }, failed: { [weak self] in self?.report($0) })
     }
-    func disconnect() { stream.stop() }
+    func disconnect() { stream.stop(); socket?.close(); socket = nil }
 
     func attached(_ w: WKWebView) { web = w }
     func pageReady() {
@@ -189,14 +178,10 @@ final class TerminalModel {
     func resized(_ size: TermSize) {
         guard size != lastSize, let terminal, terminal.canType, let source else { return }
         lastSize = size
+        if let sock = liveSocket { Task { try? await sock.send(TermFrame.resize(size)) }; return }
         Task { try? await source.terminalResize(terminal.id, size) }
     }
 
-    @ObservationIgnored weak var keys: UITextField?
-    func toggleKeyboard() {
-        guard let keys else { return }
-        if keys.isFirstResponder { keys.resignFirstResponder() } else { keys.becomeFirstResponder() }
-    }
     private func js(_ s: String) { web?.evaluateJavaScript(s, completionHandler: nil) }
 }
 
@@ -208,7 +193,8 @@ private struct TermWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
         cfg.userContentController.add(context.coordinator, name: "bh")
-        let w = WKWebView(frame: .zero, configuration: cfg)
+        let w = ArrowWebView(frame: .zero, configuration: cfg)
+        w.arrows = arrowBar { [model] d in MainActor.assumeIsolated { model.typed(d) } }
         w.isOpaque = false
         w.backgroundColor = UIColor(red: 0.055, green: 0.059, blue: 0.067, alpha: 1)
         w.scrollView.isScrollEnabled = false

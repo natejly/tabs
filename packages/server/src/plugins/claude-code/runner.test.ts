@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
+import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
-import { config, env as clock, events, originOf, sessions, type Rec } from './store.js'
+import { hookDecision, hookRoutes, policyEnv } from './policy.js'
+import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
+import { config, env as clock, events, originOf, saveConfig, sessions, type Rec } from './store.js'
 
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
 
@@ -470,6 +476,23 @@ test('PushQueue blocks until pushed and ends on close', async () => {
   assert.equal(q.push(3), false)
 })
 
+test('buildEnv strips a parent Claude Code session identity but keeps user config', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const drop = ['CLAUDECODE', 'CLAUDE_PID', 'AI_AGENT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET']
+  const keep = ['CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CONFIG_DIR']
+  const saved = Object.fromEntries([...drop, ...keep].map((n) => [n, process.env[n]]))
+  for (const n of [...drop, ...keep]) process.env[n] = '1'
+  try {
+    setup(ctx, '/tmp')
+    const e = buildEnv(ctx, 'cli')
+    for (const n of drop) assert.equal(e[n], undefined, n)
+    for (const n of keep) assert.equal(e[n], '1', n)
+  } finally {
+    for (const n of Object.keys(saved)) if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]
+    cleanup()
+  }
+})
+
 test('buildEnv drops credential-named variables but keeps PATH/HOME and the key we set', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const names = ['GITHUB_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'DB_PASSWORD', 'MY_PASSWD', 'openai_api_key']
@@ -561,4 +584,184 @@ t('budget: hardStop off or under the limit starts normally', [[init(), done()], 
   await resume(x.ctx, a)
   assert.equal(x.fakes.length, 3)
   assert.equal(budgetRefusals(x).length, 0)
+})
+
+// ---- interactive (tmux pty) sessions: Claude Code hooks are the handshake ----
+interface Pty { proc: EventEmitter; writes: string[]; argv: string[]; out: PassThrough; hooks(): string; hook(o: Record<string, unknown>): void }
+/** An interactive session over a fake pty; `hook` appends a line to the hooks file exactly like the settings command does. */
+function ti(name: string, fn: (x: H, pty: () => Pty) => Promise<void>): void {
+  t(name, [], async (x) => {
+    const orig = runnerEnv.spawnPty, origPoll = timing.pollMs
+    let cur: Pty | undefined
+    timing.pollMs = 10; timing.submitMs = 0
+    runnerEnv.spawnPty = ((_c: string, args: string[]) => {
+      const out = new PassThrough()
+      const file = args[args.indexOf('--settings') + 1]!.replace(/\.settings\.json$/, '.hooks.jsonl')
+      const writes: string[] = []
+      const proc = Object.assign(new EventEmitter(), { pty: true, stdout: out, stderr: new PassThrough(), write: (d: string) => void writes.push(d), resize() {}, kill: () => true })
+      cur = { proc, writes, argv: args, out, hooks: () => file, hook: (o) => fs.appendFileSync(file, `${JSON.stringify({ session_id: 'cc-1234567890', transcript_path: '/t', cwd: '/', ...o })}\n`) }
+      return proc as never
+    }) as never
+    try { await fn(x, () => cur!) } finally { runnerEnv.spawnPty = orig; timing.pollMs = origPoll; timing.submitMs = 150 }
+  }, { auth: 'cli', interactive: true })
+}
+
+ti('interactive: hooks move Starting -> running -> idle, set the session id and report the finished turn', async (x, pty) => {
+  const id = await x.start()
+  const p = pty()
+  const i = p.argv.indexOf('--settings')
+  assert.ok(i > 0 && i < p.argv.indexOf('--'))
+  assert.ok(!p.argv.some((a) => /dangerously|bypass/i.test(a)))
+  const cfg = JSON.parse(fs.readFileSync(p.argv[i + 1]!, 'utf8')) as { hooks: Record<string, unknown> }
+  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure'])
+  assert.equal(x.get(id).step, 'Starting')
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } })
+  await waitFor(() => x.get(id).step === 'Running ls')
+  assert.equal(x.get(id).state, 'running')
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'Claude connection OK' })
+  await idle(x, id)
+  const s = x.get(id)
+  assert.deepEqual([s.sdkSessionId, s.model, s.lastText, s.step], ['cc-1234567890', 'claude-opus-4', 'Claude connection OK', undefined])
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
+})
+
+ti('interactive: steer writes the text, then Enter as a separate write', async (x, pty) => {
+  const id = await x.start()
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  await steer(x.ctx, id, 'a long steer\nwith two lines')
+  assert.deepEqual(pty().writes, ['a long steer\nwith two lines', '\r'])
+})
+
+ti('interactive: a permission prompt is waiting until the tool finishes', async (x, pty) => {
+  const id = await x.start()
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  pty().hook({ hook_event_name: 'Notification', notification_type: 'idle_prompt', message: 'x' })
+  pty().hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })
+  await waitFor(() => x.get(id).state === 'waiting')
+  assert.equal(x.get(id).step, 'Needs your approval in the terminal')
+  assert.equal(x.reports.length, 1)
+  pty().hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+  await waitFor(() => x.get(id).state === 'running')
+})
+
+ti('interactive: the folder-trust dialog is surfaced, never auto-accepted', async (x, pty) => {
+  const id = await x.start()
+  pty().out.write('\x1b[1mQuick safety check\x1b[0m: Is this a project you trust?\r\n \u276f No, exit\r\n   Yes, I trust this folder\r\n')
+  await waitFor(() => x.get(id).state === 'waiting')
+  assert.match(x.get(id).error ?? '', /trust .*Yes, I trust this folder/)
+  assert.equal(x.get(id).step, 'Needs you: trust this folder in the terminal')
+  assert.equal(x.reports.length, 1)
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).state === 'running' && !x.get(id).error)
+})
+
+const TRUST_PTY = "\u001b7\u001b[r\u001b8\u001b[?25h\u001b[?25l\u001b[?2004h\r\r\n────────\r\r\n\u001b[2GAccessing\u001b[12Gworkspace:\r\r\n\r\r\n\u001b[2G/tmp/qa-repo\r\r\n\r\r\n\u001b[2GQuick\u001b[8Gsafety\u001b[15Gcheck:\u001b[22GIs\u001b[25Gthis\r\r\n\u001b[2G❯\u001b[4GNo,\u001b[8Gexit\r\r\n\u001b[4GYes,\u001b[9GI\u001b[11Gtrust\u001b[17Gthis\u001b[22Gfolder\r\r\n\r\r\n\u001b[2GEnter\u001b[8Gto\u001b[11Gconfirm\r\r\n\u001b[1C\u001b[4A\u001b[>0q\u001b[?u\u001b]7501;?\u0007\u001b[c\u001b[?2026$p\u001b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u001b\\\u001b[16t\u001b[?1016$p\u001b[c"
+
+ti('interactive: the real TUI trust dialog (cursor-column spacing) is detected', async (x, pty) => {
+  const id = await x.start()
+  pty().out.write(TRUST_PTY)
+  await waitFor(() => x.get(id).state === 'waiting')
+  assert.match(x.get(id).error ?? '', /trust .*Yes, I trust this folder/)
+})
+
+ti('interactive: the startup timeout shows readable terminal output', async (x, pty) => {
+  const orig = timing.startupMs
+  timing.startupMs = 60
+  try {
+    const id = await x.start()
+    pty().out.write('\u001b[2GPlease\u001b[9Gwait\u001b[14Gmore\u001b[?25l')
+    await waitFor(() => /didn't start/.test(x.get(id).error ?? ''))
+    assert.match(x.get(id).error!, /Last terminal output: Please wait more$/)
+    assert.doesNotMatch(x.get(id).error!, /\x1b|\[\d+G/)
+  } finally { timing.startupMs = orig }
+})
+
+ti('interactive: first-run onboarding at the startup timeout says to sign in', async (x, pty) => {
+  const orig = timing.startupMs
+  timing.startupMs = 60
+  try {
+    const id = await x.start()
+    pty().out.write('\u2500\u2500\u2500\nChoose the text style that looks best\n')
+    await waitFor(() => x.get(id).step === 'Not responding')
+    assert.match(x.get(id).error!, /isn't signed in on this Mac/)
+  } finally { timing.startupMs = orig }
+})
+
+ti('interactive: a crash includes the terminal output', async (x, pty) => {
+  const id = await x.start()
+  pty().out.write('boom\n')
+  await new Promise((r) => setTimeout(r, 30))
+  pty().proc.emit('close', 3)
+  await waitFor(() => x.get(id).state === 'failed')
+  assert.equal(x.get(id).error, 'claude exited with status 3: boom')
+})
+
+ti('interactive: StopFailure (usage limit) ends the turn as an error instead of running forever', async (x, pty) => {
+  const id = await x.start()
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  pty().hook({ hook_event_name: 'UserPromptSubmit', prompt: 'hi' })
+  await waitFor(() => x.get(id).state === 'running')
+  pty().hook({ hook_event_name: 'StopFailure', error: 'rate_limit', error_details: 'resets 5pm', last_assistant_message: 'limit hit' })
+  await idle(x, id)
+  assert.equal(x.get(id).error, 'Claude usage limit reached: resets 5pm')
+  assert.equal(x.get(id).lastText, 'limit hit')
+  assert.match(x.reports.at(-1)!.what, /^failed: Claude usage limit/)
+})
+
+ti('interactive: no SessionStart within the startup budget says so instead of hanging silently', async (x, pty) => {
+  const orig = timing.startupMs
+  timing.startupMs = 60
+  try {
+    const id = await x.start()
+    pty().out.write('\x1b[2Jlogin required')
+    await waitFor(() => /didn't start/.test(x.get(id).error ?? ''))
+    assert.match(x.get(id).error!, /login required/)
+    assert.equal(x.get(id).step, 'Not responding')
+    assert.match(x.reports[0]!.what, /^failed to start: /)
+    assert.ok(path.isAbsolute(pty().hooks()))
+  } finally { timing.startupMs = orig }
+})
+
+ti('interactive: PreToolUse asks the server for a verdict; the agent decides, logs it, and escalates real decisions', async (x, pty) => {
+  const id = await x.start()
+  const cfg = JSON.parse(fs.readFileSync(pty().argv[pty().argv.indexOf('--settings') + 1]!, 'utf8')) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
+  const pre = cfg.hooks.PreToolUse![0]!.hooks[0]!.command
+  assert.match(pre, new RegExp(`curl -sf -m 25 -X POST -H 'x-hook-secret: [0-9a-f]{48}' --data-binary @- 'http://127.0.0.1:${x.ctx.cfg.port}/claude-code-hook/${id}'; exit 0$`))
+  assert.ok(!cfg.hooks.PreToolUse![0]!.hooks[0]!.command.includes('dangerously'))
+  for (const ev of Object.keys(cfg.hooks).filter((e) => e !== 'PreToolUse')) assert.ok(!cfg.hooks[ev]![0]!.hooks[0]!.command.includes('curl'))
+  const secret = /x-hook-secret: ([0-9a-f]+)/.exec(pre)![1]!
+  const orig = policyEnv.judge
+  const judged: string[] = []
+  policyEnv.judge = async (_c, i) => (judged.push(i.toolName), { decision: 'allow', reason: 'tiny local script' })
+  try {
+    const pt = (tool_name: string, tool_input: Record<string, unknown>) => ({ hook_event_name: 'PreToolUse', tool_name, tool_input })
+    const out = (await hookDecision(x.ctx, id, pt('Bash', { command: 'pnpm test' })))!.hookSpecificOutput as Record<string, string>
+    assert.deepEqual([out.hookEventName, out.permissionDecision], ['PreToolUse', 'allow'])
+    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'git push --force' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'ask')
+    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'rm -rf ~' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'deny')
+    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'python3 gen.py' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'allow')
+    assert.deepEqual(judged, ['Bash'])
+    const notes = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
+    assert.ok(notes.some((n) => /^Auto-approved: `pnpm test` — /.test(n)))
+    assert.ok(notes.some((n) => /^Escalated to you: `git push --force` — /.test(n)))
+    assert.ok(notes.some((n) => /^Auto-denied: `rm -rf ~` — /.test(n)))
+    assert.equal(x.reports.length, 0) // auto-decisions never ping the Bot
+
+    const app = new Hono()
+    hookRoutes(app, x.ctx)
+    const local = { incoming: { socket: { remoteAddress: '127.0.0.1' } } }
+    const call = (sec: string, env: unknown = local) => app.request(`/claude-code-hook/${id}`, { method: 'POST', headers: { 'x-hook-secret': sec }, body: JSON.stringify(pt('Read', { file_path: path.join(x.root, 'a.ts') })) }, env as never)
+    const ok = await call(secret)
+    assert.equal(ok.status, 200)
+    assert.equal(((await ok.json()) as { hookSpecificOutput: Record<string, string> }).hookSpecificOutput.permissionDecision, 'allow')
+    assert.equal((await call('wrong')).status, 404)
+    assert.equal((await call(secret, {})).status, 404) // not loopback
+
+    saveConfig(x.ctx, { ...config(x.ctx), permissions: { ...config(x.ctx).permissions, agentDecides: false } })
+    assert.equal((await call(secret)).status, 204) // passthrough: the TUI prompts as usual
+    assert.equal(await hookDecision(x.ctx, id, pt('Bash', { command: 'ls' })), undefined)
+  } finally { policyEnv.judge = orig }
 })

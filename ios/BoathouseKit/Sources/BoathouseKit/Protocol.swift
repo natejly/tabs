@@ -234,7 +234,7 @@ public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
 public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
 public struct EventLineOpen: Codable, Equatable, Hashable, Sendable { public var kind: String; public var id: String? }
-public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen? }
+public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen?; public var items: [String]? }
 public struct DigestBody: Codable, Equatable, Hashable, Sendable { public var items: [DigestItem] }
 public struct PlanBody: Codable, Equatable, Hashable, Sendable { public var todos: [PlanItem] }
 public struct SuggestionBody: Codable, Equatable, Hashable, Sendable {
@@ -387,14 +387,23 @@ public struct Entry: Codable, Equatable, Hashable, Sendable, Identifiable {
 
 public struct TranscriptResponse: Codable, Sendable { public var entries: [Entry] }
 
-/// Merge entries by `entryId` (newer `updatedSeq` wins), result ordered by `seq`.
+/// Merge entries by `entryId` (newer `updatedSeq` wins), result ordered by `seq`. `list` is already ordered and unique;
+/// streaming updates the newest entry, so the match is searched from the end and replaced in place.
 public func upsertEntries(_ list: [Entry], _ incoming: [Entry]) -> [Entry] {
-    var byId = Dictionary(list.map { ($0.entryId, $0) }, uniquingKeysWith: { _, b in b })
+    var out = list
     for e in incoming {
-        if let old = byId[e.entryId], old.updatedSeq > e.updatedSeq { continue }
-        byId[e.entryId] = e
+        if let i = out.lastIndex(where: { $0.entryId == e.entryId }) {
+            if out[i].updatedSeq > e.updatedSeq { continue }
+            if out[i].seq == e.seq { out[i] = e; continue }
+            out.remove(at: i)
+        }
+        if let last = out.last, e.seq < last.seq {
+            var lo = 0, hi = out.count
+            while lo < hi { let m = (lo + hi) / 2; if out[m].seq <= e.seq { lo = m + 1 } else { hi = m } }
+            out.insert(e, at: lo)
+        } else { out.append(e) }
     }
-    return byId.values.sorted { $0.seq < $1.seq }
+    return out
 }
 
 // MARK: - Agents and crews
@@ -467,8 +476,12 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// Look: blade pattern (the color is `color`) and the corner role badge override ("none" hides it).
     public var blade: String?
     public var badge: String?
+    /// Expressive parts (glyph, hat, eyewear, accessory, accent); nil draws the plain pebble.
+    public var avatar: AvatarSpec?
+    public var avatarBy: String?
 
     private enum CodingKeys: String, CodingKey {
+        case avatar, avatarBy
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
         case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
@@ -498,6 +511,8 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt)
         blade = try? c.decodeIfPresent(String.self, forKey: .blade)
         badge = try? c.decodeIfPresent(String.self, forKey: .badge)
+        avatar = try? c.decodeIfPresent(AvatarSpec.self, forKey: .avatar)
+        avatarBy = try? c.decodeIfPresent(String.self, forKey: .avatarBy)
     }
 }
 
@@ -515,8 +530,10 @@ public struct AgentPatch: Codable, Equatable, Sendable {
     public var role: String?
     public var roleBy: String?
     public var blade: String?
-    public init(name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil) {
-        self.blade = blade
+    public var avatar: AvatarSpec?
+    public var avatarBy: String?
+    public init(name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
+        self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy
         self.name = name; self.emoji = emoji; self.color = color; self.instructions = instructions; self.proactivity = proactivity
         self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role; self.roleBy = roleBy
     }
@@ -734,4 +751,26 @@ public struct CrewCreate: Codable, Equatable, Sendable {
     public var memberIds: [String]
     public var instructions: String?
     public init(name: String, memberIds: [String], instructions: String? = nil) { self.name = name; self.memberIds = memberIds; self.instructions = instructions }
+}
+
+// MARK: - Context window
+
+public struct ContextSource: Codable, Equatable, Identifiable, Sendable {
+    public var id: String; public var label: String; public var group: String; public var kind: String
+    public var tokens: Int; public var cachedTokens: Int; public var plugin: String?
+    public init(id: String, label: String, group: String, kind: String, tokens: Int, cachedTokens: Int, plugin: String? = nil) {
+        self.id = id; self.label = label; self.group = group; self.kind = kind; self.tokens = tokens; self.cachedTokens = cachedTokens; self.plugin = plugin
+    }
+}
+public struct ContextCompaction: Codable, Equatable, Sendable { public var turns: Int; public var before: Int; public var after: Int }
+public struct ContextResponse: Codable, Equatable, Sendable {
+    public var model: String; public var window: Int; public var used: Int
+    public var lastTurnAt: Double?; public var sources: [ContextSource]?; public var breakpoints: [String]?
+    public var compaction: ContextCompaction?
+}
+public struct ManifestItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String; public var kind: String; public var label: String; public var how: String; public var plugin: String?
+}
+public struct CtxPanelResponse: Codable, Equatable, Sendable {
+    public var manifest: [ManifestItem]; public var hasRequest: Bool
 }

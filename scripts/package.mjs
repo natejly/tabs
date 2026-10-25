@@ -1,7 +1,7 @@
 // pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (unsigned unless CSC_* set).
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
-import { accessSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 
@@ -12,7 +12,7 @@ rmSync(stage, { recursive: true, force: true })
 
 // CJS deps inside an ESM bundle need require(); import.meta.dirname-style reads must not be used (use resourcePath()).
 const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" }
-const common = { bundle: true, platform: 'node', target: 'node20', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3'] }
+const common = { bundle: true, platform: 'node', target: 'node20', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'] }
 await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
@@ -21,14 +21,19 @@ await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' },
 // its prebuilt Electron binary into the staged copy only; the workspace copy used by `pnpm dev`/tests is untouched.
 const electronVersion = createRequire(resolve(root, 'packages/desktop/package.json'))('electron/package.json').version
 const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('better-sqlite3/package.json'), '..')
+const ptyVersion = JSON.parse(readFileSync(resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('node-pty/package.json')), 'utf8')).version
 const bsqlVersion = JSON.parse(readFileSync(resolve(bsqlDir, 'package.json'), 'utf8')).version
 mkdirSync(`${stage}/server`, { recursive: true })
 writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}')
 // The SDK require.resolve()s its native claude binary from the bundle's location, so stage it beside better-sqlite3 (same version as the SDK).
 const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
 const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
-run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
+run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
 run('npx', ['--yes', 'prebuild-install', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
+// node-pty is N-API (one prebuilt pty.node serves Node and Electron), so --ignore-scripts is enough. Keep the darwin prebuilds only and make spawn-helper executable (npm drops the bit).
+for (const d of ['win32-x64', 'win32-arm64', 'darwin-x64']) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
+rmSync(`${stage}/server/node_modules/node-pty/third_party`, { recursive: true, force: true })
+chmodSync(`${stage}/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper`, 0o755)
 rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
 rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })
 

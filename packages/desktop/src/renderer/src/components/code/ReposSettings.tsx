@@ -56,7 +56,7 @@ export function ReposSettings() {
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
         </Field>
         <Field label="Session terminal">
-          {(id) => <><select id={id} aria-label="Session terminal" value={draft.interactive !== false ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}><option value="headless">Headless (Bot tracks turns and approvals)</option><option value="live">Live CLI in a terminal (watch and type)</option></select><span className="hint">{draft.interactive ? 'Claude Code and Cursor run as their real terminal apps. Approvals happen in the terminal, and the Bot only hears back when the CLI exits. Needs tmux and your Claude login.' : 'Sessions run without a terminal app; Computer shows a text log.'}</span></>}
+          {(id) => <><select id={id} aria-label="Session terminal" value={draft.interactive !== false ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}><option value="headless">Headless (Bot tracks turns and approvals)</option><option value="live">Live CLI in a terminal (watch and type)</option></select><span className="hint">{draft.interactive ? 'Claude Code, Cursor and Codex run as their real terminal apps. Approvals happen in the terminal, and the Bot only hears back when the CLI exits. Needs tmux and your Claude login.' : 'Sessions run without a terminal app; Computer shows a text log.'}</span></>}
         </Field>
         <Field label="Claude CLI path">
           {(id) => <><input id={id} type="text" value={draft.cliPath ?? ''} placeholder="Auto-detect" onChange={(e) => { setOk(false); setDraft({ ...draft, cliPath: e.target.value.trim() || undefined }) }} /><span className="hint">Found automatically on your PATH, in ~/.local/bin, or in Homebrew. Set this only if detection fails.</span></>}
@@ -125,6 +125,9 @@ function PermissionsSection({ value: p, onChange }: { value: CodePermissions; on
       <h3 className="code-group">Permissions</h3>
       <Field label="When a session wants to act">
         {(id) => <><select id={id} value={p.mode} onChange={(e) => set({ mode: e.target.value as CodePermissions['mode'] })}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label} ({m.hint})</option>)}</select><span className="hint">Force-push and hard reset always ask.</span></>}
+      </Field>
+      <Field label="Terminal approvals">
+        {(id) => <><select id={id} value={p.agentDecides ? 'agent' : 'ask'} onChange={(e) => set({ agentDecides: e.target.value === 'agent' })}><option value="agent">Agent decides, asks you only for real decisions</option><option value="ask">Ask me for every approval</option></select><span className="hint">Live terminal sessions. Every auto-decision is logged on the session.</span></>}
       </Field>
       {p.mode === 'allowed' && (
         <Field label="Allowed tools">

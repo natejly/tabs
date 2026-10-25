@@ -1,4 +1,4 @@
-import { BLADE_COLORS, PROVIDER_IDS, SURFACES, type AgentInput, type ProviderId } from '@boathouse/protocol'
+import { BLADE_COLORS, PROVIDER_IDS, type AgentInput, type ProviderId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Finding } from '../health/check.js'
 import { providerOf, tierModel } from '../../providers/models.js'
@@ -9,7 +9,7 @@ export type Step = (typeof STEPS)[number]
 export const VERIFY: readonly Step[] = ['gmail', 'calendar', 'cursor', 'claude', 'model']
 const isStep = (s: string): s is Step => (STEPS as readonly string[]).includes(s)
 
-export const AUTONOMY_LABEL = 'Ask me first'
+export const AUTONOMY_LABEL = 'High autonomy'
 export const NOTIFY_LABEL = 'On'
 
 export const COPY: Record<Step, { title: string; body: string }> = {
@@ -26,7 +26,7 @@ export const COPY: Record<Step, { title: string; body: string }> = {
 
 /** Same presets as the New Bot dialog. */
 export const SETUP_TEMPLATES: { id: string; label: string; description: string; input: AgentInput }[] = [
-  { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'cursor', 'coding'], skills: ['coding'] } },
+  { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'cursor', 'codex', 'coding'], skills: ['coding'] } },
   { id: 'inbox', label: 'Inbox', description: 'Reads mail and drafts replies', input: { name: 'Inbox', role: 'Inbox helper', roleBy: 'auto', instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.', color: BLADE_COLORS.coral, badge: 'mail', plugins: ['memory', 'google', 'files', 'web'] } },
   { id: 'research', label: 'Research', description: 'Looks things up and writes them down', input: { name: 'Research', role: 'Research', roleBy: 'auto', instructions: 'Looks things up on the web and writes a short summary.', color: BLADE_COLORS.lilac, badge: 'research', plugins: ['memory', 'web', 'retrieval', 'files', 'docs'] } },
 ]
@@ -181,7 +181,3 @@ export function cardData(ctx: Ctx, st: Progress): Card {
 }
 
 export const fallbackOf = (c: Card): string => `${c.title}\n${c.body}`
-
-/** Surfaces the one-tap confirm sets to "Ask me first". */
-export const autonomyPatch = (): Record<(typeof SURFACES)[number], 'needs-approval'> =>
-  Object.fromEntries(SURFACES.map((s) => [s, 'needs-approval'])) as Record<(typeof SURFACES)[number], 'needs-approval'>

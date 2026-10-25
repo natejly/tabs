@@ -156,10 +156,10 @@ t('routes: config validation rejects a path that is not a git work tree', () => 
 
 t('routes: config permissions round trip, defaults kept when omitted, validated', () => [], async (x) => {
   const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
-  assert.deepEqual(cfg.permissions, { mode: 'ask', allowedTools: [], skipPermissions: false })
+  assert.deepEqual(cfg.permissions, { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true })
   const { permissions: _p, ...bare } = cfg
-  assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, { mode: 'ask', allowedTools: [], skipPermissions: false })
-  const perms = { mode: 'allowed', allowedTools: ['git', 'WebFetch'], skipPermissions: true }
+  assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true })
+  const perms = { mode: 'allowed', allowedTools: ['git', 'WebFetch'], skipPermissions: true, agentDecides: false }
   assert.deepEqual(((await (await x.http('/config', 'PUT', { ...bare, permissions: perms })).json()) as typeof DEFAULT_CONFIG).permissions, perms)
   assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, perms) // omitted keeps what is saved
   for (const bad of [{ ...perms, mode: 'yolo' }, { ...perms, allowedTools: ['']}, { ...perms, allowedTools: Array(51).fill('x') }, { ...perms, skipPermissions: 'yes' }]) assert.equal((await x.http('/config', 'PUT', { ...bare, permissions: bad })).status, 400)
