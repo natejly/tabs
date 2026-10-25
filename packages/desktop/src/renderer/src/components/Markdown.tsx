@@ -1,4 +1,4 @@
-import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -95,7 +95,10 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
 
 /** Links open in the system browser through the preload bridge. */
 /** `mentions`: Bot/crew names whose `@Name` shows as a chip (plain text only). */
-export function Markdown({ text, streaming, saveTo, mentions }: { text: string; streaming?: boolean; saveTo?: string; mentions?: string[] }) {
+type MarkdownProps = { text: string; streaming?: boolean; saveTo?: string; mentions?: string[] }
+/** Memoised on content: a streamed token re-renders Chat, but only the entry whose text changed re-parses. */
+export const Markdown = memo(MarkdownImpl, (a, b) => a.text === b.text && a.streaming === b.streaming && a.saveTo === b.saveTo && a.mentions?.join('\n') === b.mentions?.join('\n'))
+function MarkdownImpl({ text, streaming, saveTo, mentions }: MarkdownProps) {
   const wantsMath = containsMath(text)
   const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
   useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
