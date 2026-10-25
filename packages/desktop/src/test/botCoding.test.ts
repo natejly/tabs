@@ -13,9 +13,9 @@ import { subagentRows } from '../renderer/src/lib/subagents'
 
 test('pane tabs: meetings, subagents, and coding only while that work is active', () => {
   const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
-  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Context'])
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Computer', 'Context'])
   assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
-  assert.deepEqual(paneTabs({ tweaker: false, meeting: true, subagents: true, coding: true }), ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Context'])
+  assert.deepEqual(paneTabs({ tweaker: false, meeting: true, subagents: true, coding: true }), ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Computer', 'Context'])
   assert.equal(shownPaneTab('Coding', ['Details', 'Library']), 'Details')
   assert.equal(shownPaneTab('Library', ['Details', 'Library']), 'Library')
 })

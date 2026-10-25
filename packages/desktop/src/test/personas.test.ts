@@ -31,7 +31,7 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
 
 test('everyday and coder: activity tabs show only while that work is on', () => {
   const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
-  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Context'])
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Computer', 'Context'])
   assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
   assert.equal(paneTabs({ ...idle, tweaker: true }).includes('Coding'), false)
   assert.ok(paneTabs({ ...idle, coding: true }).includes('Coding'))
