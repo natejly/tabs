@@ -19,7 +19,7 @@ export interface MapTile {
 }
 
 const KIND_LABEL: Record<ContextKind, string> = {
-  system: 'System', tools: 'Tools', memory: 'Memory', files: 'Files', chat: 'Chat', results: 'Results', summary: 'Summary',
+  system: 'System', tools: 'Tools', memory: 'Memories', files: 'Files', chat: 'Chat', results: 'Results', summary: 'Summary',
 }
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -95,11 +95,19 @@ export function pickTile(t: MapTile): { row?: string; blockId?: string } {
   return { ...(t.rows[0] ? { row: rowId(t.rows[0]) } : {}), ...(t.blockId ? { blockId: t.blockId } : {}) }
 }
 
-/** Share of the estimated request that sits in the cached prefix. */
-export function cachedShare(sources: ContextSource[] | undefined): { cached: number; total: number; pct: number } {
-  const total = (sources ?? []).reduce((n, s) => n + s.tokens, 0)
-  const cached = (sources ?? []).reduce((n, s) => n + s.cachedTokens, 0)
-  return { cached, total, pct: total ? Math.round((cached / total) * 100) : 0 }
+export interface LegendRow extends ContextSource { ids: string[] }
+/** Legend rows: memory and tools sources collapse into one row each; the row takes the first source's id. */
+export function legendRows(sources: ContextSource[]): LegendRow[] {
+  const out: LegendRow[] = []
+  const merged = new Map<string, LegendRow>()
+  for (const s of sources) {
+    if (s.tokens <= 0) continue
+    if (s.kind !== 'memory' && s.kind !== 'tools') { out.push({ ...s, ids: [s.id] }); continue }
+    const m = merged.get(s.kind)
+    if (m) { m.tokens += s.tokens; m.cachedTokens += s.cachedTokens; m.ids.push(s.id) }
+    else { const r = { ...s, label: KIND_LABEL[s.kind], ids: [s.id] }; merged.set(s.kind, r); out.push(r) }
+  }
+  return out
 }
 
 export type Target =
