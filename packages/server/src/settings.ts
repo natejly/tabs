@@ -101,6 +101,15 @@ export class SettingsStore {
       }
       kvSet(db, 'settings_tz_migrated', '1')
     }
+    // Crew cost cap doubled from $0.50 to $1.00: bump any stored value still at the old default.
+    if (!kvGet(db, 'settings_crew_cap_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.crew?.costCapUsd === 0.5) kvSet(db, 'settings', JSON.stringify({ ...s, crew: { ...s.crew, costCapUsd: 1 } }))
+      }
+      kvSet(db, 'settings_crew_cap_migrated', '1')
+    }
   }
 
   /** The effective IANA zone: the owner's choice, else the system's. */
