@@ -19,7 +19,7 @@ test('box-display image: pinned base and packages, no published ports, VNC loopb
   assert.ok(pkgs.length >= 10)
   // Policy: no apt package is version-pinned (Debian drops old versions on any update and a pin breaks the build); the base image digest is the anchor.
   for (const p of pkgs) assert.match(p, /^[a-z0-9.+-]+$/, `${p} must not be pinned`)
-  for (const need of ['xvfb', 'openbox', 'chromium', 'x11vnc', 'xdotool', 'scrot', 'imagemagick', 'socat', 'tint2', 'xterm', 'x11-xserver-utils']) assert.ok(pkgs.includes(need), need)
+  for (const need of ['xvfb', 'openbox', 'chromium', 'x11vnc', 'xdotool', 'scrot', 'imagemagick', 'socat', 'tint2', 'xterm', 'lxterminal', 'pcmanfm', 'adwaita-icon-theme', 'fonts-jetbrains-mono', 'x11-xserver-utils']) assert.ok(pkgs.includes(need), need)
   assert.ok(!/chromium=/.test(code))
   // The provision step must never chown a mount point (a host folder refuses it on Apple containers: "Operation not permitted" failed the wake).
   assert.match(read('box-provision'), /-type d -exec mountpoint -q \{\} \\; -prune -o -exec chown/)
@@ -42,11 +42,17 @@ test('box-display image: pinned base and packages, no published ports, VNC loopb
   assert.match(display, /xsetroot -solid/)
   assert.match(display, /up tint2 \|\|/)
   assert.match(code, /ENV DISPLAY=:1/)
-  for (const f of ['box-term', 'box-term-listen', 'chromium-wrapper', 'tint2rc', 'browser.desktop', 'terminal.desktop']) assert.ok(fs.existsSync(path.join(dir, f)), f)
+  for (const f of ['box-term', 'box-term-listen', 'chromium-wrapper', 'tint2rc', 'browser.desktop', 'terminal.desktop', 'files.desktop', 'lxterminal.conf']) assert.ok(fs.existsSync(path.join(dir, f)), f)
   assert.match(read('box-term'), /oflag=nofollow/)
   assert.match(read('box-term'), /conv=nocreat/)
   assert.match(read('box-term-listen'), /mkfifo -m 622/)
-  assert.match(read('box-term-listen'), /xterm[^\n]*-e bash -l/)
+  assert.match(read('box-term-listen'), /lxterminal --no-remote[^\n]*-e "bash -l"/)
+  assert.match(read('box-term-listen'), /xterm[^\n]*-e bash -l/) // fallback
+  assert.match(read('box-term-listen'), /files\) .*pcmanfm --no-desktop \/home\/box/)
+  assert.match(read('box-term'), /\[ "\$1" = files \] && W=files \|\| W=go/) // only a fixed word reaches the FIFO
+  assert.match(read('files.desktop'), /Exec=box-term files/)
+  assert.match(read('tint2rc'), /terminal\.desktop[\s\S]*files\.desktop/)
+  assert.match(code, /COPY lxterminal\.conf \/usr\/share\/lxterminal\/lxterminal\.conf/)
   assert.match(code, /useradd[^\n]*-u 1100[^\n]*box[\s\S]*useradd[^\n]*chrome/)
   assert.ok(!/sudo|usermod|addgroup|adduser/.test(code), 'no sudo, and the two users share no group')
   assert.match(code, /chmod 700 \/home\/box \/home\/chrome/)
