@@ -6,7 +6,11 @@ import { termEntry, termList, termRead, termReady, termSeed } from './term.js'
 
 const Input = z.object({ data: z.string().min(1).max(8192) })
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
-const owner = (c: unknown) => (c as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind === 'owner'
+/** Keystrokes and resize: the owner (desktop) or a paired device (the phone), the same gate as the Bot's screen. */
+export const canDrive = (c: unknown): boolean => {
+  const k = (c as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind
+  return k === 'owner' || k === 'device'
+}
 
 /** Generic coding-terminal endpoints: list, scrollback, input, resize. Any CLI plugin registers entries with `termRegister`. */
 export function termRoutes(app: Hono, ctx: Ctx): void {
@@ -25,7 +29,7 @@ export function termRoutes(app: Hono, ctx: Ctx): void {
     return e
   }
   app.post('/api/coding/terminals/:id/input', async (c) => {
-    if (!owner(c)) return c.json({ error: 'Only the home device can do that' }, 403)
+    if (!canDrive(c)) return c.json({ error: 'Only the owner can do that' }, 403)
     const p = Input.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, 'Nothing to send')
     const e = live(c)
@@ -34,7 +38,7 @@ export function termRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ ok: true })
   })
   app.post('/api/coding/terminals/:id/resize', async (c) => {
-    if (!owner(c)) return c.json({ error: 'Only the home device can do that' }, 403)
+    if (!canDrive(c)) return c.json({ error: 'Only the owner can do that' }, 403)
     const p = Size.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, 'cols and rows are required')
     live(c).resize?.(p.data.cols, p.data.rows)

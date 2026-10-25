@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "BoathouseKit", targets: ["BoathouseKit"])],
     targets: [
-        .target(name: "BoathouseKit"),
+        .target(name: "BoathouseKit", resources: [.copy("Resources/term")]),
         .testTarget(name: "BoathouseKitTests", dependencies: ["BoathouseKit"]),
     ],
     swiftLanguageVersions: [.v5]
