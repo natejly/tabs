@@ -79,7 +79,7 @@ export function NotchSettings() {
         <div className="row gap-3">
           <div className="grow stack">
             <span className="item-title">Notch</span>
-            <span className="hint">Pill in the menu bar during a call or a meeting</span>
+            <span className="hint desc">Pill in the menu bar during a call or a meeting</span>
           </div>
           <Switch checked={s.on} label="Notch" onChange={(v) => save({ on: v })} />
         </div>

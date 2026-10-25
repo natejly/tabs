@@ -81,7 +81,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
         <div className="grow">
           <h1 className="page-title">{row.name}</h1>
           <div className="row gap wrap"><span className={`badge ${p.tone}`}>{p.label}</span>{row.account && <span className="hint">{row.account.label}</span>}</div>
-          <p className="hint">{row.description}</p>
+          <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
               {advancedMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
@@ -100,7 +100,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
         </div>
       </div>
       {managed && (
-        <p className="hint">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Apps > Plugins.` : 'Installed as a plugin package.'}</p>
+        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Apps > Plugins.` : 'Installed as a plugin package.'}</p>
       )}
       {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
         {(row.app || row.kind !== 'builtin') && <button type="button" className="btn sm" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))}>Turn on</button>}</p>}

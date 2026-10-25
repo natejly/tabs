@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, protocol } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol } from 'electron'
 import { CANVAS_CSP, isKitUrl, parseCanvasUrl, TSX_CSP, tsxShell } from './canvas'
 import { stopAll } from './control'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
@@ -187,6 +187,14 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     createTray(showMain, quit)
+    // Tweaker Mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
+    const menu = Menu.getApplicationMenu()
+    const view = menu?.items.find((i) => i.role === 'viewMenu')?.submenu
+    if (menu && view) {
+      view.append(new MenuItem({ type: 'separator' }))
+      view.append(new MenuItem({ label: 'Tweaker Mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('tweaker:toggle') }))
+      Menu.setApplicationMenu(menu)
+    }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)
