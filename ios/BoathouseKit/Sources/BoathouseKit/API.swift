@@ -159,6 +159,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func displayFrame(_ id: String, pace: String) async throws -> Data {
         try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": pace]))
     }
+    /// One small JPEG snapshot (the handoff card's thumbnail). The server allows one per second and answers 429 beyond that.
+    public func displayShot(_ id: String) async throws -> Data {
+        try await perform(request("GET", "/api/agents/\(id)/display/screenshot", timeout: 8))
+    }
     /// True when this finished sentence is the owner hanging up.
     public func voiceEnding(_ text: String) async -> Bool {
         struct Body: Encodable { var text: String }

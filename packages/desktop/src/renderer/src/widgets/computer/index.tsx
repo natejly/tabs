@@ -1,5 +1,6 @@
 import type { FC } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { api } from '../../api'
 import { Icon } from '../../components/icons'
 import { useApp } from '../../context'
 import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
@@ -76,17 +77,44 @@ function NewFiles({ data, state, act }: WidgetProps) {
   )
 }
 
+const SHOT_MS = 3000
+
+/** The bot's screen while the handoff is pending: refreshes every few seconds, keeps the last image on any error (a 429 included). */
+function HandoffShot({ id, onOpen }: { id: string; onOpen: () => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let off = false
+    let cur: string | null = null
+    const tick = async () => {
+      if (document.hidden) return
+      try {
+        const next = URL.createObjectURL(new Blob([await api.bytes(`/api/agents/${encodeURIComponent(id)}/display/screenshot`)], { type: 'image/jpeg' }))
+        if (off) return URL.revokeObjectURL(next)
+        if (cur) URL.revokeObjectURL(cur)
+        setUrl((cur = next))
+      } catch { /* keep the last image */ }
+    }
+    void tick()
+    const t = setInterval(() => void tick(), SHOT_MS)
+    return () => { off = true; clearInterval(t); if (cur) URL.revokeObjectURL(cur) }
+  }, [id])
+  if (!url) return null
+  return <button type="button" className="wg-shot" onClick={onOpen} aria-label="Take control of the screen"><img src={url} alt="The bot's screen" /></button>
+}
+
 function Handoff({ data, state, act }: WidgetProps) {
   const id = String(data?.agentId ?? '')
+  const take = () => { requestTakeover(id); requestPane('Computer'); emit('take-control', id) }
   const reason = HANDOFF[String(data?.reason ?? '')] ?? 'Help'
   return (
     <Card label="Needs you">
       <Row><strong className="wg-title">{reason}</strong></Row>
       <Row><span className="wg-meta-line">{String(data?.message ?? '')}</span></Row>
+      {state === 'active' && id && <HandoffShot id={id} onOpen={take} />}
       {state === 'active' && (
         <Actions>
           <ActionButton primary label="Open screen" onClick={() => requestPane('Computer')} />
-          <ActionButton label="Take control" onClick={() => { requestTakeover(id); requestPane('Computer'); emit('take-control', id) }} />
+          <ActionButton label="Take control" onClick={take} />
           <ActionButton label="Cancel" onClick={() => void act('cancel')} />
         </Actions>
       )}

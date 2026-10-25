@@ -20,5 +20,14 @@ export function parseCanvasUrl(url: string): { id: string; version: number } | n
   return m ? { id: m[1]!, version: Number(m[2]) } : null
 }
 
+// Bot library .html files render through the same sandbox: canvas://f/<fileId>/<version>.
+const FILE_RE = /^canvas:\/\/f\/([A-Za-z0-9_-]{1,64})\/([1-9][0-9]{0,8})$/
+
+export function parseFileUrl(url: string): { id: string; version: number } | null {
+  const m = FILE_RE.exec(url)
+  return m ? { id: m[1]!, version: Number(m[2]) } : null
+}
+export const fileUrl = (id: string, version: number): string => `canvas://f/${id}/${version}`
+
 // The renderer needs the same one-liner (separate tsconfig); keep both in sync.
 export const canvasUrl = (id: string, version: number): string => `canvas://c/${id}/${version}`
