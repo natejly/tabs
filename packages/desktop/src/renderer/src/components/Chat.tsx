@@ -295,7 +295,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         </>
       )}
       <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
-        <button type="button" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
+        <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
           aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
           <Icon name="panel" />
         </button>
