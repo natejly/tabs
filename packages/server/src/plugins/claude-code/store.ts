@@ -16,7 +16,7 @@ const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_cod
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
 export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s) })
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli' }
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
   const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
   return { ...DEFAULT_CONFIG, ...c, permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
