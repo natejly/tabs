@@ -28,6 +28,7 @@ struct ChatView: View {
         let visible: [Entry] = list.filter { !Typing.hidden($0) }
         let marks: [String: SpeakerRuns.Mark] = isCrew ? SpeakerRuns.marks(visible) : [:]
         let typers: [String] = typing(list)
+        let statusers: [String] = statusing(list)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -41,6 +42,7 @@ struct ChatView: View {
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
+                        ForEach(statusers, id: \.self) { who in statusRow(who) }
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
                     }
@@ -117,7 +119,18 @@ struct ChatView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Bots typing with no text yet: one set of dots per bot.
+    @ViewBuilder
+    private func statusRow(_ who: String) -> some View {
+        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking\u{2026}"
+        let rowAgent = state.agent(who)
+        Group {
+            if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
+            else { StatusShimmer(text: text) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Dots: bots actively outputting tokens.
     private func typing(_ list: [Entry]) -> [String] {
         if isCrew {
             guard let f = state.crewFloors[id], f.running else { return [] }
@@ -126,10 +139,13 @@ struct ChatView: View {
         return Typing.bot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
     }
 
-    private func working(_ list: [Entry]) -> Bool {
-        let busy = isCrew ? state.crewFloors[id]?.running == true : (agent?.status ?? .idle) != .idle
-        if case .assistantText(let m) = list.last?.body, m.streaming == true { return false }
-        return busy
+    /// Shimmer: bots active but not yet outputting tokens.
+    private func statusing(_ list: [Entry]) -> [String] {
+        if isCrew {
+            guard let f = state.crewFloors[id], f.running else { return [] }
+            return Typing.statusCrew(thinking: f.thinking, list: list)
+        }
+        return Typing.statusBot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
     }
 
     private func pin(_ on: Bool) { pinned = on; if !on { settle?.cancel(); revealed = true } }
@@ -178,6 +194,7 @@ struct ChatView: View {
             Menu {
                 if !isCrew {
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
+                    NavigationLink(value: NavDestination.context(id)) { Label("Context window", systemImage: "memorychip") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }
                     Button { state.terminals = ScreenRoute(id: id) } label: { Label("Terminals", systemImage: "terminal") }
@@ -290,7 +307,6 @@ struct OutboxBubble: View {
     }
 }
 
-/// Small boat bobbing over a ripple while a Bot or crew is working (mirrors the desktop WorkingMark).
 /// iMessage-style typing indicator: three dots in a small grey bubble. Static dots with Reduce Motion.
 struct TypingBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -311,18 +327,33 @@ struct TypingBubble: View {
     }
 }
 
-struct WorkingMark: View {
+/// Port of the desktop `.activity-line.shimmer` sweep (2.2s, text-3 → text). Static with Reduce Motion.
+struct StatusShimmer: View {
+    let text: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var up = false
-
     var body: some View {
-        ZStack {
-            SVGPath.parse("M4 23c5 2.2 9-2.2 14 0s9 2.2 14 0 9-2.2 14 0 9 2.2 10 0")
-                .stroke(Theme.text2, style: StrokeStyle(lineWidth: 1.4, lineCap: .round)).opacity(up ? 0.35 : 0.8)
-            SVGPath.parse("M16 14h24l-3.5 6H19.5z").fill(Theme.text2).offset(y: up ? -1.5 : 0)
+        Group {
+        if reduceMotion {
+            Text(text).font(.footnote).foregroundStyle(Theme.text3)
+        } else {
+            TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                let phase = (t.truncatingRemainder(dividingBy: 2.2)) / 2.2
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(
+                        LinearGradient(
+                            stops: [
+                                .init(color: Theme.text3, location: max(0, phase - 0.15)),
+                                .init(color: Theme.text, location: phase),
+                                .init(color: Theme.text3, location: min(1, phase + 0.15)),
+                            ],
+                            startPoint: .leading, endPoint: .trailing
+                        )
+                    )
+            }
         }
-        .frame(width: 56, height: 28)
-        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { up = true } } }
-        .accessibilityElement().accessibilityLabel("Working")
+        }
+        .accessibilityElement().accessibilityLabel(text).accessibilityIdentifier("statusShimmer")
     }
 }

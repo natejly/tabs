@@ -42,3 +42,38 @@ test('the list says which terminals take input', async () => {
   const list = await (await app.request('/api/coding/terminals?agentId=a1')).json() as { id: string; interactive: boolean; live: boolean }[]
   assert.deepEqual(list.map((t) => [t.id, t.interactive, t.live]), [['t1', true, true]])
 })
+
+test('terminal websocket: replay, live output, input only when it may drive', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const http = await import('node:http')
+  const { WebSocket } = await import('ws')
+  const { ensureToken } = await import('../../config.js')
+  const { termAppend } = await import('./term.js')
+  const { termUpgrades } = await import('./termroutes.js')
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tws-'))
+  const ctx = { cfg: { dataRoot }, plugins: { list: () => [] }, audit: { log() {} } } as unknown as Ctx
+  const sent: string[] = []
+  termRegister(ctx, { id: 't1', agentId: 'a1', cli: 'Claude Code', title: 'x', startedAt: 1, live: () => true, write: (d) => sent.push(d) })
+  termAppend(ctx, 't1', 'old')
+  const [route] = termUpgrades(ctx)
+  const srv = http.createServer()
+  srv.on('upgrade', (req, sock, head) => { const m = req.url!.match(route!.pattern); if (m) route!.handle(req, sock, head, m); else sock.destroy() })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const port = (srv.address() as { port: number }).port
+  const msgs: string[] = []
+  const open = (tok: string) => new Promise<InstanceType<typeof WebSocket>>((res, rej) => { const ws = new WebSocket(`ws://127.0.0.1:${port}/api/coding/terminals/t1/ws`, [`bearer.${tok}`]); ws.on('message', (m) => msgs.push(String(m))); ws.on('open', () => res(ws)); ws.on('error', rej) })
+  await assert.rejects(open('nope'))
+  const ws = await open(ensureToken(dataRoot))
+  const next = () => new Promise<string>((r) => { const t = setInterval(() => { if (msgs.length) { clearInterval(t); r(msgs.shift()!) } }, 5) })
+  assert.deepEqual(JSON.parse(await next()), { t: 'hello', pty: false })
+  assert.deepEqual(JSON.parse(await next()), { t: 'out', d: 'old' })
+  termAppend(ctx, 't1', 'new')
+  assert.deepEqual(JSON.parse(await next()), { t: 'out', d: 'new' })
+  ws.send(JSON.stringify({ t: 'in', d: 'ls\r' }))
+  await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(sent, ['ls\r'])
+  ws.close()
+  srv.close()
+})
