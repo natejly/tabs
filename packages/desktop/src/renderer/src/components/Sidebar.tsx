@@ -8,7 +8,7 @@ import { on } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
-import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
@@ -229,6 +229,27 @@ export function Sidebar() {
       </Tip>
     )
   }
+  // Expanded crew row: one grouped box with the members' avatars and the crew's latest message, like the collapsed folder.
+  const crewRow = (c: Crew) => {
+    const active = view === 'chat' && selectedId === c.id
+    const members = (model.crews.find((t) => t.crew.id === c.id)?.memberIds ?? []).flatMap((id) => byId.get(id) ?? [])
+    return (
+      <Tip key={c.id} label={`${c.name} · ${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`} side="right">
+        <button data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
+          draggable onDragStart={(e) => { startDrag(e, c.id); dragFor(c.id)?.start() }} onDragEnd={() => dragFor(c.id)?.end()}
+          onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined}>
+          <span className="rail-row-av">
+            <CrewAvatar members={members} size={38} />
+            {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
+          </span>
+          <span className="rail-row-txt">
+            <b className="truncate">{c.name}</b>
+            <span className="rail-row-prev truncate">{previewText(previews[c.id] ?? '')}</span>
+          </span>
+        </button>
+      </Tip>
+    )
+  }
   const crewTile = (c: Crew, memberIds: string[]) => {
     const active = view === 'chat' && selectedId === c.id
     return (
@@ -353,7 +374,7 @@ export function Sidebar() {
     return withHome.map((s) => ({ ...s, ids: s.ids.filter((id) => !pinSet.has(id)) })).filter((s) => s.ids.length > 0 || !!s.crew)
   })()
   // ⌘1-9 open Bots in the order the rail renders them; badges come from data-shortcut={slot(id)}.
-  const order = [...model.pinned, ...(wide ? sections.flatMap((s) => s.ids) : recentIds)]
+  const order = [...model.pinned, ...(wide ? wideRail(sections).chats : recentIds)]
   const slot = (id: string) => { const n = order.indexOf(id); return n >= 0 && n < 9 ? `agent:${n + 1}` : undefined }
   const orderRef = useRef(order)
   orderRef.current = order
@@ -393,14 +414,18 @@ export function Sidebar() {
               {model.pinned.map(row)}
             </section>
           )}
-          {sections.map((sec) => (
-            <section key={sec.crew?.id ?? 'unassigned'} className="rail-sec">
-              {sec.crew
-                ? <Tip label={sec.crew.name} side="right"><button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={devMode ? crewCtx(sec.crew) : undefined}>{sec.crew.name}</button></Tip>
-                : <Tip label={devMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{devMode ? 'Unassigned' : 'Chats'}</span></Tip>}
-              {sec.ids.map(row)}
+          {wideRail(sections).crews.length > 0 && (
+            <section className="rail-sec">
+              <Tip label="Crews" side="right"><span className="rail-sec-head">Crews</span></Tip>
+              {wideRail(sections).crews.map(crewRow)}
             </section>
-          ))}
+          )}
+          {wideRail(sections).chats.length > 0 && (
+            <section className="rail-sec">
+              <Tip label={devMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{devMode ? 'Unassigned' : 'Chats'}</span></Tip>
+              {wideRail(sections).chats.map(row)}
+            </section>
+          )}
           {unlisted.length > 0 && (
             <section className="rail-sec">
               <Tip label="Hidden Bots" side="right">{hiddenHead('rail-sec-head')}</Tip>
