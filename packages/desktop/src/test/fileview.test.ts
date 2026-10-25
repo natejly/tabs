@@ -11,14 +11,15 @@ const big = (markdown: boolean) => {
   return Array.from({ length: 50_000 }, (_, i) => (markdown && i % 40 === 0 ? `## Section ${i}` : `${line}${i}`)).join('\n')
 }
 
-test('file toolbar keeps version, Edit, History, Close', () => {
+test('file toolbar keeps version and History; title is a toggle button', () => {
   const html = renderToStaticMarkup(createElement(FileToolbar, {
-    title: 'a.md', version: 1, editing: false, history: false, onEdit() {}, onHistory() {}, onClose() {},
+    title: 'a.md', version: 1, history: false, collapsed: false, onToggle() {}, onHistory() {},
   }))
-  assert.match(html, /Edit/)
   assert.match(html, /History/)
-  assert.match(html, /Close/)
   assert.match(html, /v1/)
+  assert.match(html, /viewer-title/)
+  assert.doesNotMatch(html, />Edit</)
+  assert.doesNotMatch(html, />Close</)
   assert.doesNotMatch(html, />File</)
   assert.doesNotMatch(html, /Reload/)
   assert.doesNotMatch(html, /Copy/)

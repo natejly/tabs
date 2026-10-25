@@ -53,7 +53,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
   if (!on) return <p className="hint">Turn on the Files plugin to give {owner.name} files that are always available.</p>
   if (viewOnly && viewing) return (
     <div className="pane-file">
-      <Viewer item={viewing} onClose={() => setViewing(null)} actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(viewing, agent?.id)}>Open in chat</button>} />
+      <Viewer item={viewing} onClose={() => setViewing(null)} actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(viewing, agent?.id)}>Fullscreen</button>} />
     </div>
   )
 
