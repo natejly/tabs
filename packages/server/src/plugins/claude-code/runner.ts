@@ -17,7 +17,9 @@ import { claudeArgs } from './interactive.js'
 import { codeEventText, spawnTmux, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
-export const env = { spawnPty: spawnTmux as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
+// Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
+const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
+export const env = { spawnPty: (noPty ? () => null : spawnTmux) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
 
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
@@ -132,6 +134,13 @@ export function assertSafe(o: Options): void {
   if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
 }
 /** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
+/** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
+export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
+  const utf8 = (v?: string) => (v && /utf-?8/i.test(v) ? v : undefined)
+  const lang = utf8(e.LC_ALL) ?? utf8(e.LANG) ?? 'en_US.UTF-8'
+  return { ...e, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: lang, LC_ALL: lang, LC_CTYPE: lang }
+}
+
 export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
   const e: Record<string, string | undefined> = { ...process.env }
   delete e.ANTHROPIC_API_KEY
@@ -350,7 +359,7 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   const text = beginTurn(s, first)
   s.stderrTail = ''
   const model = s.model ?? c.model
-  const interactive = c.interactive && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model) : undefined // apiKey would put the key in the process list
+  const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
     const abort = new AbortController()
@@ -389,14 +398,14 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
 }
 
 /**
- * Opt-in: the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
+ * Default (auth 'cli', unless interactive is false): the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
  * Tradeoffs, all deliberate: the CLI gates its own tools in the terminal (no canUseTool, no 'waiting' state or approval card), there are no events
  * or file list, and no turn-end signal, so the session stays 'running' until the CLI exits (claude_code_wait returns then). Steering types into the pty.
  * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
  */
 function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined): Live | undefined {
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt })
-  const pairs = Object.entries(e).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId })
+  const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
   termSource(ctx, s.id, 'pty')

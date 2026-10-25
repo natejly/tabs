@@ -35,7 +35,7 @@ test('fn dictation: a key uses the Whisper API, no key uses whisper.cpp, and nei
     assert.deepEqual(await viaOpenAi.json(), { text: 'mocked transcript' })
     assert.equal(calls[0]!.url, 'https://api.openai.com/v1/audio/transcriptions')
     assert.equal((calls[0]!.init!.headers as Record<string, string>).authorization, `Bearer ${KEY}`)
-    assert.equal((calls[0]!.init!.body as FormData).get('model'), 'gpt-4o-transcribe')
+    assert.equal((calls[0]!.init!.body as FormData).get('model'), 'gpt-transcribe')
     assert.ok((calls[0]!.init!.body as FormData).get('file') instanceof Blob)
 
     // No key, local model on disk: the default transcriber is whisper.cpp and fetch stays idle.

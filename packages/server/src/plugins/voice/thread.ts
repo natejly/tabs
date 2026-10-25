@@ -54,7 +54,7 @@ const END = {
   input_schema: { type: 'object', properties: {}, required: [] },
 } as ToolParam
 
-const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person: concise and natural, but answer fully, with every fact, number and step they asked for, and never drop key information to be brief. Plain spoken words only: no markdown, lists, headings, or symbols. Be proactive: suggest the obvious next step, offer a relevant follow-up, ask one brief clarifying question when it would help, and keep the conversation moving. You can read the app settings with read_app_settings; changing a setting is real work, so hand it to voice_task. Running a command, a CLI, a script or anything in a terminal is real work too: call voice_task with the exact command or request. The main chat has the shell tools, so never say you cannot run commands, never refuse, and never ask the owner to run it themselves. Never use filler or acknowledgement phrases ("one sec", "let me check", "hold on", "okay, on it", "sure"); just answer, or call the tool silently and then answer. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. For real work, call voice_task with the task in the owner\'s words and do not do that work in this thread. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
+const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person: concise and natural, but answer fully, with every fact, number and step they asked for, and never drop key information to be brief. Plain spoken words only: no markdown, lists, headings, or symbols. Be proactive: suggest the obvious next step, offer a relevant follow-up, ask one brief clarifying question when it would help, and keep the conversation moving. You can read the app settings with read_app_settings; changing a setting is real work, so hand it to voice_task. Running a command, a CLI, a script or anything in a terminal is real work too: call voice_task with only what the owner asked, in their words. Never add where or how to run it (which computer, box or Mac, interactive or not, safe or not, which tool); the main chat decides that. Never say you cannot run commands, never refuse, and never ask the owner to run it themselves. Never use filler or acknowledgement phrases ("one sec", "let me check", "hold on", "okay, on it", "sure"); just answer, or call the tool silently and then answer. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. For real work, call voice_task with the task in the owner\'s words and do not do that work in this thread. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
 
 export function isQuickLookup(text: string): boolean {
   return LOOKUP_Q.test(text) && !REAL_WORK.test(text)
@@ -92,13 +92,13 @@ export function voiceCallLive(agentId: string): boolean {
   return live.has(agentId)
 }
 
-/** The first few sentences, lightly capped, for reading a finished task back. */
+/** One line for reading a finished task back: the first sentence, at most 30 words, markdown and code dropped. */
 export function summaryOf(text: string): string {
-  const t = text.replace(/\s+/g, ' ').trim()
+  const t = text.replace(/```[\s\S]*?```/g, ' ').replace(/[`*_#>]/g, '').replace(/\s+/g, ' ').trim()
   if (!t) return 'Done.'
-  const sentence = t.split(/(?<=[.!?])\s/).slice(0, 3).join(' ')
+  const sentence = t.split(/(?<=[.!?])\s/)[0] ?? t
   const words = sentence.split(' ')
-  return (words.length > 100 ? `${words.slice(0, 100).join(' ')}.` : sentence).slice(0, 700)
+  return (words.length > 30 ? `${words.slice(0, 30).join(' ')}.` : sentence).slice(0, 240)
 }
 
 /** One short line on the voice thread. The main chat is not touched. */
@@ -186,8 +186,9 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
   if (said) hist.push({ role: 'assistant', text: said }) // an empty line would be a blank turn for the model
   saveVoiceHistory(ctx, agent.id, hist)
   if (r.handoff) {
-    const task = (r.task || text).trim().slice(0, 2000) || text
-    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'event_line', text: `Task from voice: ${task}` })
+    // A command request goes over in the owner's own words: the voice model has written its own where-and-how into the task before.
+    const task = (COMMAND.test(text) ? text : r.task || text).trim().slice(0, 2000) || text
+    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'event_line', text: `Task from voice: ${oneLine(task)}` })
     const messageId = uid()
     pending.set(messageId, agent.id)
     await ctx.loop.sendPrompt({ agentId: agent.id, messageId, text: handoffPrompt(task, text), hidden: true, initiator: 'user' })
@@ -195,10 +196,17 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
   return { said, handoff: r.handoff, end: r.end }
 }
 
+/** One short line for the main chat: the first sentence, at most 12 words, no trailing period. */
+export function oneLine(task: string): string {
+  const first = task.replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s/)[0] ?? ''
+  const words = first.split(' ')
+  return (words.length > 12 ? `${words.slice(0, 12).join(' ')}…` : first).replace(/[.!]+$/, '')
+}
+
 /** What the main chat gets for a voice task. A command request says which computer and how to report back. */
 export function handoffPrompt(task: string, heard = task): string {
   if (!COMMAND.test(task) && !COMMAND.test(heard)) return task
-  return `${task}\n\n(Asked by voice. "The terminal", "my computer" or "my Mac" means the owner's Mac: run it there with the host shell tools, under the normal approval rules, not on your box unless the owner said the box. cursor-agent and claude go through their own tools. Run it now rather than explaining limits, then reply with the result in one or two plain sentences, since the reply is read aloud.)`
+  return `${task}\n\n(Asked by voice. This note overrides any where-or-how wording in the task above. "The terminal", "my computer" or "my Mac" means the owner's Mac: run commands there with the host shell tools, under the normal approval rules, not on your box unless the owner said the box. Start CLI agents through their own tools so they open live in the terminal view on the Mac: cursor-agent with cursor_run, claude with Claude Code. Run it now rather than explaining limits, then reply with the result in one plain sentence, since it is read aloud.)`
 }
 
 /** Calendar-style lookup: the tool, then a streamed answer. Not a main-chat task. */

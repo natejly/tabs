@@ -46,7 +46,7 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
   ctx.tasks.attach(task.id, { handle })
   const sink = sinkFor(ctx, job.agentId, task.id, handle, job.title, signal)
   let how: 'started' | 'queued'
-  try { how = await beginRun(ctx, { ...job, interactive: codeConfig(ctx).interactive === true, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
+  try { how = await beginRun(ctx, { ...job, interactive: codeConfig(ctx).interactive !== false, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
   catch (e) { ctx.tasks.finish(task.id, 'failed', errMsg(e), false); throw e }
   return how === 'queued'
     ? `Queued a resumed cursor run (${task.id}). It starts with --resume when the current run exits. Do not type into a terminal, and do not claim it has started.`
