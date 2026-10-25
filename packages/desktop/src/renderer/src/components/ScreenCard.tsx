@@ -19,6 +19,8 @@ export function ScreenCard({ agent }: { agent: Agent }) {
   const [note, setNote] = useState('')
   const [snap, setSnap] = useState<string | null>(null)
   const [err, setErr] = useState<unknown>(null)
+  /** Seconds since Wake was clicked; null when not waking. A cold Apple container takes ~30 s. */
+  const [waking, setWaking] = useState<number | null>(null)
   const slot = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const claim = useRef<ScreenClaim | null>(null)
@@ -102,8 +104,10 @@ export function ScreenCard({ agent }: { agent: Agent }) {
   }, [apply, conn])
 
   const wake = async () => {
-    setErr(null)
-    try { setD(await api.wakeDisplay(id)); setConn('idle') } catch (e) { setErr(e) }
+    if (waking !== null) return
+    setErr(null); setWaking(0)
+    const t0 = Date.now(), tick = setInterval(() => setWaking(Math.floor((Date.now() - t0) / 1000)), 1000)
+    try { setD(await api.wakeDisplay(id)); setConn('idle') } catch (e) { setErr(e) } finally { clearInterval(tick); setWaking(null) }
   }
   const v = screenView(d, conn)
   const working = v.live && !ctl.on && agent.status === 'working'
@@ -137,14 +141,14 @@ export function ScreenCard({ agent }: { agent: Agent }) {
         {snap && <img className="screen-snap" alt="" src={snap} />}
         {!v.live && d && (
           <div className="screen-placeholder">
-            {v.canWake ? <button className="btn" onClick={() => void (conn === 'failed' ? retryScreen(id) : wake())}>{v.placeholder}</button> : <span>{v.placeholder}</span>}
+            {waking !== null ? <span>{`Waking… ${waking}s`}</span> : v.canWake ? <button className="btn" onClick={() => void (conn === 'failed' ? retryScreen(id) : wake())}>{v.placeholder}</button> : <span>{v.placeholder}</span>}
             {d.display === 'unavailable' && d.state !== 'unavailable' && <button className="btn sm" onClick={() => copy('pnpm box:build')}>Copy build command</button>}
           </div>
         )}
         {full && <button type="button" className="btn sm screen-exit" aria-label="Exit full screen" onClick={toggleFull}>Exit full screen</button>}
         {working && <span className="screen-chip working">Bot is working</span>}
       </div>
-      {err instanceof Error && <span className="hint">{errText(err)}</span>}
+      {err !== null && err !== undefined && <span className="hint">{errText(err)}</span>}
     </section>
   )
 }
