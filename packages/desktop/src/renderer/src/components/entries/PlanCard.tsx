@@ -18,14 +18,16 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
   const byId = new Map(todos.map((t, i) => [t.id ?? String(i + 1), t]))
   const edges = todos.flatMap((t, i) => {
     const id = t.id ?? String(i + 1)
+    if (t.status === 'cancelled') return []
     return [
-      ...(t.dependsOn ?? []).map((d) => `${d} → ${id}`),
+      ...(t.dependsOn ?? []).filter((d) => byId.get(d)?.status !== 'cancelled').map((d) => `${d} → ${id}`),
       ...(tweaker && t.blockedBy ? [`${id} failed because ${t.blockedBy}`] : []),
     ]
   })
   return (
     <div className="plan-card" role="list" aria-label="Plan">
       {todos.map((t, i) => {
+        if (t.status === 'cancelled') return null
         const id = t.id ?? String(i + 1)
         const deps = t.dependsOn ?? []
         const state = shown(t, todos)

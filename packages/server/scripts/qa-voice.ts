@@ -177,7 +177,7 @@ const panelInChat = /className="chat"/.test(chatSrc)
   && /id: 'widget', kind: 'panel', slot: 'chat'/.test(read('packages/desktop/src/renderer/src/lib/pluginHost.ts'))
 const settings = read('packages/desktop/src/renderer/src/components/VoicePanel.tsx')
 const settingsPopover = /aria-label="Voice settings"/.test(settings) && /speechWpm/.test(settings)
-const notAppSettings = !/settings:general/.test(read('packages/desktop/src/main/voiceOverlay.ts'))
+const notAppSettings = !/settings:general/.test(settings)
 
 async function replyWords(): Promise<number> {
   const claude = new FakeClaude([() => [text(LONG_REPLY)]])

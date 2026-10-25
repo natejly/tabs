@@ -70,7 +70,7 @@ export function codingRows(sessions: CodeSession[], tasks: Job[], repos: Repo[],
       at: s.createdAt, sessionId: s.id, open: s.live || s.state === 'queued' || s.state === 'running' || s.state === 'waiting',
     }
   })
-  const cursor: CodingRow[] = tasks.filter((t) => t.agentId === agentId && isCursor(t)).map((t) => ({
+  const cursor: CodingRow[] = tasks.filter((t) => t.agentId === agentId && t.status !== 'cancelled' && isCursor(t)).map((t) => ({
     id: t.id, cli: 'Cursor' as const, title: t.title, place: t.cwd || 'Cursor',
     status: confirmedStatus(t.status), activity: lastActivity(t), commit: lastCommit(t),
     at: t.startedAt, open: t.status === 'running',
