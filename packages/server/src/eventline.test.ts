@@ -101,6 +101,27 @@ test('todo_write does not re-emit "Added N tasks" when a continuation turn repla
   }
 })
 
+test('todo_write dedupes by content: re-sent tasks with new ids are not "Added", reused id with new content is "New task"', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const mkCtx = () =>
+      ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const plan = planTools[0]!
+    const texts = () => ctx.tx.page(agent.id).flatMap((e) => (e.body.kind === 'event_line' ? [e.body.text] : []))
+    const mk = (ids: string[]) => ({ todos: ['Find mail', 'Confirm', 'Archive'].map((content, i) => ({ id: ids[i]!, content, status: 'pending' })) })
+    await plan.run(mk(['a', 'b', 'c']), mkCtx())
+    await plan.run(mk(['x', 'y', 'z']), mkCtx())
+    assert.equal(texts().filter((t) => t.startsWith('Added 3')).length, 1)
+    await plan.run({ todos: [{ id: 'x', content: 'Brand new', status: 'pending' }, ...mk(['x', 'y', 'z']).todos.slice(1)] }, mkCtx())
+    assert.ok(texts().some((t) => t.startsWith('New task') && t.includes('Brand new')))
+    await plan.run({ todos: [{ id: 'q', content: 'Confirm', status: 'completed' }] }, mkCtx())
+    assert.ok(texts().some((t) => t.startsWith('Completed task') && t.includes('Confirm')))
+  } finally {
+    cleanup()
+  }
+})
+
 test('a saved memory is an event line on the tool card close, never an assistant message', async () => {
   const claude = new FakeClaude([
     [toolUse('n1', 'memory_note', { text: 'allergic to peanuts' })],

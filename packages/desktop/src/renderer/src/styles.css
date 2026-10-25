@@ -620,8 +620,8 @@ button.sysline:hover { color: var(--text-2); }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
-.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer 2.2s linear infinite; }
-@keyframes shimmer { to { background-position: 0 0; } }
+.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2.2s linear infinite; }
+@keyframes shimmer-text { to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
 .presence.out { opacity: 0; }
 .subagent-log { max-height: min(520px, 62vh); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; overflow-wrap: anywhere; }

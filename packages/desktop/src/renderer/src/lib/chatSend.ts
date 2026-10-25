@@ -8,7 +8,7 @@ export function composerButtons(_busy: boolean, _hasContent: boolean): { stop: b
 const STOP_RE = /^(stop|cancel|halt|abort|quit|nevermind|never\s+mind|nvm|stop\s+(it|that|now|please)|please\s+stop|cancel\s+(it|that))$/i
 /** True when the message is a clear stop/cancel/halt intent with no attachments implied. */
 export function isStopIntent(text: string): boolean {
-  return STOP_RE.test(text.trim())
+  return STOP_RE.test(text.trim().replace(/[.!\s]+$/, ''))
 }
 
 /** The trailing button: live voice while the box is empty (no text, no attachments), Send as soon as there is something. */
