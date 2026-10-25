@@ -102,12 +102,12 @@ export function VoicePanel({ agentId }: { agentId: string }) {
     voiceInfo().then((i) => setOpenai(i.openaiVoices)).catch(() => {})
   }, [open])
   if (!s.active || s.agentId !== agentId) return null
-  const mark = s.phase === 'speaking' ? 'working' : s.phase === 'thinking' ? 'thinking' : 'idle'
+  const mark = s.phase === 'thinking' ? 'thinking' : 'idle'
   const save = (p: Partial<VoiceSettings>) => { void update(p) }
   return (
     <div className="vover vover-dock" role="dialog" aria-label="Voice">
       <div className="vover-top">
-        <BoathouseMark size={36} status={mark} />
+        <BoathouseMark size={36} status={mark} talking={s.phase === 'speaking'} />
         <span className="vover-mode">{s.listen === 'ptt' ? 'Push to talk' : null}<VoiceWave /></span>
         <div className="vover-actions">
           <button type="button" className="btn ghost icon" aria-label="Settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Icon name="settings" size={18} /></button>

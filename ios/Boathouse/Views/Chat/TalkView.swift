@@ -53,7 +53,9 @@ struct TalkView: View {
             if let n = state.voiceNote, n.agentId == agentId { notes.append(n.text); flushNotes() }
         }
         .onChange(of: hands.machine.phase) { _, _ in flushNotes() }
+        .onChange(of: hands.machine.phase == .speaking) { _, on in SpeakingNow.shared.agentId = on ? agentId : nil }
         .onDisappear {
+            SpeakingNow.shared.agentId = nil
             turn?.cancel()
             hands.stop()
             let api = state.api, id = agentId
