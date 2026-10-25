@@ -38,7 +38,7 @@ test('tailscale address: first CGNAT line, missing binary', () => {
   assert.equal(parseIp('100.128.0.0\n'), undefined)
   assert.equal(findCli({ PATH: '' }, () => false), undefined)
   assert.equal(findCli({ PATH: '/usr/bin' }, (p) => p === '/usr/bin/tailscale'), '/usr/bin/tailscale')
-  assert.equal(findCli({ PATH: '/bin:/usr/bin' }, (p) => p === '/usr/bin/tailscale' || p === TAILSCALE_APP), '/usr/bin/tailscale')
+  assert.equal(findCli({ PATH: '/bin:/usr/bin' }, (p) => p === '/usr/bin/tailscale' || p === TAILSCALE_APP), TAILSCALE_APP)
   assert.equal(findCli({ PATH: '/missing' }, (p) => p === TAILSCALE_APP), TAILSCALE_APP)
 })
 
