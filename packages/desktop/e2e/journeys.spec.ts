@@ -143,8 +143,9 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
   await page.keyboard.type('Rowers')
   await page.keyboard.press('Enter')
-  await expect(sh(page).locator('.rail-sec-head', { hasText: 'Rowers' })).toBeVisible()
-  await expect(sh(page).locator('.rail-row').first()).toBeVisible()
+  // Crews stay one grouped row under a Crews heading (not a section named after the crew).
+  await expect(sh(page).locator('.rail-sec-head', { hasText: 'Crews' })).toBeVisible()
+  await expect(sh(page).locator('.rail-row-crew', { hasText: 'Rowers' })).toBeVisible()
   await shot('expanded')
   await expect(sh(page).locator('.rail-row', { hasText: 'Bot 01' }).locator('.rail-row-prev')).toContainText('hello from the sidebar test')
   await page.getByRole('button', { name: 'More', exact: true }).click()
