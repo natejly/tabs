@@ -8,6 +8,7 @@ struct BotEditorView: View {
     @State private var workerTasks: [TaskItem] = []
 
     private var agent: Agent? { state.agent(id) }
+    private var otherTasks: [TaskItem] { PlanOrder.visibleTasks(workerTasks).filter { !runningWorkers.contains($0) } }
     private var runningWorkers: [TaskItem] { workerTasks.filter { $0.status == "running" && $0.kind != "subagent" } }
 
     var body: some View {
@@ -30,6 +31,13 @@ struct BotEditorView: View {
                         Section("Background workers") {
                             ForEach(runningWorkers) { task in
                                 WorkerCardRow(task: task, agentId: id)
+                            }
+                        }
+                    }
+                    if !otherTasks.isEmpty {
+                        Section("Tasks") {
+                            ForEach(otherTasks) { t in
+                                HStack { Text(t.title).lineLimit(1); Spacer(); Pill(text: t.status.replacingOccurrences(of: "_", with: " ")) }
                             }
                         }
                     }
@@ -66,6 +74,7 @@ private struct WorkerCardRow: View {
     var body: some View {
         Button {
             if task.kind == "cli" { state.terminals = ScreenRoute(id: agentId) }
+            else if task.kind == "shell" || task.kind == "build" { state.screen = ScreenRoute(id: agentId) }
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -81,6 +90,5 @@ private struct WorkerCardRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(task.kind != "cli")
     }
 }

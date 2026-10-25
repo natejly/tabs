@@ -86,3 +86,24 @@ private final class CountingSource: TerminalSource, @unchecked Sendable {
     func terminalInput(_ id: String, _ data: String) async throws {}
     func terminalResize(_ id: String, _ size: TermSize) async throws {}
 }
+
+final class TermFrameTests: XCTestCase {
+    func testDecodesServerFrames() {
+        XCTAssertEqual(TermFrame.decode(#"{"t":"hello","pty":true}"#), .hello(pty: true))
+        XCTAssertEqual(TermFrame.decode(#"{"t":"hello","pty":false}"#), .hello(pty: false))
+        XCTAssertEqual(TermFrame.decode(#"{"t":"out","d":"a\r\nb"}"#), .out("a\r\nb"))
+        XCTAssertEqual(TermFrame.decode(#"{"t":"exit"}"#), .exit)
+        XCTAssertNil(TermFrame.decode(#"{"t":"out"}"#))
+        XCTAssertNil(TermFrame.decode("nope"))
+    }
+
+    func testEncodesClientFramesAndSocketURL() throws {
+        XCTAssertEqual(TermFrame.input("a\"\r"), #"{"d":"a\"\r","t":"in"}"#)
+        XCTAssertEqual(TermFrame.resize(TermSize(cols: 80, rows: 24)), #"{"cols":80,"rows":24,"t":"resize"}"#)
+        XCTAssertEqual(TermFrame.fixEol("a\nb\r\nc"), "a\r\nb\r\nc")
+        let api = BoathouseAPI(baseURL: URL(string: "https://mac.ts.net/")!, token: "tok")
+        let ep = try XCTUnwrap(api.terminalSocket("t/1"))
+        XCTAssertEqual(ep.url.absoluteString, "wss://mac.ts.net/api/coding/terminals/t1/ws")
+        XCTAssertEqual(ep.token, "tok")
+    }
+}
