@@ -27,7 +27,7 @@ export const DEV_ONLY_ROWS = ['dictation', 'whisper', 'ptt', 'wake-engine', 'spo
 /** Everyday rows. `web-pages` is retired and never shown. */
 export const EVERYDAY_ROWS = [
   'model', 'autonomy', 'prompt-size', 'notifications', 'long-replies', 'quick-checks',
-  'morning', 'timezone', 'rowing', 'webhooks', 'dev-mode',
+  'morning', 'timezone', 'webhooks', 'dev-mode',
   'shortcut', 'voice', 'speed', 'hands-free', 'wake', 'mic', 'spoken-model',
   'coding', 'notch', 'effort', 'reviewer',
 ] as const
