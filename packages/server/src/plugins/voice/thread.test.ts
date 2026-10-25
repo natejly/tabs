@@ -4,7 +4,7 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { TurnRequest } from '../../claude.js'
 import type { PluginManifest } from '../types.js'
 import { makeVoice } from './index.js'
-import { isQuickLookup, runVoiceTurn, setVoiceLive, voiceHistory } from './thread.js'
+import { isDelegation, isQuickLookup, runVoiceTurn, setVoiceLive, voiceHistory } from './thread.js'
 
 const LONG_REPLY = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
 
@@ -53,9 +53,9 @@ test('when you ask for real work, it posts a task into the main chat and keeps t
     const agent = ctx.agents.ensureMain()
     const deltas: string[] = []
     const r = await runVoiceTurn(ctx, agent, 'Please check the calendar and send the note', (d) => deltas.push(d))
-    assert.equal(r.said, 'On it.')
+    assert.equal(r.said, 'Okay, on it.')
     assert.equal(r.handoff, true)
-    assert.ok(deltas.includes('On it.'))
+    assert.ok(deltas.some((d) => d.startsWith('Okay, on it')))
     await ctx.loop.idle(agent.id)
     const bodies = main(ctx, agent.id, agent.currentSessionId).map((e) => e.body)
     assert.equal(bodies.filter((b) => b.kind === 'user_message').length, 0)
@@ -81,7 +81,7 @@ test('when that work finishes, voice gets a short summary, and the main chat nev
     assert.ok(raw.includes('Task from voice: Check the calendar'))
     const lines = voiceHistory(ctx, agent.id)
     assert.ok(lines.some((l) => l.role === 'user' && l.text.startsWith('Please check')))
-    assert.ok(lines.some((l) => l.text === 'On it.'))
+    assert.ok(lines.some((l) => l.text === 'Okay, on it.'))
     assert.ok(lines.some((l) => l.text === 'Nothing tomorrow.'))
   } finally { cleanup() }
 })
@@ -119,6 +119,26 @@ test('aborting a voice turn saves nothing and does not hand the task off', async
 const calPlugin = (run: PluginManifest['tools'][number]['run']): PluginManifest => ({
   id: 'cal', name: 'Cal', icon: 'x', version: '1', description: 'stub', hot: [], outbound: [], defaultEnabled: false,
   tools: [{ name: 'calendar_events', description: 'List events', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'], summary: () => 'events', run }],
+})
+
+test('a handoff is spoken before the model names the task, on the small model', async () => {
+  const order: string[] = []
+  const claude = new FakeClaude([(req) => {
+    order.push('model')
+    assert.match(req.model, /haiku/)
+    return [toolUse('h1', 'voice_task', { task: 'Draft the email' })]
+  }, () => [text('Sent.')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => { if (d.startsWith('Okay')) order.push('ack') })
+    assert.deepEqual(order, ['ack', 'model'])
+    assert.equal(r.handoff, true)
+    assert.equal(r.said, 'Okay, on it.')
+    assert.equal(isDelegation('draft an email to Sam and send it'), true)
+    assert.equal(isDelegation('hey how are you'), false)
+    await ctx.loop.idle(agent.id)
+  } finally { cleanup() }
 })
 
 test('a calendar lookup is answered in the voice thread, with a filler before the tool, and is not handed to the main chat', async () => {

@@ -3,14 +3,14 @@ import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { cachedShare, contextTiles, groupManifest, isOn, pickTile, rowId, switchPatch, targetOf, type MapTile, type ScopeKey } from '../lib/ctxpanel'
+import { cachedShare, contextTiles, groupManifest, isOn, pickTile, rowId, switchPatch, targetOf, windowUsed, type MapTile, type ScopeKey } from '../lib/ctxpanel'
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Switch } from '../ui'
 import type { Tab } from './RightPane'
 
-/** Tweaker mode: where this chat's context goes. Counts come from the server; this only draws them. */
+/** Where this chat's context goes. Counts come from the server; this only draws them. */
 export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): void }) {
   const { navigate, openBeside } = useApp()
   const [ctx, setCtx] = useState<ContextResponse | null>(null)
@@ -81,7 +81,8 @@ export function ContextMeter({ ctx, selected, onSelect, block }: {
   return (
     <section className="pane-section">
       <h3 className="pane-title">Context window</h3>
-      <p className="tnum cm-head">{ctx.model} · {tok(ctx.used)} / {tok(ctx.window)}</p>
+      <p className="tnum cm-head">{windowUsed(ctx.used, ctx.window)}</p>
+      <p className="hint tnum">{ctx.model} · {tok(ctx.used)} used</p>
       <div className="cm-map" role="group" aria-label="Context window">
         {tiles.map((t) => {
           const style = { left: pct(t.x), top: pct(t.y), width: pct(t.w), height: pct(t.h) }

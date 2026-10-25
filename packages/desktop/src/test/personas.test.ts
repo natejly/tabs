@@ -23,15 +23,15 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')
   const names = matchCommands('', false).map((c) => c.name)
-  for (const on of ['talk', 'remember', 'guide', 'help']) assert.ok(names.includes(on), on)
-  for (const off of ['code', 'computer', 'model', 'edit', 'context']) assert.equal(names.includes(off), false, off)
+  for (const on of ['talk', 'remember', 'guide', 'help', 'context']) assert.ok(names.includes(on), on)
+  for (const off of ['code', 'computer', 'model', 'edit']) assert.equal(names.includes(off), false, off)
   assert.equal(findCommand('talk', false)?.name, 'talk')
   assert.equal(findCommand('code', false), undefined)
 })
 
 test('everyday and coder: activity tabs show only while that work is on', () => {
   const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
-  assert.deepEqual(paneTabs(idle), ['Details', 'Library'])
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Context'])
   assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
   assert.equal(paneTabs({ ...idle, tweaker: true }).includes('Coding'), false)
   assert.ok(paneTabs({ ...idle, coding: true }).includes('Coding'))
