@@ -73,9 +73,6 @@ public struct TerminalScreen: View {
             if terminal.canType {
                 KeyCatcher(model: model).frame(width: 2, height: 2)
             }
-            if terminal.canType {
-                KeyCatcher(model: model).frame(width: 2, height: 2)
-            }
             if let err { Text(err).font(.caption).foregroundStyle(.red).padding(.horizontal, 12).padding(.vertical, 4) }
             if terminal.canType {
                 ScrollView(.horizontal) {
@@ -156,17 +153,41 @@ final class TerminalModel {
 
     func configure(terminal: CodingTerminal, source: TerminalSource, report: @escaping (String?) -> Void) {
         self.terminal = terminal; self.source = source; self.report = report
-        writer = terminal.canType ? TermWriter { [source, id = terminal.id] in try await source.terminalInput(id, $0) } : nil
+        writer = terminal.canType ? TermWriter { [weak self, source, id = terminal.id] data in
+            if let sock = await self?.liveSocket { try await sock.send(TermFrame.input(data)) } else { try await source.terminalInput(id, data) }
+        } : nil
         writer?.onError = { report($0) }
         connect()
     }
 
-    /// Idempotent: always one stream. A reconnect redraws from the start of scrollback.
+    @ObservationIgnored private var socket: TermSocket?
+    @ObservationIgnored private var fixEol = false
+    var liveSocket: TermSocket? { socket?.opened == true ? socket : nil }
+
+    /// Idempotent: always one viewer. Tries the pty websocket; if it fails or drops, polls scrollback (replayed from 0).
     func connect() {
+        disconnect()
+        guard let terminal, let source else { return }
+        guard let ep = source.terminalSocket(terminal.id) else { return poll() }
+        socket = TermSocket(url: ep.url, token: ep.token, onFrame: { [weak self] f in
+            switch f {
+            case .hello(let pty):
+                self?.fixEol = !pty
+                if let s = self?.lastSize, terminal.canType { Task { try? await self?.socket?.send(TermFrame.resize(s)) } }
+            case .out(let d): self?.draw(false, self?.fixEol == true ? TermFrame.fixEol(d) : d)
+            case .exit: break
+            }
+        }, onClose: { [weak self] in
+            self?.socket = nil
+            self?.draw(true, "")
+            self?.poll()
+        })
+    }
+    private func poll() {
         guard let terminal, let source else { return }
         stream.start(id: terminal.id, source: source, draw: { [weak self] reset, text in self?.draw(reset, text) }, failed: { [weak self] in self?.report($0) })
     }
-    func disconnect() { stream.stop() }
+    func disconnect() { stream.stop(); socket?.close(); socket = nil }
 
     func attached(_ w: WKWebView) { web = w }
     func pageReady() {
@@ -189,6 +210,7 @@ final class TerminalModel {
     func resized(_ size: TermSize) {
         guard size != lastSize, let terminal, terminal.canType, let source else { return }
         lastSize = size
+        if let sock = liveSocket { Task { try? await sock.send(TermFrame.resize(size)) }; return }
         Task { try? await source.terminalResize(terminal.id, size) }
     }
 
