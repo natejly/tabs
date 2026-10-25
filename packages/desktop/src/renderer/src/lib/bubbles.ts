@@ -30,3 +30,21 @@ export function bubbleRuns(items: RenderItem[]): { side: Side; tail: boolean }[]
     return { side, tail: true }
   })
 }
+
+/**
+ * Group chats: per item, the Bot that sent it and whether it opens or closes a run of that Bot's messages
+ * (iMessage style: name above the first bubble, avatar beside the last). Owner messages and cards have no sender.
+ */
+export function senderRuns(items: RenderItem[]): { sender: string | null; first: boolean; last: boolean }[] {
+  const quiet = (it: RenderItem) => it.type !== 'entry' || it.entry.body.kind === 'thinking'
+  const senderOf = (it: RenderItem): string | null => (it.type === 'entry' && sideOf(it) === 'agent' ? it.entry.authorAgentId ?? it.entry.agentId : null)
+  const near = (i: number, step: 1 | -1): string | null | undefined => {
+    for (let j = i + step; j >= 0 && j < items.length; j += step) if (!quiet(items[j])) return senderOf(items[j])
+    return undefined
+  }
+  return items.map((it, i) => {
+    const sender = senderOf(it)
+    if (!sender) return { sender: null, first: false, last: false }
+    return { sender, first: near(i, -1) !== sender, last: near(i, 1) !== sender }
+  })
+}

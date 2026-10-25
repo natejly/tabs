@@ -16,6 +16,8 @@ async function dragOnto(page: Page, name: string, to: { x: number; y: number }, 
   const src = rail(page, name)
   await src.scrollIntoViewIfNeeded()
   const handle = await src.elementHandle()
+  // A tile view transition puts the root on top of everything, so elementFromPoint would miss the drop target; wait it out.
+  await page.waitForFunction(([x, y]) => { const e = document.elementFromPoint(x!, y!); return !!e && e !== document.documentElement }, [to.x, to.y])
   await page.evaluate(([el, x, y, drop]) => {
     const w = window as unknown as { __dt?: DataTransfer }
     const fire = (target: Element, type: string, init: { x?: number; y?: number } = {}) =>
@@ -221,4 +223,32 @@ test('narrow window keeps both tiles (scroll or compact) instead of a tab strip'
   }
   await expect(page.locator('.tile')).toHaveCount(2)
   await expect(page.getByRole('tablist', { name: 'Tiled chats' })).toHaveCount(0)
+})
+
+/** macOS drops clicks on anything inside a drag region unless it is marked no-drag; Playwright's synthetic clicks don't, so check both. */
+const region = (l: ReturnType<Page['locator']>) => l.evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region'))
+const onTop = (l: ReturnType<Page['locator']>) => l.evaluate((e) => { const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && (hit === e || e.contains(hit)) ? true : `${hit?.tagName}.${typeof hit?.className === 'string' ? hit.className : ''} at ${Math.round(r.x)},${Math.round(r.y)}` })
+
+test('split view: close, minimize and pop out are clickable (not drag regions, not covered)', async ({ page }) => {
+  await drop(page, 'Bot 02', 'right')
+  await drop(page, 'Bot 05', 'bottom', 'Bot 02')
+  await expect(page.locator('.tile')).toHaveCount(3)
+  for (const name of ['Bot 01', 'Bot 02', 'Bot 05']) {
+    for (const label of [`Close ${name}`, `Minimize ${name}`, `Pop out ${name}`]) {
+      const b = tile(page, name).getByRole('button', { name: label })
+      expect(await region(b), label).toBe('no-drag')
+      await expect.poll(() => onTop(b), { message: `${label} is covered` }).toBe(true) // waits out the tile view transition
+    }
+  }
+  await tile(page, 'Bot 05').getByRole('button', { name: 'Minimize Bot 05' }).click()
+  await expect(page.locator('.tile')).toHaveCount(2)
+  await tile(page, 'Bot 01').getByRole('button', { name: 'Close Bot 01' }).click()
+  await expect(tile(page, 'Bot 01')).toHaveCount(0)
+})
+
+test('split view: pop out leaves the split', async ({ page }) => {
+  await drop(page, 'Bot 02', 'right')
+  await tile(page, 'Bot 02').getByRole('button', { name: 'Pop out Bot 02' }).click()
+  await expect(page.locator('.tiles')).toHaveCount(0)
+  await expect(page.locator('.chat-title')).toContainText('Bot 02')
 })

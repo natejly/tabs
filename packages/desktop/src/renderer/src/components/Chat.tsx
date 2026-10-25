@@ -7,7 +7,7 @@ import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
-import { bubblesOn, bubbleRuns } from '../lib/bubbles'
+import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
@@ -28,6 +28,8 @@ import { stoppable } from '../lib/replies'
 import { describeTool } from './entries/ToolCard'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
+import { TypingIndicator } from './TypingIndicator'
+import { typingBots } from '../lib/typing'
 import { ScreenThumb } from './ScreenCard'
 import { WorkingMark } from './WorkingMark'
 import { BackgroundWorkers } from './Workers'
@@ -273,6 +275,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
 
   const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
+  const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
 
   const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
   const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
@@ -307,6 +310,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
+  // Plain mode: three dots per active Bot until its reply text starts streaming.
+  const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) ? [agent.id] : []
+  const typing = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
   const toggle = (
@@ -362,17 +368,31 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
             const view = (
               <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : ''].filter(Boolean).join(' ') || undefined}>
-                <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} />
+                <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
               </div>
             )
-            return wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
+            const out = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
+            const sr = senders?.[i]
+            const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
+            if (!sr?.sender) return out
+            // Group chats: name above the first bubble of a run, avatar beside the last (iMessage style).
+            return (
+              <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
+                <span className="sender-avatar" aria-hidden={!sr.last}>{sr.last && who && <Avatar agent={who} size="sm" />}</span>
+                <div className="sender-body">
+                  {sr.first && <div className="sender-name">{who?.name ?? 'A Bot'}</div>}
+                  {out}
+                </div>
+              </div>
+            )
           })}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
-          {presence && <Presence agent={presence} />}
+          {presence && devMode && <Presence agent={presence} />}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
-          {crew && !devMode && (busy || pending || drafting) && presence?.status !== 'thinking' && presence?.status !== 'working' && <WorkingMark />}
+          {crew && !devMode && typing.length === 0 && (busy || pending) && !drafting && <WorkingMark />}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>

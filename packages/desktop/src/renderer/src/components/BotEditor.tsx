@@ -6,6 +6,7 @@ import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibl
 import { agentBoxLabel } from '../lib/devices'
 import { roleFields } from '../lib/botIdForm'
 import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
+import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
 import { BladeSwatch } from './BotId'
 import { Icon } from './icons'
 import { OverlapDialog } from './OverlapDialog'
@@ -92,6 +93,9 @@ export function BotEditor() {
   const [ctxOn, setCtxOn] = useState(Object.keys(existing?.context ?? {}).length > 0)
   const [ctxVal, setCtxVal] = useState<ResolvedContext>({ ...global, ...existing?.context })
   const [busy, setBusy] = useState(false)
+  // New Bots: recommended tools, pre-checked for review. Recomputed from the text until the user touches one.
+  const [tools, setTools] = useState<string[] | null>(null)
+  const [tplTools, setTplTools] = useState<string[]>([])
   const [err, setErr] = useState<string | null>(null)
   // Identity: look, role line, badge. New Bots start from the least-used look.
   const [step, setStep] = useState<'describe' | 'form'>(!existing && editor ? 'describe' : 'form')
@@ -108,19 +112,19 @@ export function BotEditor() {
 
   if (!editor) return null
   const close = () => setEditor(null)
-  const useTemplate = async (t: BotTemplate) => {
-    setBusy(true)
+  // A template fills the form so its tools can be reviewed before the Bot is created.
+  const useTemplate = (t: BotTemplate) => {
     setErr(null)
-    try {
-      const saved = await api.createAgent(t.input)
-      await refreshAgents()
-      close()
-      select(saved.id)
-    } catch (e2) {
-      setErr(errText(e2))
-      setBusy(false)
-    }
+    setName(t.input.name ?? '')
+    setInstructions(t.input.instructions ?? '')
+    if (t.input.color) setColor(t.input.color)
+    if (t.input.badge && t.input.badge !== 'auto') setBadge(t.input.badge)
+    setTplTools(t.input.plugins ?? [])
+    setTools(null)
+    setStep('form')
   }
+  const shownTools = tools ?? recommendTools(`${name}\n${instructions}`, tplTools)
+  const toggleTool = (id: string, on: boolean) => setTools(on ? [...new Set([...shownTools, id])] : shownTools.filter((x) => x !== id))
   const intervals = INTERVALS.includes(hbMin) ? INTERVALS : [...INTERVALS, hbMin].sort((a, b) => a - b)
 
   const pro: Proactivity = {
@@ -157,6 +161,8 @@ export function BotEditor() {
       if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
         saved = await api.createAgent({ ...input, ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
+        const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
+        if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
           try { await api.updateAgent(saved.id, { proactivity: pro }) } catch (e3) { setErr(`Bot created, but proactivity was not saved: ${errText(e3)}`) }
         }
@@ -246,7 +252,7 @@ export function BotEditor() {
         <form id="bot-describe" className="stack gap-3" onSubmit={(e) => void describe(e)}>
           <div className="row wrap gap-3">
             {BOT_TEMPLATES.map((t) => (
-              <button key={t.id} type="button" className="chip" disabled={busy} title={t.description} onClick={() => void useTemplate(t)}>{t.label}</button>
+              <button key={t.id} type="button" className="chip" disabled={busy} title={t.description} onClick={() => useTemplate(t)}>{t.label}</button>
             ))}
           </div>
           <Field label="What is this Bot for?">
@@ -299,6 +305,14 @@ export function BotEditor() {
             <Field label="Instructions">
               {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
             </Field>
+            {!existing && (
+              <fieldset className="tool-picks" aria-label="Tools">
+                <legend className="hint">Tools</legend>
+                {TOOL_CHOICES.map((c) => (
+                  <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
+                ))}
+              </fieldset>
+            )}
             <fieldset>
               <legend>Color</legend>
               <div className="ob-swatches" role="radiogroup" aria-label="Color">
