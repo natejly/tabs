@@ -9,6 +9,20 @@ import { Skeleton } from '../../ui'
 let workerUrl: string | undefined
 const worker = () => (workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' })))
 
+/** First page as a ~72px-wide PNG for file lists. */
+export async function pdfThumb(buf: ArrayBuffer): Promise<Blob> {
+  pdfjs.GlobalWorkerOptions.workerSrc = worker()
+  const d = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise
+  try {
+    const page = await d.getPage(1)
+    const vp = page.getViewport({ scale: 72 / page.getViewport({ scale: 1 }).width })
+    const c = document.createElement('canvas')
+    c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height)
+    await page.render({ canvasContext: c.getContext('2d')!, viewport: vp }).promise
+    return await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('no thumbnail'))), 'image/png'))
+  } finally { void d.destroy() }
+}
+
 const ZOOMS = [['fit', 'Fit width'], ['1', '100%'], ['1.5', '150%']] as const
 
 function Page({ doc, n, scale, est, root, onSeen }: { doc: PDFDocumentProxy; n: number; scale: number; est: { w: number; h: number }; root: React.RefObject<HTMLDivElement>; onSeen(n: number): void }) {

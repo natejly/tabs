@@ -68,7 +68,7 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(`f:${n.file.id}`) }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
         <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }} data-file-id={n.file.id}
           onClick={() => onSelect({ type: 'file', id: n.file.id, title: n.file.name, version: n.file.version, kind: n.file.kind })}>
-          <FileThumb preview={n.file.preview} title={n.name} image={n.file.kind === 'image'} id={n.file.id} />
+          <FileThumb preview={n.file.preview} title={n.name} kind={n.file.kind} mediaType={n.file.mediaType} id={n.file.id} />
           <span className="truncate item-title grow">{displayName(n.name)}</span>
         </button>
       </div>
