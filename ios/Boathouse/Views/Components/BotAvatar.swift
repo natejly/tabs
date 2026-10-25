@@ -112,8 +112,8 @@ struct BoathouseMark: View {
     var size: CGFloat = 36
     var body: some View {
         ZStack {
-            SVGShape(d: "M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-            SVGShape(d: "M33 47q5-5 10 0M57 47q5-5 10 0", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+            SVGShape(d: "M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
+            SVGShape(d: "M33 47q5-5 10 0M57 47q5-5 10 0", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
         }
         .frame(width: size, height: size).accessibilityLabel("Boathouse")
     }

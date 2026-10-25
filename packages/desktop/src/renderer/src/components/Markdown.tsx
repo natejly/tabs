@@ -18,6 +18,10 @@ let mathLoad: Promise<{ remark: Plug; rehype: Plug }> | undefined
 const loadMath = () => (mathLoad ??= Promise.all([import('remark-math'), import('rehype-katex'), import('katex/dist/katex.min.css')])
   .then(([m, k]) => ({ remark: m.default, rehype: [k.default, { trust: false, strict: 'ignore', throwOnError: false }] as Plug })))
 
+/** Rehype: top-level blocks carry their source start line, for the editor's synced scrolling. */
+type HNode = { type: string; properties?: Record<string, unknown>; position?: { start: { line: number } }; children?: HNode[] }
+const lineAnchors = () => (tree: HNode) => { for (const n of tree.children ?? []) if (n.type === 'element' && n.position) n.properties = { ...n.properties, 'data-line': n.position.start.line } }
+
 const textOf = (n: ReactNode): string =>
   typeof n === 'string' || typeof n === 'number' ? String(n)
   : Array.isArray(n) ? n.map(textOf).join('')
@@ -128,7 +132,7 @@ function MarkdownImpl({ text, streaming, saveTo, mentions }: MarkdownProps) {
     <div className={streaming ? 'md streaming' : 'md'}>
       <ReactMarkdown
         remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
-        rehypePlugins={withMath ? [math.rehype] : []}
+        rehypePlugins={withMath ? [lineAnchors, math.rehype] : [lineAnchors]}
         urlTransform={(u) => (parseMeetingLink(u) || parseConnectLink(u) ? u : defaultUrlTransform(u))} // the default drops `meeting:` and `boathouse:` links
         components={components}
       >

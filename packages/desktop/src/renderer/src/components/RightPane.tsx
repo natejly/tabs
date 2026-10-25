@@ -1,10 +1,11 @@
-import type { Agent, BoxResponse, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
+import type { Agent, BoxResponse, Crew, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, Skeleton, Tip, useNow } from '../ui'
+import { Avatar, EmptyState, Skeleton, Tip, useNow } from '../ui'
 import { Icon } from './icons'
+import { roleLine } from '../lib/crew'
 import { libraryRows } from '../lib/library'
 import { formatRelative } from '../lib/format'
 import { Splitter, usePane } from './Splitter'
@@ -47,27 +48,29 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
 
 const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 
-export function RightPane({ agent, request, plan, onClose }: { agent: Agent; request?: { tab: Tab; focus?: string; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
+export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { devMode, tasks } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const rec = useRecorder()
-  const { sessions } = useBotSessions(agent.id, codingOn)
+  const id = (agent ?? crew)!.id
+  const { sessions } = useBotSessions(id, codingOn && !crew)
   const TABS = useMemo(() => paneTabs({
     dev: devMode,
-    meeting: !!(rec.meeting && rec.meeting.agentId === agent.id && rec.phase !== 'idle'),
-    subagents: subagentsRunning(tasks, agent.id),
-    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], agent.id) : []),
-  }), [devMode, rec.meeting, rec.phase, agent.id, tasks, sessions, codingOn])
-  const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(agent.id, PANE_TABS), TABS))
+    crew: !!crew,
+    meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
+    subagents: subagentsRunning(tasks, id),
+    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], id) : []),
+  }), [devMode, crew, rec.meeting, rec.phase, id, tasks, sessions, codingOn])
+  const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()
   const seenReq = useRef<number | null>(null)
-  useEffect(() => { setTab(shownPaneTab(loadTab(agent.id, PANE_TABS), TABS)); setFocus(undefined) }, [agent.id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTab(shownPaneTab(loadTab(id, PANE_TABS), TABS)); setFocus(undefined) }, [id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => {
     setTab(t)
-    try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ }
+    try { localStorage.setItem(tabKey(id), t) } catch { /* private mode */ }
     if (t !== 'Coding') { setFocus(undefined); notePane(t) }
-  }, [agent.id])
+  }, [id])
   useEffect(() => { if (tab !== 'Coding') notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
   useEffect(() => {
     if (!request || seenReq.current === request.n) return
@@ -97,19 +100,59 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
           <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
         ))}
         <span className="spacer" />
-        {onClose && <Tip label="Hide details"><button type="button" className="btn ghost icon sm" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
+        {onClose && <Tip label="Hide details"><button type="button" className="btn icon sm pane-close" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && <Details agent={agent} plan={plan} />}
-        {tab === 'Meetings' && <Meetings agent={agent} />}
-        {tab === 'Subagents' && <Subagents agent={agent} />}
-        {tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
-        {tab === 'Library' && <Library agent={agent} />}
-        {tab === 'Computer' && <Computer agent={agent} />}
-        {tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
+        {tab === 'Details' && (crew ? <CrewDetails crew={crew} /> : <Details agent={agent!} plan={plan} />)}
+        {agent && tab === 'Meetings' && <Meetings agent={agent} />}
+        {agent && tab === 'Subagents' && <Subagents agent={agent} />}
+        {agent && tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
+        {agent && tab === 'Library' && <Library agent={agent} />}
+        {agent && tab === 'Computer' && <Computer agent={agent} />}
+        {agent && tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
       </div>
       </div>
     </aside>
+  )
+}
+
+function CrewDetails({ crew }: { crew: Crew }) {
+  const { agents, routines, select } = useApp()
+  const members = crew.memberIds.map((m) => agents.find((a) => a.id === m)).filter((a) => !!a)
+  const mine = routines.filter((r) => crew.memberIds.includes(r.agentId))
+  return (
+    <>
+      {members.length > 0 && (
+        <section className="pane-section">
+          <h3 className="pane-title">Members</h3>
+          <ul className="list compact">
+            {members.map((a) => (
+              <li key={a.id} className="item-col">
+                <button className="pane-row" onClick={() => select(a.id)}>
+                  <Avatar agent={a} size="sm" />
+                  <span className="grow truncate item-title">{a.name}</span>
+                  <span className="hint truncate">{roleLine(a.instructions)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section className="pane-section">
+        <h3 className="pane-title">Purpose</h3>
+        {crew.instructions.trim() ? <pre className="pane-instructions">{crew.instructions}</pre> : <EmptyState title="No purpose yet" />}
+      </section>
+      <section className="pane-section">
+        <h3 className="pane-title">Files</h3>
+        <BotFiles section={crew} viewOnly />
+      </section>
+      {mine.length > 0 && (
+        <section className="pane-section">
+          <h3 className="pane-title">Routines</h3>
+          <RoutineList routines={mine} />
+        </section>
+      )}
+    </>
   )
 }
 
