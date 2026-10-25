@@ -19,7 +19,7 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.md' }).click()
   const main = page.locator('.fullview')
-  await expect(main.getByRole('button', { name: 'Open in chat' })).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Fullscreen' })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Reload' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0)
   await expect(main.locator('.badge', { hasText: /^File$/ })).toHaveCount(0)
@@ -30,6 +30,7 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await page.keyboard.type('SPLIT-LIVE')
   await expect(main.getByLabel('Preview')).toContainText('SPLIT-LIVE')
   await page.keyboard.press('Escape') // leaves the editor
+  await expect(editor).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(main).toHaveCount(0)
   await expect(search).toBeVisible()
@@ -37,7 +38,7 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await page.getByRole('radio', { name: 'Recent' }).click()
   await expect(search).toBeVisible()
   await page.getByRole('button', { name: /notes\.md/ }).first().click()
-  await expect(main.getByRole('button', { name: 'Open in chat' })).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Fullscreen' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Delete notes\.md/ })).toBeVisible()
 })
 

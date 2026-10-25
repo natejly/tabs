@@ -105,7 +105,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   )
   const fileBar = (
     <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
-      actions={<>{editBtn}{!fullscreen && htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}</>}
+      actions={<>{editBtn}{!fullscreen && htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}{onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}</>}
       onHistory={() => toggle('history')} />
   )
   return (
