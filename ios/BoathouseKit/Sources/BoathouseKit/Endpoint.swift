@@ -1,9 +1,14 @@
 import Foundation
 
-/// Adaptive end-of-turn, ported from the desktop voice plugin (`lib/talk/endpoint.ts`).
-/// A finished phrase ends the turn after the short hold (~300 ms); a line that trails off waits for the pause setting.
+/// Adaptive end-of-turn for hands-free talk. Natural pauses mid-thought (a breath, a search for the word) must not end the turn,
+/// so even a finished-looking phrase waits `minHoldMs`, trailing-off lines wait longer, and the hold grows with the utterance.
+/// Plain dictation into the composer never uses this: it only fills the box, the owner sends.
 public enum Endpoint {
-    public static let minHoldMs = 300
+    public static let minHoldMs = 1300
+    /// A trailing "and", a comma or "..." means more is coming.
+    public static let openHoldMs = 2200
+    /// Extra hold per word past `growAfterWords`, capped: a long thought has more room to pause.
+    static let growAfterWords = 8, growMsPerWord = 60, growCapMs = 1500
     static let shortWords = 12
     static let open: Set<String> = ["and", "but", "so", "because", "or", "if", "the", "a", "an", "to", "of", "with", "that", "which", "then", "when", "for", "in", "on", "at", "my", "your", "is", "are", "um", "uh", "like", "also", "plus", "about"]
 
@@ -20,16 +25,47 @@ public enum Endpoint {
 
     static func words(_ text: String?) -> Int { (text ?? "").split(whereSeparator: \.isWhitespace).count }
 
-    /// Milliseconds of silence before the turn is over. `maxMs` is the owner's pause setting.
+    /// Milliseconds of silence before the turn is over. `maxMs` is the owner's pause setting, a floor for trailing-off lines.
     public static func holdMs(text: String?, maxMs: Int, minMs: Int = minHoldMs) -> Int {
-        let mx = max(minMs, maxMs), mid = (minMs + mx + 1) / 2
-        let ms: Int
+        let grow = min(growCapMs, growMsPerWord * max(0, words(text) - growAfterWords))
+        let base: Int
         switch completeness(text) {
-        case .complete: ms = minMs
-        case .open: ms = mx
-        default: let n = words(text); ms = (n >= 2 && n <= shortWords) ? minMs : mid
+        case .open: base = max(openHoldMs, maxMs)
+        case .neutral: base = (minMs + max(openHoldMs, maxMs)) / 2
+        default: base = minMs
         }
-        return min(mx, max(minMs, ms))
+        return max(minMs, base + grow)
+    }
+}
+
+/// Speech-recognition text across task resets. SFSpeechRecognizer ends a task at ~1 minute, on `isFinal`, or after a long
+/// pause, and the next task starts from an empty transcript. Keep what a finished task heard and append the live partial.
+public struct TranscriptMerge: Equatable, Sendable {
+    public private(set) var committed: String
+    public private(set) var partial = ""
+    public init(committed: String = "") { self.committed = committed }
+
+    public var full: String { [committed, partial].filter { !$0.isEmpty }.joined(separator: " ") }
+
+    /// A new partial from the running task. A transcript that restarts without the task ending (a different opening word and
+    /// shorter than before) is a reset: the old partial is committed first so it is never dropped.
+    public mutating func update(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !partial.isEmpty, !t.isEmpty, Self.looksReset(old: partial, new: t) { commit() }
+        partial = t
+    }
+
+    /// The task ended (final, error, or about to be restarted): fold the partial in.
+    public mutating func commit() {
+        committed = full
+        partial = ""
+    }
+
+    // ponytail: first-word heuristic; a recognizer that rewrites its opening word AND shortens would be split, upgrade to token diff
+    static func looksReset(old: String, new: String) -> Bool {
+        let o = old.split(whereSeparator: \.isWhitespace), n = new.split(whereSeparator: \.isWhitespace)
+        guard let of = o.first, let nf = n.first else { return false }
+        return n.count < o.count && of.lowercased() != nf.lowercased() && !old.lowercased().hasPrefix(new.lowercased())
     }
 }
 
