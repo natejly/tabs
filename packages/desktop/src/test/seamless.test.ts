@@ -8,7 +8,7 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
 test('everyday settings are General, Appearance, Apps and Devices, each with one plain line', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices', 'usage', 'models', 'system'])
   assert.equal(PLAIN.tweakerSection, 'Advanced')
   assert.equal(PLAIN.tweakerLabel, 'Tweaker mode')
   const hints = PLAIN.sectionHint
