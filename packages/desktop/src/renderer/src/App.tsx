@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
+import { ShortcutHints } from './components/ShortcutHints'
 import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
@@ -62,6 +63,7 @@ function Shell() {
       <Dock />
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
       <Switcher />
+      <ShortcutHints />
       <Suspense fallback={null}><Onboarding /></Suspense>
     </div>
   )
