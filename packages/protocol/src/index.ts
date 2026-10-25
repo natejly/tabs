@@ -198,6 +198,15 @@ export interface LoopSettings {
   profile: string
 }
 export const PROFILE_MAX = 2000
+export type AmbitionLevel = 'off' | 'normal' | 'high'
+export const AMBITION_LEVELS: AmbitionLevel[] = ['off', 'normal', 'high']
+/** Data of the `ambition.plan` widget: the Bot's plan for a task and how it was checked. */
+export interface AmbitionPlanData {
+  altitude: string; depth: string; range: string; verify: string
+  verdict?: 'pass' | 'fail' | 'unverified'
+  evidence?: string
+  judge?: 'tests' | 'tool' | 'verifier' | 'owner'
+}
 export type Persistence = 'low' | 'normal' | 'high'
 export const PERSISTENCE: Persistence[] = ['low', 'normal', 'high']
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
@@ -340,6 +349,8 @@ export interface Agent {
   currentSessionId: string
   approvalModes?: Partial<Record<Surface, Mode>>
   proactivity?: Proactivity
+  /** How hard the Bot aims on a task (ambition plugin). Missing = 'high'. */
+  ambition?: AmbitionLevel
   lastHeartbeatAt?: number
   /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
   plugins?: string[]
@@ -391,7 +402,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
