@@ -466,6 +466,16 @@ final class AppState {
         } catch { return Visibility.surfaceError(error.localizedDescription) }
     }
 
+    // MARK: Bot row menu (same endpoints as the desktop sidebar menu)
+
+    /// Run a row-menu action, then refresh the lists. Returns true on success.
+    @discardableResult
+    func rowAction(_ work: (BoathouseAPI) async throws -> String?) async -> Bool {
+        guard let api else { return false }
+        do { let msg = try await work(api); await refresh(); if let msg { show(msg) }; return true }
+        catch { show(Visibility.surfaceError(error.localizedDescription)); return false }
+    }
+
     func stopCrew(_ crewId: String) async {
         do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
