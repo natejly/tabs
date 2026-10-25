@@ -36,7 +36,7 @@ const GROUPS: { kind: SearchHit['kind']; label: string }[] = [
   { kind: 'task', label: 'Tasks' },
   { kind: 'routine', label: 'Routines' },
 ]
-const isAction = (m: MoreRow) => m.id === 'new-bot' || m.id === 'new-crew'
+const isAction = (m: MoreRow) => m.id === 'new-bot' || m.id === 'new-crew' || m.id === 'routines' || m.id === 'new-routine'
 
 /** Scroll to a task, routine, or message once its view has mounted. */
 function reveal(id: string) {
@@ -51,7 +51,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -76,7 +76,13 @@ export function Switcher() {
       ? [{ id: 'start-task', label: 'Start a task', icon: 'sparkle' as IconName, run: 'start-task' }]
       : []
     const resume = resumeSetup ? [{ id: 'resume-setup', label: 'Resume setup', icon: 'sparkle' as IconName, run: 'resume-setup' }] : []
-    const all = [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS]
+    const toggles = routines.filter((r) => r.state !== 'done').map((r) => ({
+      id: `routine-toggle-${r.id}`,
+      label: `${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`,
+      icon: 'info' as IconName,
+      run: `routine-toggle:${r.id}`,
+    }))
+    const all = [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
     return paletteCmds(all, query, voiceOn)
   }, [query, selected, resumeSetup, voiceOn])
   const shown = hits.q === q ? hits.hits : []
@@ -158,6 +164,8 @@ export function Switcher() {
       else if (m.pluginId) { openAppNext(m.pluginId); emit('apps:open'); navigate('apps') }
       else if (m.id === 'new-bot') setEditor({})
       else if (m.id === 'new-crew') emit('new-crew')
+      else if (m.id === 'routines') navigate('settings:routines')
+      else if (m.id === 'new-routine') navigate('settings:routines')
       return
     }
     const c = it.c
@@ -170,6 +178,7 @@ export function Switcher() {
       const t = BOT_TEMPLATES.find((x) => x.id === c.run.slice('template:'.length))
       if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
     }
+    else if (c.run.startsWith('routine-toggle:')) { const id = c.run.slice('routine-toggle:'.length); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active') }
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else if (c.run === 'start-task') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id

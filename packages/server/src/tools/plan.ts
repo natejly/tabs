@@ -12,10 +12,11 @@ function noteTodos(c: ToolCtx, prev: { id?: string; content: string; status: str
   const session = c.t.tSessionId || c.t.agent.currentSessionId
   const created: string[] = []
   const completed: string[] = []
+  const known = new Set((prev ?? []).map((t) => t.content))
   for (const t of next) {
-    const old = before.get(t.id)
-    if (!old) created.push(t.content)
-    else if (old.status !== 'completed' && t.status === 'completed') completed.push(t.content)
+    const old = before.get(t.id) ?? (prev ?? []).find((p) => p.content === t.content)
+    if (!known.has(t.content)) created.push(t.content)
+    else if (old && old.status !== 'completed' && t.status === 'completed') completed.push(t.content)
   }
   const emit = (items: string[], singular: (s: string) => string, plural: (n: number, first: string) => string) => {
     if (!items.length) return
@@ -82,7 +83,8 @@ export const planTools: ToolDef[] = [
         else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
       }
       saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, todos: steps, effects: same ? same.effects : [] })
-      noteTodos(c, prev, result.todos)
+      // Use checkpoint todos as prev fallback so a continuation turn doesn't re-emit "Added N tasks" for identical tasks.
+      noteTodos(c, prev ?? same?.todos, result.todos)
       const nxt = nextStep(steps)
       return formatPlan(result) + (nxt ? `\nNext: ${nxt.id} ${nxt.content}.` : '')
     },

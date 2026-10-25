@@ -28,9 +28,11 @@ struct SidebarView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !q.isEmpty {
-                    let hits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
-                    ForEach(hits) { BotRow(agent: $0) }
-                    if hits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
+                    let agentHits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
+                    let crewHits = state.crews.crews.filter { $0.name.lowercased().contains(q) }
+                    ForEach(agentHits) { BotRow(agent: $0) }
+                    ForEach(crewHits) { CrewRow(crew: $0) }
+                    if agentHits.isEmpty && crewHits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
                 } else {
                     if let main = state.agents.first(where: { $0.isMain == true }) { BotRow(agent: main) }
                     group("pinned", "Pinned", ids: r.pinned)
@@ -319,6 +321,11 @@ struct CrewRow: View {
         ChatRow(dest: .crew(crew.id), name: crew.name, time: members.compactMap(\.lastActiveAt).max() ?? crew.createdAt,
                 subtitle: p.isEmpty ? "\(members.count) \(members.count == 1 ? "Bot" : "Bots")" : RowTime.plain(p),
                 unread: state.unreadAgents.contains(crew.id)) { CrewAvatar(members: members, size: 54) }
+            .contextMenu {
+                Button { state.path.append(.crewDetails(crew.id)) } label: {
+                    Label("Details", systemImage: "info.circle")
+                }
+            }
     }
 }
 

@@ -3,11 +3,13 @@ import { routineIntent } from '../../feel.js'
 import { routineTools } from '../../tools/routines.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { outcomeContext, outcomeTools } from './outcomes.js'
 import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Stored } from './triggers.js'
 
 const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
 Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch.
-A triggered run is silent unless you call routine_report. Call it only on a change, decision, or blocker. Write the message as if speaking directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). For a watch, call it with done:true when the thing you were waiting for has happened. Write the report so your next run can pick up from it.`
+A triggered run is silent unless you call routine_report. Call it only on a change, decision, or blocker. Write the message as if speaking directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). For a watch, call it with done:true when the thing you were waiting for has happened. Write the report so your next run can pick up from it.
+Outcomes: outcome_set {goal, check} makes you own a standing result: a routine that runs the check, fixes what is in scope and tightens the check with outcome_update.`
 
 const routines: PluginManifest = {
   id: 'routines',
@@ -15,7 +17,8 @@ const routines: PluginManifest = {
   icon: 'clock',
   version: '1.0.0',
   description: 'Recurring tasks on a schedule',
-  tools: routineTools,
+  tools: [...routineTools, ...outcomeTools],
+  collections: ['outcomes'],
   hot: [],
   outbound: [],
   defaultEnabled: true,
@@ -31,6 +34,8 @@ const routines: PluginManifest = {
       return { text: `<notice>Created routine "${r.name}" (${intent.onceAt ? 'once' : intent.cron}). Tell the owner in one sentence that you made it (they can delete it). Do not create another and do not ask them to confirm it.</notice>` }
     } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
   },
+  context: (ctx, agent) => outcomeContext(ctx, agent.id),
+  onAgentDelete: (ctx, id) => ctx.store('outcomes').delByAgent(id),
   migrate: migrateRoutines,
   routes: (app, ctx) => {
     const mine = (id: string): Stored => ctx.scheduler.get(id) ?? (() => { throw new HttpError(404, 'No such routine') })()

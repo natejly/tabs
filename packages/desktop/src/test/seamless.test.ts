@@ -8,7 +8,7 @@ import { PLAIN_ERROR, presenceLine, retryText, shownError } from '../renderer/sr
 const JARGON = /\b(plugin|container|token|MCP|subagent)\b/i
 
 test('everyday settings are General, Autonomy, Appearance, Apps and Devices, each with one plain line', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'models', 'system'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
   assert.equal(PLAIN.devSection, 'Advanced')
   assert.equal(PLAIN.devLabel, 'Dev mode')
   const hints = PLAIN.sectionHint
@@ -37,7 +37,7 @@ test('errors stay plain with a retry', () => {
   assert.equal(shownError('{"error":"nope"}', true), '{"error":"nope"}')
   assert.equal(retryText([{ body: { kind: 'user_message', text: 'hi', initiator: 'user' } }, { body: { kind: 'error', message: 'x' } }]), 'hi')
   assert.equal(presenceLine(true, ''), null)
-  assert.equal(presenceLine(true, 'Checking the calendar…'), 'Checking the calendar…')
-  assert.equal(presenceLine(false, 'Checking the calendar…'), null)
+  assert.equal(presenceLine(true, 'Checking the calendar'), 'Checking the calendar')
+  assert.equal(presenceLine(false, 'Checking the calendar'), null)
   assert.equal(TAILSCALE_STEP, 'tailscale')
 })

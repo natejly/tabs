@@ -15,7 +15,7 @@ test('activity plugin: tool call -> label, summary via cheap model idle clears; 
     ctx.hub.activityViewers = 1 // a simple-chat client is subscribed
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'tool_call', toolUseId: 'u1', name: 'gmail_search', input: { q: 'Acme', token: 'secret-value' }, status: 'running', startedAt: 1 })
     assert.equal(got[0], 'Reading email')
-    await waitFor(() => got.includes('Searching your inbox for the Acme invoice…'))
+    await waitFor(() => got.includes('Searching your inbox for the Acme invoice'))
     assert.equal(claude.reviews[0]!.model, 'anthropic:claude-haiku-5-5')
     assert.ok(!claude.reviews[0]!.user.includes('secret-value'))
     ctx.agents.setStatus(main.id, 'idle')

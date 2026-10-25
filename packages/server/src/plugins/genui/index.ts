@@ -8,7 +8,7 @@ const genui: PluginManifest = {
   name: 'Generative UI',
   icon: 'layout',
   version: '1.0.0',
-  description: 'Draw interactive forms, calculators, tables and dashboards in the chat',
+  description: 'Draw small interactive forms, calculators, tables and charts in the chat',
   tools: genuiTools,
   hot: [],
   outbound: [],

@@ -81,7 +81,7 @@ export function screenView(d: DisplayResponse | null, conn: Conn): ScreenView {
   if (conn === 'connecting') return { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
   if (conn === 'retrying') return { badge: { text: 'Starting', tone: 'warn' }, placeholder: 'Reconnecting…', canWake: false, live: false }
   if (conn === 'failed') return { badge: { text: 'Disconnected', tone: 'warn' }, placeholder: 'Disconnected. Retry', canWake: true, live: false }
-  return d.display === 'asleep' ? { badge: { text: 'Stopped', tone: '' }, placeholder: 'Stopped. Click to start', canWake: true, live: false } : { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
+  return d.display === 'asleep' ? { badge: { text: 'Off', tone: '' }, placeholder: 'Start computer', canWake: true, live: false } : { badge: { text: 'Starting', tone: '' }, placeholder: 'Connecting…', canWake: false, live: false }
 }
 
 /** Reset deletes the computer and its saved site logins. The Files folder on this Mac stays. */
