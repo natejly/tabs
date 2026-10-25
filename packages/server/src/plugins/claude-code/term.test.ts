@@ -95,3 +95,16 @@ test('the live Claude TUI gets a real terminal: 256 colors, UTF-8, and --resume 
   assert.ok(claudeArgs({ prompt: 'hi', mode: 'ask', cont: true }).includes('--continue'))
   assert.deepEqual(sendKeysArgs('bh1', '\x1b[Z'), [['send-keys', '-t', 'bh1', 'BTab']])
 })
+
+test('spawnNodePty is a real pty: input reaches the program and it exits', async (t) => {
+  const { spawnNodePty } = await import('./term.js')
+  const p = spawnNodePty('/bin/sh', ['-c', 'printf hi; read x; echo got:$x'], process.cwd())
+  if (!p) return t.skip('node-pty did not load')
+  let out = ''
+  p.stdout.on('data', (b: Buffer) => { out += b.toString() })
+  const code = new Promise<number | null>((r) => p.on('close', r))
+  await new Promise((r) => setTimeout(r, 200))
+  p.write('yo\r')
+  assert.equal(await code, 0)
+  assert.match(out, /got:yo/)
+})
