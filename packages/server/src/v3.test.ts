@@ -782,11 +782,11 @@ test('L9: a follow-up with `worker` reuses the worker\'s session; follow-ups byp
 test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
   await withCtx([], async ({ ctx }) => {
     const d = ctx.settings.get().loop
-    assert.equal(d.maxRounds, 40)
+    assert.equal(d.maxRounds, 60)
     assert.equal(d.spillChars, 25_000)
     assert.equal(d.toolSearch, 'auto')
     assert.equal(d.subagentMaxConcurrent, 4)
-    assert.equal(d.subagentMaxRounds, 15)
+    assert.equal(d.subagentMaxRounds, 30)
     const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } })
     assert.equal(next.loop.maxRounds, 10)
     assert.equal(next.loop.spillChars, 25_000)
