@@ -1,7 +1,7 @@
 import BoathouseKit
 import SwiftUI
 
-/// The server's Settings pages that exist with Tweaker mode off: General and Plugins. The page list lives in BoathouseKit.
+/// The server's Settings pages that exist with Dev mode off: General and Plugins. The page list lives in BoathouseKit.
 struct SettingsPagesView: View {
     var body: some View {
         List {
@@ -31,7 +31,7 @@ struct GeneralSettingsView: View {
             if let error { Text(Visibility.surfaceError(error)).foregroundStyle(Theme.bad).font(.footnote) }
             Section {
                 Toggle("Notifications", isOn: $notify)
-            } footer: { Text("A ping on your phone when something needs you.") }
+            }
             if !state.canWrite { Text("Changes are off while you are offline.").font(.footnote).foregroundStyle(Theme.warn) }
         }
         .parityChrome("General")
@@ -62,10 +62,7 @@ struct PluginsSettingsView: View {
             if rows.isEmpty { LoadNote(error: error, empty: loaded ? "No plugins" : nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
             ForEach(rows.filter(\.plainPlugin)) { r in
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(r.name).font(.subheadline.weight(.medium))
-                        Text(r.description ?? "").font(.caption).foregroundStyle(Theme.text3).lineLimit(2)
-                    }
+                    Text(r.name).font(.subheadline.weight(.medium))
                     Spacer()
                     if r.alwaysOn == true { Text("Always on").font(.caption).foregroundStyle(Theme.text3) }
                     else {

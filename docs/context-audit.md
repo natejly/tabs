@@ -21,7 +21,7 @@ Order is the cache order: stable prefix first, volatile tail last.
 | Coding skill body | not in the prompt until `skill` loads it | On demand (~676 tokens) |
 | Guide skill body | same | On demand |
 
-Memory is the OptMem wake: recent lines verbatim, older ranges as one-line `#a-b` summaries once `memory_nap` has run. A due compression is appended to the wake. The context index (Tweaker, off by default) replaces inlined files with one line per item, capped near 2,000 tokens. Long tool results spill at `spillChars` (balanced default 25,000 characters) and come back through `output_read`.
+Memory is the OptMem wake: recent lines verbatim, older ranges as one-line `#a-b` summaries once `memory_nap` has run. A due compression is appended to the wake. The context index (Dev mode, off by default) replaces inlined files with one line per item, capped near 2,000 tokens. Long tool results spill at `spillChars` (balanced default 25,000 characters) and come back through `output_read`.
 
 History is the session transcript. Anthropic also gets context editing (`clear_tool_uses` past 120k input tokens, keep the last 6 tool results, clear at least 20k) and compaction (`compact_20260112`) when those settings are on. Both are provider betas, not a local rewrite of the transcript. OpenAI and Fireworks do not get those betas or `cache_control`.
 

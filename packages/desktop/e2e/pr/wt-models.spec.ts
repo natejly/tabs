@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures'
 
 test('Models settings has provider keys and a local backend picker', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
   await page.getByRole('tab', { name: 'Models' }).click()
   await expect(page.getByRole('group', { name: 'Anthropic' })).toBeVisible()
   await expect(page.getByRole('group', { name: 'OpenAI' })).toBeVisible()

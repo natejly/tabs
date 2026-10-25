@@ -1,4 +1,4 @@
-/** Per-turn latency, for the Tweaker mode HUD. All times are `now()` ms; the first mark of each kind per turn wins. */
+/** Per-turn latency, for the Dev mode HUD. All times are `now()` ms; the first mark of each kind per turn wins. */
 export interface TurnLatency { toTranscript?: number; toFirstToken?: number; toFirstAudio?: number }
 export type Mark = 'transcript' | 'token' | 'audio'
 

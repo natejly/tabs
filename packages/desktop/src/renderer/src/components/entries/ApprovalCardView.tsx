@@ -24,7 +24,7 @@ function badgeText(a: Approval, status: Approval['status']): string {
 }
 
 /** The Bot asked to save a secret: the owner types the value here. It goes to the server only, is cleared on submit and on unmount, and never appears in chat. */
-function RequestForm({ approval, request, busy, setBusy, setErr, tweaker }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void; tweaker: boolean }) {
+function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void; dev: boolean }) {
   const [value, setValue] = useState('')
   const [shown, setShown] = useState(false)
   const [sites, setSites] = useState(request.sites.join(', '))
@@ -36,7 +36,7 @@ function RequestForm({ approval, request, busy, setBusy, setErr, tweaker }: { ap
     try {
       await api.answerVaultRequest(approval.approvalId, { value, tools: [...tools], sites: parseSites(sites) })
       ok = true
-    } catch (e) { setErr(tweaker ? errText(e) : SECRET_SAVE_FAILED); setBusy(false) }
+    } catch (e) { setErr(dev ? errText(e) : SECRET_SAVE_FAILED); setBusy(false) }
     setValue(keptSecret(ok, value))
   }
   return (
@@ -93,7 +93,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 }
 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
-export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agentId }: { approval: Approval; tweaker: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
+export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
   const { touchid, canAlways, request } = approvalOf(approval)
   const pres = approval.presentation
   const title = pres?.title || approval.title
@@ -180,12 +180,12 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
         </>
       )}
       {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
-      {(pres || Review) && tweaker && approval.detail && <TechnicalDetails detail={approval.detail} />}
+      {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
       {pending && expiring && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
-      {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} tweaker={tweaker} />}
+      {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} dev={dev} />}
       {(pending || canRule) && !(pending && request) && (
         <div className="approval-actions">
           {pending && (

@@ -2,6 +2,7 @@ import type { Entry, PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
+import { nearBottom } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
@@ -43,7 +44,7 @@ const PAGE = 100
  * which supplies its own header.
  */
 export function Chat({ embedded = false }: { embedded?: boolean }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, advancedMode, settings, focusEntry, setFocusEntry } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const [entries, setEntries] = useState<Entry[]>([])
@@ -137,7 +138,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
-        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
+        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; setShowJump(false); dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
         else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
       },
     },
@@ -217,19 +218,27 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   // Auto-scroll only while the user is at the bottom.
   const scroller = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
-  const onScroll = () => {
-    const el = scroller.current!
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-  }
+  const [showJump, setShowJump] = useState(false)
+  const onScroll = () => { atBottom.current = nearBottom(scroller.current!); setShowJump(!atBottom.current) }
+  const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
+  useEffect(() => { atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
+  const col = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const c = col.current
+    if (!c) return
+    const ro = new ResizeObserver(() => { const el = scroller.current; if (el && atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight })
+    ro.observe(c)
+    return () => ro.disconnect()
+  }, [])
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
     if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
-  }, [entries, agent?.status, floor?.thinking.length])
+  }, [entries, live, agent?.status, floor?.thinking.length])
 
-  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, advancedMode)), [entries, advancedMode])
-  const items = useMemo(() => groupEntries(feed, advancedMode), [feed, advancedMode])
+  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, devMode)), [entries, devMode])
+  const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const b = entries[i]!.body
@@ -241,14 +250,14 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const arriveGen = useRef(0)
   const resetArrive = loaded && arriveGen.current !== loadGen
   if (resetArrive) arriveGen.current = loadGen
-  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !advancedMode, reset: resetArrive })
+  const arrived = noteArrive(arrive.current, feed, { loaded, animate: !devMode, reset: resetArrive })
   if (arrived !== arrive.current) arrive.current = arrived
 
-  const bubbles = bubblesOn(settings?.messageBubbles, advancedMode)
+  const bubbles = bubblesOn(settings?.messageBubbles, devMode)
   const runs = useMemo(() => bubbleRuns(items), [items])
 
   const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
-  const totals = useMemo(() => (advancedMode ? conversationTotals(entries) : null), [entries, advancedMode])
+  const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
   useEffect(() => {
@@ -275,7 +284,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }, [backTab])
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
-  const drafting = !advancedMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
+  const drafting = !devMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
   const presence = agent && (pending || drafting) && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
@@ -295,7 +304,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         </>
       )}
       <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
-        <button type="button" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
+        <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
           aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
           <Icon name="panel" />
         </button>
@@ -304,13 +313,14 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   )
   const body = (
     <>
+      <div className="transcript-wrap">
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
-        <div className="transcript-col">
+        <div className="transcript-col" ref={col}>
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
-          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{surfaceError(error, advancedMode)}</Banner>}
+          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{surfaceError(error, devMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
             <>
               <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
@@ -322,7 +332,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             </>
           )}
           {items.map((it, i) => {
-            if (it.type === 'tools') return advancedMode
+            if (it.type === 'tools') return devMode
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
               : null
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`}><SubagentFold title={it.title} entries={it.entries} /></div>
@@ -336,15 +346,17 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             )
             return wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
           })}
-          {advancedMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {advancedMode && agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
+          {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
+          {devMode && agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} />}
-          {crew && advancedMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
-          {crew && !advancedMode && (busy || pending || drafting) && presence?.status !== 'thinking' && presence?.status !== 'working' && <WorkingMark />}
+          {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
+          {crew && !devMode && (busy || pending || drafting) && presence?.status !== 'thinking' && presence?.status !== 'working' && <WorkingMark />}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
+      </div>
+      {showJump && <button className="btn icon chat-jump" onClick={jump} aria-label="Jump to latest"><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="chevron" /></span></button>}
       </div>
 
       {totals && totals.turns > 0 && (

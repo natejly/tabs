@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 
-test('phone pairing works without Tweaker mode; memory and Chrome import need it', async ({ page, env }) => {
+test('phone pairing works without Dev mode; memory and Chrome import need it', async ({ page, env }) => {
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const agents = (await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; name: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01')
@@ -18,7 +18,7 @@ test('phone pairing works without Tweaker mode; memory and Chrome import need it
   await expect(settings).not.toContainText(/terminal/i)
 
   await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
   await page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true }).click()
   await page.locator('.settings-page').getByLabel('Bot', { exact: true }).selectOption({ label: 'Bot 01' })
   await expect(page.getByText('likes tea')).toBeVisible()

@@ -117,6 +117,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func agents() async throws -> [Agent] { try await call("GET", "/api/agents") }
     /// GET /api/agents/previews -> newest text per Bot id (sidebar preview line); older servers 404.
     public func agentPreviews() async throws -> [String: String] { try await call("GET", "/api/agents/previews") }
+    public func createAgent(_ input: AgentPatch) async throws -> Agent { try await call("POST", "/api/agents", body: input) }
     public func updateAgent(_ id: String, _ patch: AgentPatch) async throws -> Agent { try await call("PATCH", "/api/agents/\(id)", body: patch) }
     /// GET /api/agents/:id/transcript?before=<seq>&limit=<n> -> {entries}. `id` may be a crew id.
     public func transcript(_ id: String, before: Int? = nil, limit: Int = 100) async throws -> [Entry] {
@@ -178,6 +179,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     // MARK: crews, settings
 
     public func crews() async throws -> CrewsState { try await call("GET", "/api/crews") }
+    public func createCrew(_ input: CrewCreate) async throws -> Crew { try await call("POST", "/api/crews", body: input) }
     public func stopCrew(_ id: String) async throws -> InterruptResponse { try await call("POST", "/api/crews/\(id)/stop") }
     /// The whole Settings object. The app only reads `halted` from it; PUT sends back what it was given.
     public func settings() async throws -> JSONValue { try await call("GET", "/api/settings") }

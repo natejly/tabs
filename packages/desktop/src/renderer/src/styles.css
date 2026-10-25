@@ -471,7 +471,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-title { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .chat-title h1 { margin: 0; font-size: var(--fs-3); line-height: var(--lh-2); font-weight: 600; }
 .status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-3); font-size: 12px; line-height: 16px; }
-.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5); }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5) 168px; }
+.transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.chat-jump { position: absolute; right: var(--s-5); bottom: 168px; z-index: 3; box-shadow: var(--shadow-1); } /* above the floating composer (transcript bottom padding) */
 .transcript-col { width: 100%; max-width: var(--col-w); margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-4); }
 .transcript-col > .empty-state { padding-top: 10vh; }
 .load-earlier { color: var(--text-3); }
@@ -694,7 +696,9 @@ button.sysline:hover { color: var(--text-2); }
 .chip:hover { background: var(--surface-hover); color: var(--text); }
 
 /* composer */
-.composer-wrap { flex: none; width: 100%; max-width: calc(var(--col-w) + 40px); margin-inline: auto; padding: 0 var(--s-5) var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
+.composer-wrap { flex: none; width: 100%; max-width: calc(var(--col-w) + 40px); margin-inline: auto; padding: 0 var(--s-5) var(--s-3); display: flex; flex-direction: column; justify-content: flex-end; gap: var(--s-2); height: 0; position: relative; z-index: 2; pointer-events: none; }
+.composer-wrap > * { pointer-events: auto; }
+.chat .usage-total, .chat .new-chat-confirm { order: 2; }
 .composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); box-shadow: var(--shadow-1); transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .composer.dragging { border-color: var(--accent); border-style: dashed; background: var(--accent-soft); }
@@ -1121,8 +1125,8 @@ button.sysline:hover { color: var(--text-2); }
 .settings-body { -webkit-app-region: drag; flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
 .settings-page { -webkit-app-region: no-drag; max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); }
 .set-select { display: none; }
-/* Descriptor/helper text: shown only in Tweaker mode (<html data-tweaker>, set from context). */
-html:not([data-tweaker]) .desc { display: none !important; }
+/* Descriptor/helper text: shown only in Dev mode (<html data-dev>, set from context). */
+html:not([data-dev]) .desc { display: none !important; }
 /* macOS System Settings feel: title > section header > grouped rows (label left, control right). */
 .settings-page { gap: var(--s-8); }
 .settings-page > .sec { gap: 0; }
@@ -1464,7 +1468,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .dock-settings-body { margin-top: var(--s-3); max-height: 50vh; overflow-y: auto; }
 @media (prefers-reduced-motion: reduce) { .dock-dot { animation: none; } }
 
-/* Context panel (Tweaker mode) */
+/* Context panel (Dev mode) */
 .cm-head { margin: 0; color: var(--text); }
 .cm-map { --cm-gap-h: 2px; position: relative; height: 160px; margin: var(--s-2) 0; }
 .cm-tile { position: absolute; box-sizing: border-box; overflow: hidden; margin: 0; padding: 2px 6px; appearance: none; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 11.5px; line-height: 1.3; text-align: left; cursor: pointer; transition: left var(--dur-2) var(--ease), top var(--dur-2) var(--ease), width var(--dur-2) var(--ease), height var(--dur-2) var(--ease); }
@@ -1849,3 +1853,14 @@ button.reaction-pill { cursor: pointer; }
 .routine-row .switch[aria-checked='true']::after { background: #fff; }
 .file-thumb-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 100%; color: var(--text-2); }
 .file-thumb-icon small { font-size: 7px; line-height: 1; text-transform: uppercase; }
+
+/* Hold-⌘ shortcut badges (ShortcutHints) */
+.kbd-hints { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.kbd-hints kbd {
+  position: absolute; transform: translate(-100%, -100%); min-width: 16px; padding: 1px 5px; text-align: center;
+  font: 600 10.5px/14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--text);
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent); border: 1px solid var(--border-strong); border-radius: 5px;
+  box-shadow: var(--shadow-1); backdrop-filter: blur(6px); animation: kbd-in 120ms ease-out;
+}
+@keyframes kbd-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .kbd-hints kbd { animation: none; } }

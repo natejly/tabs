@@ -14,6 +14,7 @@ import { chipsFor } from './examplePrompts'
 import { FIELD_MAX, newNotes, parseOwnerNotes, type About } from './profile'
 import { PLAIN } from '../../lib/plain'
 import { PhoneAccess } from './PhoneAccess'
+import { SetupChecklist } from '../SetupChecklist'
 import { nextStep, prevStep, skipPhoneStep, tourSteps, type Step } from './steps'
 
 const TITLES: Record<Step, string> = { 1: 'Welcome to Boathouse', 2: 'About you', 3: 'Meet another Bot', 4: 'Connect apps', 5: 'Phone access (Tailscale)', 6: 'Try it' }
@@ -22,7 +23,7 @@ const PALETTE = Object.entries(COLORS)
 
 /** First-run welcome tour (also replayed from Settings). Server decides when to show it; every step is skippable. */
 export function Onboarding() {
-  const { agents, refreshAgents, select, navigate, advancedMode } = useApp()
+  const { agents, refreshAgents, select, navigate, devMode } = useApp()
   const main = agents.find((a) => a.isMain) ?? agents[0]
   const [mode, setMode] = useState<'closed' | 'open' | 'away'>('closed')
   const [step, setStep] = useState<Step>(1)
@@ -100,7 +101,7 @@ export function Onboarding() {
   const connect = (id: string, go = false) => { openAppNext(id, go); setMode('away'); navigate('apps') }
 
   if (mode === 'closed' || !main) return null
-  if (!advancedMode) {
+  if (!devMode) {
     return (
       <Modal size="sm" title={PLAIN.welcomeTitle} label="Welcome" onClose={finish}
         footer={<button className="btn primary" onClick={finish}>{PLAIN.welcomeAction}</button>}>
@@ -182,6 +183,8 @@ export function Onboarding() {
           <>
             <p className="hint">Pick one to see {made.current?.name ?? main.name} work. These only read or draft.</p>
             <div className="ob-chips">{chips.map((c) => <button key={c} className="btn" disabled={busy} onClick={() => void tryPrompt(c)}>{c}</button>)}</div>
+            <p className="hint">Getting your Bots' computers ready:</p>
+            <SetupChecklist compact />
           </>
         )}
       </div>

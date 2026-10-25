@@ -6,6 +6,8 @@ struct SidebarView: View {
     @Environment(AppState.self) private var state
     @State private var showSettings = false
     @State private var showApps = false
+    @State private var showNewBot = false
+    @State private var showNewCrew = false
     @State private var query = ""
     @FocusState private var searching: Bool
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "rail-collapsed") ?? [])
@@ -34,7 +36,7 @@ struct SidebarView: View {
                     ForEach(r.crews, id: \.crew.id) { t in
                         group("crew-" + t.crew.id, t.crew.name, ids: t.homeMembers, crew: t.crew.id)
                     }
-                    group("recent", "Recent", ids: r.recent) // the Bench is Tweaker-only
+                    group("recent", "Recent", ids: r.recent) // the Bench is Dev-only
                 }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
@@ -46,6 +48,8 @@ struct SidebarView: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await state.refresh() }
         .sheet(isPresented: $showSettings) { AppSettingsSheet() }
+        .sheet(isPresented: $showNewBot) { NewBotSheet() }
+        .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
         .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.medium]) }
     }
 
@@ -81,12 +85,16 @@ struct SidebarView: View {
                 }
             }.accessibilityLabel("Settings")
             Spacer()
-            Button {
-                if let main = state.agents.first(where: { $0.isMain == true }) ?? state.agents.first { state.path.append(.chat(main.id)) }
+            Menu {
+                Button { showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
+                Button {
+                    if let main = state.agents.first(where: { $0.isMain == true }) ?? state.agents.first { state.path.append(.chat(main.id)) }
+                } label: { Label("New chat", systemImage: "square.and.pencil") }
+                Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
             } label: {
-                BHIcon(name: "newchat", size: 22).foregroundStyle(Theme.text).frame(width: 44, height: 44)
+                Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44)
                     .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
-            }.accessibilityLabel("New chat")
+            }.accessibilityLabel("New")
         }
         .padding(.horizontal, 20).padding(.vertical, 8).background(Theme.bg)
     }
@@ -204,7 +212,7 @@ struct BotRow: View {
                         Text(RowTime.label(agent.lastActiveAt)).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        if agent.status == .waiting { StatusDot(status: agent.status) } // other states are Tweaker-only; the chat shows the working mark
+                        if agent.status == .waiting { StatusDot(status: agent.status) } // other states are Dev-only; the chat shows the working mark
                         Text(subtitle).font(.system(size: 15)).foregroundStyle(Theme.text3).lineLimit(1)
                         Spacer(minLength: 0)
                         if state.unreadAgents.contains(agent.id) || agent.markedUnread == true { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
@@ -219,5 +227,101 @@ struct BotRow: View {
         if agent.status == .waiting { return "Needs your OK" }
         if let p = state.previews[agent.id], !p.isEmpty { return RowTime.plain(p) }
         return agent.role ?? ""
+    }
+}
+
+/// New Bot, as the desktop form with Dev mode off: name, instructions, color, pattern. Role and badge start on Auto.
+struct NewBotSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var instructions = ""
+    @State private var color = Bean.colors[0].hex
+    @State private var blade = "solid"
+    @State private var busy = false
+    @State private var error: String?
+    private static let patterns = [("solid", "Solid"), ("stripes", "Stripes"), ("hoops", "Hoops"), ("chevron", "Chevron"), ("quarters", "Quarters"), ("spots", "Spots"), ("cross", "Cross"), ("diagonal", "Diagonal"), ("checks", "Checks")]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") { TextField("Name", text: $name) }
+                Section("Instructions") { TextEditor(text: $instructions).frame(minHeight: 120) }
+                Section("Color") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 10) {
+                        ForEach(Bean.colors, id: \.hex) { c in
+                            Button { color = c.hex } label: {
+                                Circle().fill(Bean.color(c.hex)).frame(width: 30, height: 30)
+                                    .overlay(Circle().strokeBorder(Theme.text, lineWidth: color == c.hex ? 2.5 : 0).padding(-3))
+                            }.buttonStyle(.plain).accessibilityLabel(c.name)
+                        }
+                    }.padding(.vertical, 4)
+                    Picker("Pattern", selection: $blade) { ForEach(Self.patterns, id: \.0) { Text($0.1).tag($0.0) } }
+                }
+                if let error { Section { Text(error).foregroundStyle(Theme.warn) } }
+            }
+            .navigationTitle("New Bot").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        busy = true
+                        Task {
+                            let hex = String(format: "#%06X", color)
+                            error = await state.create(bot: AgentPatch(name: name.trimmingCharacters(in: .whitespaces), color: hex, instructions: instructions, blade: blade))
+                            busy = false
+                            if error == nil { dismiss() }
+                        }
+                    }.disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+/// New crew (a group chat): a name and the Bots in it.
+struct NewCrewSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var members: Set<String> = []
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Crew name") { TextField("Name", text: $name) }
+                Section("Bots") {
+                    ForEach(state.agents.filter { $0.kind == "bot" && $0.archived != true && $0.hidden != true }) { a in
+                        Button {
+                            if members.contains(a.id) { members.remove(a.id) } else { members.insert(a.id) }
+                        } label: {
+                            HStack {
+                                BotAvatar(agent: a, size: 28)
+                                Text(a.name).foregroundStyle(Theme.text)
+                                Spacer()
+                                if members.contains(a.id) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                            }
+                        }
+                    }
+                }
+                if let error { Section { Text(error).foregroundStyle(Theme.warn) } }
+            }
+            .navigationTitle("New crew").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        busy = true
+                        Task {
+                            error = await state.create(crew: CrewCreate(name: name.trimmingCharacters(in: .whitespaces), memberIds: Array(members)))
+                            busy = false
+                            if error == nil { dismiss() }
+                        }
+                    }.disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
     }
 }

@@ -12,7 +12,7 @@ test('paletteCmds: nothing by default, everything findable once typed', () => {
   assert.deepEqual(paletteCmds(cmds, 'resume', true).map((c) => c.run), ['start-task', 'resume-setup'])
 })
 
-test('settingsEntries: empty by default, Tweaker pages gated', () => {
+test('settingsEntries: empty by default, Dev mode pages gated', () => {
   assert.deepEqual(settingsEntries('', true), [])
   assert.ok(settingsEntries('rout', false).some((s) => s.id === 'routines'))
   assert.ok(!settingsEntries('model', false).some((s) => s.id === 'models'))

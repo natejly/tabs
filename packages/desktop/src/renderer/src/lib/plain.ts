@@ -1,12 +1,12 @@
-/** Copy for the everyday settings screen. Tweaker mode does not use these. */
+/** Copy for the everyday settings screen. Dev mode does not use these. */
 export const PLAIN = {
-  tweakerSection: 'Advanced',
-  tweakerLabel: 'Tweaker mode',
-  tweakerHint: 'Extra settings, if someone is helping you.',
+  devSection: 'Advanced',
+  devLabel: 'Dev mode',
+  devHint: 'Extra settings, if someone is helping you.',
   notifyHint: 'A ping on your phone when something needs you.',
   morningLabel: 'Morning note',
   morningHint: 'A short note each morning about your day.',
-  /** One sentence under each everyday settings section. Tweaker mode does not show these. */
+  /** One sentence under each everyday settings section. Dev mode does not show these. */
   sectionHint: {
     general: 'Phone alerts, and more settings if you need them.',
     appearance: 'Light, dark, or the same as this computer.',

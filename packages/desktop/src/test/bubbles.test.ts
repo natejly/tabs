@@ -8,7 +8,7 @@ import { BubbleWrap } from '../renderer/src/components/entries/BubbleWrap'
 import { bubbleRuns, bubblesOn, sideOf } from '../renderer/src/lib/bubbles'
 import type { RenderItem } from '../renderer/src/lib/groupEntries'
 
-test('bubblesOn resolves auto against Tweaker mode', () => {
+test('bubblesOn resolves auto against Dev mode', () => {
   assert.equal(bubblesOn('auto', false), true)
   assert.equal(bubblesOn('auto', true), false)
   assert.equal(bubblesOn(undefined, false), true)

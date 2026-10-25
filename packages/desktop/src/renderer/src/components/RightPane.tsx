@@ -49,20 +49,20 @@ const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 
 export function RightPane({ agent, request, plan, onClose }: { agent: Agent; request?: { tab: Tab; focus?: string; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
-  const { advancedMode, tasks } = useApp()
+  const { devMode, tasks } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const rec = useRecorder()
   const { sessions } = useBotSessions(agent.id, codingOn)
   const TABS = useMemo(() => paneTabs({
-    tweaker: advancedMode,
+    dev: devMode,
     meeting: !!(rec.meeting && rec.meeting.agentId === agent.id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, agent.id),
     coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], agent.id) : []),
-  }), [advancedMode, rec.meeting, rec.phase, agent.id, tasks, sessions, codingOn])
+  }), [devMode, rec.meeting, rec.phase, agent.id, tasks, sessions, codingOn])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(agent.id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()
   const seenReq = useRef<number | null>(null)
-  useEffect(() => { setTab(shownPaneTab(loadTab(agent.id, PANE_TABS), TABS)); setFocus(undefined) }, [agent.id, advancedMode]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTab(shownPaneTab(loadTab(agent.id, PANE_TABS), TABS)); setFocus(undefined) }, [agent.id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => {
     setTab(t)
     try { localStorage.setItem(tabKey(agent.id), t) } catch { /* private mode */ }
@@ -114,16 +114,21 @@ export function RightPane({ agent, request, plan, onClose }: { agent: Agent; req
 }
 
 function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
-  const { tasks, routines, advancedMode } = useApp()
+  const { tasks, routines, devMode } = useApp()
   const work = tasks.filter((t) => t.agentId === agent.id)
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const jobs = visibleTasks(work).filter((t) => t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const mine = routines.filter((r) => r.agentId === agent.id)
+  const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
+  const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
+  const showTasks = devMode && jobs.length > 0
+  const showRoutines = devMode && mine.length > 0
   const [view, setView] = useState(todoView)
   const pick = (v: 'list' | 'graph') => { setView(v); try { localStorage.setItem('boathouse.todoView', v) } catch { /* private mode */ } }
+  if (!showPlan && !showWorkers && !showTasks && !showRoutines) return <div className="empty-state">Nothing here for now</div>
   return (
     <>
-      {!!plan?.some((p) => p.status !== 'cancelled') && (
+      {plan && showPlan && (
         <section className="pane-section">
           <div className="row gap">
             <h3 className="pane-title grow">Todo</h3>
@@ -131,17 +136,17 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
               {(['list', 'graph'] as const).map((v) => <button key={v} aria-pressed={view === v} onClick={() => pick(v)}>{v === 'list' ? 'List' : 'Graph'}</button>)}
             </div>
           </div>
-          {view === 'graph' ? <Suspense fallback={<Skeleton />}><TodoGraph todos={plan} /></Suspense> : <PlanCard todos={plan} tweaker={advancedMode} />}
+          {view === 'graph' ? <Suspense fallback={<Skeleton />}><TodoGraph todos={plan} /></Suspense> : <PlanCard todos={plan} dev={devMode} />}
         </section>
       )}
       <BackgroundWorkers agentId={agent.id} variant="pane" />
-      {advancedMode && jobs.length > 0 && (
+      {showTasks && (
         <section className="pane-section">
           <h3 className="pane-title">Tasks</h3>
           <TaskList tasks={jobs} />
         </section>
       )}
-      {advancedMode && mine.length > 0 && (
+      {showRoutines && (
         <section className="pane-section">
           <h3 className="pane-title">Routines</h3>
           <RoutineList routines={mine} />
@@ -178,10 +183,10 @@ function Subagents({ agent }: { agent: Agent }) {
 }
 
 function Library({ agent }: { agent: Agent }) {
-  const { setEditor, advancedMode } = useApp()
+  const { setEditor, devMode } = useApp()
   return (
     <>
-      {advancedMode && (
+      {devMode && (
         <section className="pane-section">
           <div className="row gap">
             <h3 className="pane-title grow">Instructions</h3>

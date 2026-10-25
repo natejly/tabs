@@ -64,7 +64,7 @@ test('migrateGuide is idempotent and survives corrupt bookkeeping', async () => 
   cleanup()
 })
 
-test('guide API rejects wrong tokens; guide uses Tweaker mode wording', async () => {
+test('guide API rejects wrong tokens; guide uses Dev mode wording', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const app = createApp(ctx, 'tok')
   assert.equal((await app.request('/api/guide', { headers: { authorization: 'Bearer nope' } })).status, 401)

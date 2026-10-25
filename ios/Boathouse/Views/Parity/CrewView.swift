@@ -1,7 +1,7 @@
 import BoathouseKit
 import SwiftUI
 
-/// A crew: members and Stop in the header, then the Thread (the shared chat) and Crew settings. Bot-to-Bot Activity is Tweaker-only.
+/// A crew: members and Stop in the header, then the Thread (the shared chat) and Crew settings. Bot-to-Bot Activity is Dev-only.
 struct CrewView: View {
     @Environment(AppState.self) private var state
     let id: String

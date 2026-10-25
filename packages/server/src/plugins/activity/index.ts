@@ -19,7 +19,7 @@ const activity: PluginManifest = {
     const n = new Narrator({
       publish: (agentId, line) => ctx.hub.publish('activity', { agentId, line }),
       async summarize(agentId, prompt) {
-        if (!ctx.hub.activityViewers) return undefined // nobody watching (Tweaker mode, or no client): no paid call
+        if (!ctx.hub.activityViewers) return undefined // nobody watching (Dev mode, or no client): no paid call
         const s = ctx.settings.get()
         const agent = ctx.agents.get(agentId)
         const model = agent && pickModel(s.activity, ctx.settings.modelFor(agent), s.reviewerModel)

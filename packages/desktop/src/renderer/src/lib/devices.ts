@@ -6,20 +6,20 @@ export const deviceKindLabel = (k: DeviceKind) => (k === 'home' ? 'Home' : k ===
 
 export interface PairGate { text: string; command?: string; action?: 'serve' | 'code' }
 
-/** What the pairing screen says. The shell command is Tweaker-only; the main text never names a network tool. */
+/** What the pairing screen says. The shell command is Dev-only; the main text never names a network tool. */
 export function pairGate(
   ts: { installed: boolean; connected: boolean; funnel: boolean; serveUrl?: string } | null,
-  opts: { checking: boolean; local: boolean | null; canCheck: boolean; tweaker: boolean },
+  opts: { checking: boolean; local: boolean | null; canCheck: boolean; dev: boolean },
 ): PairGate {
   if (opts.local === false) return { text: 'Pair a phone from the computer Boathouse runs on.' }
   if (opts.checking) return { text: 'Checking…' }
   if (!opts.canCheck || !ts) return { text: 'Pairing is not available here.' }
-  if (!ts.installed) return { text: opts.tweaker ? 'Install Tailscale on this Mac first.' : 'This Mac is not ready to reach your phone yet.' }
-  if (!ts.connected) return { text: opts.tweaker ? 'Open Tailscale and sign in.' : 'Sign in on this Mac, then try again.' }
-  if (ts.funnel) return { text: opts.tweaker ? 'Funnel is on. Boathouse only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
+  if (!ts.installed) return { text: opts.dev ? 'Install Tailscale on this Mac first.' : 'This Mac is not ready to reach your phone yet.' }
+  if (!ts.connected) return { text: opts.dev ? 'Open Tailscale and sign in.' : 'Sign in on this Mac, then try again.' }
+  if (ts.funnel) return { text: opts.dev ? 'Funnel is on. Boathouse only pairs over your tailnet. Run tailscale funnel off.' : 'Phone access is open to the public internet. Turn that off, then try again.' }
   if (!ts.serveUrl) return {
-    text: opts.tweaker ? 'Boathouse is not reachable on your tailnet yet.' : 'Your phone cannot reach this Mac yet.',
-    ...(opts.tweaker ? { command: 'tailscale serve --bg 4000' } : {}),
+    text: opts.dev ? 'Boathouse is not reachable on your tailnet yet.' : 'Your phone cannot reach this Mac yet.',
+    ...(opts.dev ? { command: 'tailscale serve --bg 4000' } : {}),
     action: 'serve',
   }
   return { text: '', action: 'code' }

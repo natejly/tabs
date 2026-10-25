@@ -16,10 +16,10 @@ export function elapsed(started: number, now: number): string {
   return `${s}s`
 }
 
-export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop, onLog }: {
+export function WorkerList({ tasks, now, dev, variant, tails, logId, onStop, onLog }: {
   tasks: Task[]
   now: number
-  tweaker: boolean
+  dev: boolean
   variant: 'pane' | 'chat'
   tails: Record<string, string>
   logId?: string | null
@@ -43,7 +43,7 @@ export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop,
       </section>
     )
   }
-  if (!tweaker || rows.length === 0) return null
+  if (!dev || rows.length === 0) return null
   const body = (
     <ul className="list compact workers">
       {rows.map((t) => {
@@ -71,26 +71,26 @@ export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop,
   )
 }
 
-/** Pane: running work under To-do, including outside Tweaker mode. Chat fold stays Tweaker-only. */
+/** Pane: running work under To-do, including outside Dev mode. Chat fold stays Dev-only. */
 export function BackgroundWorkers({ agentId, variant }: { agentId: string; variant: 'pane' | 'chat' }) {
-  const { tasks, advancedMode } = useApp()
+  const { tasks, devMode } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
-  const now = useNow(1000, variant === 'pane' || advancedMode)
+  const now = useNow(1000, variant === 'pane' || devMode)
   const [logId, setLogId] = useState<string | null>(null)
   const [tails, setTails] = useState<Record<string, string>>({})
   useEffect(() => {
-    if (!advancedMode || !logId) return
+    if (!devMode || !logId) return
     let stop = false
     const pull = () => { api.taskLog(logId).then((r) => { if (!stop) setTails((s) => ({ ...s, [logId]: r.tail })) }).catch(() => {}) }
     pull()
     const t = setInterval(pull, 2000)
     return () => { stop = true; clearInterval(t) }
-  }, [advancedMode, logId])
+  }, [devMode, logId])
   return (
     <WorkerList
       tasks={tasks.filter((t) => t.agentId === agentId && (codingOn || t.kind !== 'cli'))}
       now={now}
-      tweaker={advancedMode}
+      dev={devMode}
       variant={variant}
       tails={tails}
       logId={logId}

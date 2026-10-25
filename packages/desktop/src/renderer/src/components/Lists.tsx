@@ -111,8 +111,8 @@ function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: u
 }
 
 export function RoutineList({ routines, tasks = [], showAgent }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean }) {
-  const { agentName, advancedMode } = useApp()
-  const runs = advancedMode ? visibleTasks(tasks) : []
+  const { agentName, devMode } = useApp()
+  const runs = devMode ? visibleTasks(tasks) : []
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
