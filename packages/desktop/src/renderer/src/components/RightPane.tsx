@@ -101,7 +101,7 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
         {onClose && <Tip label="Hide details"><button type="button" className="btn icon sm pane-close" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && (crew ? <CrewDetails crew={crew} /> : <Details agent={agent!} plan={plan} />)}
+        {tab === 'Details' && (crew ? <CrewDetails crew={crew} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
         {agent && tab === 'Meetings' && <Meetings agent={agent} />}
         {agent && tab === 'Subagents' && <Subagents agent={agent} />}
         {agent && tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
@@ -154,7 +154,7 @@ function CrewDetails({ crew }: { crew: Crew }) {
   )
 }
 
-function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
+function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTab?: (t: Tab) => void }) {
   const { tasks, routines, devMode } = useApp()
   const work = tasks.filter((t) => t.agentId === agent.id)
   const codingOn = useDesktopPlugins().enabled.includes('coding')
@@ -173,7 +173,7 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
           <PlanCard todos={plan} dev={devMode} />
         </section>
       )}
-      <BackgroundWorkers agentId={agent.id} variant="pane" />
+      <BackgroundWorkers agentId={agent.id} variant="pane" onOpen={(t) => onTab?.(t.kind === 'cli' ? 'Coding' : 'Computer')} />
       {showTasks && (
         <section className="pane-section">
           <h3 className="pane-title">Tasks</h3>
