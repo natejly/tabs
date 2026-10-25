@@ -82,7 +82,8 @@ export const planTools: ToolDef[] = [
         else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
       }
       saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, todos: steps, effects: same ? same.effects : [] })
-      noteTodos(c, prev, result.todos)
+      // Use checkpoint todos as prev fallback so a continuation turn doesn't re-emit "Added N tasks" for identical tasks.
+      noteTodos(c, prev ?? same?.todos, result.todos)
       const nxt = nextStep(steps)
       return formatPlan(result) + (nxt ? `\nNext: ${nxt.id} ${nxt.content}.` : '')
     },
