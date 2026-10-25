@@ -1244,9 +1244,8 @@ button.rail-sec-head:hover { color: var(--text); }
 .bench-name { font-weight: 500; min-width: 0; }
 .bench-actions { display: flex; gap: var(--s-1); flex: none; }
 .crew-head { gap: var(--s-3); flex-wrap: wrap; }
-.crew-swatch { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-md); flex: none; color: var(--sec); background: color-mix(in srgb, var(--sec) 18%, transparent); }
 .crew-members { display: flex; align-items: center; padding-left: var(--s-2); min-width: 0; }
-.crew-member { -webkit-app-region: no-drag; display: grid; place-items: center; border: 2px solid var(--bg); border-radius: 50%; background: none; padding: 0; margin-left: -6px; }
+.crew-member { -webkit-app-region: no-drag; display: grid; place-items: center; border: 2px solid var(--bg); border-radius: 30%; background: none; padding: 0; margin-left: -6px; }
 .crew-member:first-child { margin-left: 0; }
 .crew-member:hover { transform: translateY(-1px); }
 .crew-tabs { padding: 0 var(--s-5); flex: none; }
@@ -1255,6 +1254,8 @@ button.rail-sec-head:hover { color: var(--text); }
 .crew-thinking { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; color: var(--text-3); font-size: var(--fs-2); }
 @media (max-width: 700px) { .crew-tabs, .crew-activity { padding-inline: var(--s-4); } }
 .folder-ico { display: grid; place-items: center; }
+.crew-ava { display: inline-grid; flex: none; place-content: center; box-sizing: border-box; color: var(--sec, var(--text)); background: color-mix(in srgb, var(--text) 10%, transparent); border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.crew-ava > * { display: block; }
 .rail-pins { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); width: 100%; border-radius: var(--radius-lg); }
 .rail-pins.empty { height: 36px; justify-content: center; border: 1px dashed var(--border-strong); width: 48px; color: var(--text-3); }
 .rail-pins.over { background: var(--accent-soft); outline: 1px dashed var(--accent); }

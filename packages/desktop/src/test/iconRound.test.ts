@@ -16,6 +16,6 @@ test('sidebar agent icons and favicons use --radius-icon and no extra chrome', (
   assert.match(rail[1], /border-radius:\s*var\(--radius-icon\)/)
   assert.match(rail[1], /overflow:\s*hidden/)
   assert.doesNotMatch(rail[1], /box-shadow|border:|glow|filter:/)
-  assert.match(read('../renderer/src/components/Pebble.tsx'), /M50,6 C70,6 94,30 94,50/)
-  assert.match(read('../renderer/src/ui.tsx'), /M50,10 C68,10 90,32 90,50/)
+  assert.match(read('../renderer/src/components/Pebble.tsx'), /M50,6 C85,6 94,15 94,50/)
+  assert.match(read('../renderer/src/ui.tsx'), /M50,10 C82,10 90,18 90,50/)
 })
