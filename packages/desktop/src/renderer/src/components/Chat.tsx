@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { nearBottom } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
+import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { bubblesOn, bubbleRuns } from '../lib/bubbles'
@@ -15,7 +16,7 @@ import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/
 import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { PluginPanels } from './PluginSurfaces'
 
@@ -40,29 +41,34 @@ const SidePanel = lazy(() => import('./SidePanel').then((m) => ({ default: m.Sid
 const PAGE = 100
 
 /**
- * A Bot's 1:1 chat, or (a crew selected) the crew thread. `embedded` renders just transcript + composer, for the crew view
- * which supplies its own header.
+ * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle)
+ * and may swap the transcript + composer for `view`.
  */
-export function Chat({ embedded = false }: { embedded?: boolean }) {
+export function Chat({ header: crewHeader, view }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode }) {
   const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
-  const [entries, setEntries] = useState<Entry[]>([])
-  const [loaded, setLoaded] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
+  const agentId = (crew ?? agent)!.id
+  const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
+  // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
+  const cached = useRef(getChat(chatKey(agentId, sessionId))).current
+  const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
+  const [entries, setEntries] = useState<Entry[]>(cached?.entries ?? [])
+  const [loaded, setLoaded] = useState(!!cached)
+  const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
-  const [hasPrev, setHasPrev] = useState(false)
+  const [hasPrev, setHasPrev] = useState(cached?.hasPrev ?? false)
   const [paneOpen, setPaneOpen] = useState(false)
   const paneOpenRef = useRef(false)
   paneOpenRef.current = paneOpen
   const paneWasOpen = useRef(false)
+  const paneBeforeSide = useRef(false) // 'show-side' flips pane→side before the viewer's reveal effect runs, which would otherwise see the pane as already closed
   const [sideOpen, setSideOpen] = useState(false)
   const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
   entriesRef.current = entries
-  const agentId = (crew ?? agent)!.id
   const tile = useTile()
   const active = useRef(true) // split-screen: window shortcuts and bus events act only in the focused tile
   active.current = !tile || tile.focused
@@ -70,7 +76,6 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
-  const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
   useEffect(() => setLive([]), [agentId, sessionId])
   const shown = useRef(new Set<string>())
   const add = useCallback((incoming: Entry[]) => setEntries((cur) => mergeEntries(cur, incoming.filter((e) => shown.current.has(e.sessionId)))), [])
@@ -85,7 +90,6 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   // ⌘I / Ctrl+I toggles the details pane.
   useEffect(() => {
-    if (crew) return
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }
@@ -102,26 +106,36 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     ;(crew ? api.freshCrew(crew.id) : api.freshSession(agentId)).catch((e) => setError(errText(e)))
   }
 
-  const load = useCallback(() => {
+  const load = useCallback((force = false) => {
     let cancelled = false
     setError(null)
     shown.current = new Set([sessionId])
-    setEntries([])
-    setHasPrev(false)
+    const c = force ? undefined : getChat(chatKey(agentId, sessionId))
+    setEntries(c?.entries ?? [])
+    setHasPrev(c?.hasPrev ?? false)
+    if (c) { setHasMore(c.hasMore); setLoaded(true) }
     api.transcript(agentId, undefined, PAGE, sessionId)
       .then((r) => {
         if (cancelled) return
-        add(r.entries)
-        setHasMore(r.entries.length >= PAGE)
+        const { gap } = dropGap(c?.entries, [], r.entries, PAGE)
+        if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)); setHasPrev(false) } // stale cache, hole before the page: start over from the page
+        add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
+        const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
+        setHasMore(older ? c!.hasMore : r.entries.length >= PAGE)
         setLoadGen((n) => n + 1)
         setLoaded(true)
-        probe(r.entries[0]?.seq)
+        if (!older) probe(r.entries[0]?.seq)
+        fetched.current = true
       })
       .catch((e) => { if (!cancelled) { setError(errText(e)); setLoaded(true) } })
     return () => { cancelled = true }
   }, [agentId, sessionId, add, probe])
   useEffect(() => load(), [load])
-  useEffect(() => on('refresh-chat', () => load()), [load])
+  useEffect(() => on('refresh-chat', () => load(true)), [load])
+  const fetched = useRef(false)
+  useEffect(() => { fetched.current = false }, [agentId, sessionId])
+  // Keep the cache current (cheap Map write; storage is debounced inside).
+  useEffect(() => { if (loaded && entries.length) putChat(chatKey(agentId, sessionId), { entries, hasMore, hasPrev }, fetched.current) }, [loaded, entries, hasMore, hasPrev, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
 
   // Wait for the transcript so `since` starts from what we already have.
@@ -172,7 +186,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
-      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current)
+      paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current || paneBeforeSide.current)
+      paneBeforeSide.current = false
       setSideOpen(true); setPaneOpen(false)
     }
     snapSide()
@@ -184,6 +199,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     const offSide = on('show-side', () => {
       if (!active.current) return
       holdSide.current = true
+      if (paneOpenRef.current) paneBeforeSide.current = true
       consumeSide()
       setPaneOpen(false); setSideOpen(true)
       setTimeout(() => { holdSide.current = false }, 0)
@@ -217,11 +233,12 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
 
   // Auto-scroll only while the user is at the bottom.
   const scroller = useRef<HTMLDivElement>(null)
-  const atBottom = useRef(true)
-  const [showJump, setShowJump] = useState(false)
-  const onScroll = () => { atBottom.current = nearBottom(scroller.current!); setShowJump(!atBottom.current) }
+  const atBottom = useRef(!restoreTop.current && (cached?.atBottom ?? true))
+  const [showJump, setShowJump] = useState(restoreTop.current !== null)
+  const onScroll = () => { const el = scroller.current!; atBottom.current = nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current) }
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
-  useEffect(() => { atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
+  const firstScroll = useRef(true)
+  useEffect(() => { if (firstScroll.current) { firstScroll.current = false; return } atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
   const col = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const c = col.current
@@ -233,7 +250,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
+    if (restoreTop.current !== null) { el.scrollTop = restoreTop.current; restoreTop.current = null }
+    else if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, live, agent?.status, floor?.thinking.length])
 
@@ -291,7 +309,15 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
-  const header = agent && (
+  const toggle = (
+    <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
+      <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
+        aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
+        <Icon name="panel" />
+      </button>
+    </Tip>
+  )
+  const header = crew ? crewHeader?.(toggle) : agent && (
     <header className="chat-head">
       <div className="chat-title">
         <h1 className="truncate">{agent.name}</h1>
@@ -303,12 +329,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
         </>
       )}
-      <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
-        <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
-          aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
-          <Icon name="panel" />
-        </button>
-      </Tip>
+      {toggle}
     </header>
   )
   const body = (
@@ -320,10 +341,10 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
-          {error && <Banner kind="error" onRetry={loaded ? load : undefined}>{surfaceError(error, devMode)}</Banner>}
+          {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
             <>
-              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={56} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
               {agent && !crew && (
                 <div className="chip-row starters">
                   {startersFor(agent).map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}
@@ -347,7 +368,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
             return wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
           })}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {devMode && agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
+          {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
@@ -379,17 +400,16 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     </>
   )
   const shownSide = backTab ? null : sideView(sideOpen, panel.tabs, panel.active)
-  if (embedded) return body
   return (
     <div className="chat-layout">
-      <section className="chat" aria-label={`Chat with ${name}`}>
+      <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
-        {body}
+        {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
       {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
       {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={null}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
-      {!shownSide && (paneOpen || !!backTab) && agent && <Suspense fallback={null}><RightPane agent={agent} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
+      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={null}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
     </div>
   )
 }

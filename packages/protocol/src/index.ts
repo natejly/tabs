@@ -68,11 +68,14 @@ export interface Settings {
   effort: Effort
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'dark' | 'light' | 'system'
+  theme: 'dark' | 'light' | 'system' | 'cream'
+  fontFamily: 'system' | 'inter' | 'serif' | 'mono'
+  density: 'compact' | 'default' | 'comfortable'
+  accent: 'default' | 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'green' | 'graphite'
+  radius: 'default' | 'sharp' | 'round'
+  chatWidth: 'narrow' | 'default' | 'wide'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
   taskLocation: 'host' | 'box'
-  /** How the Bot sees web pages on its computer. `screenshots` is pixels only; `map` adds a numbered page map. */
-  webPages: 'screenshots' | 'map'
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
@@ -268,8 +271,12 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  fontFamily: 'system',
+  density: 'default',
+  accent: 'default',
+  radius: 'default',
+  chatWidth: 'default',
   taskLocation: 'box',
-  webPages: 'screenshots',
   messageBubbles: 'auto',
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
@@ -1297,7 +1304,7 @@ export const NATURAL_WPM = 160
  */
 export const OPENAI_WPM_AT_1 = 145
 export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'marin', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: NATURAL_WPM }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: NATURAL_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1325,8 +1332,8 @@ export interface DesktopApi {
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
-  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
-  setTheme(t: 'dark' | 'light' | 'system'): Promise<void>
+  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS, 'cream' is light. */
+  setTheme(t: Settings['theme']): Promise<void>
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
@@ -1448,6 +1455,8 @@ export interface PluginManifestDto {
   id: string
   name: string
   icon: string
+  /** Site of the service behind it: the Apps page shows that domain's favicon when there is no bundled mark. */
+  homepage?: string
   version: string
   /** <= 100 chars, shown only in the catalog. */
   description: string
@@ -1487,6 +1496,7 @@ export interface AppRow {
   id: string
   name: string
   icon: string
+  homepage?: string
   description: string
   kind: AppKind
   state: 'ready' | 'needs_connection' | 'error' | 'needs_review'

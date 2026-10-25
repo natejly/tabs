@@ -1,13 +1,12 @@
 import SwiftUI
-import UIKit
 
 @main
 struct BoathouseApp: App {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Appearance.themeKey) private var themeRaw = Appearance.Mode.auto.rawValue
 
     init() {
-        // Hide scroll bars app-wide (sheets and UIKit-backed lists too); scrolling still works.
         UIScrollView.appearance().showsVerticalScrollIndicator = false
         UIScrollView.appearance().showsHorizontalScrollIndicator = false
     }
@@ -15,9 +14,10 @@ struct BoathouseApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .scrollIndicators(.hidden)
                 .environment(state)
                 .tint(Theme.accent)
-                .scrollIndicators(.hidden)
+                .preferredColorScheme(Appearance.Mode(rawValue: themeRaw)?.scheme)
                 .onOpenURL { state.handle($0) }
                 .task {
                     state.launch()

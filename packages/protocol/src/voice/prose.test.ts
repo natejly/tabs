@@ -14,9 +14,10 @@ test('toSpeakable turns a longer list into one sentence and keeps snake_case', (
   assert.equal(toSpeakable('```\nno close'), SPOKEN_CODE)
 })
 
-test('takeSpoken keeps one idea and a short follow-up', () => {
+test('takeSpoken keeps a full answer and only caps a runaway reply', () => {
   const long = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
-  assert.equal(takeSpoken(long), 'Sure, I can help with that. The afternoon is open, so you could move the call.')
+  assert.equal(takeSpoken(long), long)
+  assert.ok(takeSpoken('word '.repeat(400)).split(' ').length <= 160)
   assert.equal(takeSpoken('On it.'), 'On it.')
   assert.equal(takeSpoken('# Hi\n\n- apples\n- bananas'), 'Hi. apples and bananas.')
 })
