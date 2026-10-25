@@ -1,6 +1,6 @@
 // Reusable Bot identity pieces: blade swatch, role badge, avatar, label, chip, picker. Drop these in anywhere a Bot is named.
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { BLADE_COLORS, type Agent, type BladePattern as Pattern } from '@boathouse/protocol'
+import { BLADE_COLORS, type Agent, type AvatarSpec, type BladePattern as Pattern } from '@boathouse/protocol'
 import { rankAgents } from '../lib/groupEntries'
 import { bladeFor, COLORS, patternInk } from '../lib/bean'
 import { Avatar } from '../ui'
@@ -11,7 +11,7 @@ export { RoleBadge, BADGE_ICON } from './RoleBadge'
 /** Alias of Avatar for call sites that want to say "Bot". */
 export const BotAvatar = Avatar
 
-type Who = { id?: string; name?: string; color?: string; blade?: string; role?: string }
+type Who = { id?: string; name?: string; color?: string; blade?: string; role?: string; avatar?: AvatarSpec }
 
 /** ~20px oar blade painted with a color and pattern. Pass `agent` or an explicit `color`/`pattern`. */
 export function BladeSwatch({ agent, color, pattern, width = 22, label }: { agent?: Who; color?: string; pattern?: Pattern; width?: number; label?: string }) {

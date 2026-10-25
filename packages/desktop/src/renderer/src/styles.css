@@ -970,6 +970,8 @@ button.sysline:hover { color: var(--text-2); }
 /* icon motion (Pebble only; PebbleShape in the rower has no .pbm) */
 .pb .pbm { transform-box: view-box; transform-origin: 50px 94px; }
 .pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
+.pb[data-status="idle"] .look { animation: pb-idle-glance var(--gp, 9s) var(--gd, 0s) infinite; }
+.pb .sq { transform-box: fill-box; transform-origin: center; transform: scaleY(.55); }
 .pb[data-status="working"] .pbm { animation: pb-row 1.2s ease-in-out infinite; }
 .pb[data-status="waiting"] .pbm { animation: pb-hop 1.8s ease-in-out infinite; }
 .pb[data-status="thinking"] .look { animation: pb-glance 3.6s ease-in-out infinite; }
@@ -979,6 +981,8 @@ button.sysline:hover { color: var(--text-2); }
 .pb[data-anim="talk"]:not([data-lvl]) .pbm, .bhm[data-anim="talk"]:not([data-lvl]) .bhm-body { animation: pb-talk .9s ease-in-out infinite; }
 .pb[data-anim="talk"][data-lvl] .pbm, .bhm[data-anim="talk"][data-lvl] .bhm-body { animation: none; }
 .pb[data-happy] .pbm { animation: pb-squish 1.6s ease-in-out 2; }
+.pb[data-happy] .look { animation: pb-read 1.2s ease-in-out 1; }
+.pb[data-off] * { animation-play-state: paused !important; }
 /* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
 .bhm > svg { display: block; overflow: visible; }
@@ -1032,6 +1036,8 @@ button.sysline:hover { color: var(--text-2); }
 @keyframes pb-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 @keyframes pb-row { 0%, 100% { transform: scale(1, 1); } 30% { transform: scale(1.06, .92); } 55% { transform: scale(.97, 1.04); } 75% { transform: scale(1, 1); } }
 @keyframes pb-glance { 0%, 14%, 100% { transform: translate(0, 0); } 24%, 44% { transform: translate(-3px, -1px); } 54%, 76% { transform: translate(3px, -2.5px); } }
+@keyframes pb-idle-glance { 0%, 34%, 100% { transform: translate(0, 0); } 38%, 46% { transform: translate(3.5px, -.5px); } 50%, 66% { transform: translate(0, 0); } 70%, 78% { transform: translate(-3.5px, 1px); } 82%, 88% { transform: translate(1px, -3px); } 92% { transform: translate(0, 0); } }
+@keyframes pb-read { 0%, 100% { transform: translate(0, 0); } 18%, 78% { transform: translate(3px, 3.4px); } }
 @keyframes pb-hop { 0%, 50%, 100% { transform: translateY(0) scale(1, 1); } 14% { transform: translateY(0) scale(1.07, .91); } 28% { transform: translateY(-9px) scale(.95, 1.06); } 40% { transform: translateY(0) scale(1.05, .95); } }
 @keyframes pb-ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(2.2); opacity: 0; } }
 @keyframes pb-squish { 0%, 70%, 100% { transform: scale(1, 1) translateY(0); } 15% { transform: scale(1.1, .88); } 32% { transform: scale(.94, 1.08) translateY(-6px); } 48% { transform: scale(1.03, .97); } }
@@ -1696,6 +1702,7 @@ button.bchip { cursor: pointer; }
 .bot-picker li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--fs-2); }
 .bot-picker li.sel { background: var(--surface-hover); }
 .bot-picker .bot-picker-none { color: var(--text-3); cursor: default; justify-content: center; }
+.av-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-3); align-items: end; }
 .pat-grid, .badge-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .pat-grid button, .badge-pick button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text-2); font-size: var(--fs-1); }
 .pat-grid button.on, .badge-pick button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
