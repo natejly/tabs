@@ -1,4 +1,4 @@
-import { BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackRole, pickLook, ROLE_MAX, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AvatarSpec, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
@@ -108,6 +108,10 @@ export function BotEditor() {
   const [role, setRole] = useState(existing?.roleBy === 'owner' ? existing.role ?? '' : '')
   const [roleOwner, setRoleOwner] = useState(existing?.roleBy === 'owner')
   const [regen, setRegen] = useState(false)
+  // Avatar parts: null = untouched (new Bots preview the server's fallback; nothing is sent unless the owner picks).
+  const [avBase, setAvBase] = useState<AvatarSpec | null>(existing?.avatar ?? null)
+  const [av, setAv] = useState<AvatarSpec | null>(existing?.avatar ?? null)
+  const [avBusy, setAvBusy] = useState(false)
   const [badge, setBadge] = useState<BadgeId | 'none' | ''>(existing?.badge ?? '')
 
   if (!editor) return null
@@ -155,6 +159,7 @@ export function BotEditor() {
         ...(existing && color !== existing.color ? { color } : {}),
         ...(existing && blade !== (existing.blade ?? 'solid') ? { blade } : {}),
         ...(badge !== (existing?.badge ?? '') ? { badge: badge || ('auto' as const) } : {}),
+        ...(av && JSON.stringify(av) !== JSON.stringify(avBase) ? { avatar: av, avatarBy: 'owner' as const } : {}),
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
@@ -265,7 +270,19 @@ export function BotEditor() {
     )
   }
   const autoRole = existing?.roleBy === 'auto' && existing.role ? existing.role : fallbackRole(name, instructions, existing?.plugins ?? [])
-  const preview = { id: existing?.id ?? 'new-bot', name: name || 'New Bot', color, blade, role: roleOwner ? role : role || autoRole, badge: badge || undefined, plugins: existing?.plugins, instructions, kind: 'bot' as const }
+  const shownAv = av ?? fallbackAvatar({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : undefined, instructions, plugins: existing?.plugins })
+  const setPart = (k: 'glyph' | 'hat' | 'eyewear' | 'accessory', v: string) => setAv({ ...shownAv, [k]: v } as AvatarSpec)
+  const regenAvatar = async () => {
+    if (!existing) return
+    setAvBusy(true)
+    setErr(null)
+    try {
+      const a = await api.regenAvatar(existing.id)
+      if (a.avatar) { setAv(a.avatar); setAvBase(a.avatar) }
+      await refreshAgents()
+    } catch (e) { setErr(errText(e)) } finally { setAvBusy(false) }
+  }
+  const preview = { avatar: shownAv, id: existing?.id ?? 'new-bot', name: name || 'New Bot', color, blade, role: roleOwner ? role : role || autoRole, badge: badge || undefined, plugins: existing?.plugins, instructions, kind: 'bot' as const }
   return (
     <Modal
       title={title}
@@ -329,6 +346,18 @@ export function BotEditor() {
                 ))}
               </div>
             </fieldset>
+            {!existing?.isMain && (
+              <fieldset className="av-pick">
+                <legend>Look</legend>
+                <div className="av-grid">
+                  {([['glyph', 'Glyph', AVATAR_GLYPHS], ['hat', 'Hat', AVATAR_HATS], ['eyewear', 'Eyewear', AVATAR_EYEWEAR], ['accessory', 'Accessory', AVATAR_ACCESSORIES]] as const).map(([k, l, ids]) => (
+                    <Field key={k} label={l}>{(id) => <select id={id} value={shownAv[k]} onChange={(e) => setPart(k, e.target.value)}>{ids.map((i) => <option key={i} value={i}>{AVATAR_LABELS[i]}</option>)}</select>}</Field>
+                  ))}
+                  <Field label="Accent">{(id) => <select id={id} value={shownAv.colors.accent} onChange={(e) => setAv({ ...shownAv, colors: { accent: e.target.value as AvatarSpec['colors']['accent'] } })}>{Object.keys(AVATAR_ACCENTS).map((i) => <option key={i} value={i}>{AVATAR_LABELS[i]}</option>)}</select>}</Field>
+                  {existing && <button type="button" className="btn" disabled={avBusy} aria-busy={avBusy} onClick={() => void regenAvatar()}>Regenerate</button>}
+                </div>
+              </fieldset>
+            )}
             <fieldset>
               <legend>Badge</legend>
               <div className="badge-pick" role="radiogroup" aria-label="Badge">

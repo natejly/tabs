@@ -208,6 +208,8 @@ export const api = {
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
   botidSuggest: (description: string) => req<BotIdSuggestion>('POST', '/api/botid/suggest', { description }),
   /** Add a job to an existing Bot's instructions. */
+  /** Regenerate a Bot's avatar parts (server asks a cheap model; falls back to rules). */
+  regenAvatar: (id: string) => req<Agent>('POST', `/api/botid/avatar/${id}`),
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
