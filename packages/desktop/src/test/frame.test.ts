@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { RAIL_HEADER, RAIL_MIN, RAIL_TILE, TRAFFIC_BUTTON, darwinFrame, railInset } from '../main/frame'
+import { TRAFFIC_CLUSTER, TRAFFIC_INSET, RAIL_HEADER, RAIL_MIN, RAIL_TILE, TRAFFIC_BUTTON, darwinFrame, railInset } from '../main/frame'
 import { snapSize } from '../renderer/src/components/Splitter'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
@@ -18,14 +18,17 @@ test('traffic lights center in the sidebar header; default rail is a bit wider',
   const y = (RAIL_HEADER - TRAFFIC_BUTTON) / 2
   assert.equal(y, Math.round(y))
   const frame = darwinFrame('darwin')
-  assert.deepEqual(frame, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: railInset(), y } })
+  assert.deepEqual(frame, { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: TRAFFIC_INSET, y } })
   assert.deepEqual(darwinFrame('linux'), {})
   assert.deepEqual(darwinFrame('win32'), {})
   const { x } = frame.trafficLightPosition
   assert.ok(x >= 16, 'left inset is comfortable')
+  // native 20px pitch, cluster centered horizontally in the rail
+  assert.equal(TRAFFIC_CLUSTER, 54)
+  assert.equal(x * 2 + TRAFFIC_CLUSTER, RAIL_MIN)
   assert.ok(y >= 0 && y + TRAFFIC_BUTTON <= RAIL_HEADER)
   // 14px buttons, 8px gaps: the cluster stays inside the collapsed rail.
-  assert.ok(RAIL_MIN - (x + TRAFFIC_BUTTON * 3 + 8 * 2) >= 12)
+  assert.ok(RAIL_MIN - (x + TRAFFIC_CLUSTER) >= 12)
 
   assert.equal(token('--rail-w'), RAIL_MIN)
   assert.equal(token('--s-12'), RAIL_HEADER)
