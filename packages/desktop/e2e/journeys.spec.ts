@@ -269,8 +269,8 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'General' })).toBeVisible()
-  await expect(page.getByLabel('Model')).toBeVisible()
-  await expect(page.getByLabel('Autonomy')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0) // Model lives on Models and per Bot
+  await expect(page.getByLabel('Autonomy')).toHaveCount(0) // dev mode only
   await shot('general')
   // Limits (cost budget) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)

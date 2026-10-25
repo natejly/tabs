@@ -34,7 +34,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   await page.getByRole('tab', { name: 'General' }).click()
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
-  await expect(page.getByRole('combobox', { name: 'Coding session view' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
 
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Claude Code/ }).click()
@@ -54,7 +54,7 @@ test('coding plugin UI, settings and More entry follow enable and do not stop se
   expect(errors).toEqual([])
 
   await setCoding(page, true)
-  await expect(page.getByRole('combobox', { name: 'Coding session view' })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole('heading', { name: 'Coding' })).toHaveCount(0) // the Session view row is gone; sessions always open in Terminal
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.locator('.palette input').fill('Coding')
   await expect(page.getByRole('option', { name: 'Coding', exact: true })).toBeVisible()

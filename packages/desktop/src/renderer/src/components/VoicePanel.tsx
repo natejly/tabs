@@ -1,4 +1,5 @@
 import type { VoiceOverlayState, VoiceSettings } from '@boathouse/protocol'
+import { MAX_WPM, MIN_WPM } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { voiceInfo } from '../api'
 import { useTalk } from './TalkProvider'
@@ -119,7 +120,7 @@ export function VoicePanel({ agentId }: { agentId: string }) {
       {open && vs && (
         <form className="vover-set" aria-label="Voice settings" onSubmit={(e) => e.preventDefault()}>
           <label className="field">Speed
-            <input type="range" aria-label="Voice speed" min={120} max={220} step={5} value={vs.speechWpm} onChange={(e) => save({ speechWpm: Number(e.target.value) })} />
+            <input type="range" aria-label="Voice speed" min={MIN_WPM} max={MAX_WPM} step={5} value={vs.speechWpm} onChange={(e) => save({ speechWpm: Number(e.target.value) })} />
             <span className="hint">{vs.speechWpm} words per minute</span>
           </label>
           <label className="field">Voice
