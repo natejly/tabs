@@ -36,7 +36,9 @@ struct TalkView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("voice-overlay")
         .onAppear {
-            hands.serverAudio = { text, voice in try? await state.api?.speak(text: text, voice: voice) }
+            hands.speakAudio = { text, voice, speed in
+                state.api?.speakAudio(text: text, voice: voice, speed: speed) ?? AsyncThrowingStream { $0.finish(throwing: APIError.transport("offline")) }
+            }
             hands.onInterrupt = { turn?.cancel(); turn = nil }
             hands.onEnd = end
             hands.onTranscript = { text in turn = Task { await run(text) } }
@@ -68,16 +70,23 @@ struct TalkView: View {
             end()
             return
         }
+        let gen = hands.openReply()
+        let feed = SpokenFeed()
         do {
             guard let api = state.api else { throw APIError.transport("offline") }
-            let r = try await api.voiceTurn(agentId: agentId, text: text)
-            guard !Task.isCancelled else { return }
+            let r = try await api.voiceTurn(agentId: agentId, text: text) { delta in
+                let parts = feed.push(delta)
+                await MainActor.run { self.hands.enqueueSpeech(parts, gen: gen) }
+            }
+            guard !Task.isCancelled, gen == hands.replyGen else { return }
+            let tail = feed.finish()
+            hands.enqueueSpeech(tail.chunks, gen: gen)
             hands.send(.botBusy(false))
-            let said = TalkReply.plain(r.said)
-            if !said.isEmpty { hands.speak(said) }
+            if !tail.line.isEmpty { hands.reveal(tail.line) }
             if r.end { try? await Task.sleep(for: .seconds(1.5)); end() }
         } catch {
             guard !Task.isCancelled else { return }
+            hands.stopSpeaking()
             hands.send(.botBusy(false))
             hands.speak("Sorry, I couldn't reach your Mac.")
         }
