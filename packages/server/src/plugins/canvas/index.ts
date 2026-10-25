@@ -12,7 +12,7 @@ const canvas: PluginManifest = {
   version: '1.0.0',
   description: 'Make live React pages the owner can open beside the chat',
   tools: canvasTools,
-  hot: ['canvas_create', 'canvas_edit'],
+  hot: ['canvas_create', 'canvas_edit', 'canvas_style'],
   outbound: [],
   defaultEnabled: true,
   collections: ['canvases', 'canvas_versions', 'canvas_state'],

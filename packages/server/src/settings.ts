@@ -25,6 +25,8 @@ const patchSchema = z
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
     theme: z.enum(['dark', 'light', 'system']),
     messageBubbles: z.enum(['auto', 'on', 'off']),
+    dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
+    dashboardStylePrompt: z.string().max(8000),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),

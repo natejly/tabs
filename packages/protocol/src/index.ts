@@ -75,6 +75,9 @@ export interface Settings {
   webPages: 'screenshots' | 'map'
   /** Chat message bubbles: auto = on unless Tweaker mode. */
   messageBubbles: 'auto' | 'on' | 'off'
+  /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
+  dashboardStyle: 'apple-hig' | 'editorial' | 'terminal' | 'boathouse' | 'custom'
+  dashboardStylePrompt: string
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
@@ -268,6 +271,8 @@ export const DEFAULT_SETTINGS: Settings = {
   taskLocation: 'box',
   webPages: 'screenshots',
   messageBubbles: 'auto',
+  dashboardStyle: 'apple-hig',
+  dashboardStylePrompt: '',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   toolPolicy: {},

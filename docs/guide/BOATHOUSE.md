@@ -174,7 +174,7 @@ The Context tab (Tweaker mode only) shows where this chat's context goes. The se
 
 ## Settings pages
 
-General (theme: dark, light or system; timezone; Tweaker mode), Plugins, Usage and Activity are always shown. Settings > Plugins also holds the Engines list when Tweaker mode is on. Models, Providers, Server, Approvals & review, Limits, Crew and Computers appear with Tweaker mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
+General (theme: dark, light or system; timezone; Tweaker mode), Appearance (message bubbles; Dashboard style: the look Bots use when they build canvases, one of Apple HIG, Editorial, Data-dense terminal, Match Boathouse, or Custom with your own style prompt), Plugins, Usage and Activity are always shown. Settings > Plugins also holds the Engines list when Tweaker mode is on. Models, Providers, Server, Approvals & review, Limits, Crew and Computers appear with Tweaker mode. The Server page also holds the stop-everything switch (halts all Bots; resume to continue).
 
 ## Remote server and Tailscale
 
