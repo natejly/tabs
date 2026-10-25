@@ -28,7 +28,7 @@ test('files: open a text file, edit and save, and the text survives a reload', a
   const again = page.getByRole('navigation', { name: 'All files' })
   await again.getByRole('button', { name: 'Bot 01' }).click()
   await again.getByRole('button', { name: 'notes.txt' }).click()
-  await expect(page.getByText('ZEBRA-MARKER')).toBeVisible()
+  await expect(page.locator('.cm-line', { hasText: 'ZEBRA-MARKER' })).toBeVisible()
 
   const file = (await call('GET', `/api/files?agentId=${bot.id}`) as { id: string; name: string }[]).find((f) => f.name === 'notes.txt')
   if (!file) throw new Error('notes.txt missing')

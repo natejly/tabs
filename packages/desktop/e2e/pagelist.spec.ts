@@ -10,6 +10,8 @@ test('Routines: the list lines up with the page title', async ({ page, env, boot
   expect(r.status).toBe(201)
   await boot()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const dev = page.getByRole('switch', { name: 'Dev mode' }) // Routines is a Dev mode page since #138
+  if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await page.locator('.set-nav').getByRole('tab', { name: 'Routines', exact: true }).click()
   const title = page.locator('.page-title', { hasText: 'Routines' })
   const list = page.locator('.page > ul.list').first()
