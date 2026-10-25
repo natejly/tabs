@@ -387,14 +387,23 @@ public struct Entry: Codable, Equatable, Hashable, Sendable, Identifiable {
 
 public struct TranscriptResponse: Codable, Sendable { public var entries: [Entry] }
 
-/// Merge entries by `entryId` (newer `updatedSeq` wins), result ordered by `seq`.
+/// Merge entries by `entryId` (newer `updatedSeq` wins), result ordered by `seq`. `list` is already ordered and unique;
+/// streaming updates the newest entry, so the match is searched from the end and replaced in place.
 public func upsertEntries(_ list: [Entry], _ incoming: [Entry]) -> [Entry] {
-    var byId = Dictionary(list.map { ($0.entryId, $0) }, uniquingKeysWith: { _, b in b })
+    var out = list
     for e in incoming {
-        if let old = byId[e.entryId], old.updatedSeq > e.updatedSeq { continue }
-        byId[e.entryId] = e
+        if let i = out.lastIndex(where: { $0.entryId == e.entryId }) {
+            if out[i].updatedSeq > e.updatedSeq { continue }
+            if out[i].seq == e.seq { out[i] = e; continue }
+            out.remove(at: i)
+        }
+        if let last = out.last, e.seq < last.seq {
+            var lo = 0, hi = out.count
+            while lo < hi { let m = (lo + hi) / 2; if out[m].seq <= e.seq { lo = m + 1 } else { hi = m } }
+            out.insert(e, at: lo)
+        } else { out.append(e) }
     }
-    return byId.values.sorted { $0.seq < $1.seq }
+    return out
 }
 
 // MARK: - Agents and crews
