@@ -28,7 +28,7 @@ struct BoathouseApp: App {
                     if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewCrew") { state.path = [.crew("c1")] }
                     if args.contains("-uiPreviewChatReady") { state.path = [.chat("recruit")] }
-                    if args.contains("-screen-preview") || args.contains("-talk-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") {
+                    if args.contains("-screen-preview") || args.contains("-talk-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") {
                         state.phase = .ready
                         state.locked = false
                         state.showPairing = false
