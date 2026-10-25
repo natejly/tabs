@@ -375,10 +375,10 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const sr = senders?.[i]
             const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
             if (!sr?.sender) return out
-            // Group chats: name above the first bubble of a run, avatar beside the last (iMessage style).
+            // Group chats: name above the first bubble of a run, avatar at the top-left of the first.
             return (
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
-                <span className="sender-avatar" aria-hidden={!sr.last}>{sr.last && who && <Avatar agent={who} size="sm" />}</span>
+                <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
                   {sr.first && <div className="sender-name">{who?.name ?? 'A Bot'}</div>}
                   {out}

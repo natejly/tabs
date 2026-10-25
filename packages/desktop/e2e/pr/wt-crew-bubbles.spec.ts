@@ -3,7 +3,7 @@ import { expect, test } from '../fixtures'
 
 const out = join(import.meta.dirname, '..', 'artifacts', 'settings3-qa', 'after')
 
-test('crew chat: dots only during streaming, sender name on the first bubble and avatar on the last', async ({ page }) => {
+test('crew chat: dots only during streaming, sender name on the first bubble and avatar on the first', async ({ page }) => {
   await page.locator('.rail-folder').first().click()
   await expect(page.getByRole('region', { name: /^Crew/ })).toBeVisible()
   const log = page.getByRole('log', { name: 'Conversation' })
@@ -30,8 +30,8 @@ test('crew chat: dots only during streaming, sender name on the first bubble and
   const n = await runs.count()
   for (let i = 0; i < n; i++) {
     const r = runs.nth(i)
-    const last = (await r.getAttribute('class'))!.includes('last')
-    await expect(r.locator('.sender-avatar > *')).toHaveCount(last ? 1 : 0)
+    const first = (await r.getAttribute('class'))!.includes('first')
+    await expect(r.locator('.sender-avatar > *')).toHaveCount(first ? 1 : 0)
   }
   await expect(page.locator('.sender-run .byline')).toHaveCount(0) // no duplicate name inside the bubble
   // owner messages get no sender avatar
