@@ -129,8 +129,8 @@ export const voiceDesktop: DesktopPlugin = {
     { id: 'widget', kind: 'panel', slot: 'chat' },
   ],
   settings: [
-    { id: 'voice', title: 'Voice', place: 'general' },
-    { id: 'engines', title: 'Voice engines', place: 'models' },
+    { id: 'voice', title: 'Voice', place: 'voice' },
+    { id: 'engines', title: 'Voice engines', place: 'voice-advanced' },
   ],
   more: { id: 'voice', label: 'Voice', to: 'settings:general' },
 }
@@ -160,7 +160,7 @@ export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'code'] as 
 export const codingDesktop: DesktopPlugin = {
   id: 'coding',
   screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
-  settings: [{ id: 'view', title: 'Coding session view', place: 'general' }],
+  settings: [{ id: 'view', title: 'Coding session view', place: 'coding' }],
   more: { id: 'coding', label: 'Coding', to: 'settings:general' },
 }
 

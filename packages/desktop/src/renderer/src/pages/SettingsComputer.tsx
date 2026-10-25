@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import type { CapabilitySlot, Settings } from '@boathouse/protocol'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Field } from '../ui'
 import { Sec } from './common'
+import { SettingRow } from './settingRow'
 
 const MISSING = "The container CLI isn't installed, so Apple containers stay off."
 
@@ -16,14 +16,14 @@ export function ComputerRuntime({ value, appleAvailable, note, onChange }: {
 }) {
   return (
     <>
-      <Field label="Bot computers run in">
+      <SettingRow label="Bot computers run in" desc="Where a Bot's screen and files live.">
         {(id) => (
           <select id={id} value={value} onChange={(e) => onChange(e.target.value as 'docker' | 'apple-container')}>
             <option value="docker">Docker</option>
             <option value="apple-container" disabled={!appleAvailable}>Apple containers</option>
           </select>
         )}
-      </Field>
+      </SettingRow>
       {!appleAvailable && note && <p className="hint" role="status">{note}</p>}
     </>
   )
