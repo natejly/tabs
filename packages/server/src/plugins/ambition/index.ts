@@ -31,8 +31,8 @@ function checked(ctx: Ctx, c: ToolCtx, since: number, judge?: string): boolean {
   const cs = calls(ctx, c.t.tAgentId, c.t.tSessionId, since)
   if (cs.some((b) => looksVerified(b.name, (b.input ?? {}) as Record<string, unknown>, b.output ?? '', b.status === 'error'))) return true
   if (judge === 'verifier') return cs.some((b) => WORKERS.includes(b.name) && b.status === 'done')
-  if (judge === 'tool' || judge === 'tests') return cs.some((b) => b.status === 'done')
-  return false
+  if (judge === 'tool') return cs.some((b) => b.status === 'done')
+  return false // 'tests' passes only via looksVerified above
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim().slice(0, 300) : '')

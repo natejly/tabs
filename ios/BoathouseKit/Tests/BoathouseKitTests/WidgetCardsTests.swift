@@ -59,6 +59,14 @@ final class WidgetCardsTests: XCTestCase {
         XCTAssertNil(WidgetCards.model(type: "x.y", data: nil, state: nil, fallback: ""))
     }
 
+    func testAmbitionPlanCard() {
+        let m = WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"ship it","depth":"read logs","range":"SRE","verify":"run tests","verdict":"unverified"}"#), state: "done", fallback: "Plan")!
+        XCTAssertEqual(m.chip, "Not verified")
+        XCTAssertEqual(m.lines, ["Altitude: ship it", "Depth: read logs", "Range: SRE", "Verify: run tests"])
+        XCTAssertNil(WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"a"}"#), state: "active", fallback: "")!.chip)
+        XCTAssertTrue(Visibility.isDecisionWidget("ambition.plan"))
+    }
+
     func testChoiceAndConfirmStillParse() {
         XCTAssertNotNil(ChoiceCard.parse(type: "core.choice", data: j(#"{"title":"Which?","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}"#)))
         XCTAssertEqual(ChoiceCard.parse(type: "core.confirm", data: j(#"{"title":"Go?","label":"Do it"}"#))?.kind, .confirm("Do it"))

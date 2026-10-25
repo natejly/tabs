@@ -73,6 +73,21 @@ test('ambition_plan: pass stays with a successful verified call, or a done tool 
   s.cleanup()
 })
 
+test('ambition_plan: judge tests needs a real test run; a plain read stays unverified; verifier needs a done worker', async () => {
+  const s = setup()
+  const tn = s.turn()
+  await s.call(tn, PLAN)
+  s.ran(s.ctx, 'file_read', { path: 'a.ts' }, 'contents')
+  await s.call(tn, { verdict: 'pass', judge: 'tests' })
+  assert.equal(s.data().verdict, 'unverified')
+  await s.call(tn, { verdict: 'pass', judge: 'verifier' })
+  assert.equal(s.data().verdict, 'unverified')
+  s.ran(s.ctx, 'task', { prompt: 'check' }, 'ok')
+  await s.call(tn, { verdict: 'pass', judge: 'verifier' })
+  assert.equal(s.data().verdict, 'pass')
+  s.cleanup()
+})
+
 test('turnEnd marks a planned turn with tools and no verdict as unverified', async () => {
   const s = setup()
   const tn = s.turn()
