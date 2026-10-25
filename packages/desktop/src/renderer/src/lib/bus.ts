@@ -7,7 +7,7 @@ export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 're
 /** 'meeting:open' / 'meeting:seek' carry { id, t } (a transcript link: open the meeting, then scroll to t ms). */
 /** 'apps:open': an app was queued with openAppNext while the Apps page is already showing; it takes it. */
 /** 'navigate' carries a navigate() target (for components that render outside the app context, e.g. Markdown links). */
-/** 'new-crew': the More menu asked to name a crew; the sidebar opens the name popover. */
+/** 'new-crew': the More menu asked for a new crew; the sidebar opens the New crew dialog. */
 /** 'show-side': open the chat's side panel. Chat is mounted, so the event is enough. */
 /** 'open-pane': open the Bot panel on a tab. `requestPane` sets this; Chat consumes it. */
 export type PaneRequest = { tab: string; focus?: string }
