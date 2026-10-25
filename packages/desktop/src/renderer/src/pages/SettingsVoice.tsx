@@ -17,6 +17,8 @@ const PAUSES = [500, 700, 1000, 1500]
 const OPENAI = 'openai:'
 const NO_LOCAL: LocalWhisperStatus = { binary: null, brew: false, model: 'base.en', ready: false, models: [] }
 const MODEL_MODES: { id: VoiceModelMode; label: string }[] = [{ id: 'auto', label: 'Auto' }, { id: 'same', label: 'Same as the Bot' }, { id: 'fast', label: 'Fast' }]
+/** Shown only for the non-default choices; Auto needs no explanation. */
+const devModeHint = (m: VoiceModelMode): string | undefined => (m === 'auto' ? undefined : MODEL_HINT[m])
 const MODEL_HINT: Record<VoiceModelMode, string> = {
   auto: 'Short turns use a small fast model, and everything else uses the Bot\'s own model.',
   same: 'Every spoken turn uses the Bot\'s own model.',
@@ -87,7 +89,7 @@ export function VoiceSection() {
         <span className="hint">Hold fn</span>
       </SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SettingRow label="Voice" desc={natural ? 'This voice is made by OpenAI from the reply text.' : 'Spoken replies use a voice on this Mac.'}>
+      <SettingRow label="Voice">
         {(id) => (
           <>
             <select id={id} aria-label="Voice" value={value} onChange={(e) => void pick(e.target.value)}>
@@ -109,7 +111,7 @@ export function VoiceSection() {
           </>
         )}
       </SettingRow>
-      <SettingRow label="Spoken replies model" desc={MODEL_HINT[vs.voiceModel]}>
+      <SettingRow label="Spoken replies model" desc={devModeHint(vs.voiceModel)}>
         {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
       </SettingRow>
       <SettingRow label="Wake word" desc="Say “Hey Boathouse”.">

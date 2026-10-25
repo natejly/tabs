@@ -118,7 +118,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
   const on = h.snapshot()
   assert.equal(ipc, true)
   assert.ok(on.screens.some((s) => s.pluginId === 'coding' && s.id === 'host' && s.slot === 'shell'))
-  assert.ok(on.settings.some((s) => s.pluginId === 'coding' && s.title === 'Coding session view' && s.place === 'coding'))
+  assert.equal(on.settings.some((s) => s.pluginId === 'coding'), false) // the Session view setting is gone
   assert.ok(on.more.some((s) => s.label === 'Coding'))
   assert.deepEqual(on.main, [{ pluginId: 'coding', ipc: true, shortcuts: false, windows: false }])
   assert.deepEqual(labels(), ['Coding'])

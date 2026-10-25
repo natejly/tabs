@@ -287,9 +287,9 @@ input.narrow { width: 88px; }
 .field > .hint { margin-top: 2px; }
 label { font-size: var(--fs-1); }
 label:not(.check):not(.field):not(.set-row-label) { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); font-weight: 500; }
-/* New Bot tool review: two columns of checkboxes. */
-.tool-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-4); }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--s-3) var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); margin: 0; min-width: 0; }
+/* New Bot tool review: two columns of .check rows. */
+fieldset.tool-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2) var(--s-4); }
 legend { padding: 0 var(--s-1); font-size: var(--fs-1); color: var(--text-3); font-weight: 500; }
 
 .check { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: var(--s-2); font-size: var(--fs-2); color: var(--text) !important; font-weight: 400 !important; cursor: pointer; }
@@ -789,9 +789,9 @@ button.sysline:hover { color: var(--text-2); }
 .right-pane { position: relative; width: 340px; max-width: 90%; flex: none; border-left: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 .right-pane-in { flex: 1; min-height: 0; padding: var(--s-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-4); }
 .pane-body { display: flex; flex-direction: column; gap: var(--s-8); }
-.pane-tabs { position: sticky; top: calc(-1 * var(--s-4)); z-index: 100; display: flex; gap: var(--s-1); margin-top: calc(-1 * var(--s-4)); padding-block: var(--s-4) var(--s-1); background: var(--bg); }
-/* Close stays at the panel's top right: the tab strip is sticky, and the close button never shrinks. */
-.pane-close { flex: none; }
+.pane-tabs { position: sticky; top: calc(-1 * var(--s-4)); z-index: 100; display: flex; flex-wrap: wrap; gap: var(--s-1); margin-top: calc(-1 * var(--s-4)); padding: var(--s-4) 36px var(--s-1) 0; background: var(--surface); }
+/* Close is pinned to the panel's top right: the tab strip is sticky and the button sits outside the tab flow. */
+.pane-close { position: absolute; top: var(--s-4); right: 0; }
 .pane-tabs [role='tab'] { height: 28px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-3); font-size: 13px; font-weight: 500; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .pane-tabs [role='tab']:hover { color: var(--text); }
 .pane-tabs [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
@@ -1860,7 +1860,7 @@ button.reaction-pill { cursor: pointer; }
 .tile.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 4; }
 .tile .chat-head { padding-right: 84px; }
 /* Tile controls sit over the head's drag region; without no-drag, macOS eats their clicks. */
-.tile .chat-head, .tile .chat-head *, .tile-min, .tile-close { -webkit-app-region: no-drag; }
+.tile .chat-head .btn, .tile .chat-head button, .tile-min, .tile-close { -webkit-app-region: no-drag; }
 .tile.focused::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; z-index: 5; border-radius: inherit; }
 .tile-min, .tile-close { position: absolute; top: 8px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--text-2); cursor: pointer; transition: background var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-hover) var(--spring-soft); }
 .tile-min { right: 44px; }
