@@ -63,7 +63,7 @@ export function Switcher() {
   // Crews first, then Bots. Archived Bots only show once the query matches them.
   const ranked = useMemo<Row[]>(() => {
     const q = query.trim()
-    const pool = devMode ? agents : agents.filter((a) => !a.archived && !a.hidden)
+    const pool = devMode || q ? agents : agents.filter((a) => !a.archived && !a.hidden)
     const cs = crews.crews.map((c) => ({ c, s: fuzzyMatch(query, c.name) })).filter((x) => x.s >= 0).sort((x, y) => (q ? y.s - x.s : 0))
     return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? pool : pool.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
   }, [query, agents, crews.crews, devMode])
@@ -144,7 +144,13 @@ export function Switcher() {
     if (!it) return
     if (it.k === 'hit') return openHit(it.h)
     close()
-    if (it.k === 'row') return select((it.r.crew ?? it.r.bot!).id)
+    if (it.k === 'row') {
+      const b = it.r.bot
+      // Hidden / archived matches (found by query) come back when picked.
+      if (b?.archived) void api.archiveAgent(b.id, false).then(() => refreshAgents())
+      else if (b?.hidden) void api.updateAgent(b.id, { hidden: false }).then(() => refreshAgents())
+      return select((it.r.crew ?? b!).id)
+    }
     if (it.k === 'set') return navigate(`settings:${it.id}`)
     if (it.k === 'more') {
       const m = it.m

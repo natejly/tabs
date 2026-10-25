@@ -5,7 +5,7 @@
 export DISPLAY=:1
 box-display || exit 1
 S=/home/chrome/run/cdp.sock
-if ! pgrep -u chrome -f -- box-cdp-broker >/dev/null; then
+if ! pgrep -r R,S,D -u chrome -f '[b]ox-cdp-broker' >/dev/null; then
   rm -f $S
   nohup box-cdp-broker "$@" >/home/chrome/log/chromium.log 2>&1 &
 fi

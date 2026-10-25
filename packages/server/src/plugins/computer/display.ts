@@ -243,7 +243,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
     const r = filter.push(data)
     if (r.close) return (log.warn('display', `[display] ${id}: closing viewer: ${r.close}`), ws.close(1008, 'protocol'))
     for (const b of r.forward) stream!.send(b)
-    // Only the owner's input in control mode counts as activity for the box's idle stop; a viewer left open must not keep it awake.
+    // Only the owner's input in control mode counts as activity (the Bot is paused while the owner drives).
     if (control.active(id) && Date.now() - lastTouch > limits.touchGapMs) { lastTouch = Date.now(); void sb.exec(id, ':').catch(() => {}) }
   }
   ws.on('message', (data, isBinary) => {

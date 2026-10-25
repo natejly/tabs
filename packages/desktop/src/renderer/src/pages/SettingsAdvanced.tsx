@@ -260,7 +260,7 @@ export function LimitsPage({ save }: { save: Save }) {
       <Field label="Bot-to-Bot chats, all crews, per hour">
         {(id) => <UsdSelect id={id} value={c.botGlobalHourlyUsd} presets={[1, 3, 5, 10, 20]} onPick={(n) => save({ crew: { ...c, botGlobalHourlyUsd: n } })} hint="The same limit across every crew together." />}
       </Field>
-      <span className="hint">Fixed brakes: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter.</span>
+      <span className="hint">Fixed brakes: at most 16 Bot messages per message from you, 6 per Bot, and 5 minutes of crew chatter.</span>
     </Sec>
   )
 }
@@ -296,7 +296,7 @@ function NumberInput({ id, value, min, max, int, unit, onCommit }: { id: string;
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
-  stopped: { text: 'Asleep', badge: '' },
+  stopped: { text: 'Stopped', badge: '' },
   absent: { text: 'Not created yet', badge: '' },
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }

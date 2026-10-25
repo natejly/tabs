@@ -127,7 +127,8 @@ public struct TranscribeResult: Codable, Equatable, Sendable { public var text: 
 public struct SpeakRequest: Codable, Equatable, Sendable {
     public var text: String
     public var voice: String
-    public init(text: String, voice: String) { self.text = text; self.voice = voice }
+    public var speed: Double?
+    public init(text: String, voice: String, speed: Double? = nil) { self.text = text; self.voice = voice; self.speed = speed }
 }
 
 public struct ChoiceOption: Equatable, Sendable, Identifiable { public var id: String; public var label: String }

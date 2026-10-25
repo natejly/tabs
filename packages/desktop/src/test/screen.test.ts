@@ -47,7 +47,7 @@ test('ws url: scheme follows http/https, token never in the URL', () => {
 const d = (display: DisplayResponse['display']): DisplayResponse => ({ state: 'running', display, width: 1280, height: 800, control: false })
 test('badge and placeholder per state', () => {
   assert.equal(screenView(null, 'idle').badge.text, 'Starting')
-  assert.deepEqual(screenView(d('asleep'), 'idle'), { badge: { text: 'Asleep', tone: '' }, placeholder: 'Asleep. Click to wake', canWake: true, live: false })
+  assert.deepEqual(screenView(d('asleep'), 'idle'), { badge: { text: 'Stopped', tone: '' }, placeholder: 'Stopped. Click to start', canWake: true, live: false })
   assert.equal(screenView(d('ready'), 'live').badge.text, 'Live')
   assert.equal(screenView(d('ready'), 'live').live, true)
   assert.equal(screenView(d('ready'), 'connecting').badge.text, 'Starting')

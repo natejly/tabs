@@ -7,6 +7,7 @@ import type { PluginManifest } from '../types.js'
 import { mem } from '../claude-code/memory.js'
 import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { termRead, termReady, termSeed } from '../claude-code/term.js'
+import { config as codeConfig } from '../claude-code/store.js'
 import { beginRun, cursorModel, ownerInput, pauseLive, runView, type Job, type Sink } from './run.js'
 
 const Input = z.object({
@@ -45,7 +46,7 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
   ctx.tasks.attach(task.id, { handle })
   const sink = sinkFor(ctx, job.agentId, task.id, handle, job.title, signal)
   let how: 'started' | 'queued'
-  try { how = await beginRun(ctx, { ...job, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
+  try { how = await beginRun(ctx, { ...job, interactive: codeConfig(ctx).interactive === true, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
   catch (e) { ctx.tasks.finish(task.id, 'failed', errMsg(e), false); throw e }
   return how === 'queued'
     ? `Queued a resumed cursor run (${task.id}). It starts with --resume when the current run exits. Do not type into a terminal, and do not claim it has started.`
