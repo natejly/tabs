@@ -21,7 +21,7 @@ struct AttachmentPreview: View {
         Group {
             if let thumb {
                 // QuickLook already aspect-fits the page or photo, so fit (never crop a PDF's top-left text).
-                Image(uiImage: thumb).resizable().scaledToFit().frame(maxWidth: side, maxHeight: side).clipShape(RoundedRectangle(cornerRadius: 8))
+                Image(uiImage: thumb).resizable().scaledToFit().frame(width: thumb.size.width * side / max(thumb.size.width, thumb.size.height), height: thumb.size.height * side / max(thumb.size.width, thumb.size.height)).clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.borderStrong, lineWidth: 1))
             } else { chip }
         }
