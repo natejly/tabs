@@ -153,7 +153,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const machines = new Map(ctx.bridge.listMachines().map((m) => [m.machineId, m]))
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
-      return { id: d.id, label: d.label, platform: d.platform, kind: 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true }
+      return { id: d.id, label: d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true }
     })
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
