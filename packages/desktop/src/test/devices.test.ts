@@ -31,7 +31,7 @@ test('device helpers', () => {
 })
 
 test('phone pairing copy does not assume Tailscale or a terminal', () => {
-  const plain = { checking: false, local: true as boolean | null, canCheck: true, tweaker: false }
+  const plain = { checking: false, local: true as boolean | null, canCheck: true, dev: false }
   const states = [
     null,
     { installed: false, connected: false, funnel: false },
@@ -45,7 +45,7 @@ test('phone pairing copy does not assume Tailscale or a terminal', () => {
   }
   assert.equal(pairGate({ installed: true, connected: true, funnel: false }, plain).action, 'serve')
   assert.equal(pairGate({ installed: true, connected: true, funnel: false, serveUrl: 'https://mac.example' }, plain).action, 'code')
-  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, { ...plain, tweaker: true }).command, 'tailscale serve --bg 4000')
+  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, { ...plain, dev: true }).command, 'tailscale serve --bg 4000')
 })
 
 test('parsePairLink', () => {

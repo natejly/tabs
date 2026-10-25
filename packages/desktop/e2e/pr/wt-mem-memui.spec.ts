@@ -12,7 +12,7 @@ test('memory settings shows search, source, date, and read-only conflict and sum
   if (!saved.ok) throw new Error(`memory: ${saved.status} ${await saved.text()}`)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
   await page.getByRole('tab', { name: 'Memory' }).click()
   const mem = page.getByRole('region', { name: 'Memory' })
   await mem.getByLabel('Bot').selectOption({ label: 'Bot 01' })

@@ -78,7 +78,7 @@ export function PresentationView({ p, agents = [] }: { p: Presentation; agents?:
   )
 }
 
-/** Raw tool detail: only in Tweaker mode, collapsed. */
+/** Raw tool detail: only in Dev mode, collapsed. */
 export function TechnicalDetails({ detail }: { detail: string }) {
   return (
     <details className="pres-details pres-tech">

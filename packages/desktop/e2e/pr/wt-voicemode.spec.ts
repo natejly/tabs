@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures'
 
 test('hands-free mode picks always listening or push to talk', async ({ page }) => {
-  await page.evaluate(() => window.desktop.setAdvancedMode(true))
+  await page.evaluate(() => window.desktop.setDevMode(true))
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()

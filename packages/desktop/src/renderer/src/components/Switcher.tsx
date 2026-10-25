@@ -51,7 +51,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, openBeside, selected, advancedMode, refreshAgents } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -63,10 +63,10 @@ export function Switcher() {
   // Crews first, then Bots. Archived Bots only show once the query matches them.
   const ranked = useMemo<Row[]>(() => {
     const q = query.trim()
-    const pool = advancedMode ? agents : agents.filter((a) => !a.archived && !a.hidden)
+    const pool = devMode ? agents : agents.filter((a) => !a.archived && !a.hidden)
     const cs = crews.crews.map((c) => ({ c, s: fuzzyMatch(query, c.name) })).filter((x) => x.s >= 0).sort((x, y) => (q ? y.s - x.s : 0))
     return [...cs.map((x): Row => ({ crew: x.c })), ...rankAgents(query, q ? pool : pool.filter((a) => !a.archived)).map((a): Row => ({ bot: a }))]
-  }, [query, agents, crews.crews, advancedMode])
+  }, [query, agents, crews.crews, devMode])
   const q = query.trim()
   const plugins = useDesktopPlugins()
   const voiceOn = plugins.enabled.includes('voice')
@@ -80,9 +80,9 @@ export function Switcher() {
     return paletteCmds(all, query, voiceOn)
   }, [query, selected, resumeSetup, voiceOn])
   const shown = hits.q === q ? hits.hits : []
-  const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, advancedMode, plugins.more), [pluginRows, query, advancedMode, plugins.more, plugins.enabled])
+  const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more), [pluginRows, query, devMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q
-  const settings = useMemo(() => settingsEntries(query, advancedMode), [query, advancedMode])
+  const settings = useMemo(() => settingsEntries(query, devMode), [query, devMode])
   const rows = useMemo(() => layout<Item>([
     { label: 'Bots', items: ranked.map((r): Item => ({ k: 'row', r })) },
     ...GROUPS.map((g) => ({ label: g.label, items: shown.filter((h) => h.kind === g.kind).map((h): Item => ({ k: 'hit', h })) })),
@@ -218,7 +218,7 @@ export function Switcher() {
                 {a?.hidden && <span className="badge">Hidden</span>}
                 <span className="spacer" />
                 {c ? <span className="hint">{plural(c.memberIds.length, 'Bot')}</span>
-                  : advancedMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs your OK</span> : null}
+                  : devMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs your OK</span> : null}
               </li>
             } else if (it.k === 'cmd') {
               body = <li key={it.c.id} {...li} className={sel ? 'sel' : ''}>

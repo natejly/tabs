@@ -90,7 +90,7 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
 
 test('settings: Coding session view defaults to Summary', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
   const view = page.getByRole('combobox', { name: 'Coding session view' })
   await expect(view).toBeVisible()
   await expect(view).toHaveValue('summary')

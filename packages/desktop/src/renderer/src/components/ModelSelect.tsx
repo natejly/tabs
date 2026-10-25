@@ -43,7 +43,7 @@ export function groupQuick(models: readonly QuickCheckModel[], planIds: Readonly
   return (['plan', 'key', 'local'] as const).map((g) => ({ label: PAY[g].label, options: rows.filter((r) => r.group === g) })).filter((g) => g.options.length)
 }
 
-/** Plain names for the compact picker. Prices only when Tweaker mode asks for them. */
+/** Plain names for the compact picker. Prices only when Dev mode asks for them. */
 export function modelOptions(list: ProviderInfo[], price = false): ModelPickerOption[] {
   return groupModels(list, price).flatMap((g) => g.options)
 }
@@ -70,12 +70,12 @@ export function modelLine(list: ProviderInfo[] | null, value: string): string {
 export function ModelSelect({ id, list, value, onChange, none, label }: {
   id?: string; list: ProviderInfo[]; value: string; onChange(v: string): void; none?: string; label?: string
 }) {
-  const advancedMode = useAppOptional()?.advancedMode ?? false
+  const devMode = useAppOptional()?.devMode ?? false
   const cur = value && !value.includes(':') ? `anthropic:${value}` : value
   return (
     <ModelPicker id={id} label={label ?? 'Model'} value={cur} onChange={onChange}
       options={none ? [{ id: '', label: none }] : []}
-      groups={groupModels(list, advancedMode)} />
+      groups={groupModels(list, devMode)} />
   )
 }
 

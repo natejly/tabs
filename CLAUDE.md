@@ -21,7 +21,7 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 ## UI rules
 
 - When the valid values are a known set (models, providers, Bots, crews, timezones, devices), use a select or searchable dropdown, never free text.
-- The power-user switch is called "Tweaker mode" in all copy. The internal key `advancedMode` stays.
+- The power-user switch is called "Dev mode" in all copy. The internal key is `devMode` (renamed from `advancedMode` / localStorage `boathouse.tweaker`; both old keys are still read as fallbacks).
 
 ## Working on this repo
 

@@ -107,7 +107,7 @@ export function ContextPreview({ agentId, value }: { agentId: string; value: Res
   )
 }
 
-/** Tweaker › Context: how much memory, files and tools go into every prompt, with a live size preview. */
+/** Dev mode › Context: how much memory, files and tools go into every prompt, with a live size preview. */
 export function ContextPage({ save }: { save: Save }) {
   const { settings, agents, refreshAgents } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')

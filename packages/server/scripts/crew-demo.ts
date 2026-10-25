@@ -102,6 +102,6 @@ if (ctx.agents.list().length <= 1) {
 }
 
 const token = ensureToken(cfg.dataRoot)
-fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ remoteServer: { url: `http://127.0.0.1:${port}`, token }, advancedMode: true }, null, 2), { mode: 0o600 })
+fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ remoteServer: { url: `http://127.0.0.1:${port}`, token }, devMode: true }, null, 2), { mode: 0o600 })
 serve({ fetch: createApp(ctx, token).fetch, port, hostname: '127.0.0.1' }, () => console.log('ready'))
 process.on('SIGTERM', () => { ctx.plugins.stop(); ctx.scheduler.stop(); process.exit(0) })

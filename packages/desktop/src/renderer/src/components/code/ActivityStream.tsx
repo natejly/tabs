@@ -7,7 +7,7 @@ import { Markdown } from '../Markdown'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
-/** Owner and orchestrator notes are the right-hand bubble. System notes stay clutter for Tweaker mode. */
+/** Owner and orchestrator notes are the right-hand bubble. System notes stay clutter for Dev mode. */
 function rowOf(e: Entry): { id: string; side: 'user' | 'agent'; text: string } | { id: string; side: 'tool'; tool: Tool } | { id: string; side: 'note'; text: string } | null {
   const b = e.body
   if (b.kind === 'user_message') return { id: e.entryId, side: 'user', text: b.text }
@@ -17,12 +17,12 @@ function rowOf(e: Entry): { id: string; side: 'user' | 'agent'; text: string } |
   return null
 }
 
-/** Messages as chat bubbles. Tool calls and system notes show only in Tweaker mode. */
-export function SummaryBubbles({ entries, tweaker, live }: { entries: Entry[]; tweaker: boolean; live: boolean }) {
+/** Messages as chat bubbles. Tool calls and system notes show only in Dev mode. */
+export function SummaryBubbles({ entries, dev, live }: { entries: Entry[]; dev: boolean; live: boolean }) {
   const rows = useMemo(() => entries.flatMap((e) => {
     const r = rowOf(e)
-    return r && (tweaker || (r.side !== 'tool' && r.side !== 'note')) ? [r] : []
-  }), [entries, tweaker])
+    return r && (dev || (r.side !== 'tool' && r.side !== 'note')) ? [r] : []
+  }), [entries, dev])
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight }, [rows])
   if (rows.length === 0) return <div className="code-activity"><p className="hint">{live ? 'Waiting for the first message…' : 'No activity recorded.'}</p></div>
@@ -46,7 +46,7 @@ export function SummaryBubbles({ entries, tweaker, live }: { entries: Entry[]; t
 }
 
 /** Messages and tool calls. Stays on the latest line as the session streams. */
-export function ActivityStream({ events, agentId, sessionId, live, tweaker = false }: { events: CodeEvent[]; agentId: string; sessionId: string; live: boolean; tweaker?: boolean }) {
+export function ActivityStream({ events, agentId, sessionId, live, dev = false }: { events: CodeEvent[]; agentId: string; sessionId: string; live: boolean; dev?: boolean }) {
   const entries = useMemo(() => eventsToEntries(events, agentId, sessionId, live), [events, agentId, sessionId, live])
-  return <SummaryBubbles entries={entries} tweaker={tweaker} live={live} />
+  return <SummaryBubbles entries={entries} dev={dev} live={live} />
 }

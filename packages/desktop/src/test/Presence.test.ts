@@ -5,8 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { PresenceView } from '../renderer/src/components/Presence'
 
 const agent = (status: 'idle' | 'thinking' | 'working') => ({ id: 'a', name: 'Ada', status })
-const html = (advancedMode: boolean, status: 'idle' | 'thinking' | 'working', line?: string) =>
-  renderToStaticMarkup(createElement(PresenceView, { agent: agent(status), advancedMode, line, live: status !== 'idle', out: false }))
+const html = (devMode: boolean, status: 'idle' | 'thinking' | 'working', line?: string) =>
+  renderToStaticMarkup(createElement(PresenceView, { agent: agent(status), devMode, line, live: status !== 'idle', out: false }))
 
 test('normal mode shows the working mark and the shimmer line', () => {
   const on = html(false, 'working', 'Reading a file')
@@ -34,7 +34,7 @@ test('normal mode hides a stock status line and keeps the boat until the reply',
   assert.match(kept, /Working on it/)
 })
 
-test('tweaker mode keeps the rower and the line', () => {
+test('dev mode keeps the rower and the line', () => {
   const on = html(true, 'working', 'Reading a file')
   assert.match(on, /rower/)
   assert.match(on, /activity-line shimmer/)
