@@ -172,12 +172,16 @@ export interface LoopSettings {
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
+  /** How hard a Bot tries other routes before it gives up (global). */
+  persistence: Persistence
   /** Wake the owning Bot when a background job's log has not grown for this many minutes. */
   jobStallMin: number
   /** "About you": owner facts shown to every Bot (<= PROFILE_MAX chars). Migrated from the old globalInstructions. */
   profile: string
 }
 export const PROFILE_MAX = 2000
+export type Persistence = 'low' | 'normal' | 'high'
+export const PERSISTENCE: Persistence[] = ['low', 'normal', 'high']
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
 export const TOOL_SEARCH_MODES: ToolSearchMode[] = ['auto', 'native', 'local', 'off']
 /** The knobs of Dev mode › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
@@ -220,7 +224,7 @@ export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
 }
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
-  maxRounds: 40,
+  maxRounds: 60,
   toolSearch: 'auto',
   spillChars: 25_000,
   contextEditing: true,
@@ -228,7 +232,8 @@ export const DEFAULT_LOOP: LoopSettings = {
   ctxtree: false,
   codeMode: true,
   subagentMaxConcurrent: 4,
-  subagentMaxRounds: 15,
+  subagentMaxRounds: 30,
+  persistence: 'high',
   jobStallMin: 10,
   profile: '',
 }
@@ -1063,7 +1068,7 @@ export interface CredentialResponse { credential: string }
 // ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
 export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
 /** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
-export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string> }
+export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string }
 export interface InboxItem {
   /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
   id: string

@@ -615,7 +615,7 @@ button.sysline:hover { color: var(--text-2); }
 /* working indicator */
 .presence { width: 64px; transition: opacity 0.2s var(--ease); }
 .presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
-.activity-line { font-size: var(--fs-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-line { font-size: var(--fs-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workers-fold { margin: var(--s-2) 0; }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
@@ -1254,9 +1254,10 @@ html:not([data-dev]) .desc { display: none !important; }
 :root { --sec-blue: var(--info); --sec-green: var(--ok); --sec-amber: var(--warn); --sec-red: var(--bad); --sec-violet: #9b7bff; --sec-gray: var(--text-3); }
 :root[data-theme="light"] { --sec-violet: #6a3fd1; }
 .rail-section { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; }
-.rail-folder { background: color-mix(in srgb, var(--sec) 16%, transparent); color: var(--sec); }
-.rail-folder:hover { background: color-mix(in srgb, var(--sec) 26%, transparent); color: var(--sec); }
-.rail-folder.active { background: color-mix(in srgb, var(--sec) 30%, transparent); color: var(--sec); }
+/* Crew tile: the grey avatar fills the tile (no tinted ring); selected = stronger border, not color. */
+.rail-folder, .rail-folder:hover, .rail-folder.active { background: none; color: var(--sec); }
+.rail-folder:hover .crew-ava { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.rail-folder.active .crew-ava { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
 .folder-grid { display: grid; grid-template-columns: 17px 17px; gap: 3px; }
 .folder-more { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--sec) 28%, transparent); color: var(--text); font-size: 9px; font-weight: 600; line-height: 1; }
 .rail-label { max-width: 62px; font-size: 10px; line-height: 12px; color: var(--text-3); text-align: center; margin-bottom: var(--s-1); }
@@ -1853,7 +1854,7 @@ button.reaction-pill { cursor: pointer; }
 .tile.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 4; }
 .tile .chat-head { padding-right: 84px; }
 /* Tile controls sit over the head's drag region; without no-drag, macOS eats their clicks. */
-.tile .chat-head .btn, .tile .chat-head button, .tile-min, .tile-close { -webkit-app-region: no-drag; }
+.tile .chat-head, .tile .chat-head .btn, .tile .chat-head button, .tile-min, .tile-close { -webkit-app-region: no-drag; }
 .tile.focused::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; z-index: 5; border-radius: inherit; }
 .tile-min, .tile-close { position: absolute; top: 8px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--text-2); cursor: pointer; transition: background var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-hover) var(--spring-soft); }
 .tile-min { right: 44px; }

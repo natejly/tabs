@@ -43,7 +43,7 @@ export class Inbox {
       title: clean(redactSecrets(p.title), 120),
       summary: clean(redactSecrets(p.summary), 300),
       href: HREF.test(p.href) ? p.href : `chat/${p.agentId}`,
-      ...(p.actions ? { actions: p.actions.slice(0, 6).map((a) => ({ ...a, label: clean(a.label, 40) })) } : {}),
+      ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}) })) } : {}),
       ...(crewId ? { crewId } : {}),
       createdAt: prev?.createdAt ?? p.createdAt ?? Date.now(),
       read: prev?.read ?? false,

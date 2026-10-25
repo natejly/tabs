@@ -17,7 +17,7 @@ import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { showHelp } from '../lib/helpme'
-import { composerButtons, retryPayload, surfaceError } from '../lib/chatSend'
+import { composerButtons, isStopIntent, retryPayload, surfaceError } from '../lib/chatSend'
 import { useVoiceSettings } from '../lib/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
@@ -256,13 +256,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   const ready = docs.filter((d) => d.ref)
   const { uploading, failed } = chipState(docs)
-  /** Enter steers the running turn; Alt+Enter queues for after it. */
+  /** Enter steers the running turn; Alt+Enter queues for after it. A stop-intent ("stop", "cancel", etc.) during a busy turn aborts instead. */
   const send = (queue = false) => {
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
     if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
+    if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
     markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue }
@@ -390,17 +391,10 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               {hands.live && <span className="boat-live" aria-hidden="true" />}
             </button></Tip>
           )}
-          {actions.stop && (
-            <Tip label="Stop (⌘.)" side="top"><button type="button" className="btn danger primary icon send" onClick={stop} aria-label="Stop">
-              <Icon name="stop" size={14} />
-            </button></Tip>
-          )}
-          {actions.send && (
-            <Tip label={busy && devMode ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
+          <Tip label={busy ? (devMode ? 'Enter steers. Alt+Enter queues.' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
-          )}
         </div>
       </form>
       {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
