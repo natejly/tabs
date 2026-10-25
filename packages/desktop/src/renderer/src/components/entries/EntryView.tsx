@@ -261,6 +261,16 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'artifact':
       return <ArtifactCard entry={entry} body={b} />
     case 'event_line':
+      if (b.items?.length) {
+        return (
+          <div className="sysline">
+            <details>
+              <summary>{b.text}</summary>
+              <div>{b.items.map((item, i) => <div key={i}>{item}</div>)}</div>
+            </details>
+          </div>
+        )
+      }
       return b.open
         ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate)}>{b.text}</button>
         : <div className="sysline">{b.text}</div>
