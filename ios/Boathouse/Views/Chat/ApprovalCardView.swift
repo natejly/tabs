@@ -7,11 +7,17 @@ struct ApprovalCardView: View {
     let agentId: String
     @State private var busy = false
     @State private var confirmAlways = false
+    @State private var open = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let nowMs = ctx.date.timeIntervalSince1970 * 1000
             let ui = ApprovalRules.ui(approval, nowMs: nowMs)
+            let resolved = ui.status != .pending && ui.status != .expired
+            if resolved && !open {
+                Button { open = true } label: { Text(ApprovalRules.resolvedLine(approval, status: ui.status)).font(.footnote).foregroundStyle(Theme.text3).multilineTextAlignment(.leading) }
+                    .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+            } else {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(approval.presentation?.title ?? approval.title).font(.subheadline.weight(.semibold))
@@ -30,6 +36,8 @@ struct ApprovalCardView: View {
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .card()
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ui.status == .pending ? Theme.warn.opacity(0.6) : Color.clear, lineWidth: 1))
+            .onTapGesture { if resolved { open = false } }
+            }
         }
         .confirmationDialog("Always allow?", isPresented: $confirmAlways, titleVisibility: .visible) {
             Button("Always allow") { run { await state.resolve(approval, agentId: agentId, .always) } }

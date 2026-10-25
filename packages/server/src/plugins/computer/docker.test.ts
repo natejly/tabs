@@ -235,3 +235,21 @@ test('boxPath: the browser profile (old and new location) can never be copied ou
   for (const p of ['/home/chrome/.chrome-profile/Default/Cookies', '.chrome-profile/Default/Cookies', '~/.chrome-profile', '/home/box/.chrome-profile/../.chrome-profile/Default', '/home/chrome']) assert.throws(() => boxPath(p), /browser|outside/, p)
   assert.equal(boxPath('/home/box/.chrome-profile2/x'), '/home/box/.chrome-profile2/x')
 })
+
+test('a box that fell back to the plain node image is replaced once the display image exists', async () => {
+  const calls: string[][] = []
+  let exists = true
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'No such object', code: 1 }
+    if (args[0] === 'inspect') return { ...ok, stdout: DEFAULT_BOX_IMAGE }
+    if (args[0] === 'top') return { ...ok, stdout: 'ARGS\nsleep infinity\n' }
+    if (args[0] === 'rm') exists = false
+    if (args[0] === 'run') exists = true
+    return ok
+  }
+  await createDockerBox(DEFAULT_BOX_IMAGE, { docker }).exec('a9', 'true')
+  assert.ok(calls.some((c) => c[0] === 'rm'), 'plain-image box replaced')
+  assert.ok(calls.some((c) => c[0] === 'run' && c.includes(DISPLAY_BOX_IMAGE)), 'recreated from the display image')
+})

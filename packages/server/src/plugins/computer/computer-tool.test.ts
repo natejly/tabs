@@ -236,7 +236,6 @@ test('screenshot overlapping a takeover is not attached', async () => {
 test('click_element and type_element click the page-map center, and that point is still classified', async () => {
   const f = fake()
   const s = setup(f.sb)
-  s.ctx.settings.put({ webPages: 'map' })
   rememberElements(s.agent.id, [{ n: 2, bbox: [10, 20, 30, 40] }])
   const orig = probes.targetKind
   let seen: unknown
