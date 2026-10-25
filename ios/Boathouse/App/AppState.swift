@@ -528,6 +528,11 @@ final class AppState {
     // MARK: lookups
 
     func agent(_ id: String) -> Agent? { agents.first { $0.id == id } }
+    /// Swap in an Agent the API just returned (the live "agent" frame does the same).
+    func applyAgent(_ a: Agent) {
+        if let i = agents.firstIndex(where: { $0.id == a.id }) { agents[i] = a } else { agents.append(a) }
+        cache.saveAgents(agents)
+    }
     func crew(_ id: String) -> Crew? { crews.crews.first { $0.id == id } }
     func name(of id: String) -> String { agent(id)?.name ?? crew(id)?.name ?? "Bot" }
     /// Shown entries only (simple mode).
