@@ -53,12 +53,24 @@ export function summarizeAudit(ev: Pick<AuditEvent, 'kind' | 'data'>): string {
   return Object.keys(d).join(', ')
 }
 
-export interface AuditFilter { agentId?: string; category?: AuditCategory | 'all'; query?: string }
+export interface AuditFilter { agentId?: string; category?: AuditCategory | 'all'; query?: string; automated?: boolean }
+
+export const UNDO_WINDOW_MS = 30 * 60_000
+/** A write the Bot did on its own (standing rule or auto-review, no approval card), or the undo record of one. */
+export const isAutomated = (e: Pick<AuditEvent, 'kind' | 'data'>): boolean =>
+  e.kind === 'tool_undoable' || (e.kind === 'tool_call' && e.data.status === 'done' && !!e.data.surface && (e.data.authorizedBy === 'standing' || e.data.authorizedBy === 'auto-review'))
+/** The entry id to undo, while the window is open and nothing undid it yet. */
+export function undoableEntry(e: AuditEvent, all: AuditEvent[], now: number): string | undefined {
+  const id = e.kind === 'tool_undoable' ? e.data.entryId : undefined
+  if (typeof id !== 'string' || now > e.ts + UNDO_WINDOW_MS) return undefined
+  return all.some((x) => x.kind === 'tool_undone' && x.data.entryId === id) ? undefined : id
+}
 
 export function filterAudit(events: AuditEvent[], f: AuditFilter): AuditEvent[] {
   const q = f.query?.trim().toLowerCase()
   return events.filter((e) => {
     if (f.agentId && e.agentId !== f.agentId) return false
+    if (f.automated && !isAutomated(e)) return false
     if (f.category && f.category !== 'all' && auditCategory(e.kind) !== f.category) return false
     if (q && !`${e.kind} ${summarizeAudit(e)} ${JSON.stringify(e.data)}`.toLowerCase().includes(q)) return false
     return true
