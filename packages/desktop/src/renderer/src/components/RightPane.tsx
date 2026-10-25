@@ -10,6 +10,8 @@ import { libraryRows } from '../lib/library'
 import { formatRelative } from '../lib/format'
 import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
+import { Viewer } from './Viewer'
+import type { PanelItem } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
@@ -62,6 +64,9 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
   }), [devMode, crew, rec.meeting, rec.phase, id, tasks, sessions, codingOn])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()
+  // A file opened from Files fills the whole pane, with a back arrow to the list.
+  const [doc, setDoc] = useState<PanelItem | null>(null)
+  useEffect(() => setDoc(null), [id])
   const seenReq = useRef<number | null>(null)
   useEffect(() => { setTab(shownPaneTab(loadTab(id, PANE_TABS), TABS)); setFocus(undefined) }, [id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => {
@@ -92,6 +97,14 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
   return (
     <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
       <Splitter pane={pane} edge="left" label="Resize Bot panel" />
+      {doc ? (
+        <div className="right-pane-in pane-doc">
+          <div className="pane-doc-bar">
+            <Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => setDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>
+          </div>
+          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen />
+        </div>
+      ) : (
       <div className="right-pane-in">
       <div className="pane-tabs" role="tablist" aria-label="Bot panel" onKeyDown={onKey}>
         {TABS.map((t) => (
@@ -101,20 +114,21 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
         {onClose && <Tip label="Hide details"><button type="button" className="btn icon sm pane-close" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && (crew ? <CrewDetails crew={crew} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
+        {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={setDoc} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
         {agent && tab === 'Meetings' && <Meetings agent={agent} />}
         {agent && tab === 'Subagents' && <Subagents agent={agent} />}
         {agent && tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
-        {agent && tab === 'Library' && <Library agent={agent} />}
+        {agent && tab === 'Library' && <Library agent={agent} onView={setDoc} />}
         {agent && tab === 'Computer' && <Computer agent={agent} />}
         {agent && tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
       </div>
       </div>
+      )}
     </aside>
   )
 }
 
-function CrewDetails({ crew }: { crew: Crew }) {
+function CrewDetails({ crew, onView }: { crew: Crew; onView(item: PanelItem): void }) {
   const { agents, routines, select, navigate } = useApp()
   const members = crew.memberIds.map((m) => agents.find((a) => a.id === m)).filter((a) => !!a)
   const mine = routines.filter((r) => crew.memberIds.includes(r.agentId))
@@ -142,7 +156,7 @@ function CrewDetails({ crew }: { crew: Crew }) {
       </section>
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
-        <BotFiles section={crew} viewOnly />
+        <BotFiles section={crew} viewOnly onView={onView} />
       </section>
       <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
@@ -219,7 +233,7 @@ function Subagents({ agent }: { agent: Agent }) {
   return <SubagentList tasks={running} now={now} onOpen={(t) => setOpenId(t.id)} />
 }
 
-function Library({ agent }: { agent: Agent }) {
+function Library({ agent, onView }: { agent: Agent; onView(item: PanelItem): void }) {
   const { setEditor, devMode } = useApp()
   return (
     <>
@@ -234,15 +248,14 @@ function Library({ agent }: { agent: Agent }) {
       )}
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
-        <BotFiles agent={agent} viewOnly />
-        <BotLibrary agent={agent} />
+        <BotFiles agent={agent} viewOnly onView={onView} />
+        <BotLibrary agent={agent} onView={onView} />
       </section>
     </>
   )
 }
 
-function BotLibrary({ agent }: { agent: Agent }) {
-  const { openBeside } = useApp()
+function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): void }) {
   const [canvases, setCanvases] = useState<Omit<Canvas, 'html'>[] | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const now = useNow(60_000)
@@ -258,7 +271,7 @@ function BotLibrary({ agent }: { agent: Agent }) {
       <ul className="list compact">
         {rows.map((r) => (
           <li key={`${r.type}:${r.id}`} className="item-col">
-            <button className="pane-row" onClick={() => openBeside(r, agent.id)}>
+            <button className="pane-row" onClick={() => onView(r)}>
               <span className="grow truncate item-title" title={r.title}>{r.title}</span>
               <span className="hint">{formatRelative(r.updatedAt, now)}</span>
             </button>

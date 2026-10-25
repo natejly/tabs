@@ -137,7 +137,6 @@ export function FilesBrowse({ q }: { q: string }) {
   }
   const actions: ReactNode = selected && (
     <>
-      <button type="button" className="btn sm ghost" onClick={() => openBeside(selected.item, selected.agentId)}>Fullscreen</button>
       {canDesktop() && <>
         <button type="button" className="btn sm ghost" onClick={() => void openApp()}>Open in default app</button>
         <button type="button" className="btn sm ghost" onClick={() => void reveal()}>Reveal in Finder</button>
