@@ -11,6 +11,7 @@ enum NavDestination: Hashable {
     case context(String)       // Bot id
     case inbox, library, apps
     case settings              // the server's Settings pages (general, plugins), not the app sheet
+    case viewer(ViewerItem)    // fullscreen file/canvas/doc viewer pushed from library or files
 }
 
 struct DestinationView: View {
@@ -27,6 +28,7 @@ struct DestinationView: View {
         case .library: LibraryView()
         case .apps: AppsView()
         case .settings: SettingsPagesView()
+        case .viewer(let item): ViewerSheet(item: item, embedded: true)
         }
     }
 }

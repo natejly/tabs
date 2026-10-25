@@ -100,7 +100,7 @@ struct ChatView: View {
         .task {
             guard ProcessInfo.processInfo.arguments.contains("-uiPreviewViewer"), let a = list.compactMap({ e -> AttachmentRef? in if case .userMessage(let m) = e.body { return m.attachments?.first }; return nil }).first else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            viewing = ViewerItem(kind: .attachment(a.id), title: a.name)
+            viewing = ViewerItem(kind: .attachment(a.id), title: a.name, agentId: id)
         }
         #endif
     }

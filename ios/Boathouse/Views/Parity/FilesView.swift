@@ -5,9 +5,9 @@ import SwiftUI
 struct FilesView: View {
     @Environment(AppState.self) private var state
     let agentId: String
+    // ponytail: viewing state removed; viewer pushed onto nav stack instead of sheet
     @State private var tree: FileTree?
     @State private var error: String?
-    @State private var viewing: ViewerItem?
 
     private var files: [FileNode] {
         (tree?.files ?? []).sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
@@ -18,7 +18,7 @@ struct FilesView: View {
             if files.isEmpty { LoadNote(error: error, empty: tree == nil ? nil : "No files", retry: { Task { await load() } }).listRowBackground(Color.clear) }
             ForEach(files) { f in
                 Button {
-                    viewing = ViewerItem(kind: .file(f.id), title: f.label)
+                    state.path.append(.viewer(ViewerItem(kind: .file(f.id), title: f.label, agentId: agentId)))
                 } label: {
                     HStack {
                         FileThumb(fileId: f.id, kind: AttachmentKind(kind: f.kind, name: f.label), hasBlob: f.blobId != nil)
@@ -37,7 +37,6 @@ struct FilesView: View {
         .parityChrome("Files")
         .refreshable { await load() }
         .task { await load() }
-        .sheet(item: $viewing) { ViewerSheet(item: $0) }
     }
 
     private func meta(_ f: FileNode) -> String {
