@@ -31,6 +31,13 @@ final class SendPromptBodyTests: XCTestCase {
         XCTAssertEqual(Set(j.keys), ["proactivity"])
         XCTAssertTrue((j["proactivity"] as! [String: Any])["activeHours"] is NSNull)
     }
+    func testCreateBotAndCrewBodies() throws {
+        let b = AgentPatch(name: "Mail", color: "#2BB3A3", instructions: "Triage", blade: "stripes")
+        let j = try JSONSerialization.jsonObject(with: JSONEncoder().encode(b)) as! [String: Any]
+        XCTAssertEqual(Set(j.keys), ["name", "instructions", "color", "blade"])
+        let c = try JSONEncoder().encode(CrewCreate(name: "Ops", memberIds: ["a", "b"]))
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: c) as? NSDictionary, ["name": "Ops", "memberIds": ["a", "b"]])
+    }
     func testRequestHeadersAndNoTokenInURL() throws {
         let api = BoathouseAPI(baseURL: URL(string: "https://mac.ts.net/")!, token: "secret")
         let r = try api.request("GET", "/events", query: ["since": "5", "activity": "1", "x": nil])
