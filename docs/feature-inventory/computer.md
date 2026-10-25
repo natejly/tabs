@@ -3,7 +3,7 @@
 | Status | PR# | Feature | How verified |
 |---|---|---|---|
 | ✅ | 182 | Computer tab opens on Screen, Terminal one click away | e2e/pr/computer-default-screen.spec.ts (large-dark, small-light) |
-| ❌ | 186 | Screen legibility (quality 9, crisp canvas, zoom) | NOT in build: origin/screen-legibility (0b05fe4a) unmerged; its spec uses a nonexistent `app` fixture and `bot-row` testid |
+| ✅ | 186 | Screen legibility (quality 9, crisp canvas, zoom) | merged 0b05fe4a; e2e/pr/screen-legibility.spec.ts + screenLink.test.ts |
 | ✅ | 130/152 | Fullscreen permitted + exitable (Esc / Exit button) | e2e/pr/box-screen-qa.spec.ts; desktop screen.test.ts (escapeTarget) |
 | ✅ | 147 | Library fullscreen viewer | e2e/pr/library-fullscreen.spec.ts |
 | ✅ | 152/154 | Bot's computer card polls /box; reset/stop surface reason | box-screen-qa.spec.ts; server plugins/computer/*.test.ts (134 pass, 0 fail) |
