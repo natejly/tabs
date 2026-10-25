@@ -32,7 +32,7 @@ final class SendPromptBodyTests: XCTestCase {
         XCTAssertTrue((j["proactivity"] as! [String: Any])["activeHours"] is NSNull)
     }
     func testCreateBotAndCrewBodies() throws {
-        let b = AgentPatch(name: "Mail", instructions: "Triage", color: "#2BB3A3", blade: "stripes")
+        let b = AgentPatch(name: "Mail", color: "#2BB3A3", instructions: "Triage", blade: "stripes")
         let j = try JSONSerialization.jsonObject(with: JSONEncoder().encode(b)) as! [String: Any]
         XCTAssertEqual(Set(j.keys), ["name", "instructions", "color", "blade"])
         let c = try JSONEncoder().encode(CrewCreate(name: "Ops", memberIds: ["a", "b"]))
