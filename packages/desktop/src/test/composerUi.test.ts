@@ -18,3 +18,9 @@ test('composer: "+" Attach files button, no mic, no read-aloud control, no attac
   assert.match(src, /onPaste=/) // paste attach stays
   assert.match(src, /addEventListener\('drop'/) // drag-anywhere stays
 })
+
+test('composer: trailing live-voice button when empty, Send when there is content', () => {
+  assert.match(src, /trailingButton\(hasContent\) === 'voice'/)
+  assert.match(src, /aria-label="Start live voice"[^>]*onClick=\{\(\) => \{ if \(!push\) emit\('talk:toggle', agentId\) \}\}/)
+  assert.match(src, /<Icon name="wave" \/>/)
+})

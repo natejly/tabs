@@ -2,6 +2,7 @@ import BoathouseKit
 import Foundation
 import Network
 import Observation
+import os
 import UIKit
 
 struct PendingFile: Identifiable, Equatable {
@@ -140,14 +141,17 @@ final class AppState {
     func background() {
         stream?.stop(); stream = nil; streamConnected = false
         healthTask?.cancel(); healthTask = nil
-        flushSaves()
+        flushEntries(); flushSaves()
     }
 
     private func startStream() {
         guard let api, stream == nil else { return }
         let ordered = OrderedTasks()
         let s = EventStream(api: api, since: { [weak self] in self?.sinceSnapshot ?? 0 },
-                            onEvent: { [weak self] e in ordered.add { self?.handle(e) } },
+                            onEvent: { [weak self] e in
+                                guard let f = Frame(e) else { return }
+                                ordered.add { self?.handle(f) }
+                            },
                             onState: { [weak self] st in Task { @MainActor in self?.streamState(st) } })
         stream = s
         s.start()
@@ -382,47 +386,86 @@ final class AppState {
         if m > maxSeq { maxSeq = m; sinceSnapshot = m }
     }
 
-    private func handle(_ e: SSEEvent) {
-        let d = Data(e.data.utf8)
-        let dec = JSONDecoder()
-        switch e.event {
-        case "entry":
-            guard let en = try? dec.decode(Entry.self, from: d) else { return }
-            let fresh = !(entries[en.agentId] ?? []).contains { $0.entryId == en.entryId }
-            merge([en], into: en.agentId)
+    /// An SSE event decoded off the main actor (the pump task), so the main actor only applies it.
+    private enum Frame: Sendable {
+        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), inbox
+
+        init?(_ e: SSEEvent) {
+            let d = Data(e.data.utf8), dec = JSONDecoder()
+            switch e.event {
+            case "entry": guard let v = try? dec.decode(Entry.self, from: d) else { return nil }; self = .entry(v)
+            case "agent": guard let v = try? dec.decode(Agent.self, from: d) else { return nil }; self = .agent(v)
+            case "activity": guard let v = try? dec.decode(LiveSync.Activity.self, from: d) else { return nil }; self = .activity(v)
+            case "crews": guard let v = try? dec.decode(CrewsState.self, from: d) else { return nil }; self = .crews(v)
+            case "crewfloor": guard let v = try? dec.decode(CrewFloor.self, from: d) else { return nil }; self = .crewfloor(v)
+            case "voice": guard let v = try? dec.decode(VoiceSummary.self, from: d) else { return nil }; self = .voice(v)
+            case "inbox": self = .inbox
+            default: return nil
+            }
+        }
+    }
+
+    private static let signposter = OSSignposter(subsystem: "app.boathouse", category: "perf")
+    @ObservationIgnored private var pendingEntries: [Entry] = []
+    @ObservationIgnored private var entryFlush: Task<Void, Never>?
+
+    /// Streaming frames wait up to ~70 ms and land together (a token stream is ~15 invalidations/s, not hundreds);
+    /// anything else flushes the queue first so order holds and finals show at once.
+    private func queue(_ en: Entry) {
+        pendingEntries.append(en)
+        if case .assistantText(let m) = en.body, m.streaming == true {
+            if entryFlush == nil {
+                entryFlush = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(70))
+                    if !Task.isCancelled { self?.flushEntries() }
+                }
+            }
+        } else { flushEntries() }
+    }
+
+    private func flushEntries() {
+        entryFlush?.cancel(); entryFlush = nil
+        guard !pendingEntries.isEmpty else { return }
+        let batch = pendingEntries; pendingEntries = []
+        let sp = Self.signposter.beginInterval("entry flush", "\(batch.count)")
+        defer { Self.signposter.endInterval("entry flush", sp) }
+        let haptic = batch.contains { en in ChatParity.wantsHaptic(en) && !(entries[en.agentId] ?? []).contains { $0.entryId == en.entryId } }
+        for (id, list) in Dictionary(grouping: batch, by: \.agentId) { merge(list, into: id); dirty.insert(id) }
+        for en in batch {
+            var preview: String?
             switch en.body {
-            case .userMessage(let m) where !m.text.isEmpty: previews[en.agentId] = String(m.text.prefix(400))
+            case .userMessage(let m) where !m.text.isEmpty: preview = String(m.text.prefix(400))
             case .assistantText(let m) where !m.text.isEmpty && m.held != true:
-                previews[en.agentId] = String(m.text.prefix(400))
+                preview = String(m.text.prefix(400))
                 if m.streaming != true, (agent(en.agentId)?.status ?? .idle) != .idle { scheduleStatusRefresh() }
             case .error where (agent(en.agentId)?.status ?? .idle) != .idle: scheduleStatusRefresh()
             default: break
             }
-            if fresh && ChatParity.wantsHaptic(en) { Haptics.nudge() }
-            dirty.insert(en.agentId); scheduleSave()
-        case "agent":
-            guard let a = try? dec.decode(Agent.self, from: d) else { return }
+            if let preview, previews[en.agentId] != preview { previews[en.agentId] = preview }
+        }
+        if haptic { Haptics.nudge() }
+        scheduleSave()
+    }
+
+    private func handle(_ f: Frame) {
+        switch f {
+        case .entry(let en): queue(en)
+        case .agent(let a):
             if let i = agents.firstIndex(where: { $0.id == a.id }) { agents[i] = a } else { agents.append(a) }
             if a.status == .idle { activity[a.id] = nil }
             cache.saveAgents(agents)
-        case "activity":
-            guard let frame = try? dec.decode(LiveSync.Activity.self, from: d) else { return }
+        case .activity(let frame):
             let step = LiveSync.activity(frame.line)
             if step.idle {
                 activity[frame.agentId] = nil
                 if let i = agents.firstIndex(where: { $0.id == frame.agentId }) { agents[i].status = .idle }
             } else { activity[frame.agentId] = step.text }
-        case "crews":
-            if let c = try? dec.decode(CrewsState.self, from: d) { crews = c; cache.saveCrews(c) }
-        case "crewfloor":
-            if let f = try? dec.decode(CrewFloor.self, from: d) { crewFloors[f.crewId] = f }
-        case "voice":
-            if let v = try? dec.decode(VoiceSummary.self, from: d), v.type == "summary", !v.text.isEmpty {
-                voiceNote = ((voiceNote?.n ?? 0) + 1, v.agentId, v.text)
-            }
-        case "inbox":
+        case .crews(let c): crews = c; cache.saveCrews(c)
+        case .crewfloor(let f): crewFloors[f.crewId] = f
+        case .voice(let v):
+            if v.type == "summary", !v.text.isEmpty { voiceNote = ((voiceNote?.n ?? 0) + 1, v.agentId, v.text) }
+        case .inbox:
             Task { if let l = try? await api?.inbox() { applyInbox(l) } }
-        default: break
         }
     }
 
