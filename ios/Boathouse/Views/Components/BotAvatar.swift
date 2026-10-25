@@ -227,3 +227,25 @@ struct CrewAvatar: View {
         .accessibilityHidden(true)
     }
 }
+
+/// Compact overlapping avatars of the bots in a group chat.
+struct AvatarStack: View {
+    let members: [Agent]
+    var size: CGFloat = 20
+    var limit = 4
+    var body: some View {
+        HStack(spacing: -size * 0.35) {
+            ForEach(Array(members.prefix(limit))) { a in
+                BotAvatar(agent: a, size: size)
+                    .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 1.5))
+            }
+            if members.count > limit {
+                Text("+\(members.count - limit)").font(.system(size: size * 0.5, weight: .semibold)).foregroundStyle(Theme.text3)
+                    .frame(width: size, height: size).background(Theme.surface2, in: Circle())
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(members.map(\.name).joined(separator: ", "))
+        .accessibilityIdentifier("crewMemberStack")
+    }
+}
