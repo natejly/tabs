@@ -135,24 +135,24 @@ test('a Bot that tags a crewmate hands over the floor; tags are not echoed back 
   assert.equal(cast.calls.filter((r) => r.agentId === a.id).length, 2)
 }))
 
-test('brake: at most 3 messages per Bot and 8 per owner message, then a quiet pause note', run(async ({ cast, a, b, c, owner, said, idle, notices }) => {
+test('brake: at most 6 messages per Bot and 16 per owner message, then a quiet pause note', run(async ({ cast, a, b, c, owner, said, idle, notices }) => {
   cast.route = () => []
-  // a ring of tags: A -> B -> C -> A ... would never end by itself
-  const ring = (me: string, next: string) => Array.from({ length: 6 }, () => ({ text: `msg @${next}`, id: me }))
+  // a ring of tags: A -> B -> C -> A ... would never end by itself; 8 steps each ensures enough to hit both caps
+  const ring = (me: string, next: string) => Array.from({ length: 8 }, () => ({ text: `msg @${next}`, id: me }))
   cast.say(a.id, ...ring(a.id, 'Ben')).say(b.id, ...ring(b.id, 'Cy')).say(c.id, ...ring(c.id, 'Ann'))
   await owner('@Ann start', 'b1')
   await idle()
-  assert.equal(said().length, 8)
-  assert.ok(Math.max(...[a, b, c].map((x) => said().filter((l) => l.startsWith(`${x.name}:`)).length)) <= 3)
+  assert.equal(said().length, 16)
+  assert.ok(Math.max(...[a, b, c].map((x) => said().filter((l) => l.startsWith(`${x.name}:`)).length)) <= 6)
   assert.deepEqual(notices(), [PAUSED_NOTICE])
 }))
 
-test('brake: 3 per Bot with two Bots', run(async ({ cast, a, b, owner, said, idle, notices }) => {
+test('brake: 6 per Bot with two Bots', run(async ({ cast, a, b, owner, said, idle, notices }) => {
   cast.route = () => []
-  cast.say(a.id, ...Array.from({ length: 6 }, () => ({ text: 'ping @Ben' }))).say(b.id, ...Array.from({ length: 6 }, () => ({ text: 'pong @Ann' })))
+  cast.say(a.id, ...Array.from({ length: 8 }, () => ({ text: 'ping @Ben' }))).say(b.id, ...Array.from({ length: 8 }, () => ({ text: 'pong @Ann' })))
   await owner('@Ann go', 'b2')
   await idle()
-  assert.equal(said().length, 6)
+  assert.equal(said().length, 12)
   assert.deepEqual(notices(), [PAUSED_NOTICE])
 }))
 
