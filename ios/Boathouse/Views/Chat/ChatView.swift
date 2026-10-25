@@ -54,8 +54,8 @@ struct ChatView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.15), value: atBottom)
+                .safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice) }
             }
-            ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice)
         }
         .background(Theme.bg)
         .environment(voice)
@@ -121,8 +121,7 @@ struct ChatView: View {
                 }
             }
         }
-        .padding(.leading, 10).padding(.trailing, 16).frame(height: 44)
-        .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.borderStrong, lineWidth: 1))
+        .padding(.horizontal, 10).frame(height: 44)
         .frame(maxWidth: 220)
     }
 }
