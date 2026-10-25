@@ -7,7 +7,8 @@ import { createApp } from '../../http.js'
 import { PRODUCT_PROMPT } from '../../prompt.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { beginRun, cursorArgs, cursorModel, ingest, reportOf, runView, type Job, type Sink } from './run.js'
+import { termEntry, type PtyProc } from '../claude-code/term.js'
+import { beginRun, cursorArgs, ownerInput, cursorModel, ingest, reportOf, runView, type Job, type Sink } from './run.js'
 
 const devPlugin: PluginManifest = {
   id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
@@ -22,6 +23,13 @@ test('cursor-agent argv is non-interactive, and a follow-up resumes instead of p
   assert.equal(cursorModel(undefined, undefined), 'grok-4.7-high')
   assert.equal(cursorModel('anthropic:claude-sonnet-5-5', 'xai:grok-4.7-high'), 'grok-4.7-high')
   assert.equal(cursorModel('xai:grok-4', 'anthropic:claude-sonnet-5-5'), 'grok-4')
+})
+
+test('interactive cursor argv drops -p and the JSON format, keeps --force and the prompt last', () => {
+  const a = cursorArgs({ prompt: 'fix it', model: 'm', interactive: true })
+  assert.deepEqual(a, ['--force', '--model', 'm', '--', 'fix it'])
+  assert.ok(!a.includes('-p') && !a.includes('--output-format'))
+  assert.deepEqual(cursorArgs({ prompt: 'p', model: 'm', resume: 's1', interactive: true }), ['--force', '--model', 'm', '--resume', 's1', '--', 'p'])
 })
 
 test('a stream line is output, not a status the run did not print', () => {
@@ -124,4 +132,42 @@ test('owner text during a cursor run is queued, not typed into stdin, and only t
     assert.match(summaries[0] ?? '', /src\/a\.ts/)
     assert.doesNotMatch(summaries[0] ?? '', /hello from me/)
   } finally { cleanup() }
+})
+
+test('an interactive run uses the pty, registers a terminal, and owner text is typed into it', async () => {
+  const ctx = {} as Ctx
+  const typed: string[] = []
+  const ee = new EventEmitter()
+  const pty = Object.assign(ee, { pty: true as const, stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true, resize() {}, write: (d: string) => { typed.push(d) } }) as unknown as PtyProc
+  const calls: string[][] = []
+  const h = {
+    spawn: () => { throw new Error('headless spawn must not run') },
+    spawnPty: (_c: string, args: string[]) => { calls.push(args); return pty },
+    worktree: async () => '/wt', gitFiles: async () => [], cwdFor: () => undefined, remember: () => {},
+  }
+  const done: string[] = []
+  const sink: Sink = { signal: new AbortController().signal, progress: () => {}, finish: (_ok, summary) => { done.push(summary) } }
+  await beginRun(ctx, { agentId: 'a', repo: '/repo', prompt: 'go', model: 'm', title: 'Fix', taskId: 't1', interactive: true }, sink, h)
+  assert.ok(!calls[0]!.includes('-p'))
+  const e = termEntry(ctx, 't1')!
+  assert.ok(e.live() && e.write)
+  ownerInput(ctx, 't1', 'also tests')
+  assert.deepEqual(typed, ['also tests\r'])
+  ee.emit('close', 0)
+  await new Promise((r) => setImmediate(r))
+  assert.ok(!e.live())
+  assert.match(done[0] ?? '', /interactive terminal session/)
+})
+
+test('no pty (tmux missing) falls back to the -p run', async () => {
+  const ctx = {} as Ctx
+  const calls: string[][] = []
+  const h = {
+    spawn: (_c: string, args: string[]) => { calls.push(args); return Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true }) },
+    spawnPty: () => null,
+    worktree: async () => '/wt', gitFiles: async () => [], cwdFor: () => undefined, remember: () => {},
+  }
+  await beginRun(ctx, { agentId: 'a', repo: '/repo', prompt: 'go', model: 'm', title: 'Fix', taskId: 't9', interactive: true }, { signal: new AbortController().signal, progress() {}, finish() {} }, h)
+  assert.ok(calls[0]!.includes('-p'))
+  assert.equal(termEntry(ctx, 't9')!.write, undefined)
 })
