@@ -16,13 +16,14 @@ export function elapsed(started: number, now: number): string {
   return `${s}s`
 }
 
-export function WorkerList({ tasks, now, dev, variant, tails, logId, onStop, onLog }: {
+export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onStop, onLog }: {
   tasks: Task[]
   now: number
   dev: boolean
   variant: 'pane' | 'chat'
   tails: Record<string, string>
   logId?: string | null
+  onOpen?: (t: Task) => void
   onStop: (id: string) => void
   onLog: (id: string) => void
 }) {
@@ -32,14 +33,20 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onStop, onL
     return (
       <section className="pane-section">
         <h3 className="pane-title">Background workers</h3>
-        <ul className="list compact">
+        <div className="stack gap-3">
           {rows.map((t) => (
-            <li key={t.id} className="stack gap-1">
-              <span className="truncate">{t.title}</span>
-              <span className="hint tnum">{KIND[t.kind]} · {elapsed(t.startedAt, now)}</span>
-            </li>
+            <button key={t.id} type="button" className="session-card" onClick={() => onOpen?.(t)}>
+              <div className="row gap">
+                <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+                <span className="badge">{KIND[t.kind]}</span>
+              </div>
+              <div className="row gap">
+                <span className="spinner sm" role="img" aria-label="Running" />
+                <span className="hint tnum">{elapsed(t.startedAt, now)}</span>
+              </div>
+            </button>
           ))}
-        </ul>
+        </div>
       </section>
     )
   }
@@ -72,7 +79,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onStop, onL
 }
 
 /** Pane: running work under To-do, including outside Dev mode. Chat fold stays Dev-only. */
-export function BackgroundWorkers({ agentId, variant }: { agentId: string; variant: 'pane' | 'chat' }) {
+export function BackgroundWorkers({ agentId, variant, onOpen }: { agentId: string; variant: 'pane' | 'chat'; onOpen?: (t: Task) => void }) {
   const { tasks, devMode } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const now = useNow(1000, variant === 'pane' || devMode)
@@ -94,6 +101,7 @@ export function BackgroundWorkers({ agentId, variant }: { agentId: string; varia
       variant={variant}
       tails={tails}
       logId={logId}
+      onOpen={onOpen}
       onStop={(id) => { api.cancelTask(id).catch(() => {}) }}
       onLog={(id) => setLogId((cur) => (cur === id ? null : id))}
     />
