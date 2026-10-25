@@ -8,10 +8,11 @@ import { getVoice, setVoice } from './local-settings'
 import { voiceDesktop, type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { createSpeaker, type ExecFileFn } from './voice'
 import { startVoiceInput } from './voiceInput'
+import { createAppleSttHost } from './appleStt'
 
 const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 const INPUT_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
-const CHANNELS = ['voice:getSettings', 'voice:setSettings', 'voice:pttMode', 'voice:openInputSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'voice:say', 'voice:sayAudio', 'voice:stopSaying', 'voice:listVoices']
+const CHANNELS = ['voice:getSettings', 'voice:setSettings', 'voice:pttMode', 'voice:openInputSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'voice:say', 'voice:sayAudio', 'voice:stopSaying', 'voice:listVoices', 'voice:appleSttOpen', 'voice:appleSttClose']
 
 /** Voice's main-process hooks. Enable registers them; disable runs each returned unregister. */
 export function voiceMainPlugin(d: {
@@ -52,8 +53,18 @@ export function voiceMainPlugin(d: {
       h('voice:sayAudio', (text) => speaker.render(String(text)))
       h('voice:stopSaying', () => speaker.stop())
       h('voice:listVoices', () => speaker.listVoices())
+      const apple = createAppleSttHost((e) => { const w = d.getWindow(); if (w && !w.isDestroyed()) w.webContents.send('voice:appleStt', e) })
+      h('voice:appleSttOpen', () => apple.open())
+      h('voice:appleSttClose', () => apple.close())
+      const onSend = (_e: unknown, kind: unknown, payload: unknown) => {
+        if (kind !== 'S' && kind !== 'A' && kind !== 'C' && kind !== 'D') return
+        apple.send(kind, payload instanceof Uint8Array ? payload : undefined)
+      }
+      ipcMain.on('voice:appleSttSend', onSend)
       return () => {
         speaker.stop()
+        apple.close()
+        ipcMain.removeListener('voice:appleSttSend', onSend)
         for (const c of CHANNELS) ipcMain.removeHandler(c)
       }
     },
