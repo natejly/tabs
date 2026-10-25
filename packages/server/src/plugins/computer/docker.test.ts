@@ -26,6 +26,7 @@ test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity
   for (const flag of ['--security-opt no-new-privileges', '--pids-limit 512', '--cap-drop NET_RAW', '--cap-drop SYS_ADMIN', '--label boathouse.clone=1'])
     assert.ok(joined.includes(flag), flag)
   assert.equal(HARDENING_FLAGS.length, 10)
+  assert.ok(run.includes('--init')) // PID 1 reaps
   assert.ok(!run.includes('-e') && !run.includes('--env') && !run.includes('--privileged'))
   assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['boathouse-box-a1:/home/box', 'boathouse-box-a1-chrome:/home/chrome']) // only named volumes
   assert.ok(!f.calls.some((c) => c[0] === 'stop'))

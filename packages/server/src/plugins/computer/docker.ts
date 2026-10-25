@@ -311,7 +311,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
