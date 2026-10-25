@@ -52,7 +52,7 @@ export const COMMANDS: Command[] = [
   pane('knowledge', 'Library', 'Show instructions and files'),
   pane('library', 'Library', "Show this Bot's files"),
   { ...pane('computer', 'Computer', "Show the Bot's computer"), advancedOnly: true },
-  { ...pane('context', 'Context', "Show what is in this chat's prompt (Tweaker mode only)"), advancedOnly: true },
+  pane('context', 'Context', "Show what is in this chat's prompt"),
   { name: 'edit', description: "Edit this Bot", advancedOnly: true, run: (_, e) => e.edit() },
   {
     name: 'model', args: '<model|default>', description: "Set this Bot's model (Tweaker mode only)", advancedOnly: true,

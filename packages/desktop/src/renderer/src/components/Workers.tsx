@@ -26,9 +26,24 @@ export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop,
   onStop: (id: string) => void
   onLog: (id: string) => void
 }) {
-  if (!tweaker) return null
-  const rows = tasks.filter((t) => t.status === 'running')
-  if (rows.length === 0) return null
+  const rows = tasks.filter((t) => t.status === 'running' && (variant === 'chat' || t.kind !== 'subagent'))
+  if (variant === 'pane') {
+    if (rows.length === 0) return null
+    return (
+      <section className="pane-section">
+        <h3 className="pane-title">Background workers</h3>
+        <ul className="list compact">
+          {rows.map((t) => (
+            <li key={t.id} className="stack gap-1">
+              <span className="truncate">{t.title}</span>
+              <span className="hint tnum">{KIND[t.kind]} · {elapsed(t.startedAt, now)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+  if (!tweaker || rows.length === 0) return null
   const body = (
     <ul className="list compact workers">
       {rows.map((t) => {
@@ -48,27 +63,19 @@ export function WorkerList({ tasks, now, tweaker, variant, tails, logId, onStop,
       })}
     </ul>
   )
-  if (variant === 'chat') {
-    return (
-      <details className="workers-fold">
-        <summary>Background workers ({rows.length})</summary>
-        {body}
-      </details>
-    )
-  }
   return (
-    <section className="pane-section">
-      <h3 className="pane-title">Background workers</h3>
+    <details className="workers-fold">
+      <summary>Background workers ({rows.length})</summary>
       {body}
-    </section>
+    </details>
   )
 }
 
-/** Tweaker mode only. Normal mode renders nothing (the chat shows the working mark). */
+/** Pane: running work under To-do, including outside Tweaker mode. Chat fold stays Tweaker-only. */
 export function BackgroundWorkers({ agentId, variant }: { agentId: string; variant: 'pane' | 'chat' }) {
   const { tasks, advancedMode } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
-  const now = useNow(1000, advancedMode)
+  const now = useNow(1000, variant === 'pane' || advancedMode)
   const [logId, setLogId] = useState<string | null>(null)
   const [tails, setTails] = useState<Record<string, string>>({})
   useEffect(() => {

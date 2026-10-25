@@ -1,4 +1,5 @@
 import type { ContextKind, ContextResponse, ContextSource, ManifestItem } from '@boathouse/protocol'
+import { formatTokens } from './format'
 import type { PanelItem } from './panel'
 
 export interface MapTile {
@@ -66,7 +67,14 @@ export function pack(weights: number[]): Box[] {
   return out
 }
 
-/** One tile per kind, one per summary block, then free space (window - used). */
+/** "1% of 1M". Under 10% keeps one decimal so a small window does not round to 0. */
+export function windowUsed(used: number, window: number): string {
+  const p = window > 0 ? (Math.max(0, used) / window) * 100 : 0
+  const pct = p < 10 ? String(Math.round(p * 10) / 10).replace(/\.0$/, '') : String(Math.round(p))
+  return `${pct}% of ${formatTokens(window)}`
+}
+
+/** One tile per kind, one per summary block. Areas are the used portion, not the empty window. */
 export function contextTiles(r: Pick<ContextResponse, 'sources' | 'free'>): MapTile[] {
   const grouped = new Map<string, MapTile>()
   for (const s of r.sources ?? []) {
@@ -77,7 +85,6 @@ export function contextTiles(r: Pick<ContextResponse, 'sources' | 'free'>): MapT
     else { g.tokens += s.tokens; g.cachedTokens += s.cachedTokens; g.rows.push(s.id) }
   }
   const tiles = [...grouped.values()]
-  if ((r.free ?? 0) > 0) tiles.push({ id: 'free', kind: 'free', label: 'Free space', tokens: r.free ?? 0, cachedTokens: 0, rows: [], x: 0, y: 0, w: 0, h: 0 })
   const boxes = pack(tiles.map((t) => t.tokens))
   return tiles.map((t, i) => ({ ...t, ...boxes[i]! }))
 }
