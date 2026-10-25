@@ -11,10 +11,10 @@ test('Send always shows, stop never shows (send button is always Send)', () => {
 })
 
 test('isStopIntent detects clear stop/cancel phrases and nothing else', () => {
-  for (const t of ['stop', 'Stop', 'STOP', 'cancel', 'halt', 'abort', 'quit', 'nevermind', 'never mind', 'nvm', 'stop it', 'stop that', 'stop now', 'stop please', 'please stop', 'cancel it', 'cancel that']) {
+  for (const t of ['stop', 'Stop', 'STOP', 'cancel', 'halt', 'abort', 'quit', 'nevermind', 'never mind', 'nvm', 'stop it', 'stop that', 'stop now', 'stop please', 'please stop', 'cancel it', 'cancel that', 'stop!', 'Stop.', 'nvm.', 'cancel!!']) {
     assert.ok(isStopIntent(t), `expected stop intent: "${t}"`)
   }
-  for (const t of ['', 'stop everything and restart', 'can you stop doing that and try again', 'cancel my flight', 'do not stop']) {
+  for (const t of ['', 'stop everything and restart', 'can you stop doing that and try again', 'cancel my flight', 'do not stop', 'stop the build!']) {
     assert.ok(!isStopIntent(t), `expected NOT stop intent: "${t}"`)
   }
 })
