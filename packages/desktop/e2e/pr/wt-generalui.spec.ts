@@ -49,7 +49,7 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByLabel('Morning note')).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
   await expect(page.getByText("Use this computer's zone")).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: 'Hands-free' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.getByText('How the bot sees web pages')).toHaveCount(0)
   const box = await page.locator('.set-row-label', { hasText: 'Morning note' }).boundingBox()

@@ -391,7 +391,7 @@ export function Sidebar() {
   const shownPins = model.pinned.length > 0 || !!dragId
   const dot = waitingCount > 0 ? <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} /> : null
   const inboxTip = inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'
-  const inboxBadge = inboxUnread > 0 ? <span className="badge rail-badge accent" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span> : null
+  const inboxBadge = inboxUnread > 0 ? <span className="badge rail-badge" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span> : null
   const navBtn = (n: (typeof FOOT)[number], extra?: ReactNode) => {
     const on = view === n.view
     const open = () => setView(n.view)
@@ -404,7 +404,7 @@ export function Sidebar() {
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
       {wide
-        ? <Tip label={inboxTip} side="right"><button className={`rail-row rail-row-nav${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
+        ? <Tip label={inboxTip} side="right"><button className={`rail-row rail-row-nav rail-inbox${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
         : <Tile label="Inbox" tip={inboxTip} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}><Icon name="bell" size={20} />{inboxBadge}</Tile>}
       {wide ? (
         <div className="rail-scroll rail-rows">
