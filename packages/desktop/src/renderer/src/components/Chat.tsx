@@ -2,6 +2,7 @@ import type { Entry, PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
+import { nearBottom } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
@@ -137,7 +138,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
-        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
+        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; setShowJump(false); dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
         else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
       },
     },
@@ -217,16 +218,24 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   // Auto-scroll only while the user is at the bottom.
   const scroller = useRef<HTMLDivElement>(null)
   const atBottom = useRef(true)
-  const onScroll = () => {
-    const el = scroller.current!
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-  }
+  const [showJump, setShowJump] = useState(false)
+  const onScroll = () => { atBottom.current = nearBottom(scroller.current!); setShowJump(!atBottom.current) }
+  const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
+  useEffect(() => { atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
+  const col = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const c = col.current
+    if (!c) return
+    const ro = new ResizeObserver(() => { const el = scroller.current; if (el && atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight })
+    ro.observe(c)
+    return () => ro.disconnect()
+  }, [])
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
     if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
-  }, [entries, agent?.status, floor?.thinking.length])
+  }, [entries, live, agent?.status, floor?.thinking.length])
 
   const feed = useMemo(() => entries.filter((e) => visibleEntry(e, advancedMode)), [entries, advancedMode])
   const items = useMemo(() => groupEntries(feed, advancedMode), [feed, advancedMode])
@@ -304,9 +313,10 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
   )
   const body = (
     <>
+      <div className="transcript-wrap">
       <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} role="log" aria-live="polite" aria-label="Conversation">
         <ChatEntries.Provider value={shared}>
-        <div className="transcript-col">
+        <div className="transcript-col" ref={col}>
           {hasMore && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier()}>Load earlier messages</button>}
           {!hasMore && hasPrev && loaded && <button className="btn sm ghost center load-earlier" onClick={() => loadEarlier(true)}>Show previous conversation</button>}
           {!loaded && <SkeletonList rows={4} />}
@@ -345,6 +355,8 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
+      </div>
+      {showJump && <button className="btn icon chat-jump" onClick={jump} aria-label="Jump to latest"><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="chevron" /></span></button>}
       </div>
 
       {totals && totals.turns > 0 && (

@@ -38,7 +38,7 @@ struct ChatView: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: list.last?.updatedSeq) { _, _ in if state.focusEntry == nil { proxy.scrollTo("bottom", anchor: .bottom) } }
+                .onChange(of: list.last?.updatedSeq) { _, _ in if state.focusEntry == nil && atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
                 .onChange(of: queued.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list) }
                 .onAppear { focusIfNeeded(proxy, list) }
