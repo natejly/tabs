@@ -39,6 +39,9 @@ targets:
         NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
         NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
         NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
+        NSMicrophoneUsageDescription: Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.
+        NSSpeechRecognitionUsageDescription: Boathouse transcribes on this phone when the Mac cannot.
+        UIBackgroundModes: [audio]
         # App Transport Security is left at its default: https only (tailscale serve provides the certificate).
     settings:
       base:
