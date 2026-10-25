@@ -162,7 +162,13 @@ struct BotAvatar: View {
             } else {
                 Color.clear.keyframeAnimator(initialValue: AvatarPose(), repeating: true) { _, p in
                     face(p)
-                } keyframes: { _ in Self.track(anim, period: period, size: size) }
+                } keyframes: { _ in
+                    let k = Self.plan(anim, period: period, size: size)
+                    KeyframeTrack(\.y) { CubicKeyframe(k.y[0].0, duration: k.y[0].1); CubicKeyframe(k.y[1].0, duration: k.y[1].1); CubicKeyframe(k.y[2].0, duration: k.y[2].1) }
+                    KeyframeTrack(\.sx) { CubicKeyframe(k.sx[0].0, duration: k.sx[0].1); CubicKeyframe(k.sx[1].0, duration: k.sx[1].1); CubicKeyframe(k.sx[2].0, duration: k.sx[2].1) }
+                    KeyframeTrack(\.sy) { CubicKeyframe(k.sy[0].0, duration: k.sy[0].1); CubicKeyframe(k.sy[1].0, duration: k.sy[1].1); CubicKeyframe(k.sy[2].0, duration: k.sy[2].1) }
+                    KeyframeTrack(\.eye) { LinearKeyframe(k.eye[0].0, duration: k.eye[0].1); LinearKeyframe(k.eye[1].0, duration: k.eye[1].1); LinearKeyframe(k.eye[2].0, duration: k.eye[2].1) }
+                }
                 .id(anim)
             }
         }
@@ -177,40 +183,17 @@ struct BotAvatar: View {
         .offset(y: p.y)
     }
 
-    static func track(_ a: AvatarAnim, period: Double, size: CGFloat) -> KeyframeTimeline<AvatarPose> {
-        let u = size / 36
+    /// Three (value, seconds) steps per channel; a channel that stays at rest just holds its value.
+    typealias Steps = [(CGFloat, Double)]
+    static func plan(_ a: AvatarAnim, period: Double, size: CGFloat) -> (y: Steps, sx: Steps, sy: Steps, eye: Steps) {
+        let u = size / 36, rest: Steps = [(0, 0.1), (0, 0.1), (0, 0.1)], one: Steps = [(1, 0.1), (1, 0.1), (1, 0.1)]
         switch a {
-        case .blink:
-            return KeyframeTimeline(initialValue: AvatarPose()) {
-                KeyframeTrack(\.eye) {
-                    LinearKeyframe(1, duration: period - 0.18)
-                    LinearKeyframe(0.1, duration: 0.08)
-                    LinearKeyframe(1, duration: 0.1)
-                }
-            }
-        case .bob:
-            return KeyframeTimeline(initialValue: AvatarPose()) {
-                KeyframeTrack(\.y) {
-                    CubicKeyframe(-1.5 * u, duration: 1.2)
-                    CubicKeyframe(0, duration: 1.2)
-                }
-            }
-        case .row:
-            return KeyframeTimeline(initialValue: AvatarPose()) {
-                KeyframeTrack(\.sx) { CubicKeyframe(1.06, duration: 0.36); CubicKeyframe(0.97, duration: 0.3); CubicKeyframe(1, duration: 0.54) }
-                KeyframeTrack(\.sy) { CubicKeyframe(0.92, duration: 0.36); CubicKeyframe(1.04, duration: 0.3); CubicKeyframe(1, duration: 0.54) }
-            }
-        case .hop:
-            return KeyframeTimeline(initialValue: AvatarPose()) {
-                KeyframeTrack(\.y) { LinearKeyframe(0, duration: 0.3); CubicKeyframe(-4 * u, duration: 0.25); CubicKeyframe(0, duration: 0.25); LinearKeyframe(0, duration: 1) }
-            }
-        case .talk:
-            return KeyframeTimeline(initialValue: AvatarPose()) {
-                KeyframeTrack(\.sx) { CubicKeyframe(1.05, duration: 0.45); CubicKeyframe(1, duration: 0.45) }
-                KeyframeTrack(\.sy) { CubicKeyframe(1.05, duration: 0.45); CubicKeyframe(1, duration: 0.45) }
-            }
-        case .none:
-            return KeyframeTimeline(initialValue: AvatarPose()) { KeyframeTrack(\.eye) { LinearKeyframe(1, duration: 1) } }
+        case .blink: return (rest, one, one, [(1, period - 0.18), (0.1, 0.08), (1, 0.1)])
+        case .bob: return ([(-1.5 * u, 1.2), (0, 1.2), (0, 0.01)], one, one, one)
+        case .row: return (rest, [(1.06, 0.36), (0.97, 0.3), (1, 0.54)], [(0.92, 0.36), (1.04, 0.3), (1, 0.54)], one)
+        case .hop: return ([(-4 * u, 0.25), (0, 0.25), (0, 1.3)], one, one, one)
+        case .talk: return (rest, [(1.05, 0.45), (1, 0.45), (1, 0.01)], [(1.05, 0.45), (1, 0.45), (1, 0.01)], one)
+        case .none: return (rest, one, one, one)
         }
     }
 }
