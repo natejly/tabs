@@ -1,4 +1,5 @@
 import { CREW_COLORS, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
+import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
@@ -24,17 +25,17 @@ const FOOT: { view: View; label: string; icon: IconName }[] = [
 
 type TileProps = {
   label: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
-  onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
+  onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, tip = label, active, className = '', id, list, main, shortcut, onClick, onContextMenu, children, drag }: TileProps) {
+function Tile({ label, tip = label, active, className = '', id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
   return (
     <Tip label={tip} side="right">
       <button
         className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
         data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
-        onClick={onClick} onContextMenu={onContextMenu}
+        onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         draggable={!!drag} onDragStart={drag && ((e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id ?? ''); e.dataTransfer.setData('application/x-boathouse-bot', id ?? ''); drag.start() })}
         onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
       >
@@ -137,6 +138,12 @@ export function Sidebar() {
       setSettingsId(c.id)
     } catch (e) { setToast(errText(e)); resync() }
   }
+  // Warm the transcript cache while the pointer rests on a Bot, so the click renders instantly.
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>()
+  const warm = (a: Agent) => (on: boolean) => {
+    clearTimeout(hoverTimer.current)
+    if (on) hoverTimer.current = setTimeout(() => { void prefetchChat(a.id, a.currentSessionId, () => api.transcript(a.id, undefined, 100, a.currentSessionId)) }, 100)
+  }
   const ctx = (a?: Agent) => a ? (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'agent', agent: a, x: e.clientX, y: e.clientY, confirm: false }) } : undefined
   const crewCtx = (c: Crew) => (e: React.MouseEvent) => {
     e.preventDefault()
@@ -193,7 +200,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === a.id
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
         <Avatar agent={a} size={38} />
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
@@ -209,7 +216,7 @@ export function Sidebar() {
     return (
       <Tip key={a.id} label={state(a)} side="right">
         <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
-          onClick={() => select(a.id)} onContextMenu={ctx(a)}>
+          onClick={() => select(a.id)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
             <Avatar agent={a} size={38} />
             {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}

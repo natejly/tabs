@@ -11,8 +11,6 @@ import { routeVoiceModel } from '../../voiceRoute.js'
 
 export const HANDOFF_TOOL = 'voice_task'
 export const END_TOOL = 'voice_end'
-const FILLER = 'Let me check.'
-const ACK = 'Okay, on it.'
 const MAX_LINES = 24
 const keyOf = (id: string) => `voice.thread.${id}`
 // ponytail: calendar reads only. Add a name when another quick lookup is still taking the main-chat path.
@@ -33,13 +31,28 @@ const TOOL = {
   input_schema: { type: 'object', properties: { task: { type: 'string', description: 'What the main chat should do' } }, required: ['task'] },
 } as ToolParam
 
+const SETTINGS_TOOL: ToolDef = {
+  name: 'read_app_settings',
+  description: 'Read the app settings (model, theme, timezone, approval modes, budgets and so on). Read only; secrets are hidden. To change a setting, call voice_task.',
+  properties: {},
+  required: [],
+  summary: () => 'Read app settings',
+  async run(_i, c) { return JSON.stringify(redactSecrets(c.ctx.settings.get())) },
+}
+const SECRET_KEY = /key|token|secret|password|credential/i
+function redactSecrets(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(redactSecrets)
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_KEY.test(k) ? '[hidden]' : redactSecrets(x)]))
+  return v
+}
+
 const END = {
   name: END_TOOL,
   description: 'Hang up the voice call. Use when the owner says goodbye, says that is all, or the conversation is clearly over. Say a brief goodbye in the same reply, then call this.',
   input_schema: { type: 'object', properties: {}, required: [] },
 } as ToolParam
 
-const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person. One idea, in one or two short sentences, then a quick follow-up question when it fits. Plain spoken words only: no markdown, lists, headings, or symbols. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. The app says "Let me check" while a tool runs, so do not say that yourself. For real work, call voice_task with the task in the owner\'s words and do not do that work in this thread. The app already says "Okay, on it", so do not say that yourself. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
+const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person: concise and natural, but answer fully, with every fact, number and step they asked for, and never drop key information to be brief. Plain spoken words only: no markdown, lists, headings, or symbols. Be proactive: suggest the obvious next step, offer a relevant follow-up, ask one brief clarifying question when it would help, and keep the conversation moving. You can read the app settings with read_app_settings; changing a setting is real work, so hand it to voice_task. Never use filler or acknowledgement phrases ("one sec", "let me check", "hold on", "okay, on it", "sure"); just answer, or call the tool silently and then answer. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. For real work, call voice_task with the task in the owner\'s words and do not do that work in this thread. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
 
 export function isQuickLookup(text: string): boolean {
   return LOOKUP_Q.test(text) && !REAL_WORK.test(text)
@@ -48,15 +61,6 @@ export function isQuickLookup(text: string): boolean {
 /** Real work the main chat should do. The voice acknowledges before any model call. */
 export function isDelegation(text: string): boolean {
   return REAL_WORK.test(text) && !isQuickLookup(text)
-}
-
-/** Drop a model line that only repeats the acknowledgement already spoken. */
-function spokenBeyond(ack: string, incoming: string): string {
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
-  const rest = incoming.trim().replace(/^(?:okay[, ]+)?on it[.!]?\s*/i, '').trim()
-  const n = norm(rest)
-  if (!n || norm(ack).includes(n)) return ''
-  return rest
 }
 
 export function voiceHistory(ctx: Ctx, agentId: string): VoiceLine[] {
@@ -86,13 +90,13 @@ export function voiceCallLive(agentId: string): boolean {
   return live.has(agentId)
 }
 
-/** First sentence, capped, for reading a finished task back. */
+/** The first few sentences, lightly capped, for reading a finished task back. */
 export function summaryOf(text: string): string {
   const t = text.replace(/\s+/g, ' ').trim()
   if (!t) return 'Done.'
-  const sentence = t.split(/(?<=[.!?])\s/)[0] ?? t
+  const sentence = t.split(/(?<=[.!?])\s/).slice(0, 3).join(' ')
   const words = sentence.split(' ')
-  return (words.length > 40 ? `${words.slice(0, 40).join(' ')}.` : sentence).slice(0, 280)
+  return (words.length > 100 ? `${words.slice(0, 100).join(' ')}.` : sentence).slice(0, 700)
 }
 
 /** One short line on the voice thread. The main chat is not touched. */
@@ -170,7 +174,7 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
     : await converse(ctx, agent, hist, text, system, botModel, known, onDelta, signal)
   if (signal?.aborted) return empty
   const said = takeSpoken(r.said).trim()
-  hist.push({ role: 'assistant', text: said })
+  if (said) hist.push({ role: 'assistant', text: said }) // an empty line would be a blank turn for the model
   saveVoiceHistory(ctx, agent.id, hist)
   if (r.handoff) {
     const task = (r.task || text).trim().slice(0, 2000) || text
@@ -182,10 +186,9 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
   return { said, handoff: r.handoff, end: r.end }
 }
 
-/** Calendar-style lookup: filler immediately, the tool, then a streamed answer. Not a main-chat task. */
+/** Calendar-style lookup: the tool, then a streamed answer. Not a main-chat task. */
 async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
-  onDelta(`${FILLER} `)
-  let said = `${FILLER} `
+  let said = ''
   const def = pickLookup(text, lookupDefs(ctx, agent))
   let data = 'No calendar is connected.'
   if (def && !signal?.aborted) {
@@ -194,7 +197,7 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
   }
   if (signal?.aborted) return empty
   const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, lookup: true })
-  const messages: Msg[] = hist.map((l, i) => ({ role: l.role, content: i === hist.length - 1 ? `${text}\n\nCalendar data, already fetched:\n${data}\nThe owner already heard "${FILLER}" Say only the answer, in one or two short sentences.` : l.text }))
+  const messages: Msg[] = hist.map((l, i) => ({ role: l.role, content: i === hist.length - 1 ? `${text}\n\nCalendar data, already fetched:\n${data}\nSay only the answer, concise but with every fact asked for.` : l.text }))
   let end = false
   const msg = await ctx.claude.stream({
     model: routed.model, system, messages, tools: [END], effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
@@ -204,23 +207,20 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
   })
   if (signal?.aborted) return empty
   if (msg.content.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
-  if (end && !said.replace(FILLER, '').trim()) { const bye = 'Bye.'; said += bye; onDelta(bye) }
+  if (end && !said.trim()) { const bye = 'Bye.'; said += bye; onDelta(bye) }
   return { said, handoff: false, end }
 }
 
 async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
-  const defs = lookupDefs(ctx, agent)
+  const defs = [...lookupDefs(ctx, agent), SETTINGS_TOOL]
   const tools = [TOOL, END, ...defs.map(paramOf)]
   const ack = isDelegation(text)
   const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, handoff: ack })
   const messages: Msg[] = hist.map((l) => ({ role: l.role, content: l.text }))
   let said = ''
-  let held = ''
   let end = false
   let handoff = false
   let task = ''
-  // The acknowledgement is audible before the model names the task. A trailing space lets the chunker speak it now.
-  if (ack && !signal?.aborted) { said = `${ACK} `; onDelta(said) }
   for (let round = 0; round < 3; round++) {
     const msg = await ctx.claude.stream({
       model: routed.model, system, messages, tools, effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
@@ -228,15 +228,9 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
       start() {},
       delta(kind, d) {
         if (kind !== 'text' || signal?.aborted) return
-        if (ack) { held += d; return }
         said += d; onDelta(d)
       },
     })
-    if (held) {
-      const extra = spokenBeyond(ACK, held)
-      held = ''
-      if (extra) { said = `${said} ${extra}`.trim(); onDelta(`${extra} `) }
-    }
     if (signal?.aborted) return empty
     const uses = msg.content.filter((b) => b.type === 'tool_use')
     if (!uses.length) break
@@ -246,7 +240,6 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
       const raw = (hand.input as { task?: unknown } | null)?.task
       task = (typeof raw === 'string' ? raw : text).trim().slice(0, 2000) || text
       handoff = true
-      if (!said.trim()) { said = 'On it.'; onDelta(said) }
       break
     }
     if (end) {
@@ -255,7 +248,6 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
     }
     const reads = uses.filter((b) => b.type === 'tool_use' && defs.some((d) => d.name === b.name))
     if (!reads.length) break
-    if (!said.trim()) { said = `${FILLER} `; onDelta(said) }
     const results: { type: 'tool_result'; tool_use_id: string; content: string }[] = []
     for (const u of reads) {
       if (u.type !== 'tool_use') continue
