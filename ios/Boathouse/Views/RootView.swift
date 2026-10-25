@@ -8,18 +8,14 @@ struct RootView: View {
         @Bindable var s = state
         ZStack {
             Theme.bg.ignoresSafeArea()
-            switch state.phase {
-            case .unpaired:
-                PairingView()
-            case .ready:
-                NavigationStack(path: $s.path) {
-                    SidebarView()
-                        .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
-                .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
-                .sheet(item: $s.talk) { route in TalkView(agentId: route.id) }
+            NavigationStack(path: $s.path) {
+                SidebarView()
+                    .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
+            .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
+            .sheet(item: $s.talk) { route in TalkView(agentId: route.id) }
+            .sheet(isPresented: $s.showPairing) { PairingView() }
             if state.locked && state.phase == .ready { LockView() }
         }
         .overlay(alignment: .bottom) {
@@ -36,12 +32,13 @@ struct RootView: View {
 struct ConnectionBannerView: View {
     @Environment(AppState.self) private var state
     var body: some View {
-        if let m = state.banner.message {
+        if let m = state.creds == nil ? "Not connected" : state.banner.message {
+            let pair = state.creds == nil || state.banner == .unpaired
             HStack(spacing: 8) {
-                Image(systemName: state.banner == .unpaired ? "link.badge.plus" : "wifi.exclamationmark")
+                Image(systemName: pair ? "link.badge.plus" : "wifi.exclamationmark")
                 Text(m).font(.footnote.weight(.medium))
                 Spacer()
-                if state.banner == .unpaired { Button("Pair again") { state.unpair() }.font(.footnote.weight(.semibold)) }
+                if pair { Button(state.creds == nil ? "Pair" : "Pair again") { state.showPairing = true }.font(.footnote.weight(.semibold)) }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             .foregroundStyle(Theme.warn)
