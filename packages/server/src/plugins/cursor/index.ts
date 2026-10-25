@@ -63,6 +63,7 @@ const tools: ToolDef[] = [{
     prompt: S('Self-contained instructions for this run'),
     title: S('Short title for the task list'),
     resume: S('Session id from an earlier cursor_run result. Starts a new process with --resume in the same worktree.'),
+    model: S('Optional cursor-agent model id (for example grok-4.7-high or auto) when the owner names one or the default is rejected. Leave empty for the Bot default.'),
   },
   required: ['repo', 'prompt'],
   summary: (i) => `Cursor: ${String(i.title || i.prompt || '').slice(0, 80)}`,
@@ -70,7 +71,9 @@ const tools: ToolDef[] = [{
     const repo = str(i.repo, 'repo').trim()
     const prompt = str(i.prompt, 'prompt').trim()
     if (!repo.startsWith('/') || prompt.length === 0) throw new Error('repo must be an absolute path and prompt must not be empty')
-    const model = cursorModel(c.t.agent.model, c.ctx.settings.get().model)
+    const asked = typeof i.model === 'string' ? i.model.trim() : ''
+    if (asked && !/^[\w.:-]{1,80}$/.test(asked)) throw new Error('model must be a plain model id such as grok-4.7-high or auto')
+    const model = asked || cursorModel(c.t.agent.model, c.ctx.settings.get().model)
     const resume = typeof i.resume === 'string' && i.resume.trim() ? i.resume.trim() : undefined
     const title = (typeof i.title === 'string' && i.title.trim() ? i.title.trim() : prompt).slice(0, 80)
     const out = await go(c.ctx, { agentId: c.t.agent.id, repo, prompt, model, title, resume })
