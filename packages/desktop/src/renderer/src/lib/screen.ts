@@ -26,6 +26,8 @@ export function controlBar(s: ControlState, live: boolean, botName: string): { t
   if (!live) return { text: '', tone: '' }
   return s.on ? { text: `You're in control. ${botName} is paused.`, tone: 'control' } : { text: `${botName} is in control. You're watching.`, tone: 'watch' }
 }
+/** What Esc closes: fullscreen first, then the pop-out. Null leaves the key alone. */
+export const escapeTarget = (key: string, full: boolean, pop: boolean): 'full' | 'pop' | null => (key !== 'Escape' ? null : full ? 'full' : pop ? 'pop' : null)
 export const viewOnly = (s: ControlState): boolean => !s.on
 
 // ---- one shared view: thumbnail, panel and fullscreen ----
