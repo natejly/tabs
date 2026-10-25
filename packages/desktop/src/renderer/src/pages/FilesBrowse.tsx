@@ -110,7 +110,7 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
 
 /** Browse: each Bot, then each crew, on the left. A file opens full screen. */
 export function FilesBrowse({ q }: { q: string }) {
-  const { agents, crews, subscribeCanvas, openBeside } = useApp()
+  const { agents, crews, subscribeCanvas, openBeside, navigate } = useApp()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<{ item: PanelItem; agentId: string } | null>(null)
   const [full, setFull] = useState(false)
@@ -153,7 +153,7 @@ export function FilesBrowse({ q }: { q: string }) {
         </ul>
       </nav>
       {toast && <p className="error-text pad" role="alert">{toast}</p>}
-      {full && selected && <FullView onClose={() => setFull(false)}><Viewer item={selected.item} actions={actions} /></FullView>}
+      {full && selected && <FullView onClose={() => { setFull(false); navigate('library') }}><Viewer item={selected.item} actions={actions} fullscreen /></FullView>}
     </>
   )
 }

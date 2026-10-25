@@ -8,6 +8,8 @@ struct ViewerItem: Identifiable {
     let id = UUID()
     var kind: Kind
     var title: String
+    /// When set, X navigates to that agent's Files view instead of dismissing.
+    var agentId: String? = nil
 }
 
 struct ViewerSheet: View {
@@ -20,6 +22,7 @@ struct ViewerSheet: View {
     @State private var version: Int?
     @State private var fileId: String?
     @State private var canEdit = false
+    @State private var editMode = false
     @State private var saved = ""
     @State private var collapsed = false
     @State private var conflict = false
@@ -34,13 +37,19 @@ struct ViewerSheet: View {
                 case .failed(let m): Text(m).foregroundStyle(Theme.text3).padding()
                 case .preview(let u): QuickLookView(url: u).ignoresSafeArea(edges: .bottom)
                 case .text(let t):
-                    if canEdit {
+                    if editMode {
                         TextEditor(text: $draft).font(.system(.body, design: .monospaced)).padding(8)
                             .accessibilityLabel("File text")
                     } else {
                         ScrollView { Text(t).font(.system(.body, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding().textSelection(.enabled) }
                     }
-                case .markdown(let t): ScrollView { MarkdownText(text: t).padding() }
+                case .markdown(let t):
+                    if editMode {
+                        TextEditor(text: $draft).font(.system(.body, design: .monospaced)).padding(8)
+                            .accessibilityLabel("Edit file")
+                    } else {
+                        ScrollView { MarkdownText(text: t).padding() }
+                    }
                 case .html(let h, let live):
                     VStack(spacing: 0) {
                         OfflineWebView(html: h)
@@ -54,7 +63,12 @@ struct ViewerSheet: View {
             .frame(maxHeight: .infinity, alignment: .top)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                        if let aid = item.agentId { state.path = [.files(aid)] }
+                    } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
                 // Desktop parity: tapping the title collapses/expands the body.
                 ToolbarItem(placement: .principal) {
                     Button { withAnimation { collapsed.toggle() } } label: {
@@ -70,8 +84,16 @@ struct ViewerSheet: View {
                         else { Button("Page") { content = .html(src, live: false) } }
                     }
                 }
-                // No Edit button (desktop parity): text edits inline, Save appears once changed.
-                if canEdit && draft != saved {
+                // Edit button: shown in fullscreen (from Library/Files) for editable files; switches between rendered and editor views.
+                if canEdit && !editMode {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Edit") { editMode = true } }
+                }
+                if canEdit && editMode {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { editMode = false; content = .markdown(draft) }.accessibilityLabel("Back to preview")
+                    }
+                }
+                if canEdit && editMode && draft != saved {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Save") { save() }.disabled(busy || !state.canWrite).accessibilityLabel("Save file")
                     }
@@ -93,8 +115,9 @@ struct ViewerSheet: View {
             do {
                 let next = try await state.api?.saveFile(fileId, baseVersion: version, text: draft)
                 self.version = next?.version ?? version
-                content = .text(draft)
                 saved = draft
+                // Refresh the rendered preview with the latest text.
+                content = .markdown(draft)
             } catch {
                 if FileSaveRules.isConflict(error) { conflict = true }
                 else { state.show(error.localizedDescription) }
@@ -135,7 +158,8 @@ struct ViewerSheet: View {
             version = f.version
             draft = f.text ?? ""
             saved = draft
-            content = .text(draft)
+            // Show rendered preview first; Edit button activates the editor.
+            content = .markdown(draft)
         } else {
             content = .text(f.text ?? "")
         }

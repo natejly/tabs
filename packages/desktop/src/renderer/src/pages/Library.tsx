@@ -18,7 +18,7 @@ const PAGE = 100
 
 /** Browse (per Bot) and Recent (one list). A click opens the file full screen. */
 export function Library() {
-  const { openBeside, agents, subscribeCanvas } = useApp()
+  const { openBeside, agents, subscribeCanvas, navigate } = useApp()
   const [page, setPage] = useState<LibraryPage | null>(null)
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
@@ -99,7 +99,7 @@ export function Library() {
                 {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 && <ul className="list doc-list">{page.items.map(row)}</ul>}
                 {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
               </div>
-              {full && sel && <FullView onClose={() => setFull(false)}><Viewer item={sel.item} actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(sel.item, sel.agentId)}>Fullscreen</button>} /></FullView>}
+              {full && sel && <FullView onClose={() => { setFull(false); navigate('library') }}><Viewer item={sel.item} fullscreen actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(sel.item, sel.agentId)}>Fullscreen</button>} /></FullView>}
             </>
           )}
         </div>
