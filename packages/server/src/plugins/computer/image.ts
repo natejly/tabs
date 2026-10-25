@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { BoxImageInfo } from '@boathouse/protocol'
 import { DISPLAY_BOX_IMAGE } from './docker.js'
@@ -32,8 +33,28 @@ export function createImageBuilder(o: { exec?: Exec; context?: () => string; exi
         if (m && Number(m[1]) >= (s.step ?? 0)) { s.step = Number(m[1]); s.steps = Number(m[2]) }
       },
     })
-    if (r.code === 0) s = { ...s, state: 'ready' }
-    else s = { ...s, state: 'error', error: r.code === null ? 'Building took longer than 30 minutes and was stopped.' : (r.combined.trim().split('\n').pop()?.trim() || `Build failed (exit ${r.code}).`) }
+    if (r.code === 0) { s = { ...s, state: 'ready' }; return }
+    // Apple containers: a build that fails (no builder, a package gone from the repos) falls back to an image Docker already has.
+    if (bin === 'container' && r.code !== null && (await importFromDocker())) return
+    s = { ...s, state: 'error', error: r.code === null ? 'Building took longer than 30 minutes and was stopped.' : (r.combined.trim().split('\n').pop()?.trim() || `Build failed (exit ${r.code}).`) }
+  }
+
+  /** `docker save` to a temp tar, `container image load` it. True when the image is then known to Apple's runtime. Progress goes to the same lines the build uses. */
+  async function importFromDocker(): Promise<boolean> {
+    if ((await run('docker', ['image', 'inspect', tag], { timeoutMs: 15_000 })).code !== 0) return false
+    const note = (l: string) => { s.lines.push(l); if (s.lines.length > KEEP) s.lines.shift() }
+    const dir = mkdtempSync(path.join(tmpdir(), 'box-image-')), tar = path.join(dir, 'image.tar')
+    try {
+      note('The build failed. Copying the image from Docker instead...')
+      const saved = await run('docker', ['save', '-o', tar, tag], { timeoutMs: BUILD_MS, onLine: note })
+      if (saved.code !== 0) return false
+      note('Loading it into Apple containers...')
+      const loaded = await run('container', ['image', 'load', '--input', tar], { timeoutMs: BUILD_MS, onLine: note })
+      if (loaded.code !== 0) return false
+      if ((await run('container', ['image', 'inspect', tag], { timeoutMs: 15_000 })).code !== 0) return false
+      s = { ...s, state: 'ready' }
+      return true
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   }
 
   return {
