@@ -29,6 +29,7 @@ test('files: browse and recent share a search, and a file opens full screen', as
   await editor.click()
   await page.keyboard.type('SPLIT-LIVE')
   await expect(main.getByLabel('Preview')).toContainText('SPLIT-LIVE')
+  await page.keyboard.press('Escape') // leaves the editor
   await page.keyboard.press('Escape')
   await expect(main).toHaveCount(0)
   await expect(search).toBeVisible()
