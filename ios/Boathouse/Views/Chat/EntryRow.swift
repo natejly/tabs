@@ -406,7 +406,7 @@ struct MarkdownText: View {
 
     @ViewBuilder private func block(_ b: MarkdownBlock) -> some View {
         switch b {
-        case .paragraph(let p): Inline(p)
+        case .paragraph(let p): if MathText.hasMath(p) { MathView(p, block: false) } else { Inline(p) }
         case .heading(let level, let t):
             Inline(t).font(level == 1 ? .title3.weight(.bold) : level == 2 ? .headline : .subheadline.weight(.semibold))
                 .padding(.top, level <= 2 ? 4 : 0)
@@ -426,7 +426,7 @@ struct MarkdownText: View {
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.borderStrong).frame(width: 3) }
         case .rule: Rectangle().fill(Theme.border).frame(height: 1)
         case .code(_, let c): mono(c)
-        case .math(let m): mono(m)
+        case .math(let m): MathView(m, block: true)
         case .table(let header, let rows):
             ScrollView(.horizontal, showsIndicators: false) {
                 Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {

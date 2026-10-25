@@ -17,6 +17,7 @@ enum NavDestination: Hashable {
 struct DestinationView: View {
     let dest: NavDestination
     var body: some View {
+        Group {
         switch dest {
         case .chat(let id): ChatView(id: id)
         case .crew(let id): CrewView(id: id)
@@ -29,6 +30,22 @@ struct DestinationView: View {
         case .apps: AppsView()
         case .settings: SettingsPagesView()
         case .viewer(let item): ViewerSheet(item: item, embedded: true)
+        }
+        }
+        .modifier(EdgeSwipeBack())
+    }
+}
+
+/// Swipe right from the left edge goes back, even where a scroll view or custom header would swallow the system gesture.
+private struct EdgeSwipeBack: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .leading) {
+            Color.clear.frame(width: 18).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global).onEnded { v in
+                    if v.translation.width > 70, abs(v.translation.height) < 80 { dismiss() }
+                })
+                .accessibilityHidden(true)
         }
     }
 }
@@ -57,4 +74,6 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
         interactivePopGestureRecognizer?.delegate = self
     }
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
+    /// Let the edge swipe run alongside chat scrolling and drag gestures instead of losing to them.
+    public func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { g == interactivePopGestureRecognizer }
 }

@@ -7,7 +7,7 @@ import { subagentRows } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../lib/routineSplit'
 import { Icon } from './icons'
-import { maskUrl, routineSubtitle, webhookUrl } from '../lib/routines'
+import { maskUrl, routineFrequency, routineSubtitle, webhookUrl } from '../lib/routines'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
@@ -153,6 +153,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
             <div className="row gap">
               <div className={`grow stack routine-main${pane ? ' clickable' : ''}`} {...(pane ? { role: 'button', tabIndex: 0, onClick: () => goRoutine(r.id), onKeyDown: (e) => e.key === 'Enter' && goRoutine(r.id) } : {})}>
                 <span className="item-title wrap-any">{r.name}</span>
+                {pane && <span className="hint truncate">{routineFrequency(r)}</span>}
                 {!pane && <span className="hint">{routineSubtitle(r)}{showAgent ? ` · ${agentName(r.agentId)}` : ''}</span>}
               </div>
               {!pane && <span className="routine-actions row">
