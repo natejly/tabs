@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { spawnTmux, termAppend, termSource } from '../claude-code/term.js'
+import { spawnTmux, termAppend, termRegister, termSource, type PtyProc } from '../claude-code/term.js'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
@@ -13,8 +13,12 @@ export function cursorModel(agentModel?: string, settingsModel?: string): string
   return pick(agentModel) || pick(settingsModel) || DEFAULT_CURSOR_MODEL
 }
 
-/** Non-interactive cursor-agent. The prompt is an argument. Stdin is not used. */
-export function cursorArgs(o: { prompt: string; model: string; resume?: string; format?: 'stream-json' | 'text' }): string[] {
+/**
+ * cursor-agent argv. Default is non-interactive: the prompt is an argument and stdin is not used.
+ * `interactive` drops -p/--output-format so the TUI runs in a pty; --force stays (it is today's flag, not a new bypass).
+ */
+export function cursorArgs(o: { prompt: string; model: string; resume?: string; format?: 'stream-json' | 'text'; interactive?: boolean }): string[] {
+  if (o.interactive) return ['--force', '--model', o.model, ...(o.resume ? ['--resume', o.resume] : []), '--', o.prompt]
   return ['-p', '--force', '--output-format', o.format ?? 'stream-json', '--model', o.model, ...(o.resume ? ['--resume', o.resume] : []), '--', o.prompt]
 }
 
@@ -81,12 +85,25 @@ export function reportOf(p: Parsed, exitCode: number, gitFiles: string[]): strin
   ].join('\n')
 }
 
+/** An interactive run prints a TUI, not JSON: report git and the exit code, not scraped screen text. */
+export function reportInteractive(exitCode: number, gitFiles: string[]): string {
+  return [
+    exitCode !== 0 ? `cursor-agent exited (exit ${exitCode})` : 'cursor-agent finished (interactive terminal session)',
+    'Session: none (interactive runs print no session id, so a follow-up cannot use resume)',
+    gitFiles.length ? `Files changed:\n${gitFiles.map((f) => `- ${f}`).join('\n')}` : 'Files changed: none in git status',
+    'Run output: see the Terminal in the Computer pane; it was not captured as text.',
+    'Report only this. If a check is not shown here, it was not run.',
+  ].join('\n')
+}
+
 interface Proc {
   pid?: number
   stdout: NodeJS.ReadableStream | null
   stderr: NodeJS.ReadableStream | null
   /** Present only when a test or a future pty supplies one. Production stdin stays closed so -p does not wait on it. */
   resize?(cols: number, rows: number): void
+  /** Keystrokes into the pty. Only an interactive run has it. */
+  write?(data: string): void
   kill(signal?: NodeJS.Signals): boolean
   on(ev: 'close', fn: (code: number | null) => void): void
   on(ev: 'error', fn: (err: Error) => void): void
@@ -100,6 +117,8 @@ export interface Job {
   title: string
   resume?: string
   taskId: string
+  /** Run the TUI in a pty (owner can watch and type) instead of -p. Needs tmux; without it the run is non-interactive. */
+  interactive?: boolean
   /** Owner viewport, applied to the follow-up process. The live -p process has no pty to resize. */
   term?: { cols: number; rows: number }
   onSpawn?(proc: Proc & { pid?: number }, cwd: string): void
@@ -113,6 +132,8 @@ export interface Sink {
 
 interface Hooks {
   spawn(cmd: string, args: string[], cwd: string, term?: { cols: number; rows: number }): Proc
+  /** A real pty (tmux), or null when there is none. Optional so a test hook can omit it. */
+  spawnPty?(cmd: string, args: string[], cwd: string, term?: { cols: number; rows: number }): PtyProc | null
   worktree(repo: string, name: string): Promise<string>
   gitFiles(cwd: string): Promise<string[]>
   cwdFor(sessionId: string): string | undefined
@@ -128,6 +149,7 @@ export const hooks: Hooks = {
     cwd, stdio: ['ignore', 'pipe', 'pipe'],
     ...(term ? { env: { ...process.env, COLUMNS: String(term.cols), LINES: String(term.rows) } } : {}),
   }) as ChildProcess),
+  spawnPty: (cmd, args, cwd, term) => spawnTmux(cmd, args, cwd, term?.cols, term?.rows),
   worktree: async (repo, name) => (await addWorktree(repo, name, 'HEAD', '.cursor')).path,
   gitFiles: async (cwd) => (await git(cwd, ['status', '--porcelain'])).split('\n').map((l) => l.slice(3).trim()).filter(Boolean),
   cwdFor: (id) => remembered.get(id),
@@ -146,6 +168,8 @@ interface Live {
   title: string
   cols?: number
   rows?: number
+  /** The TUI runs in a pty: no JSON, no session id; owner text is typed into it. */
+  interactive?: boolean
   pendingOwner: (Job & { cwd: string })[]
 }
 
@@ -203,6 +227,7 @@ export function ownerInput(ctx: Ctx, taskId: string, text?: string, size?: { col
     if (size) return
     throw new HttpError(400, 'Nothing to send')
   }
+  if (live.interactive && live.proc.write) return live.proc.write(`${t}\r`) // typed into the TUI like any keystrokes
   const cur = linesOf(ctx).get(taskId) ?? []
   cur.push(t.slice(0, 500))
   linesOf(ctx).set(taskId, cur.slice(-50))
@@ -226,11 +251,17 @@ export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks)
 }
 
 function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): void {
-  const proc = h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd, job.term)
+  const pty = job.interactive ? h.spawnPty?.('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume, interactive: true }), job.cwd, job.term) ?? null : null
+  const proc: Proc = pty ?? h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd, job.term)
   if ((proc as { pty?: boolean }).pty) termSource(ctx, job.taskId, 'pty')
   job.onSpawn?.(proc, job.cwd)
-  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, title: job.title, cols: job.term?.cols, rows: job.term?.rows, pendingOwner: [] }
+  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, title: job.title, cols: job.term?.cols, rows: job.term?.rows, interactive: !!pty, pendingOwner: [] }
   livesOf(ctx).set(job.agentId, live)
+  termRegister(ctx, {
+    id: job.taskId, agentId: job.agentId, cli: 'Cursor', title: job.title, startedAt: Date.now(),
+    live: () => livesOf(ctx).get(job.agentId)?.taskId === job.taskId,
+    ...(pty ? { write: (d: string) => live.proc.write?.(d), resize: (c: number, r: number) => live.proc.resize?.(c, r) } : {}),
+  })
   let parsed = empty()
   let buf = ''
   let last = 0
@@ -255,7 +286,7 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
     if (buf.trim()) take(buf)
     livesOf(ctx).delete(job.agentId)
     const done = (files: string[]) => {
-      const summary = reportOf(parsed, code, files) + (err.trim() && code !== 0 ? `\nstderr:\n${err.trim()}` : '')
+      const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${err.trim()}` : '')
       sink.finish(code === 0 && parsed.ok !== false, summary)
       pump(ctx, live, h)
     }

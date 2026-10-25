@@ -74,9 +74,36 @@ export function tmuxArgs(name: string, cwd: string, log: string, cmd: string, ar
   return ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(cols), '-y', String(rows), line]
 }
 
+const SPECIAL: Record<string, string> = {
+  '\r': 'Enter', '\n': 'Enter', '\x7f': 'BSpace', '\x1b': 'Escape', '\t': 'Tab', '\x1b[Z': 'BTab',
+  '\x1b[A': 'Up', '\x1b[B': 'Down', '\x1b[C': 'Right', '\x1b[D': 'Left', '\x1bOA': 'Up', '\x1bOB': 'Down', '\x1bOC': 'Right', '\x1bOD': 'Left',
+  '\x1b[H': 'Home', '\x1b[F': 'End', '\x1b[3~': 'DC', '\x1b[5~': 'PageUp', '\x1b[6~': 'PageDown',
+}
+
+/**
+ * `tmux send-keys` argv lists for raw terminal input (what xterm's onData emits): text goes literal (-l), control bytes and
+ * arrow/home/end sequences become named keys. Unknown escape sequences are dropped rather than typed as text.
+ * ponytail: no mouse or bracketed-paste markers; add the xterm `\x1b[200~` pair if multi-line paste into Claude misbehaves.
+ */
+export function sendKeysArgs(name: string, data: string): string[][] {
+  const out: string[][] = []
+  let keys: string[] = []
+  const flush = () => { if (keys.length) out.push(['send-keys', '-t', name, ...keys]); keys = [] }
+  for (const m of data.match(/\x1b\[[0-9;]*[A-Za-z~]|\x1bO[A-D]|\x1b|[\x00-\x1f\x7f]|[^\x00-\x1f\x7f\x1b]+/g) ?? []) {
+    const named = SPECIAL[m] ?? (m.length === 1 && m.charCodeAt(0) < 32 ? `C-${String.fromCharCode(m.charCodeAt(0) + 96)}` : undefined)
+    if (named) keys.push(named)
+    else if (m[0] === '\x1b') continue
+    else { flush(); out.push(['send-keys', '-t', name, '-l', '--', m]) }
+  }
+  flush()
+  return out
+}
+
 export interface PtyProc {
   pid?: number
   pty: true
+  /** Raw terminal input (keystrokes) into the pty. */
+  write(data: string): void
   stdout: PassThrough
   stderr: PassThrough
   resize(cols: number, rows: number): void
@@ -138,6 +165,7 @@ export function spawnTmux(cmd: string, args: string[], cwd: string, cols = 120, 
   timer.unref?.()
   return {
     pid, pty: true, stdout, stderr,
+    write(data) { if (!ended) for (const a of sendKeysArgs(name, data)) { try { execFileSync('tmux', a, { stdio: 'ignore', timeout: 2000 }) } catch { /* gone */ } } },
     resize(c, r) { try { execFileSync('tmux', ['resize-window', '-t', name, '-x', String(c), '-y', String(r)], { stdio: 'ignore', timeout: 2000 }) } catch { /* gone */ } },
     kill(signal) {
       if (signal === 'SIGSTOP' || signal === 'SIGCONT') {
@@ -150,3 +178,28 @@ export function spawnTmux(cmd: string, args: string[], cwd: string, cols = 120, 
     on(ev, fn) { if (ev === 'close') closeFns.push(fn as (code: number | null) => void); else void fn },
   }
 }
+
+/** Every coding terminal this process knows (any CLI), for the Computer pane. Entries outlive their process so an ended session stays readable until restart. */
+export interface TermEntry {
+  id: string
+  agentId: string
+  /** "Claude Code", "Cursor"... */
+  cli: string
+  title: string
+  startedAt: number
+  live(): boolean
+  /** Present only when the CLI runs in a real pty; headless sessions are watch-only. */
+  write?(data: string): void
+  resize?(cols: number, rows: number): void
+  /** Scrollback for a session that never wrote a buffer. */
+  seed?(): string
+}
+const registries = new WeakMap<Ctx, Map<string, TermEntry>>()
+const regOf = (ctx: Ctx) => registries.get(ctx) ?? (registries.set(ctx, new Map()), registries.get(ctx)!)
+export const termRegister = (ctx: Ctx, e: TermEntry): void => {
+  const r = regOf(ctx)
+  r.set(e.id, e)
+  if (r.size > 40) for (const [k, v] of r) { if (r.size <= 40) break; if (!v.live()) r.delete(k) }
+}
+export const termEntry = (ctx: Ctx, id: string): TermEntry | undefined => regOf(ctx).get(id)
+export const termList = (ctx: Ctx, agentId?: string): TermEntry[] => [...regOf(ctx).values()].filter((e) => !agentId || e.agentId === agentId).sort((a, b) => b.startedAt - a.startedAt)
