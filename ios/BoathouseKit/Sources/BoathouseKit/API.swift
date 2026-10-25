@@ -38,7 +38,7 @@ public struct Empty: Codable, Sendable { public init() {} }
 public final class BoathouseAPI: @unchecked Sendable {
     public let baseURL: URL
     public let token: String
-    private let session: URLSession
+    let session: URLSession
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
 
@@ -410,4 +410,10 @@ private final class LastSeen: @unchecked Sendable {
     private let lock = NSLock()
     func touch() { lock.lock(); t = Date(); lock.unlock() }
     var age: TimeInterval { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(t) }
+}
+
+extension BoathouseAPI {
+    func streamBytes(_ r: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
+        do { return try await session.bytes(for: r) } catch { throw APIError.transport(error.localizedDescription) }
+    }
 }
