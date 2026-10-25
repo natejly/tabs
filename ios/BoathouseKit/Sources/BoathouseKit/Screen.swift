@@ -2,6 +2,13 @@ import Foundation
 
 /// JPEG parts from `multipart/x-mixed-replace; boundary=frame`.
 public enum JpegFrames {
+    /// The newest frame from a `/display/frames` response. URLSession unwraps `multipart/x-mixed-replace` itself and hands
+    /// back the bare JPEG part (content-type image/jpeg, no `--frame` headers), so a body with no boundary is the frame.
+    public static func latest(_ data: Data, boundary: String = "frame") -> Data? {
+        if let last = split(data, boundary: boundary).last { return last }
+        return data.starts(with: [0xFF, 0xD8]) ? data : nil
+    }
+
     public static func split(_ data: Data, boundary: String = "frame") -> [Data] {
         let marker = Data("--\(boundary)".utf8)
         let sep = Data("\r\n\r\n".utf8)
