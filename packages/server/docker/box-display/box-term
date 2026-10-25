@@ -1,5 +1,4 @@
 #!/bin/bash
-# Dock launcher (runs as `chrome`): asks the box-side listener to open a Terminal. The terminal must run as `box`, never as `chrome` (it owns the browser profile).
-# Nothing read from the pipe is executed; any line just means "open one".
-[ -p /tmp/.box-term ] && timeout 2 bash -c 'echo go >/tmp/.box-term'
+# Dock launcher (runs as `chrome`): asks the box-side listener to open a Terminal; any line means "open one", nothing is executed. dd with nofollow+nocreat: a plain `>` is refused on box's FIFO (fs.protected_fifos) and would follow a symlink box could plant.
+[ -p /tmp/.box-term ] && echo go | timeout 2 dd of=/tmp/.box-term oflag=nofollow conv=nocreat,notrunc status=none
 exit 0
