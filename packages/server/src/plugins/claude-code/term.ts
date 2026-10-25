@@ -18,6 +18,9 @@ const buf = (ctx: Ctx, id: string): Buf => of(ctx).get(id) ?? (of(ctx).set(id, {
 
 export const termReady = (ctx: Ctx, id: string): boolean => !!of(ctx).get(id)?.seeded
 
+/** A real pty owns this buffer: only its raw bytes may go in. */
+export const termIsPty = (ctx: Ctx, id: string): boolean => !!of(ctx).get(id)?.pty
+
 export function termSource(ctx: Ctx, id: string, source: 'pty' | 'log'): void {
   buf(ctx, id).pty = source === 'pty'
 }

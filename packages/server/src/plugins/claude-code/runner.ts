@@ -147,6 +147,7 @@ export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, str
   const e: Record<string, string | undefined> = { ...process.env }
   delete e.ANTHROPIC_API_KEY
   delete e.CLAUDE_KEY
+  for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_PID|CLAUDE_JOB_DIR|AI_AGENT|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|EXECPATH|REMOTE_SESSION_ID|CONTAINER_ID|MESSAGING_.*))$/.test(k)) delete e[k] // a parent Claude Code session's identity; CLAUDE_CODE_CHILD_SESSION stops the child persisting its transcript, so --resume fails
   for (const k of Object.keys(e)) if (/(KEY|TOKEN|SECRET|PASSWORD|PASSWD)/i.test(k)) delete e[k] // the session's shell must not inherit Boathouse's credentials
   if (auth === 'apiKey') {
     const k = resolveKey(ctx, 'anthropic')
@@ -402,10 +403,11 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
 
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
-export const timing = { startupMs: STARTUP_MS, pollMs: 250 }
-const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop']
+export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150 }
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
 // eslint-disable-next-line no-control-regex
-const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '')
+/** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
+const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').replace(/\x1b[_P][^\x1b]*(?:\x1b\\|$)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '').replace(/[ \t]+/g, ' ')
 
 /** One Claude Code hook payload (a JSON line from the hooks file) -> session state. */
 function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
@@ -448,6 +450,16 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     l.idleAt = clock.now()
     setState(ctx, s, 'idle')
     env.report(ctx, s, 'finished its turn')
+  } else if (ev === 'StopFailure') {
+    const err = typeof h.error === 'string' ? h.error : 'unknown error'
+    const detail = (typeof h.error_details === 'string' && h.error_details) || err
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = h.last_assistant_message.slice(0, 2048)
+    s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
+    note(ctx, s, s.error)
+    delete s.step
+    l.idleAt = clock.now()
+    setState(ctx, s, 'idle')
+    env.report(ctx, s, `failed: ${s.error}`)
   }
 }
 
@@ -475,11 +487,15 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   let ready = false
   let trust = false
   let seen = ''
+  const signedOut = (): boolean => /choose the text style|syntax theme|login method|not logged in|please run \/login|\/login|invalid api key|sign in/i.test(seen)
+  const SIGN_IN = "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, finish setup and sign-in, then Resume this session."
+  /** Last ~300 chars of the output, minus blank lines and box-drawing art. */
+  const tail = (): string => seen.split('\n').map((x) => x.trim()).filter((x) => x && !/^[\s─-╿]+$/.test(x)).join('\n').slice(-300)
   proc.stdout.on('data', (b: Buffer) => {
     const d = b.toString()
     termAppend(ctx, s.id, d)
     seen = (seen + stripAnsi(d)).slice(-2000)
-    if (ready || trust || !/trust this folder/i.test(seen)) return
+    if (ready || trust || !/trust\s*this\s*folder/i.test(seen)) return
     trust = true
     s.error = `Claude Code is asking whether to trust ${s.cwd}. Open this session's terminal in the Coding tab and choose \u201cYes, I trust this folder\u201d, then it starts.`
     s.step = 'Needs you: trust this folder in the terminal'
@@ -514,8 +530,8 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   poll.unref()
   const startup: NodeJS.Timeout | undefined = setTimeout(() => {
     if (ready || trust || l.done) return
-    const last = seen.trim().slice(-300)
-    s.error = `Claude Code didn't start within ${Math.round(timing.startupMs / 1000)}s. ${last ? `Last terminal output: ${last}` : 'No terminal output. Check that `claude` is signed in by running it once in Terminal.'}`
+    const last = tail()
+    s.error = signedOut() ? SIGN_IN : `Claude Code didn't start within ${Math.round(timing.startupMs / 1000)}s. ${last ? `Last terminal output: ${last}` : 'No terminal output. Check that `claude` is signed in by running it once in Terminal.'}`
     s.step = 'Not responding'
     note(ctx, s, s.error)
     save(ctx, s, true)
@@ -525,7 +541,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   l.unwatch = () => (clearInterval(poll), clearTimeout(startup))
   proc.on('close', (code) => {
     if (l.done) return
-    if (code) finish(ctx, l, 'failed', `claude exited with status ${code}`)
+    if (code) { const out = tail(); finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `claude exited with status ${code}${out ? `: ${out}` : ''}`) }
     else { finish(ctx, l, 'idle'); env.report(ctx, s, 'ended its terminal session') }
   })
   return l
@@ -591,7 +607,9 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   if (l.pty) {
-    l.pty.write(`${text}\r`) // typed into the TUI; it decides whether that queues or interrupts
+    l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
+    await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
+    l.pty.write('\r')
     return note(ctx, s, `Owner: ${text.slice(0, 500)}`)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
