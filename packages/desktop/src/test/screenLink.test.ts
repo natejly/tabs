@@ -71,3 +71,14 @@ test('screen viewer: Retry while a connect is in flight does not open a second s
   assert.equal(screensIn(slot), 1)
   off()
 })
+
+test('screen viewer: asks the VNC server for quality 9 and light compression', async () => {
+  opened.length = 0
+  const slot = new El()
+  const off = attachScreen('botq', claim(slot))
+  await tick()
+  opened[0]!.handlers.connect?.()
+  assert.equal(opened[0]!.qualityLevel, 9)
+  assert.equal(opened[0]!.compressionLevel, 2)
+  off()
+})
