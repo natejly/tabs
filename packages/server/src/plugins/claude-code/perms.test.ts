@@ -139,7 +139,7 @@ t('reads inside the session folder run without a card in every mode', async (x) 
 })
 
 t('skipPermissions allows everything, but a force push still asks (strict, flagged)', async (x) => {
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true } })
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true, agentDecides: true } })
   assert.equal((await x.use('Bash', { command: 'rm -rf build' })).behavior, 'allow')
   assert.equal(x.approvals().length, 0)
   const p = x.use('Bash', { command: 'git push --force origin main' })
@@ -150,7 +150,7 @@ t('skipPermissions allows everything, but a force push still asks (strict, flagg
 })
 
 t('auto mode runs edits inside the folder without asking; shell still asks', async (x) => {
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'auto', allowedTools: [], skipPermissions: false } })
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true } })
   assert.equal((await x.use('Edit', { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' })).behavior, 'allow')
   assert.equal(x.approvals().length, 0)
   const p = x.use('Bash', { command: 'ls' })
@@ -180,7 +180,7 @@ test('dangerous: force pushes and hard resets, also across segments', () => {
   assert.equal(dangerous('Read', { command: 'git push -f' }), false)
 })
 
-const P = (mode: CodePermissions['mode'], allowedTools: string[] = []): CodePermissions => ({ mode, allowedTools, skipPermissions: false })
+const P = (mode: CodePermissions['mode'], allowedTools: string[] = []): CodePermissions => ({ mode, allowedTools, skipPermissions: false, agentDecides: true })
 test('autoAllowed: reads inside the folder run in every mode, outside ask', () => {
   for (const m of ['ask', 'auto', 'allowed'] as const) {
     assert.equal(autoAllowed(P(m), '/w', 'Read', { file_path: '/w/a.ts' }), true, m)

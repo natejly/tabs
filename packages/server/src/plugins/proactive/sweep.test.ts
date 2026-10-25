@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { proactivityOf } from '../../agents.js'
+import type { Ctx } from '../../ctx.js'
+import { FakeClaude, makeCtx, text } from '../../testutil.js'
+import proactive from './index.js'
+import type { Signal } from './rules.js'
+import { DEFAULTS, getConfig, nudges, recordOwnerMessage, runSweep, setConfig, sources, sweepDue } from './sweep.js'
+
+const HOUR = 3_600_000
+const NOW = Date.now()
+const mail = (id: string, o: Partial<Signal> = {}): Signal =>
+  ({ source: 'gmail', key: `gmail:a:${id}`, title: `Subject ${id}`, text: 'Could you send the report?', from: 'Sam', at: NOW - HOUR, threadId: id, account: 'me@x.co', link: `https://mail.google.com/#inbox/${id}`, ...o })
+
+const run = async (fn: (c: { ctx: Ctx; set(s: Signal[]): void; main: string }) => Promise<void>, script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude(script))
+  ctx.settings.put({ timezone: 'UTC' })
+  const real = { ...sources }
+  let signals: Signal[] = []
+  sources.gmail = async () => signals
+  sources.calendar = async () => []
+  sources.gtasks = async () => []
+  const main = ctx.agents.ensureMain()
+  ctx.agents.update(main.id, { proactivity: { ...proactivityOf(ctx.agents.get(main.id)!), activeHours: null } })
+  try { await fn({ ctx, set: (s) => { signals = s }, main: main.id }) } finally { Object.assign(sources, real); cleanup() }
+}
+const rows = (ctx: Ctx) => ctx.inbox.list().filter((i) => i.pluginId === 'proactive')
+
+test('a sweep posts one row per item with actions; an identical second sweep posts nothing', async () => {
+  await run(async ({ ctx, set, main }) => {
+    set([mail('t1')])
+    assert.equal(await runSweep(ctx, NOW), 1)
+    const [r] = rows(ctx)
+    assert.equal(r!.id, 'nudge:gmail:a:t1')
+    assert.equal(r!.agentId, main)
+    assert.equal(r!.actionable, true)
+    assert.deepEqual(r!.actions!.map((a) => a.id), ['remind', 'draft', 'open', 'done', 'dismiss', 'mute'])
+    assert.equal(r!.actions!.find((a) => a.id === 'open')!.url, 'https://mail.google.com/#inbox/t1')
+    const events: unknown[] = []
+    ctx.hub.subscribe((ch) => ch === 'inbox' && events.push(1))
+    assert.equal(await runSweep(ctx, NOW + HOUR), 0)
+    assert.equal(events.length, 0)
+    assert.equal(rows(ctx).length, 1)
+  })
+})
+
+test('a new message in the thread re-surfaces it as unread; a quiet source posts nothing at all', async () => {
+  await run(async ({ ctx, set }) => {
+    assert.equal(await runSweep(ctx, NOW), 0)
+    assert.equal(rows(ctx).length, 0)
+    set([mail('t1')])
+    await runSweep(ctx, NOW)
+    ctx.inbox.markRead('nudge:gmail:a:t1', true)
+    set([mail('t1', { at: NOW + 1000 })])
+    assert.equal(await runSweep(ctx, NOW + HOUR), 1)
+    assert.equal(ctx.inbox.get('nudge:gmail:a:t1')!.read, false)
+  })
+})
+
+test('at most 5 rows per sweep; the rest wait for the next one', async () => {
+  await run(async ({ ctx, set }) => {
+    set(Array.from({ length: 8 }, (_, i) => mail(`t${i}`, { at: NOW - i * 1000 })))
+    assert.equal(await runSweep(ctx, NOW), 5)
+    assert.equal(await runSweep(ctx, NOW + HOUR), 3)
+    assert.equal(rows(ctx).length, 8)
+  })
+})
+
+test('disabled config posts nothing; a failing source is skipped', async () => {
+  await run(async ({ ctx, set }) => {
+    set([mail('t1')])
+    setConfig(ctx, { ...DEFAULTS, enabled: false })
+    assert.equal(await runSweep(ctx, NOW), 0)
+    assert.equal(sweepDue(ctx, NOW), false)
+    setConfig(ctx, DEFAULTS)
+    sources.calendar = async () => { throw new Error('not connected') }
+    assert.equal(await runSweep(ctx, NOW), 1)
+  })
+})
+
+test('Done, Dismiss and Mute retract and set state; muted never returns, dismissed returns on change', async () => {
+  await run(async ({ ctx, set }) => {
+    set([mail('a'), mail('b'), mail('c')])
+    await runSweep(ctx, NOW)
+    const act = async (id: string, a: string) => { const it = ctx.inbox.get(`nudge:gmail:a:${id}`)!; await proactive.inbox!.act!(ctx, it, it.actions!.find((x) => x.id === a)!) }
+    await act('a', 'done'); await act('b', 'dismiss'); await act('c', 'mute')
+    assert.equal(rows(ctx).length, 0)
+    assert.deepEqual(['a', 'b', 'c'].map((i) => nudges(ctx).get(`nudge:gmail:a:${i}`)!.status), ['handled', 'dismissed', 'muted'])
+    assert.equal(await runSweep(ctx, NOW + HOUR), 0)
+    set([mail('a', { at: NOW + 5 }), mail('b', { at: NOW + 5 }), mail('c', { at: NOW + 5 })])
+    assert.equal(await runSweep(ctx, NOW + 2 * HOUR), 2)
+    assert.equal(ctx.inbox.get('nudge:gmail:a:c'), undefined)
+  })
+})
+
+test('Remind me creates a once routine ahead of the deadline; Draft reply asks the Bot to draft, not send', async () => {
+  await run(async ({ ctx, set, main }) => {
+    const deadline = NOW + 10 * HOUR
+    set([mail('t1', { text: `Please confirm. Respond by ${new Date(deadline).toISOString().slice(0, 10)}` }), mail('t2')])
+    await runSweep(ctx, NOW)
+    const it = ctx.inbox.get('nudge:gmail:a:t2')!
+    await proactive.inbox!.act!(ctx, it, it.actions!.find((a) => a.id === 'remind')!)
+    const [r] = ctx.scheduler.list(main)
+    assert.equal(r!.trigger.kind, 'once')
+    assert.equal(r!.reminderUntrusted, true)
+    assert.ok(r!.trigger.kind === 'once' && r!.trigger.at > Date.now() + 2 * HOUR)
+    const d = ctx.inbox.get('nudge:gmail:a:t1')!
+    await proactive.inbox!.act!(ctx, d, d.actions!.find((a) => a.id === 'draft')!)
+    const prompts = ctx.tx.page(main).flatMap((e) => (e.body.kind === 'user_message' ? [e.body.text] : []))
+    await ctx.loop.idle(main)
+    assert.match(prompts.join('\n'), /Gmail draft.*do not send/s)
+    assert.equal(ctx.inbox.get(d.id), undefined)
+  }, [[text('Drafted.')]])
+})
+
+test('reconcile returns the open nudges only', async () => {
+  await run(async ({ ctx, set }) => {
+    set([mail('a'), mail('b')])
+    await runSweep(ctx, NOW)
+    const it = ctx.inbox.get('nudge:gmail:a:a')!
+    await proactive.inbox!.act!(ctx, it, it.actions!.find((x) => x.id === 'done')!)
+    assert.deepEqual(proactive.inbox!.reconcile!(ctx).map((r) => r.id), ['nudge:gmail:a:b'])
+  })
+})
+
+test('past-deadline rows are closed by the next sweep', async () => {
+  await run(async ({ ctx, set }) => {
+    const d = new Date(NOW + 2 * HOUR).toISOString().slice(0, 10)
+    set([mail('t1', { text: `Deadline ${d}` })])
+    await runSweep(ctx, NOW)
+    assert.equal(rows(ctx).length, 1)
+    set([])
+    await runSweep(ctx, NOW + 3 * 24 * HOUR)
+    assert.equal(rows(ctx).length, 0)
+  })
+})
+
+test('sweepDue honors the interval, and one idle check-in follows a quiet stretch', async () => {
+  await run(async ({ ctx }) => {
+    assert.equal(sweepDue(ctx, NOW), true)
+    await runSweep(ctx, NOW)
+    assert.equal(sweepDue(ctx, NOW + 2 * HOUR), false)
+    assert.equal(sweepDue(ctx, NOW + 3 * HOUR), true)
+    setConfig(ctx, { ...getConfig(ctx), everyHours: 12 })
+    recordOwnerMessage(ctx, 'a', 'hello there', NOW + HOUR)
+    assert.equal(sweepDue(ctx, NOW + 5 * HOUR), false)
+    assert.equal(sweepDue(ctx, NOW + 8 * HOUR), true)
+    await runSweep(ctx, NOW + 8 * HOUR)
+    assert.equal(sweepDue(ctx, NOW + 9 * HOUR), false)
+  })
+})
+
+test('the same ask on three different days becomes one routine offer, once', async () => {
+  await run(async ({ ctx, main }) => {
+    for (const d of [0, 1, 2]) recordOwnerMessage(ctx, main, 'Summarize my unread newsletters!', NOW - d * 24 * HOUR)
+    await runSweep(ctx, NOW)
+    await runSweep(ctx, NOW + HOUR)
+    const open = ctx.suggestions.list(main, 'open')
+    assert.equal(open.length, 1)
+    assert.equal(open[0]!.kind, 'routine')
+    assert.equal(ctx.scheduler.list(main).length, 0)
+  })
+})

@@ -208,6 +208,8 @@ export const api = {
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
   botidSuggest: (description: string) => req<BotIdSuggestion>('POST', '/api/botid/suggest', { description }),
   /** Add a job to an existing Bot's instructions. */
+  /** Regenerate a Bot's avatar parts (server asks a cheap model; falls back to rules). */
+  regenAvatar: (id: string) => req<Agent>('POST', `/api/botid/avatar/${id}`),
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
@@ -225,6 +227,7 @@ export const api = {
       agentId, messageId: messageId ?? crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}), ...(replyTo ? { replyTo } : {}),
     }),
   interrupt: (agentId: string, messageId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}) }),
+  undo: (entryId: string) => req<{ ok: true; result: string }>('POST', `/api/undo/${encodeURIComponent(entryId)}`),
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, edits?: Record<string, unknown>) =>

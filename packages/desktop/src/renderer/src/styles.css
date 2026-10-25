@@ -214,6 +214,9 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .doc-list > li.on { background: var(--accent-soft); }
 .pane-file { height: 60vh; min-height: 280px; display: flex; flex-direction: column; }
 .pane-file > .viewer { flex: 1; min-height: 0; }
+.pane-doc { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.pane-doc-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; }
+.pane-doc > .viewer { flex: 1; min-height: 0; }
 .chunk-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ftree-row.on { background: var(--accent-soft); }
 .pad { padding: var(--s-2) var(--s-3); }
@@ -615,13 +618,13 @@ button.sysline:hover { color: var(--text-2); }
 /* working indicator */
 .presence { width: 64px; transition: opacity 0.2s var(--ease); }
 .presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
-.activity-line { font-size: var(--fs-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-line { font-size: var(--fs-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workers-fold { margin: var(--s-2) 0; }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
-.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer 2.2s linear infinite; }
-@keyframes shimmer { to { background-position: 0 0; } }
+.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2.2s linear infinite; }
+@keyframes shimmer-text { to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
 .presence.out { opacity: 0; }
 .subagent-log { max-height: min(520px, 62vh); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; overflow-wrap: anywhere; }
@@ -970,6 +973,8 @@ button.sysline:hover { color: var(--text-2); }
 /* icon motion (Pebble only; PebbleShape in the rower has no .pbm) */
 .pb .pbm { transform-box: view-box; transform-origin: 50px 94px; }
 .pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
+.pb[data-status="idle"] .look { animation: pb-idle-glance var(--gp, 9s) var(--gd, 0s) infinite; }
+.pb .sq { transform-box: fill-box; transform-origin: center; transform: scaleY(.55); }
 .pb[data-status="working"] .pbm { animation: pb-row 1.2s ease-in-out infinite; }
 .pb[data-status="waiting"] .pbm { animation: pb-hop 1.8s ease-in-out infinite; }
 .pb[data-status="thinking"] .look { animation: pb-glance 3.6s ease-in-out infinite; }
@@ -979,6 +984,8 @@ button.sysline:hover { color: var(--text-2); }
 .pb[data-anim="talk"]:not([data-lvl]) .pbm, .bhm[data-anim="talk"]:not([data-lvl]) .bhm-body { animation: pb-talk .9s ease-in-out infinite; }
 .pb[data-anim="talk"][data-lvl] .pbm, .bhm[data-anim="talk"][data-lvl] .bhm-body { animation: none; }
 .pb[data-happy] .pbm { animation: pb-squish 1.6s ease-in-out 2; }
+.pb[data-happy] .look { animation: pb-read 1.2s ease-in-out 1; }
+.pb[data-off] * { animation-play-state: paused !important; }
 /* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
 .bhm > svg { display: block; overflow: visible; }
@@ -1032,6 +1039,8 @@ button.sysline:hover { color: var(--text-2); }
 @keyframes pb-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 @keyframes pb-row { 0%, 100% { transform: scale(1, 1); } 30% { transform: scale(1.06, .92); } 55% { transform: scale(.97, 1.04); } 75% { transform: scale(1, 1); } }
 @keyframes pb-glance { 0%, 14%, 100% { transform: translate(0, 0); } 24%, 44% { transform: translate(-3px, -1px); } 54%, 76% { transform: translate(3px, -2.5px); } }
+@keyframes pb-idle-glance { 0%, 34%, 100% { transform: translate(0, 0); } 38%, 46% { transform: translate(3.5px, -.5px); } 50%, 66% { transform: translate(0, 0); } 70%, 78% { transform: translate(-3.5px, 1px); } 82%, 88% { transform: translate(1px, -3px); } 92% { transform: translate(0, 0); } }
+@keyframes pb-read { 0%, 100% { transform: translate(0, 0); } 18%, 78% { transform: translate(3px, 3.4px); } }
 @keyframes pb-hop { 0%, 50%, 100% { transform: translateY(0) scale(1, 1); } 14% { transform: translateY(0) scale(1.07, .91); } 28% { transform: translateY(-9px) scale(.95, 1.06); } 40% { transform: translateY(0) scale(1.05, .95); } }
 @keyframes pb-ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(2.2); opacity: 0; } }
 @keyframes pb-squish { 0%, 70%, 100% { transform: scale(1, 1) translateY(0); } 15% { transform: scale(1.1, .88); } 32% { transform: scale(.94, 1.08) translateY(-6px); } 48% { transform: scale(1.03, .97); } }
@@ -1696,6 +1705,7 @@ button.bchip { cursor: pointer; }
 .bot-picker li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--fs-2); }
 .bot-picker li.sel { background: var(--surface-hover); }
 .bot-picker .bot-picker-none { color: var(--text-3); cursor: default; justify-content: center; }
+.av-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-3); align-items: end; }
 .pat-grid, .badge-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .pat-grid button, .badge-pick button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text-2); font-size: var(--fs-1); }
 .pat-grid button.on, .badge-pick button.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
@@ -1850,7 +1860,7 @@ button.reaction-pill { cursor: pointer; }
 .tile.drop-target { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 4; }
 .tile .chat-head { padding-right: 84px; }
 /* Tile controls sit over the head's drag region; without no-drag, macOS eats their clicks. */
-.tile .chat-head .btn, .tile .chat-head button, .tile-min, .tile-close { -webkit-app-region: no-drag; }
+.tile .chat-head, .tile .chat-head .btn, .tile .chat-head button, .tile-min, .tile-close { -webkit-app-region: no-drag; }
 .tile.focused::after { content: ''; position: absolute; inset: 0; border: 2px solid var(--accent); pointer-events: none; z-index: 5; border-radius: inherit; }
 .tile-min, .tile-close { position: absolute; top: 8px; z-index: 6; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-md); background: color-mix(in srgb, var(--surface) 88%, transparent); color: var(--text-2); cursor: pointer; transition: background var(--dur-hover) var(--ease), color var(--dur-hover) var(--ease), transform var(--dur-hover) var(--spring-soft); }
 .tile-min { right: 44px; }
@@ -1962,3 +1972,13 @@ button.reaction-pill { cursor: pointer; }
 .sender-avatar { width: 24px; min-height: 1px; display: flex; align-items: flex-start; }
 .sender-body { min-width: 0; }
 .sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); color: var(--text-3); }
+.tool-undo { padding: 0 var(--s-2); }
+.tool-undo:empty { display: none; }
+
+/* Idle CPU: a window without focus pauses every animation; reduced motion also stops the idle-only avatar loops (blink, rock, breathe, drift). Status motion (spinners, working/thinking) is untouched. */
+html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .pb .eyes, .bhm[data-anim="blink"] .bhm-eyes, .rower .eyes, .rower.st-idle .boat, .rower.st-idle .body, .rower.st-idle .waves, .rower.st-idle .zz, .mow-bob > .bhm, .mow-wave, .mow-ripple { animation: none; }
+}
+/* Long transcripts: rows far above the newest skip layout and paint (the last three, streaming included, always render). */
+.entry-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }

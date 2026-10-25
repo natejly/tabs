@@ -154,7 +154,6 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
         if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; setShowJump(false); dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
-        else if (b.kind === 'artifact') dispatch({ t: 'artifact', item: { type: b.type, id: b.id, title: b.title, version: b.version } })
       },
     },
     [agentId, loaded, dispatch, sessionId],
@@ -367,7 +366,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
             const view = (
-              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : ''].filter(Boolean).join(' ') || undefined}>
+              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : ''].filter(Boolean).join(' ') || undefined}>
                 <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
               </div>
             )

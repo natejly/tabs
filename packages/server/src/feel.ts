@@ -1,4 +1,4 @@
-import type { DangerId } from '@boathouse/protocol'
+import type { DangerId, Persistence } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
@@ -79,11 +79,44 @@ export function looksVerified(name: string, input: Record<string, unknown>, outp
   return /\bgit\s+(commit|merge)\b/.test(cmd) && name !== ''
 }
 
-export function recoveryNote(priorFails: number): string {
-  return priorFails === 0
-    ? 'Tool failed. Diagnose the error, then retry once in a different way. Do not guess a result.'
-    : 'The retry failed too. Stop. Report the exact blocker to the owner. Do not guess or invent a result.'
+/** Tool failures a Bot may absorb before it must report, and give-up auto-continues it gets, per persistence level. */
+export const FAIL_LIMIT: Record<Persistence, number> = { low: 2, normal: 3, high: 5 }
+export const GIVEUP_CONTINUES: Record<Persistence, number> = { low: 0, normal: 1, high: 2 }
+
+/** Rung groups by tool name: a group is "available" if any tool is offered, "tried" if any ran this turn. */
+const ROUTES: [string, (n: string) => boolean][] = [
+  ['the web (web_search, web_fetch)', (n) => n === 'web_search' || n === 'web_fetch'],
+  ['your own computer (box_*)', (n) => n.startsWith('box_')],
+  ['the browser (computer tool)', (n) => n === 'computer'],
+  ['the owner\'s Mac (host_*, needs approval)', (n) => n.startsWith('host_')],
+  ['a skill or more tools (skill, tool search)', (n) => n === 'skill' || n === 'tool_search' || n.startsWith('tool_search_') || n.startsWith('load_')],
+  ['a worker or coding CLI (task, claude_code_start, codex_run, cursor_run)', (n) => ['task', 'run_in_background', 'claude_code_start', 'codex_run', 'cursor_run'].includes(n)],
+]
+
+/** Route groups that are offered (available) but not used yet this turn. */
+export function untriedRoutes(available: string[], used: Set<string>): string[] {
+  return ROUTES.filter(([, f]) => available.some(f) && ![...used].some(f)).map(([label]) => label)
 }
+
+/** Appended to a failed tool's error. Tells the Bot to try another route until the persistence limit, then to report. */
+export function errorNudge(tool: string, reason: string, priorFails: number, persistence: Persistence, untried: string[]): string {
+  const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200)
+  if (priorFails + 1 >= FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and report the exact blocker and the routes you tried. Do not guess a result.</system-note>`
+  const alt = untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
+  return `<system-note>Tool failed: ${tool}. Reason: ${why}. Do not end the turn on this.${alt} Do not guess a result.</system-note>`
+}
+
+const GIVEUP = /\b(i can(?:'|\u2019)?t|i cannot|i(?:'|\u2019)m unable to|i am unable to|i(?:'|\u2019)m not able to|i wasn(?:'|\u2019)t able to|i was not able to|not possible for me|i (?:don(?:'|\u2019)t|do not) have (?:access|a way|the ability)|no way for me to|you(?:'|\u2019)ll need to (?:do|handle) (?:this|it) yourself)\b/i
+const STOP = /\b(approv|permission|denied|declined|need your ok|your ok|can(?:'|\u2019)?t wait|cannot wait)/i
+
+/** A final reply that gives up, not one that waits on an approval or offers the owner a choice. */
+export function givesUp(text: string): boolean {
+  return GIVEUP.test(text) && !STOP.test(text) && !/\?\s*$/.test(text.trim())
+}
+
+/** Appended as a user note when a give-up reply is sent back for another try. */
+export const giveUpNudge = (untried: string[]): string =>
+  `<system-note>Do not give up yet. Untried routes: ${untried.join('; ')}. Try at least two of these, web-search how to do it, then if still blocked name the routes you tried and the exact blocker.</system-note>`
 
 const segs = (cmd: string) => cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n/)
 const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
@@ -126,7 +159,11 @@ function secretExfil(cmd: string, blob: string): boolean {
   return SECRET.test(blob) && EGRESS.test(cmd)
 }
 
-export interface DangerOpts { outbound?: boolean; cwd?: string }
+const VAULT_NAME = /^vault_(request|http|use|reveal)/
+const ACCOUNT_NAME = /(^|_)(device|devices)_(pair|revoke)|(^|_)(change|reset|set)_(password|passcode|2fa)|(^|_)(revoke|rotate)_(token|key|access)/i
+
+/** `irreversible`: the tool itself says this call cannot be undone (`ToolDef.irreversible`). */
+export interface DangerOpts { outbound?: boolean; cwd?: string; irreversible?: boolean }
 
 /** First enabled danger rule this call matches. */
 export function dangerHit(name: string, input: Record<string, unknown>, enabled: readonly string[], o: DangerOpts = {}): DangerId | undefined {
@@ -137,7 +174,9 @@ export function dangerHit(name: string, input: Record<string, unknown>, enabled:
   if (on('delete-outside') && deleteOutside(cmd, o.cwd ?? (name.startsWith('box_') ? '/home/box' : undefined))) return 'delete-outside'
   if (on('send') && (o.outbound || SEND_NAME.test(name) || SEND_CMD.test(cmd))) return 'send'
   if (on('payment') && PAY.test(blob)) return 'payment'
-  if (on('secrets') && secretExfil(cmd, blob)) return 'secrets'
+  if (on('secrets') && (VAULT_NAME.test(name) || secretExfil(cmd, blob))) return 'secrets'
+  if (on('permanent-delete') && o.irreversible) return 'permanent-delete'
+  if (on('account-security') && ACCOUNT_NAME.test(name)) return 'account-security'
   if (on('system') && SYSTEM.test(cmd)) return 'system'
   return undefined
 }

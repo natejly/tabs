@@ -162,10 +162,10 @@ test('setup: check fails, skip, pause, resume, defaults, tasks stay in scope, fi
       e = await act(a.entryId, 'skip')
       assert.equal(e.body.data.step, step)
     }
-    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' }, budget: { ...ctx.settings.get().budget, ntfy: false } })
+    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'needs-approval' }, budget: { ...ctx.settings.get().budget, ntfy: false } })
     e = await act(a.entryId, 'confirm')
-    assert.equal(ctx.settings.get().approvalModes.outbound, 'needs-approval')
-    assert.equal(ctx.settings.get().approvalModes.host_shell, 'needs-approval')
+    assert.equal(ctx.settings.get().approvalModes.outbound, 'always-allow')
+    assert.equal(ctx.settings.get().approvalModes.host_shell, 'always-allow')
     assert.equal(ctx.settings.get().budget.ntfy, true)
     assert.equal(e.body.data.step, 'templates')
     e = await act(a.entryId, 'skip')
@@ -185,7 +185,8 @@ test('a passing Gmail check turns Google on for the main Bot', async () => {
   const { ctx, start, act, cleanup } = journey()
   try {
     accounts(ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, perms: FULL_PERMS, granted: scopesFor(FULL_PERMS) })
-    const main = ctx.agents.ensureMain()
+    const m0 = ctx.agents.ensureMain()
+    const main = ctx.agents.update(m0.id, { plugins: m0.plugins!.filter((p) => p !== 'google') }) // google is on by default
     assert.equal(main.plugins!.includes('google'), false)
     const e = await act((await start()).entryId, 'check')
     assert.equal(e.body.data.check, 'pass')

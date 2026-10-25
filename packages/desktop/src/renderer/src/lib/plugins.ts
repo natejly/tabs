@@ -28,7 +28,7 @@ export function groupPage(rows: AppRow[], query = '', dev = false): { apps: AppR
   return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => dev || r.enabledGlobally)] }
 }
 
-const MORE_ACTIONS = [{ id: 'new-bot', label: 'New bot' }, { id: 'new-crew', label: 'New crew' }] as const
+const MORE_ACTIONS = [{ id: 'new-bot', label: 'New bot' }, { id: 'new-crew', label: 'New crew' }, { id: 'routines', label: 'Routines' }, { id: 'new-routine', label: 'New routine' }] as const
 
 export type MoreRow = { id: string; label: string; pluginId?: string; to?: string }
 

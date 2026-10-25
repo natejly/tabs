@@ -93,6 +93,27 @@ test('redactWindow: also drops a secret cut at the start of the window', () => {
   assert.equal(redactWindow(`ok ${KEY} done\n`), ' [secret hidden] done\n')
 })
 
+test('redactSecrets: strips OpenAI citation markers', () => {
+  // Exact example from bug report
+  assert.equal(redactSecrets("I'll use Anthropic's user-level installer... citeturn0search1"), "I'll use Anthropic's user-level installer... ")
+  // Delimited form: U+E200 cite U+E202 turn0search1 U+E201
+  assert.equal(redactSecrets("installerciteturn0search1 next"), 'installer next')
+  // Other visible types
+  assert.equal(redactSecrets('see filecite:abc123 here'), 'see  here')
+  assert.equal(redactSecrets('check navlist end'), 'check  end')
+  assert.equal(redactSecrets('ref entity:wikipedia/foo bar'), 'ref  bar')
+  assert.equal(redactSecrets('photo image_group1 done'), 'photo  done')
+  // Legitimate words not stripped
+  assert.equal(redactSecrets('I will cite this source'), 'I will cite this source')
+  assert.equal(redactSecrets('entity count is 3'), 'entity count is 3')
+})
+
+test('redactStreaming: partial citation marker (U+E200 without close) is held back', () => {
+  assert.equal(redactStreaming('Some text cite'), 'Some text ')
+  // complete marker stripped; trailing word held (no trailing whitespace) — normal streaming behaviour
+  assert.equal(redactStreaming('Some text citeturn0search1 done '), 'Some text  done ')
+})
+
 test('redactValue: deep-walks strings, leaves other values alone', () => {
   const v = { a: `x ${KEY}`, n: 3, b: [{ c: `Bearer ${'a'.repeat(24)}` }, 1, null, true] }
   assert.deepEqual(redactValue(v), { a: 'x [secret hidden]', n: 3, b: [{ c: 'Bearer [secret hidden]' }, 1, null, true] })

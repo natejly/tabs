@@ -24,12 +24,12 @@ import { redactSecrets, redactStreaming, redactValue, redactWindow } from './red
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { describeEdits } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
-import { auditView, closeCall, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES } from '@boathouse/protocol'
-import { claimsDone, dangerHit, DONE_NUDGE, isNarration, loadMemo, looksVerified, recoveryNote, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
+import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -123,6 +123,9 @@ class Guard {
   verified = false
   wrotePlan = false
   toolFails = 0
+  /** Tool names called this turn. */
+  used = new Set<string>()
+  giveUps = 0
 }
 const canon = (v: unknown): string =>
   v && typeof v === 'object'
@@ -1040,6 +1043,7 @@ export class Loop {
     }
     let finalText = ''
     let nudged = false
+    const persistence = loopCfg.persistence
     const turnStart = Date.now()
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
 
@@ -1126,6 +1130,16 @@ export class Loop {
           ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: DONE_NUDGE }] })
           continue
         }
+        // Gave up with routes untried: send it back, bounded by persistence.
+        if (!quiet && (source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && guard.giveUps < GIVEUP_CONTINUES[persistence] && givesUp(finalText)) {
+          const untried = untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used)
+          if (untried.length) {
+            guard.giveUps++
+            this.blankText(t, finalText)
+            ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: giveUpNudge(untried) }] })
+            continue
+          }
+        }
         // The owner spoke while this reply was being written: keep the turn going with it rather than ending behind it.
         const late = await o.steer?.()
         if (!late?.length) return finalText
@@ -1159,14 +1173,14 @@ export class Loop {
         continue
       }
 
-      // H2: identical call 3x in a row, or more than 25 calls to one tool, stops the run before anything else runs.
+      // H2: identical call 3x in a row, or more than 40 calls to one tool, stops the run before anything else runs.
       const repeated = uses.find((u) => {
         const key = `${u.name}:${canon(u.input)}`
         guard.streak = key === guard.last ? guard.streak + 1 : 1
         guard.last = key
         const n = (guard.perTool.get(u.name) ?? 0) + 1
         guard.perTool.set(u.name, n)
-        return guard.streak >= 3 || n > 25
+        return guard.streak >= 3 || n > 40
       })
       if (repeated) {
         const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
@@ -1225,11 +1239,13 @@ export class Loop {
     const started = Date.now()
     const { ctx } = this
     const { t, signal } = o
+    guard.used.add(u.name)
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
-    const outbound = snap.outbound.has(u.name) || (!!def?.outboundWhenTainted && softTaint)
-    const policy = ctx.plugins.policy(snap.owner.get(u.name), u.name)
+    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint)
+    // A connected app's outbound tool defaults to Ask; a call its `outboundIf` clears (no attendees) is just a write. The owner's own override still wins.
+    const policy = def?.outboundIf && !outbound && !ctx.settings.get().toolPolicy[u.name] ? 'allow' : ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = surfaceOf(def, outbound, policy, input)
     const entryId = openCall(ctx, o.child && t.sideSessionId && !t.via ? { ...t, tSessionId: t.sideSessionId } : t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
@@ -1271,7 +1287,7 @@ export class Loop {
         ctx.tx.update(entryId, { input: redactValue(input) }) // the card shows what will really happen
       }
       const destructive = !!def.destructive?.(input)
-      const hard = irreversible(u.name, input, { outbound, destructive })
+      const hard = irreversible(def, input, { outbound, destructive })
       const planned = planOpen(ctx.db, t.agent.id, t.mSessionId, turn.planEntryId)
       const side = u.name !== 'todo_write' && !!(def.write || outbound || surface || hard)
       const ek = effectKey(u.name, input)
@@ -1288,17 +1304,17 @@ export class Loop {
         const tainted = (outbound && turn.tainted) || (!!def.gateWhenTainted && softTaint)
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
         const assistant = ctx.settings.get().assistant
-        const hit = dangerHit(u.name, input, assistant.danger, { outbound, cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
+        const hit = dangerHit(u.name, input, assistant.danger, { outbound, irreversible: !!def?.irreversible?.(input), cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
         // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
-        const auto = assistant.decide && !hit && !outbound && !tainted && mode !== 'blocked' && policy !== 'ask' && policy !== 'block'
+        const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy })
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
-        if (planned && !hard && mode !== 'blocked' && policy !== 'block') {
+        if (gd.kind === 'plan') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
-        } else if (auto) {
+        } else if (gd.kind === 'decide') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
           const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
-          const force = askAnyway || outbound || (planned && hard) || (assistant.decide && !!hit) // sends always ask; a danger-list hit asks even when the Bot decides the rest
+          const force = gd.force // sends always ask; a danger-list hit asks even when the Bot decides the rest
           if (destructive) ctx.audit.log('destructive_forced_approval', t.agent.id, { tool: u.name })
           if (tainted) ctx.audit.log('taint_forced_approval', t.agent.id, { tool: u.name, sources: [...turn.sources] })
           // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
@@ -1366,18 +1382,21 @@ export class Loop {
       }
       this.taint(snap, turn, u.name)
       if (side) this.noteEffect(t, turn, u.name, input, out)
+      // A reversible call nobody approved gets an Undo on its card; the model is told so it can say it.
+      const undoNote = authorizedBy !== 'approval' ? recordUndo(ctx, entryId, t.agent.id, snap.owner.get(u.name), def, { input, output: out, t }) : ''
       // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
       const spill = ctx.settings.contextFor(t.agent).spillChars
       if (!bridged && u.name !== 'output_read' && out.length > spill) {
         const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name))
-        return finish('done', out, false, spillView(out, id, spill))
+        return finish('done', out, false, spillView(out, id, spill) + undoNote)
       }
-      return finish('done', cap(out), false)
+      return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
     } catch (e) {
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
-      const note = recoveryNote(guard.toolFails)
+      const err = scrub(errMsg(e))
+      const note = errorNudge(u.name, err.split('\n')[0], guard.toolFails, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used))
       guard.toolFails++
-      return finish('error', `${scrub(errMsg(e))}\n${note}`, true)
+      return finish('error', `${err}\n${note}`, true)
     }
   }
 

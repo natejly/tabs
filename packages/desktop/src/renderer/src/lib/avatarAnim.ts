@@ -16,6 +16,12 @@ export function blinkTiming(r1 = Math.random(), r2 = Math.random()): { period: s
   return { period: `${p.toFixed(2)}s`, delay: `${(-r2 * p).toFixed(2)}s` }
 }
 
+/** Per-icon idle glance cadence: a 6–14s period with a random phase. */
+export function glanceTiming(r1 = Math.random(), r2 = Math.random()): { period: string; delay: string } {
+  const p = 6 + 8 * r1
+  return { period: `${p.toFixed(2)}s`, delay: `${(-r2 * p).toFixed(2)}s` }
+}
+
 export const prefersReducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /** Scale curve from playback RMS to the pulse amount (0..1). */

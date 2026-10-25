@@ -14,12 +14,12 @@ test('StatusIndicator shows shimmer line with activity label', () => {
   assert.match(html, /Reading a file/)
 })
 
-test('StatusIndicator falls back to Thinking… when no activity', () => {
+test('StatusIndicator falls back to Thinking when no activity', () => {
   const html = renderToStaticMarkup(createElement(StatusIndicator, { agent: agent('a') }))
   assert.match(html, /Thinking/)
 })
 
-test('StatusIndicator falls back to Thinking… for stock ack activity', () => {
+test('StatusIndicator falls back to Thinking for stock ack activity', () => {
   const html = renderToStaticMarkup(createElement(StatusIndicator, { agent: agent('a'), activity: 'Working on it' }))
   assert.match(html, /Thinking/)
   assert.doesNotMatch(html, /Working on it/)

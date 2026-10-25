@@ -1,16 +1,21 @@
 import { useEffect, type ReactNode } from 'react'
 import { Icon } from './icons'
 
-/** Distraction-free overlay over a still-mounted picker: X top-left, Esc (capture) closes, except inside an editor or field, where the first Esc is theirs. The picker keeps its scroll, folders and selection. */
-export function FullView({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+/** Distraction-free overlay over a still-mounted picker. Back arrow (←) at top-left returns to the list; Esc triggers it. X at top-right navigates away (e.g. to the library page). */
+export function FullView({ onBack, onClose, children }: { onBack?: () => void; onClose?: () => void; children: ReactNode }) {
+  const escape = onBack ?? onClose
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element | null)?.closest?.('.cm-editor, textarea, input')) { e.preventDefault(); e.stopPropagation(); onClose() } }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as Element | null)?.closest?.('.cm-editor, textarea, input')) { e.preventDefault(); e.stopPropagation(); escape?.() } }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [onClose])
+  }, [escape])
   return (
     <div className="fullview" role="dialog" aria-modal="true" aria-label="Viewer">
-      <div className="fullview-bar"><button type="button" className="btn sm ghost icon" aria-label="Close" onClick={onClose} autoFocus><Icon name="x" size={16} /></button></div>
+      <div className="fullview-bar">
+        {onBack && <button type="button" className="btn sm ghost icon" aria-label="Back" onClick={onBack} autoFocus><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button>}
+        <span className="spacer" />
+        {onClose && <button type="button" className="btn sm ghost icon" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button>}
+      </div>
       {children}
     </div>
   )

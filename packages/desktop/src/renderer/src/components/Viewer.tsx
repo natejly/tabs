@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { requestPane } from '../lib/bus'
-import { isBinaryFile, markdownNotes } from '../lib/uploads'
+import { isBinaryFile, isHtmlName, markdownNotes } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Skeleton } from '../ui'
@@ -14,7 +14,7 @@ const UiView = lazy(() => import('./viewers/UiView').then((m) => ({ default: m.U
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
 const FileViewer = lazy(() => import('./viewers/FileViewer'))
 
-interface Props { item: PanelItem; onClose?: () => void; actions?: ReactNode }
+interface Props { item: PanelItem; onClose?: () => void; actions?: ReactNode; fullscreen?: boolean }
 
 const loading = <div className="viewer-body"><p className="hint pad">Loading viewer…</p><Skeleton lines={4} /></div>
 
@@ -29,7 +29,7 @@ export function Viewer(props: Props) {
   if (item.type === 'attachment') return <Suspense fallback={loading}><FileViewer {...props} /></Suspense>
   if (item.type === 'file') return <FileSwitch {...props} />
   if (item.type === 'ui') return <Suspense fallback={loading}><UiView {...props} /></Suspense>
-  return <Suspense fallback={loading}><DocCanvasView {...props} /></Suspense>
+  return <Suspense fallback={loading}><DocCanvasView {...props} fullscreen={props.fullscreen} /></Suspense>
 }
 
 /** Old `{ type: 'code', id: 'home' }` links open the Coding tab. */
@@ -48,5 +48,6 @@ function FileSwitch(props: Props) {
   }, [item.id, item.kind])
   const shown = markdownNotes(kind, item.title) ? 'md' : kind
   if (!shown) return loading
-  return isBinaryFile(shown) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={shown !== 'md'} /></Suspense>
+  const startEditing = props.fullscreen ? false : (shown !== 'md' && !isHtmlName(item.title))
+  return isBinaryFile(shown) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={startEditing} fullscreen={props.fullscreen} /></Suspense>
 }

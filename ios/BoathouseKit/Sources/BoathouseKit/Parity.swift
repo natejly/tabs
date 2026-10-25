@@ -124,7 +124,7 @@ public func exchangeStatusLabel(_ x: BotExchange, targetName: String) -> String 
     let ask = x.kind == "ask"
     let note = { (s: String) in x.note.map { "\(s): \($0)" } ?? s }
     switch x.status {
-    case "delivered", "thinking": return ask || x.status == "thinking" ? "\(targetName) is thinking…" : "Delivered"
+    case "delivered", "thinking": return ask || x.status == "thinking" ? "\(targetName) is thinking" : "Delivered"
     case "replied": return ask ? "Answered" : "Replied"
     case "passed": return "\(targetName) had nothing to add"
     case "failed": return note("Failed")
@@ -201,6 +201,27 @@ public enum RoutineText {
     }
     public static func canTogglePause(_ r: Routine) -> Bool { r.state != "done" }
     public static func isActive(_ r: Routine) -> Bool { r.state == "active" }
+
+    public static func nextText(_ r: Routine, now: Double) -> String {
+        if r.state == "done" { return "Done" }
+        if r.state != "active" { return "Paused" }
+        if r.trigger?["kind"]?.stringValue == "event" { return "On event" }
+        guard let next = r.nextRunAt else { return "Not scheduled" }
+        let diff = next - now
+        if diff < 0 { return "Overdue" }
+        if diff < 60 { return "< 1 min" }
+        if diff < 3600 { return "in \(Int(diff / 60)) min" }
+        if diff < 86400 { return "in \(Int(diff / 3600)) hr" }
+        return "in \(Int(diff / 86400)) d"
+    }
+
+    public static func lastText(_ r: Routine, now: Double) -> String {
+        guard let last = r.lastRunAt else { return "Never run" }
+        let diff = now - last
+        let ago = diff < 60 ? "< 1 min ago" : diff < 3600 ? "\(Int(diff / 60)) min ago" : diff < 86400 ? "\(Int(diff / 3600)) hr ago" : "\(Int(diff / 86400)) d ago"
+        if let outcome = r.lastResult?.outcome, !outcome.isEmpty, outcome != "ok" { return "\(ago) · \(outcome)" }
+        return ago
+    }
 }
 
 // MARK: - Audit
@@ -312,8 +333,6 @@ extension BoathouseAPI {
     public func inboxRead(_ id: String, read: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/read", body: ["read": read]) }
     public func inboxArchive(_ id: String, archived: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/archive", body: ["archived": archived]) }
     public func inboxDelete(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/inbox/\(id)") }
-    /// PATCH /api/routines/:id {paused}: pause or resume one routine (not the kill switch).
-    public func setRoutinePaused(_ id: String, paused: Bool) async throws -> Routine { try await call("PATCH", "/api/routines/\(id)", body: ["paused": paused]) }
     public func apps() async throws -> [AppRow] { try await call("GET", "/api/apps") }
     public func skills() async throws -> [SkillRow] { try await call("GET", "/api/skills") }
     public func managedPlugins() async throws -> [AppRow] { try await call("GET", "/api/plugins/manage") }

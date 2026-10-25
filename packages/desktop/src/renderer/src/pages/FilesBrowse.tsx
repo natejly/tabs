@@ -110,7 +110,7 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
 
 /** Browse: each Bot, then each crew, on the left. A file opens full screen. */
 export function FilesBrowse({ q }: { q: string }) {
-  const { agents, crews, subscribeCanvas, openBeside } = useApp()
+  const { agents, crews, subscribeCanvas, openBeside, navigate } = useApp()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<{ item: PanelItem; agentId: string } | null>(null)
   const [full, setFull] = useState(false)
@@ -137,7 +137,6 @@ export function FilesBrowse({ q }: { q: string }) {
   }
   const actions: ReactNode = selected && (
     <>
-      <button type="button" className="btn sm ghost" onClick={() => openBeside(selected.item, selected.agentId)}>Fullscreen</button>
       {canDesktop() && <>
         <button type="button" className="btn sm ghost" onClick={() => void openApp()}>Open in default app</button>
         <button type="button" className="btn sm ghost" onClick={() => void reveal()}>Reveal in Finder</button>
@@ -153,7 +152,7 @@ export function FilesBrowse({ q }: { q: string }) {
         </ul>
       </nav>
       {toast && <p className="error-text pad" role="alert">{toast}</p>}
-      {full && selected && <FullView onClose={() => setFull(false)}><Viewer item={selected.item} actions={actions} /></FullView>}
+      {full && selected && <FullView onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={selected.item} actions={actions} fullscreen /></FullView>}
     </>
   )
 }

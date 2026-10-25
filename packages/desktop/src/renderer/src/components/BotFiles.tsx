@@ -18,7 +18,7 @@ const DAY = 86_400_000
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
-export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean }) {
+export function BotFiles({ agent, section, onOpen, viewOnly, onView }: { agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean; /** View-only: hand the opened file to the parent, which shows it full-pane. */ onView?(item: PanelItem): void }) {
   const owner = (section ?? agent)!
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
@@ -53,7 +53,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
   if (!on) return <p className="hint">Turn on the Files plugin to give {owner.name} files that are always available.</p>
   if (viewOnly && viewing) return (
     <div className="pane-file">
-      <Viewer item={viewing} onClose={() => setViewing(null)} actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(viewing, agent?.id)}>Fullscreen</button>} />
+      <Viewer item={viewing} onClose={() => setViewing(null)} fullscreen />
     </div>
   )
 
@@ -124,7 +124,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly }: { agent?: Agent; 
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
             onClick={() => {
               const item: PanelItem = { type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }
-              if (viewOnly) setViewing(item)
+              if (viewOnly) { if (onView) onView(item); else setViewing(item) }
               else { onOpen?.(); openBeside(item, agent?.id) }
             }}>
             {viewOnly ? <FileThumb preview={f.preview} title={n.name} kind={f.kind} mediaType={f.mediaType} id={f.id} /> : <Icon name={kindIcon(f.kind)} size={13} />}

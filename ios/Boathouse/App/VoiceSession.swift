@@ -41,6 +41,8 @@ enum VoiceStore {
 final class VoiceSession {
     var recording = false
     var playing = false
+    /// Mic permission was refused; the composer shows a message.
+    var micDenied = false
     private var recorder: AVAudioRecorder?
     private var file: URL?
     private var player: AVAudioPlayer?
@@ -48,6 +50,11 @@ final class VoiceSession {
 
     func beginHold() {
         guard !recording else { return }
+        switch AVAudioApplication.shared.recordPermission {
+        case .denied: micDenied = true; return
+        case .undetermined: Task { _ = await AVAudioApplication.requestRecordPermission() }; return
+        default: micDenied = false
+        }
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker])

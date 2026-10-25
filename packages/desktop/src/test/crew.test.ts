@@ -4,9 +4,9 @@ import { archiveSummary, roleLine, thinkingLine, unusedDays } from '../renderer/
 
 test('thinkingLine: none, one, two, three', () => {
   assert.equal(thinkingLine([]), null)
-  assert.equal(thinkingLine(['Planner']), 'Planner is thinking…')
-  assert.equal(thinkingLine(['Planner', 'Coder']), 'Planner and Coder are thinking…')
-  assert.equal(thinkingLine(['A', 'B', 'C']), 'A, B and C are thinking…')
+  assert.equal(thinkingLine(['Planner']), 'Planner is thinking')
+  assert.equal(thinkingLine(['Planner', 'Coder']), 'Planner and Coder are thinking')
+  assert.equal(thinkingLine(['A', 'B', 'C']), 'A, B and C are thinking')
 })
 
 test('roleLine: first meaningful line, shortened', () => {

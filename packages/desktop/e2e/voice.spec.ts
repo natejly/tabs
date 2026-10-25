@@ -34,7 +34,8 @@ test('voice: hands-free toggle and push-to-talk with mocked audio', async ({ pag
   await page.evaluate(() => (window as unknown as { __voice: { down(): void } }).__voice.down())
   await expect(page.getByRole('status', { name: 'Recording' })).toBeVisible()
   await page.evaluate(() => (window as unknown as { __voice: { up(): void } }).__voice.up())
-  await expect(page.locator('.transcript').getByText('mocked transcript').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('.composer textarea')).toHaveValue('mocked transcript', { timeout: 20_000 })
+  await page.locator('.composer textarea').fill('')
 
   await mic.click()
   await expect(mic).toHaveAttribute('aria-pressed', 'true', { timeout: 15_000 })
