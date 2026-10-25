@@ -29,6 +29,9 @@ export function restorePaneTab(paneWasOpen: boolean, tab: string | null | undefi
   return tab || 'Library'
 }
 
+/** Whether the Bot panel was open before the viewer: kept while a viewer is already showing, so a Bot edit or a second tab can't forget it. */
+export const paneWasOpenAfterReveal = (paneOpen: boolean, sideOpen: boolean, was: boolean): boolean => paneOpen || (sideOpen && was)
+
 /** Open the viewer after the first snapshot when a tab is added, or the active tab is replaced (notes take the meeting tab's place). A close must not pop it back open. */
 export function sideReveal(prev: { n: number; active: string | null }, next: { n: number; active: string | null }, first: boolean): boolean {
   if (first) return false

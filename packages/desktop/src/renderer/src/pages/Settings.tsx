@@ -207,7 +207,29 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </Field>
+      <Field label="Dashboard style">
+        {(id) => (
+          <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>
+            <option value="apple-hig">Apple HIG (default)</option>
+            <option value="editorial">Editorial</option>
+            <option value="terminal">Data-dense terminal</option>
+            <option value="boathouse">Match Boathouse</option>
+            <option value="custom">Custom</option>
+          </select>
+        )}
+      </Field>
+      {settings.dashboardStyle === 'custom' && <StylePrompt save={save} />}
     </Sec>
+  )
+}
+
+function StylePrompt({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const [draft, setDraft] = useState(settings.dashboardStylePrompt ?? '')
+  return (
+    <Field label="Custom style prompt">
+      {(id) => <><textarea id={id} rows={6} maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (settings.dashboardStylePrompt ?? '')) void save({ dashboardStylePrompt: draft }) }} /><span className="hint">Bots follow this when they build dashboards and pages. Blank uses Apple HIG.</span></>}
+    </Field>
   )
 }
 
