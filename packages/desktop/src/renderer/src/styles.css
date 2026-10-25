@@ -1968,7 +1968,7 @@ button.reaction-pill { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .typing-bubble i { animation: none; opacity: .6; } }
 
 /* Group chats: sender avatar beside the last bubble of a run, name above the first. Owner messages have none. */
-.sender-run { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--s-2); align-items: end; }
-.sender-avatar { width: 24px; min-height: 1px; display: flex; align-items: flex-end; }
+.sender-run { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: var(--s-2); align-items: start; }
+.sender-avatar { width: 24px; min-height: 1px; display: flex; align-items: flex-start; }
 .sender-body { min-width: 0; }
 .sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); color: var(--text-3); }
