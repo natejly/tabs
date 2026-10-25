@@ -1,8 +1,14 @@
 import { PLAIN_ERROR } from './visibility'
 
-/** Stop stays up for the whole turn. Send stays once the box has something to send. */
-export function composerButtons(busy: boolean, hasContent: boolean): { stop: boolean; send: boolean } {
-  return { stop: busy, send: !busy || hasContent }
+/** Send always shows; stop button is gone. */
+export function composerButtons(_busy: boolean, _hasContent: boolean): { stop: boolean; send: boolean } {
+  return { stop: false, send: true }
+}
+
+const STOP_RE = /^(stop|cancel|halt|abort|quit|nevermind|never\s+mind|nvm|stop\s+(it|that|now|please)|please\s+stop|cancel\s+(it|that))$/i
+/** True when the message is a clear stop/cancel/halt intent with no attachments implied. */
+export function isStopIntent(text: string): boolean {
+  return STOP_RE.test(text.trim())
 }
 
 /** Retry sends the failed prompt again, once. The box is not part of this. */
