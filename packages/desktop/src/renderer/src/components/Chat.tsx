@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { nearBottom } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
-import { chatKey, getChat, putChat, saveScroll } from '../lib/chatCache'
+import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { bubblesOn, bubbleRuns } from '../lib/bubbles'
@@ -117,8 +117,10 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
     api.transcript(agentId, undefined, PAGE, sessionId)
       .then((r) => {
         if (cancelled) return
+        const { gap } = dropGap(c?.entries, [], r.entries, PAGE)
+        if (gap) { const from = r.entries[0]!.seq; setEntries((cur) => cur.filter((e) => e.seq >= from)); setHasPrev(false) } // stale cache, hole before the page: start over from the page
         add(r.entries) // merges into the cached/live entries by id and updatedSeq, never replaces them
-        const older = !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
+        const older = !gap && !!c?.entries[0] && !!r.entries[0] && c.entries[0].seq < r.entries[0].seq // cache already reaches further back
         setHasMore(older ? c!.hasMore : r.entries.length >= PAGE)
         setLoadGen((n) => n + 1)
         setLoaded(true)
