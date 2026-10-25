@@ -1,6 +1,7 @@
+import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptions } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { totalmem } from 'node:os'
+import { homedir, totalmem } from 'node:os'
 
 /** What `docker` prints and what the box manager already reads. Apple's CLI is translated into this shape. */
 export interface CliResult {
@@ -24,18 +25,35 @@ export interface ComputerBackend {
   normalize(args: string[], result: CliResult): CliResult
 }
 
-const seen = new Map<string, { at: number; path: string; ok: boolean }>()
+/**
+ * Dirs searched after PATH. A Finder-launched app has a minimal PATH without Homebrew, OrbStack or Docker Desktop's bin.
+ * BOATHOUSE_BIN_DIRS (path-delimited, empty = none) replaces them; tests use it to simulate "not installed".
+ */
+export const binDirs = (): string[] => process.env.BOATHOUSE_BIN_DIRS !== undefined
+  ? process.env.BOATHOUSE_BIN_DIRS.split(delimiter).filter(Boolean)
+  : ['/opt/homebrew/bin', '/usr/local/bin', join(homedir(), '.orbstack/bin'), '/Applications/Docker.app/Contents/Resources/bin']
 
-/** Is `name` an executable on PATH? Cached for 30s per PATH value. Status is read on every render and turn. */
-export function cliOnPath(name: string): boolean {
-  const pathEnv = process.env.PATH ?? ''
-  const hit = seen.get(name)
-  if (hit && hit.path === pathEnv && Date.now() - hit.at < 30_000) return hit.ok
+const seen = new Map<string, { at: number; path: string; found?: string }>()
+
+/** Absolute path of executable `name` on PATH, else in `binDirs()`. Cached for 30s per PATH value. Status is read on every render and turn. */
+export function findCli(name: string, dirs?: string[]): string | undefined {
+  if (name.includes('/')) return name
+  const pathEnv = `${process.env.PATH ?? ''}${delimiter}${binDirs().join(delimiter)}`
+  const hit = !dirs && seen.get(name)
+  if (hit && hit.path === pathEnv && Date.now() - hit.at < 30_000) return hit.found
   const exe = process.platform === 'win32' ? `${name}.exe` : name
-  const ok = pathEnv.split(delimiter).some((d) => { try { accessSync(join(d, exe), constants.X_OK); return true } catch { return false } })
-  seen.set(name, { at: Date.now(), path: pathEnv, ok })
-  return ok
+  const found = (dirs ?? pathEnv.split(delimiter)).filter(Boolean).map((d) => join(d, exe)).find((f) => { try { accessSync(f, constants.X_OK); return true } catch { return false } })
+  if (!dirs) seen.set(name, { at: Date.now(), path: pathEnv, found })
+  return found
 }
+
+export const cliOnPath = (name: string): boolean => !!findCli(name)
+
+/** Child env whose PATH also holds `binDirs()`: docker credential helpers and colima look their own tools up there. */
+export const cliEnv = (): NodeJS.ProcessEnv => ({ ...process.env, PATH: [process.env.PATH, ...binDirs()].filter(Boolean).join(delimiter) })
+
+/** Spawn a CLI by its resolved absolute path (falls back to the bare name) with `cliEnv()`. */
+export const spawnCli = (bin: string, args: string[], o: SpawnOptions = {}): ChildProcessWithoutNullStreams => spawn(findCli(bin) ?? bin, args, { ...o, env: cliEnv() }) as ChildProcessWithoutNullStreams // ponytail: typed for the usual all-pipes call; a caller that ignores stdin must not touch child.stdin
 
 export const containerInstalled = (): boolean => cliOnPath('container')
 
