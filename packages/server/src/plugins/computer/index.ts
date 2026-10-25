@@ -1,7 +1,7 @@
 import { log } from '../../log.js';
 import type { BoxResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { HttpError } from '../../util.js'
+import { errMsg, HttpError } from '../../util.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { controlFor } from './control.js'
@@ -105,12 +105,12 @@ const computer: PluginManifest = {
         if (agent?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
         const box = ctx.slots.get('sandbox', { agent })
         if (act === 'reset') {
-          await box.reset(id)
+          try { await box.reset(id) } catch (e) { throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
           ctx.audit.log('box_reset', id, { agentId: id })
         } else {
           closeViewers(id, 'stopped')
           if (controlFor(ctx).stop(id)) ctx.audit.log('display_control', id, { agentId: id, on: false, reason: 'stopped' })
-          await box.stop?.(id)
+          try { await box.stop?.(id) } catch (e) { throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
           ctx.audit.log('box_stop', id, { agentId: id })
         }
         return { state: await box.state(id), provider, label: box.label(id) }
