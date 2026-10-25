@@ -12,6 +12,7 @@ struct ScreenView: View {
     @State private var typed = ""
     @State private var err: String?
     @State private var password = false
+    @State private var misses = 0
     #if DEBUG
     @State private var previewControl = false
     private var preview: Bool { agentId == "preview" }
@@ -102,8 +103,8 @@ struct ScreenView: View {
                 info = d
                 if d.display == "ready" {
                     let data = try await api.displayFrame(agentId, pace: pace)
-                    if let jpeg = JpegFrames.split(data).last, let img = UIImage(data: jpeg) { image = img }
-                    err = nil
+                    if let jpeg = JpegFrames.latest(data), let img = UIImage(data: jpeg) { image = img; misses = 0; err = nil }
+                    else { misses += 1; if misses >= 10 { err = "The Bot's computer isn't sending a picture. Try again, or reset it in Settings." } }
                 }
             } catch { if !Task.isCancelled { err = error.localizedDescription } }
             try? await Task.sleep(nanoseconds: ScreenPace.intervalNs(cellular: state.cellular))

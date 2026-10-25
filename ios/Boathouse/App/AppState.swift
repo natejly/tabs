@@ -343,6 +343,17 @@ final class AppState {
 
     func loadTranscript(_ id: String) async {
         if entries[id] == nil { entries[id] = cache.entries(agentId: id) }
+        defer { transcriptLoads[id, default: 0] += 1 }
+        #if DEBUG
+        if let late = Fixtures.lateHistory(id, now: Date()) {
+            try? await Task.sleep(for: .milliseconds(1200))
+            merge(late, into: id)
+            // A row above the newest grows later (an image or long markdown finishing), like a real chat.
+            try? await Task.sleep(for: .milliseconds(1300))
+            if let g = Fixtures.grown(id, now: Date()) { merge([g], into: id) }
+            return
+        }
+        #endif
         guard let api else { return }
         do {
             let page = try await api.transcript(id, limit: 100)
@@ -351,6 +362,9 @@ final class AppState {
         } catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch {}
     }
+
+    /// Bumped each time a transcript load finishes, so an open chat can re-pin to the newest message.
+    var transcriptLoads: [String: Int] = [:]
 
     func loadOlder(_ id: String) async {
         guard let api, !loadingOlder.contains(id), let first = entries[id]?.first?.seq else { return }
