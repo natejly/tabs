@@ -2,7 +2,7 @@ import type { Agent, DisplayResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { on, requestPane } from '../lib/bus'
-import { consumeTakeover, CONTROL_IDLE_MS, controlBar, INITIAL_CONTROL, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from '../lib/screen'
+import { consumeTakeover, CONTROL_IDLE_MS, controlBar, escapeTarget, INITIAL_CONTROL, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from '../lib/screen'
 import { attachScreen, refreshScreen, retryScreen, type ScreenClaim } from '../lib/screenLink'
 import { ErrorBanner } from '../pages/common'
 import { Skeleton } from '../ui'
@@ -83,6 +83,18 @@ export function ScreenCard({ agent }: { agent: Agent }) {
     return () => document.removeEventListener('fullscreenchange', sync)
   }, [])
   useEffect(() => {
+    if (!full && !pop) return
+    const onKey = (e: KeyboardEvent) => {
+      const t = escapeTarget(e.key, full, pop)
+      if (!t) return
+      e.preventDefault(); e.stopPropagation()
+      if (t === 'full') void document.exitFullscreen?.()
+      else setPop(false)
+    }
+    document.addEventListener('keydown', onKey, true)
+    return () => document.removeEventListener('keydown', onKey, true)
+  }, [full, pop])
+  useEffect(() => {
     const el = slot.current
     const bump = () => { if (ctlRef.current.on) { clearTimeout(idleTimer.current); idleTimer.current = setTimeout(() => void apply('idle'), CONTROL_IDLE_MS) } }
     el?.addEventListener('pointerdown', bump); el?.addEventListener('keydown', bump)
@@ -129,6 +141,7 @@ export function ScreenCard({ agent }: { agent: Agent }) {
             {d.display === 'unavailable' && d.state !== 'unavailable' && <button className="btn sm" onClick={() => copy('pnpm box:build')}>Copy build command</button>}
           </div>
         )}
+        {full && <button type="button" className="btn sm screen-exit" aria-label="Exit full screen" onClick={toggleFull}>Exit full screen</button>}
         {working && <span className="screen-chip working">Bot is working</span>}
       </div>
       {err instanceof Error && <span className="hint">{errText(err)}</span>}

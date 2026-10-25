@@ -38,6 +38,16 @@ export function triggerChip(r: Routine, labels: Record<string, string> = {}): st
   return labels[`${t.pluginId}.${t.event}`] ?? t.event
 }
 
+/** The muted line under a routine name: `Paused`, `Every 10 minutes`, `Once October 21 at 8:00 PM`. */
+export function routineSubtitle(r: Routine, labels: Record<string, string> = {}): string {
+  if (r.needs) return r.needs
+  if (r.state === 'done') return 'Done'
+  if (r.state === 'paused') return 'Paused'
+  const t = r.trigger
+  if (t.kind === 'once') { const d = new Date(t.at); return `Once ${d.toLocaleString(undefined, { month: 'long', day: 'numeric' })} at ${d.toLocaleString(undefined, { hour: 'numeric', minute: '2-digit' })}` }
+  return triggerChip(r, labels)
+}
+
 export function nextText(r: Routine, now: number): string {
   if (r.state === 'done') return 'Done'
   if (r.needs) return r.needs
