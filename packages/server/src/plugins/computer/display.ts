@@ -9,7 +9,7 @@ import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { makeAuthenticate } from '../../auth.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
-import { errMsg, HttpError } from '../../util.js'
+import { errMsg, HttpError, uid } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
 import { controlFor, NOTE_MAX } from './control.js'
 import { SCREEN } from './docker-display.js'
@@ -102,7 +102,13 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     if (on) {
       if ((await describe(ctx, id)).display !== 'ready') throw new HttpError(409, 'The screen is not on')
       ctl.start(id)
-    } else handed = ctl.stop(id, text)
+    } else {
+      const waiter = ctl.awaitingHandback(id)
+      handed = ctl.stop(id, text)
+      // No paused request_handoff to receive the note: the Bot's turn has ended, so the note would only sit in context until the owner
+      // wrote again. Start a turn with it as the owner's next instruction (queued behind a running turn).
+      if (handed && text && !waiter) await ctx.loop.sendPrompt({ agentId: id, messageId: uid(), text: `[Handed the screen back] ${text}`, initiator: 'user', queue: true })
+    }
     ctx.audit.log('display_control', id, { agentId: id, on, reason: on ? 'takeover' : 'handback', ...(text && handed ? { noteChars: text.length } : {}) })
     return c.json({ control: ctl.active(id) })
   })
