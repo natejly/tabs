@@ -106,6 +106,7 @@ final class AppState {
             }
         }
         monitor.start(queue: DispatchQueue(label: "boathouse.path"))
+        if phase == .unpaired { showPairing = true }
         guard phase == .ready else { return }
         agents = cache.agents()
         if let c = cache.crews() { crews = c }
@@ -218,7 +219,7 @@ final class AppState {
         api = c.map { BoathouseAPI(baseURL: $0.url, token: $0.token) }
         unauthorized = false; healthOK = nil; hostReachable = nil
         recomputeBanner()
-        if c == nil { phase = .unpaired; return }
+        if c == nil { phase = .unpaired; showPairing = true; return }
         phase = .ready
         locked = false
         launch()
@@ -272,7 +273,7 @@ final class AppState {
         case .inbox(let id): Task { await openInbox(id) }
         case .pair(let u, let code):
             pendingPair = (u, code)
-            if phase == .ready { showPairing = true }
+            showPairing = true
         }
     }
     /// A pairing QR/link received while unpaired; PairingView picks it up.

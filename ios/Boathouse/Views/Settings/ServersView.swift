@@ -9,7 +9,7 @@ struct ServersView: View {
     @State private var editing = false
     @State private var address = ""
     @State private var editError: String?
-    @State private var busy = false
+    @State private var pairing = false
 
     var body: some View {
         Form {
@@ -32,12 +32,13 @@ struct ServersView: View {
 
             Section {
                 if state.creds != nil { Button("Edit address") { address = state.creds?.url.absoluteString ?? ""; editError = nil; editing = true } }
-                Button("Re-pair this server") { state.showPairing = true }.disabled(state.creds == nil)
-                Button("Pair a new server") { state.showPairing = true }
+                Button("Re-pair this server") { pairing = true }.disabled(state.creds == nil)
+                Button("Pair a new server") { pairing = true }
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
         .navigationTitle("Servers").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $pairing) { PairingView() }
         .alert("Edit address", isPresented: $editing) {
             TextField("https://your-mac.your-tailnet.ts.net", text: $address).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
             Button("Save") { Task { await save() } }
