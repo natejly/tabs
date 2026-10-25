@@ -30,27 +30,74 @@ public enum SpeakerRuns {
     }
 }
 
-/// iMessage-style typing dots: which bots are working with no streamed text yet.
+/// Typing dots and shimmer status indicators.
 public enum Typing {
     static func streamingText(_ e: Entry) -> Bool? {
         if case .assistantText(let m) = e.body, m.streaming == true { return !m.text.isEmpty }
         return nil
     }
-    /// Empty streaming replies are drawn as the dots instead of an empty bubble.
+    /// Empty streaming replies are hidden — the status indicator fills the gap.
     public static func hidden(_ e: Entry) -> Bool { streamingText(e) == false }
 
-    /// One bot chat: the bot is busy and its reply has not started showing text.
-    public static func bot(_ agentId: String, busy: Bool, list: [Entry]) -> [String] {
-        guard busy else { return [] }
-        if let last = list.last, streamingText(last) == true { return [] }
-        return [agentId]
+    /// The owner's own message starts a new turn; replies before it don't count.
+    static func ownerTurn(_ e: Entry) -> Bool {
+        if case .userMessage(let m) = e.body { return m.from == nil }
+        return false
     }
 
-    /// A crew: one indicator per thinking member whose streamed reply has no text yet.
+    /// Dots: actively outputting tokens. Scans backward for the last assistant_text so a
+    /// completed entry (streaming=false) clears dots on stream end, stop, error, or abort.
+    public static func bot(_ agentId: String, busy: Bool, list: [Entry]) -> [String] {
+        guard busy else { return [] }
+        for e in list.reversed() {
+            if ownerTurn(e) { break }
+            guard case .assistantText(let m) = e.body else { continue }
+            return (m.streaming == true && !m.text.isEmpty) ? [agentId] : []
+        }
+        return []
+    }
+
+    /// Shimmer: active but not yet outputting tokens. Clears when reply completes.
+    public static func statusBot(_ agentId: String, busy: Bool, list: [Entry]) -> [String] {
+        guard busy else { return [] }
+        for e in list.reversed() {
+            if ownerTurn(e) { break }
+            guard case .assistantText(let m) = e.body else { continue }
+            guard m.streaming == true else { return [] }   // done: clear shimmer
+            return m.text.isEmpty ? [agentId] : []         // empty stream: shimmer; text: dots handle it
+        }
+        return [agentId]  // no text entry yet: shimmer
+    }
+
+    // MARK: Crew — last-wins per bot so a later done entry overrides an earlier streaming one.
+
+    private enum BotState { case streaming, emptyStream, done }
+    private static func crewStates(_ list: [Entry]) -> [String: BotState] {
+        var out: [String: BotState] = [:]
+        for e in list {
+            if ownerTurn(e) { out.removeAll(); continue }
+            guard case .assistantText(let m) = e.body else { continue }
+            let id = e.authorAgentId ?? e.agentId
+            if m.streaming == true { out[id] = m.text.isEmpty ? .emptyStream : .streaming }
+            else { out[id] = .done }
+        }
+        return out
+    }
+
+    /// Dots: crew members currently outputting tokens (last-wins per bot).
     public static func crew(thinking: [String], list: [Entry]) -> [String] {
-        var talking = Set<String>()
-        for e in list where streamingText(e) == true { talking.insert(e.authorAgentId ?? e.agentId) }
+        let states = crewStates(list)
         var seen = Set<String>()
-        return thinking.filter { !talking.contains($0) && seen.insert($0).inserted }
+        return thinking.filter { states[$0] == .streaming && seen.insert($0).inserted }
+    }
+
+    /// Shimmer: crew members active but not yet outputting tokens (last-wins per bot).
+    public static func statusCrew(thinking: [String], list: [Entry]) -> [String] {
+        let states = crewStates(list)
+        var seen = Set<String>()
+        return thinking.filter {
+            let s = states[$0]
+            return (s == nil || s == .emptyStream) && seen.insert($0).inserted
+        }
     }
 }

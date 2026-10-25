@@ -1,17 +1,35 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { typingBots } from '../renderer/src/lib/typing'
+import { typingBots, statusBots } from '../renderer/src/lib/typing'
 
 const text = (agentId: string, t: string, streaming = true, authorAgentId?: string) => ({ agentId, authorAgentId, sessionId: 's', body: { kind: 'assistant_text', streaming, text: t } })
 
-test('typingBots: dots for each active Bot until its reply text streams', () => {
-  assert.deepEqual(typingBots(['a'], []), ['a'])
-  assert.deepEqual(typingBots(['a'], [text('a', '')]), ['a'])          // stream opened, no text yet
-  assert.deepEqual(typingBots(['a'], [text('a', 'Hi')]), [])           // text arrived: the message replaces the dots
-  assert.deepEqual(typingBots(['a'], [text('a', 'Done', false)]), ['a']) // an earlier finished reply doesn't count
-  assert.deepEqual(typingBots(['a', 'b'], [text('crew', 'Hi', true, 'b')]), ['a']) // crew: one per Bot, by author
-  assert.deepEqual(typingBots(['a', 'a'], []), ['a'])
+test('typingBots: dots only while actively streaming text', () => {
+  assert.deepEqual(typingBots(['a'], []), [])                              // waiting: no dots yet
+  assert.deepEqual(typingBots(['a'], [text('a', '')]), [])                 // stream opened, no text: still no dots
+  assert.deepEqual(typingBots(['a'], [text('a', 'Hi')]), ['a'])            // text arrived: show dots
+  assert.deepEqual(typingBots(['a'], [text('a', 'Done', false)]), [])      // finished reply: no dots
+  assert.deepEqual(typingBots(['a', 'b'], [text('crew', 'Hi', true, 'b')]), ['b']) // crew: only the streaming bot
+  assert.deepEqual(typingBots(['a', 'a'], [text('a', 'x')]), ['a'])
   assert.deepEqual(typingBots([], [text('a', 'x')]), [])
+  // last-wins: a later done entry clears dots even if an earlier streaming entry exists
+  assert.deepEqual(typingBots(['a'], [text('a', 'Hi'), text('a', 'Done', false)]), [])
+  assert.deepEqual(typingBots(['a'], [text('a', 'Done', false), text('a', 'Hi')]), ['a'])
+})
+
+test('statusBots: shimmer for active bots not streaming yet; clears on turn completion', () => {
+  assert.deepEqual(statusBots(['a'], []), ['a'])                           // waiting: shimmer
+  assert.deepEqual(statusBots(['a'], [text('a', '')]), ['a'])              // empty stream: shimmer
+  assert.deepEqual(statusBots(['a'], [text('a', 'Hi')]), [])               // streaming text: dots instead, no shimmer
+  assert.deepEqual(statusBots(['a'], [text('a', 'Done', false)]), [])      // reply complete: clear shimmer
+  assert.deepEqual(statusBots(['a', 'b'], [text('crew', 'Hi', true, 'b')]), ['a']) // crew: non-streaming bot
+  assert.deepEqual(statusBots(['a', 'a'], []), ['a'])
+  // last-wins: a later done entry clears shimmer
+  assert.deepEqual(statusBots(['a'], [text('a', ''), text('a', 'Done', false)]), [])
+  // a new owner message starts a fresh turn: shimmer again despite the earlier finished reply
+  const me = { agentId: 'a', sessionId: 's', body: { kind: 'user_message', text: 'again' } }
+  assert.deepEqual(statusBots(['a'], [text('a', 'Done', false), me]), ['a'])
+  assert.deepEqual(typingBots(['a'], [text('a', 'Hi'), me]), []) // a stuck stream from an aborted turn doesn't carry over
 })
 
 import { senderRuns } from '../renderer/src/lib/bubbles'

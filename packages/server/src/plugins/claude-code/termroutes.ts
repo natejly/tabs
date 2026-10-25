@@ -1,8 +1,14 @@
+import type { IncomingMessage } from 'node:http'
+import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
+import { WebSocketServer } from 'ws'
 import { z } from 'zod'
+import { makeAuthenticate } from '../../auth.js'
+import { ensureToken } from '../../config.js'
+import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { termEntry, termList, termRead, termReady, termSeed } from './term.js'
+import { termEntry, termList, termRead, termReady, termSeed, termSnapshot, termSubscribe } from './term.js'
 
 const Input = z.object({ data: z.string().min(1).max(8192) })
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
@@ -44,4 +50,60 @@ export function termRoutes(app: Hono, ctx: Ctx): void {
     live(c).resize?.(p.data.cols, p.data.rows)
     return c.json({ ok: true })
   })
+}
+
+const WS_PATH = /^\/api\/coding\/terminals\/([^/]+)\/ws$/
+const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(65536) }), z.object({ t: z.literal('resize') }).merge(Size)])
+
+/**
+ * `GET /api/coding/terminals/:id/ws`: the live pty. Server sends `{t:'hello',pty}`, `{t:'out',d}` (replay first, then output batched ~16 ms) and `{t:'exit'}`;
+ * the client sends `{t:'in',d}` and `{t:'resize',cols,rows}`. Auth is the display socket's: bearer in Sec-WebSocket-Protocol, origin allow-list.
+ * Input and resize need canDrive; the polling routes above stay for iOS.
+ */
+export function termUpgrades(ctx: Ctx) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false, handleProtocols: (p) => [...p].find((x) => x.startsWith('bearer.')) ?? false })
+  return [{
+    pattern: WS_PATH,
+    handle(req: IncomingMessage, socket: Duplex, head: Buffer, m: RegExpMatchArray) {
+      const refuse = (code: number, text: string) => (socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`), socket.destroy())
+      if ((req.url ?? '').includes('?') && new URL(req.url!, 'http://x').searchParams.has('token')) return refuse(400, 'Bad Request')
+      const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
+      const principal = makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)
+      if (!principal) {
+        ctx.audit.log('auth_failure', undefined, { scope: 'owner', path: (req.url ?? '').split('?')[0] })
+        return refuse(401, 'Unauthorized')
+      }
+      const origin = req.headers.origin
+      if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
+      const e = termEntry(ctx, decodeURIComponent(m[1]!))
+      if (!e) return refuse(404, 'Not Found')
+      const drive = principal.kind === 'owner' || principal.kind === 'device'
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        if (!termReady(ctx, e.id) && e.seed) termSeed(ctx, e.id, e.seed())
+        const send = (o: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(o)) }
+        let pending = ''
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const flush = () => { timer = undefined; if (pending) send({ t: 'out', d: pending }); pending = '' }
+        const snap = termSnapshot(ctx, e.id)
+        send({ t: 'hello', pty: snap.pty }) // raw pty bytes need no \n -> \r\n fix-up; event text does
+        if (snap.text) send({ t: 'out', d: snap.text })
+        const off = termSubscribe(ctx, e.id, (chunk) => { pending += chunk; timer ??= setTimeout(flush, 16) })
+        let alive = e.live()
+        const poll = setInterval(() => { if (alive && !e.live()) { alive = false; flush(); send({ t: 'exit' }) } }, 500)
+        if (!alive) send({ t: 'exit' })
+        ws.on('message', (raw) => {
+          if (!drive || !e.live()) return
+          let j: unknown
+          try { j = JSON.parse(String(raw)) } catch { return }
+          const p = Msg.safeParse(j)
+          if (!p.success) return
+          if (p.data.t === 'in') e.write?.(p.data.d)
+          else e.resize?.(p.data.cols, p.data.rows)
+        })
+        const close = () => { off(); clearInterval(poll); if (timer) clearTimeout(timer) }
+        ws.on('close', close)
+        ws.on('error', close)
+      })
+    },
+  }]
 }

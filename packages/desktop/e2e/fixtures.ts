@@ -39,6 +39,7 @@ async function seed(url: string, token: string, theme: string) {
   const throwaway = (await call('POST', '/api/agents', { name: 'Throwaway' })).id
   await call('POST', '/api/crews', { memberIds: ids.slice(5, 9), name: 'Crew' })
   await call('POST', '/api/files', { agentId: ids[0], name: 'notes.md', text: '# Notes\n\n' + 'A line of text.\n\n'.repeat(40) })
+  await call('POST', '/api/files', { agentId: ids[0], name: 'notes.txt', text: 'Plain text notes.\n\nEditable content here.\n\n' + 'A line.\n\n'.repeat(10) })
   for (let i = 1; i <= 6; i++) await call('POST', '/api/files', { agentId: ids[0], name: `extra-${i}.md`, text: `# Extra ${i}` })
   return { botIds: ids, throwaway }
 }

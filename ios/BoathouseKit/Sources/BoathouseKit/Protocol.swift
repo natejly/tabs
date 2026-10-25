@@ -234,7 +234,7 @@ public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
 public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
 public struct EventLineOpen: Codable, Equatable, Hashable, Sendable { public var kind: String; public var id: String? }
-public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen? }
+public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen?; public var items: [String]? }
 public struct DigestBody: Codable, Equatable, Hashable, Sendable { public var items: [DigestItem] }
 public struct PlanBody: Codable, Equatable, Hashable, Sendable { public var todos: [PlanItem] }
 public struct SuggestionBody: Codable, Equatable, Hashable, Sendable {
@@ -734,4 +734,26 @@ public struct CrewCreate: Codable, Equatable, Sendable {
     public var memberIds: [String]
     public var instructions: String?
     public init(name: String, memberIds: [String], instructions: String? = nil) { self.name = name; self.memberIds = memberIds; self.instructions = instructions }
+}
+
+// MARK: - Context window
+
+public struct ContextSource: Codable, Equatable, Identifiable, Sendable {
+    public var id: String; public var label: String; public var group: String; public var kind: String
+    public var tokens: Int; public var cachedTokens: Int; public var plugin: String?
+    public init(id: String, label: String, group: String, kind: String, tokens: Int, cachedTokens: Int, plugin: String? = nil) {
+        self.id = id; self.label = label; self.group = group; self.kind = kind; self.tokens = tokens; self.cachedTokens = cachedTokens; self.plugin = plugin
+    }
+}
+public struct ContextCompaction: Codable, Equatable, Sendable { public var turns: Int; public var before: Int; public var after: Int }
+public struct ContextResponse: Codable, Equatable, Sendable {
+    public var model: String; public var window: Int; public var used: Int
+    public var lastTurnAt: Double?; public var sources: [ContextSource]?; public var breakpoints: [String]?
+    public var compaction: ContextCompaction?
+}
+public struct ManifestItem: Codable, Equatable, Identifiable, Sendable {
+    public var id: String; public var kind: String; public var label: String; public var how: String; public var plugin: String?
+}
+public struct CtxPanelResponse: Codable, Equatable, Sendable {
+    public var manifest: [ManifestItem]; public var hasRequest: Bool
 }
