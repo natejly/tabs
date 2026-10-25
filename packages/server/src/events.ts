@@ -21,3 +21,13 @@ export class Hub {
     return () => this.subs.delete(s)
   }
 }
+
+/** One SSE write at a time. Idle and the activity clear are published back to back; overlapping writes can drop a frame. */
+export function enqueueSSE(write: (event: string, data: string) => Promise<unknown>): (event: string, data: unknown) => void {
+  let chain: Promise<unknown> = Promise.resolve()
+  return (event, data) => {
+    let body: string
+    try { body = JSON.stringify(data) } catch { return }
+    chain = chain.then(() => write(event, body)).catch(() => {})
+  }
+}
