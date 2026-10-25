@@ -46,7 +46,11 @@ struct LibraryView: View {
         Button { open(i) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Image(systemName: i.kind == "canvas" ? "rectangle.on.rectangle" : i.kind == "google" ? "globe" : "doc").foregroundStyle(Theme.text3)
+                    if i.open?.type == "file", let o = i.open {
+                        FileThumb(fileId: o.id, kind: AttachmentKind(kind: nil, name: i.title))
+                    } else {
+                        Image(systemName: i.kind == "canvas" ? "rectangle.on.rectangle" : i.kind == "google" ? "globe" : "doc").foregroundStyle(Theme.text3)
+                    }
                     Text(i.title).font(.subheadline.weight(.medium)).lineLimit(2)
                     Spacer()
                     if let a = i.agentId { BotAvatar(agent: state.agent(a), size: 24) }

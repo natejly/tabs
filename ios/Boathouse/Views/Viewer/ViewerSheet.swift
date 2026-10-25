@@ -20,7 +20,8 @@ struct ViewerSheet: View {
     @State private var version: Int?
     @State private var fileId: String?
     @State private var canEdit = false
-    @State private var editing = false
+    @State private var saved = ""
+    @State private var collapsed = false
     @State private var conflict = false
     @State private var busy = false
 
@@ -32,7 +33,7 @@ struct ViewerSheet: View {
                 case .failed(let m): Text(m).foregroundStyle(Theme.text3).padding()
                 case .preview(let u): QuickLookView(url: u).ignoresSafeArea(edges: .bottom)
                 case .text(let t):
-                    if editing {
+                    if canEdit {
                         TextEditor(text: $draft).font(.system(.body, design: .monospaced)).padding(8)
                             .accessibilityLabel("File text")
                     } else {
@@ -48,14 +49,24 @@ struct ViewerSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.bg)
-            .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+            .opacity(collapsed ? 0 : 1).frame(maxHeight: collapsed ? 0 : .infinity)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
-                if canEdit {
+                // Desktop parity: tapping the title collapses/expands the body.
+                ToolbarItem(placement: .principal) {
+                    Button { withAnimation { collapsed.toggle() } } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.right").font(.caption2).rotationEffect(.degrees(collapsed ? 0 : 90))
+                            Text(item.title).font(.headline).lineLimit(1)
+                        }
+                    }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityValue(collapsed ? "collapsed" : "expanded")
+                }
+                // No Edit button (desktop parity): text edits inline, Save appears once changed.
+                if canEdit && draft != saved {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(editing ? "Save" : "Edit") { editing ? save() : (editing = true) }
-                            .disabled(busy || (editing && !state.canWrite))
-                            .accessibilityLabel(editing ? "Save file" : "Edit file")
+                        Button("Save") { save() }.disabled(busy || !state.canWrite).accessibilityLabel("Save file")
                     }
                 }
             }
@@ -76,7 +87,7 @@ struct ViewerSheet: View {
                 let next = try await state.api?.saveFile(fileId, baseVersion: version, text: draft)
                 self.version = next?.version ?? version
                 content = .text(draft)
-                editing = false
+                saved = draft
             } catch {
                 if FileSaveRules.isConflict(error) { conflict = true }
                 else { state.show(error.localizedDescription) }
@@ -113,7 +124,7 @@ struct ViewerSheet: View {
             fileId = f.id
             version = f.version
             draft = f.text ?? ""
-            editing = false
+            saved = draft
             content = .text(draft)
         } else {
             content = .text(f.text ?? "")
