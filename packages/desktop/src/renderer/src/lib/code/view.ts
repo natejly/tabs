@@ -3,10 +3,9 @@ export type CodeView = 'summary' | 'terminal'
 const KEY = 'boathouse.codingView'
 const subs = new Set<() => void>()
 
-/** Global default, else a per-session override. Unknown stored values count as Terminal. */
-export function pickView(global: string | null, over: string | null): CodeView {
-  if (over === 'terminal' || over === 'summary') return over
-  return global === 'summary' ? 'summary' : 'terminal'
+/** Terminal by default; only a per-session switch picks Summary. The old global setting is gone and ignored. */
+export function pickView(_global: string | null, over: string | null): CodeView {
+  return over === 'summary' ? 'summary' : 'terminal'
 }
 
 const read = (k: string): string | null => { try { return localStorage.getItem(k) } catch { return null } }

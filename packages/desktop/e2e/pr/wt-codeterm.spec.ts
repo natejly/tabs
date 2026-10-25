@@ -88,11 +88,8 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
   } finally { restore() }
 })
 
-test('settings: Coding session view defaults to Summary', async ({ page }) => {
+test('settings: no Coding session view row (Terminal is always the default)', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  const view = page.getByRole('combobox', { name: 'Coding session view' })
-  await expect(view).toBeVisible()
-  await expect(view).toHaveValue('summary')
-  await expect(view.locator('option')).toHaveText(['Summary', 'Terminal'])
+  await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
 })

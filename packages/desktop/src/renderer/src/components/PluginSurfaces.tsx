@@ -3,7 +3,6 @@ import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { VoiceAdvanced, VoiceSection } from '../pages/SettingsVoice'
 import { CodeDockHost } from './code/CodeDockHost'
-import { CodingViewSetting } from './code/CodingViewSetting'
 import { MeetingHost } from './meetings/MeetingHost'
 import { TalkProvider } from './TalkProvider'
 import { NotchHost, NotchSettings } from './Notch'
@@ -22,7 +21,6 @@ const PANEL: Record<string, Record<string, FC<{ agentId?: string }>>> = {
 const SETTING: Record<string, Record<string, FC>> = {
   voice: { voice: VoiceSection, engines: VoiceAdvanced },
   notch: { notch: NotchSettings },
-  coding: { view: CodingViewSetting },
 }
 
 /** Wraps the shell so voice can mount and unmount without remounting the chat. */

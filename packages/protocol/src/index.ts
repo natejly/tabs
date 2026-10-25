@@ -288,7 +288,7 @@ export const DEFAULT_SETTINGS: Settings = {
   halted: false,
   disabledPlugins: [],
   pluginCatalog: '',
-  allowWebhooks: false,
+  allowWebhooks: true,
   loop: DEFAULT_LOOP,
   context: DEFAULT_CONTEXT,
   crew: DEFAULT_CREW_SETTINGS,
@@ -1298,13 +1298,17 @@ export type VoiceModelMode = 'auto' | 'same' | 'fast'
 export const VOICE_MODEL_MODES: VoiceModelMode[] = ['auto', 'same', 'fast']
 /** Conversational speech, about one person talking to another. */
 export const NATURAL_WPM = 160
+/** Default live voice speed. The slider runs MIN_WPM..MAX_WPM. */
+export const DEFAULT_WPM = 190
+export const MIN_WPM = 120
+export const MAX_WPM = 300
 /**
  * OpenAI `speed` 1.0 is the API default and lands slow of conversation.
  * `speed` multiplies this baseline. macOS `say -r` is already words per minute, so it uses `speechWpm` directly.
  */
 export const OPENAI_WPM_AT_1 = 145
 export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: NATURAL_WPM }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: DEFAULT_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
