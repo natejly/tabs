@@ -94,6 +94,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
   handle('desktop:tailscaleStatus', () => tailscale.status())
   handle('desktop:tailscaleServe', () => tailscale.serve())
+  handle('desktop:tailscaleUnserve', () => tailscale.unserve())
   handle('desktop:tailscaleIp', () => tailscale.tailscaleIp())
   handle('desktop:tailscaleReachable', (ip) => {
     const u = new URL(serverUrl())
