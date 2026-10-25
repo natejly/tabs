@@ -52,7 +52,7 @@ public enum VoiceThread {
 
 extension BoathouseAPI {
     /// One voice-thread turn. The main chat is not involved unless the server hands real work off.
-    public func voiceTurn(agentId: String, text: String, onDelta: @escaping @Sendable (String) -> Void = { _ in }) async throws -> VoiceTurnResult {
+    public func voiceTurn(agentId: String, text: String, onDelta: @escaping @Sendable (String) async -> Void = { _ in }) async throws -> VoiceTurnResult {
         struct Body: Encodable { let agentId: String; let text: String }
         let r = try request("POST", "/api/voice/turn", body: JSONEncoder().encode(Body(agentId: agentId, text: text)), timeout: 120)
         let (bytes, resp) = try await streamBytes(r)
@@ -63,7 +63,7 @@ extension BoathouseAPI {
         var lines: [VoiceTurnLine] = []
         for try await line in bytes.lines {
             guard let l = VoiceTurnLine.parse(line) else { continue }
-            if case .delta(let t) = l { onDelta(t) }
+            if case .delta(let t) = l { await onDelta(t) }
             lines.append(l)
         }
         return try VoiceTurnResult.fold(lines)

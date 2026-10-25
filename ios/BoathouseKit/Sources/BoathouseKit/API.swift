@@ -245,8 +245,43 @@ public final class BoathouseAPI: @unchecked Sendable {
         r.setValue(mime, forHTTPHeaderField: "Content-Type")
         return try decoder.decode(TranscribeResult.self, from: try await perform(r)).text
     }
-    public func speak(text: String, voice: String) async throws -> Data {
-        try await perform(request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice)), timeout: 60))
+    public func speak(text: String, voice: String, speed: Double? = nil) async throws -> Data {
+        try await perform(request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice, speed: speed)), timeout: 60))
+    }
+
+    /// WAV bytes as they arrive, so playback can start before OpenAI finishes the utterance.
+    public func speakAudio(text: String, voice: String, speed: Double?) -> AsyncThrowingStream<Data, Error> {
+        let req: URLRequest
+        do { req = try request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice, speed: speed)), timeout: 60) }
+        catch { return AsyncThrowingStream { $0.finish(throwing: error) } }
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let (bytes, resp) = try await self.session.bytes(for: req)
+                    if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                        var d = Data()
+                        for try await b in bytes { d.append(b); if d.count > 4096 { break } }
+                        try Self.check(d, resp)
+                    }
+                    var buf = Data()
+                    for try await b in bytes {
+                        try Task.checkCancellation()
+                        buf.append(b)
+                        if buf.count >= 1024 {
+                            continuation.yield(buf)
+                            buf.removeAll(keepingCapacity: true)
+                        }
+                    }
+                    if !buf.isEmpty { continuation.yield(buf) }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
     /// GET /api/documents/:id -> {title, format: markdown|html, content}.
     public func document(_ id: String) async throws -> DocumentDoc { try await call("GET", "/api/documents/\(id)") }
