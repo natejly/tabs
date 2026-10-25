@@ -29,8 +29,10 @@ export function buildTodoDag(todos: PlanItem[]): { nodes: DagNode[]; edges: { fr
     memo.set(id, d)
     return d
   }
+  // cancelled items are hidden, but ids, depth and dependents' state come from the full list
+  const gone = new Set(ids.filter((_, i) => todos[i].status === 'cancelled'))
   return {
-    nodes: todos.map((t, i) => ({ id: ids[i], label: t.content, state: shown(t, todos), depth: depth(ids[i], new Set()) })),
-    edges: ids.flatMap((id) => deps.get(id)!.map((from) => ({ from, to: id }))),
+    nodes: todos.map((t, i) => ({ id: ids[i], label: t.content, state: shown(t, todos), depth: depth(ids[i], new Set()) })).filter((n) => !gone.has(n.id)),
+    edges: ids.flatMap((id) => deps.get(id)!.map((from) => ({ from, to: id }))).filter((e) => !gone.has(e.from) && !gone.has(e.to)),
   }
 }
