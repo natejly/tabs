@@ -28,6 +28,8 @@ type TileProps = {
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
+/** Marks a sidebar Bot/crew drag (rail tile or wide row); ChatArea's split-screen drop zone reads this MIME type. */
+const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData('application/x-boathouse-bot', id) }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
 function Tile({ label, tip = label, active, className = '', id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
   return (
@@ -36,7 +38,7 @@ function Tile({ label, tip = label, active, className = '', id, list, main, shor
         className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
         data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
-        draggable={!!drag} onDragStart={drag && ((e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id ?? ''); e.dataTransfer.setData('application/x-boathouse-bot', id ?? ''); drag.start() })}
+        draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
         onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
       >
         {children}
@@ -207,7 +209,7 @@ export function Sidebar() {
       </Tile>
     )
   }
-  // Expanded rows: avatar, bold name, one-line preview. Drag-drop stays icon-rail only (use the context menu's Move to crew).
+  // Expanded rows: avatar, bold name, one-line preview. Non-main rows are drag sources for split-screen (reordering stays icon-rail only; use the context menu's Move to crew).
   const row = (id: string) => {
     const a = byId.get(id)
     if (!a) return null
@@ -216,6 +218,7 @@ export function Sidebar() {
     return (
       <Tip key={a.id} label={state(a)} side="right">
         <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
+          draggable={!a.isMain} onDragStart={a.isMain ? undefined : (e) => { startDrag(e, id); dragFor(id)?.start() }} onDragEnd={a.isMain ? undefined : () => dragFor(id)?.end()}
           onClick={() => select(a.id)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
             <Avatar agent={a} size={38} />
