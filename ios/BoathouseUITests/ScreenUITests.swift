@@ -71,3 +71,34 @@ final class ScreenUITests: XCTestCase {
         }
     }
 }
+
+final class TerminalUITests: XCTestCase {
+    func testTerminalPanel() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-terminal-preview"]
+        app.launch()
+        let row = app.descendants(matching: .any)["terminalRow-preview-claude"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.descendants(matching: .any)["terminalRow-preview-cursor"].exists)
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["terminalWeb"].firstMatch.waitForExistence(timeout: 5))
+        sleep(3)
+        let open = XCTAttachment(screenshot: app.screenshot()); open.name = "terminal-open"; open.lifetime = .keepAlways; add(open)
+        for label in ["Keyboard", "Escape", "Tab", "Shift Tab", "Control C", "Up arrow", "Down arrow", "Left arrow", "Right arrow"] {
+            let b = app.buttons[label]
+            XCTAssertTrue(b.exists, label)
+            XCTAssertGreaterThanOrEqual(b.frame.height, 36, label)
+        }
+        app.buttons["Shift Tab"].tap()
+        app.buttons["Keyboard"].tap()
+        let kb = app.keyboards.firstMatch
+        XCTAssertTrue(kb.waitForExistence(timeout: 5), "keyboard")
+        for k in ["h", "i"] where kb.keys[k].exists { kb.keys[k].tap() }
+        sleep(2)
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "terminal-panel"; shot.lifetime = .keepAlways; add(shot)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        row.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["terminalWeb"].firstMatch.waitForExistence(timeout: 5))
+    }
+}
