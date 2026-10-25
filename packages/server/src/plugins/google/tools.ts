@@ -212,8 +212,7 @@ const gmailTools: GTool[] = [
       markRead: { type: 'boolean', description: 'Mark as read' },
     },
     required: ['ids'],
-    write: true,
-    destructive: (i) => strs(i.add).some((l) => ['TRASH', 'SPAM'].includes(l.toUpperCase())),
+    write: true, // Trash and Spam are recoverable for 30 days, so adding them is not destructive
     summary: (i) => `Change ${strs(i.ids).length} email(s)`,
     async run(i, c) {
       const ids = strs(i.ids).slice(0, LIST_CAP)
@@ -282,6 +281,7 @@ const calendarTools: GTool[] = [
       calendarId: S('Calendar id (default primary)'), meet: { type: 'boolean', description: 'Add a Google Meet link' },
     },
     required: ['title', 'start', 'end'],
+    outboundIf: (i) => strs(i.attendees).length > 0, // invitations email other people; an event on his own calendar is just a write
     review: preview('create'),
     summary: (i, a) => `Create event "${i.title}"${strs(i.attendees).length ? ` with ${strs(i.attendees).join(', ')}` : ''}${from(a)}`,
     detail: (i, a) => `${fromLine(a)}${JSON.stringify(i, null, 2)}`,
@@ -341,8 +341,7 @@ const calendarTools: GTool[] = [
     description: 'Delete a calendar event. Does not email attendees.',
     properties: { id: S('Event id'), calendarId: S('Calendar id (default primary)') },
     required: ['id'],
-    write: true,
-    destructive: () => true,
+    write: true, // not destructive: Google Calendar keeps deleted events in Trash for 30 days, and sendUpdates:'none' notifies nobody
     summary: (i, a) => `Delete event ${i.id}${from(a)}`,
     async run(i, c) {
       await c.g(`${CAL}/calendars/${cal(i)}/events/${enc(str(i.id, 'id'))}`, { method: 'DELETE', query: { sendUpdates: 'none' } })

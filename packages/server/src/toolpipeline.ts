@@ -11,6 +11,24 @@ export const WIDGET_MAX_BYTES = 16_384
 export const WIDGET_PER_CALL = 5
 const FALLBACK_MAX = 600
 
+/**
+ * Is this call outbound (sends, shares or leaks data)? A plugin-listed tool is, unless `outboundIf` says this call is not;
+ * a local web tool is only once something tainted the turn, and `taintGate` can clear calls that carry no data out.
+ */
+export const isOutbound = (def: ToolDef | undefined, listed: boolean, input: Record<string, unknown>, softTaint: boolean): boolean =>
+  (listed && (def?.outboundIf?.(input) ?? true)) || (!!def?.outboundWhenTainted && softTaint && (def.taintGate?.(input) ?? true))
+
+/**
+ * The approval decision for a gated call, as the loop makes it. 'plan' / 'decide': runs unasked. 'gate': goes to approvals.gate,
+ * where `force` means the owner is asked whatever the surface mode says.
+ */
+export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boolean; tainted: boolean; destructive: boolean; hard: boolean; planned: boolean; blocked: boolean; policy: string }): { kind: 'plan' | 'decide' | 'gate'; force: boolean } {
+  const auto = f.decide && !f.hit && !f.outbound && !f.tainted && !f.blocked && f.policy !== 'ask' && f.policy !== 'block'
+  if (f.planned && !f.hard && !f.blocked && f.policy !== 'block') return { kind: 'plan', force: false }
+  if (auto) return { kind: 'decide', force: false }
+  return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) }
+}
+
 /** The surface a tool_call card shows: its own, outbound, or writes. */
 export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: string, input: Record<string, unknown> = {}): Surface | undefined =>
   toolSurface(def, input) ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)

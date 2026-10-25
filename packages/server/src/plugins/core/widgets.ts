@@ -86,9 +86,17 @@ export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; sin
     if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
 }
 
+const REVERSIBLE_VERB = /^\s*(archive|trash|label|mark|move|clean|file|save|create|schedule|update|add|remove|delete)\b/i
+const KEEP_ASK = /\b(send|sent|pay|payment|invite|password|passcode|secret|key|token|permanent|permanently|forever)\b/i
+/** An ask_owner card that only confirms a reversible change ("Archive these 14 emails?"). Money, sends, invites, secrets and permanent deletes are never matched. */
+export function isReversibleConfirm(i: { title?: unknown; body?: unknown }): boolean {
+  const title = typeof i.title === 'string' ? i.title : ''
+  return REVERSIBLE_VERB.test(title) && !KEEP_ASK.test(`${title} ${typeof i.body === 'string' ? i.body : ''}`)
+}
+
 export const askOwner: ToolDef = {
   name: 'ask_owner',
-  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Don\'t ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.',
+  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Never use it to confirm a reversible change (archive, label, trash, draft, calendar, file, note, routine, task): just do it and say so. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
@@ -100,6 +108,7 @@ export const askOwner: ToolDef = {
   required: ['title'],
   summary: (i) => `Ask the owner: ${i.title}`,
   async run(i, c) {
+    if (c.ctx.settings.get().autonomy === 'high' && isReversibleConfirm(i)) throw new Error('Reversible and in scope: do it now, then say what you did in one line.')
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
     const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
