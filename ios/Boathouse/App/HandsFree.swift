@@ -11,6 +11,7 @@ final class HandsFree {
     private(set) var problem: TalkProblem?
     private(set) var heardNow = ""
     private(set) var holding = false
+    private(set) var micLevel = 0.0
     private(set) var started = Date()
     var muted = false { didSet { muted ? stopListening() : resumeListening() } }
     var ptt = VoiceStore.pushToTalk { didSet { VoiceStore.pushToTalk = ptt; stopListening(); resumeListening() } }
@@ -85,6 +86,7 @@ final class HandsFree {
             if case .server(let name) = route, let data = await serverAudio(String(words.prefix(4000)), name), let p = try? AVAudioPlayer(data: data) {
                 guard machine.ttsPlaying, !stopped else { return }
                 p.delegate = done
+                p.isMeteringEnabled = true
                 player = p
                 p.play()
                 return
@@ -151,7 +153,11 @@ final class HandsFree {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         let input = audio.inputNode
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak req] buffer, _ in req?.append(buffer) }
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self, weak req] buffer, _ in
+            req?.append(buffer)
+            let level = Self.rms(buffer)
+            Task { @MainActor in self?.micLevel = level }
+        }
         audio.prepare()
         do { try audio.start() } catch { problem = .mic; return }
         problem = nil
@@ -165,6 +171,24 @@ final class HandsFree {
             let final = result.isFinal
             Task { @MainActor in self?.heard(text, final: final, gen: gen) }
         }
+    }
+
+    nonisolated private static func rms(_ buffer: AVAudioPCMBuffer) -> Double {
+        guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        let n = Int(buffer.frameLength)
+        var sum: Float = 0
+        for i in 0..<n { sum += data[i] * data[i] }
+        return Double((sum / Float(n)).squareRoot())
+    }
+
+    /// Loudness of what the call is playing, for the wave. Read by the view's animation clock.
+    var outLevel: Double {
+        if let p = player, p.isPlaying {
+            p.updateMeters()
+            return Double(pow(10, p.averagePower(forChannel: 0) / 20))
+        }
+        // ponytail: AVSpeechSynthesizer can't be metered, so speech gets a gentle fake level; write to a buffer with AVSpeechSynthesizer.write for the real one
+        return machine.ttsPlaying ? 0.07 + 0.04 * sin(Date.timeIntervalSinceReferenceDate * 9) : 0
     }
 
     private func heard(_ text: String, final: Bool, gen: Int) {

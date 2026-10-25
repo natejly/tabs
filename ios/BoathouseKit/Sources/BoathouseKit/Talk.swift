@@ -34,6 +34,19 @@ public enum TalkProblem: Equatable, Sendable {
     public var needsSettings: Bool { self != .offline }
 }
 
+/// The call's 5-bar wave (lib/talk/wave.ts): who is loud right now.
+public enum TalkWave {
+    public enum Source: Equatable, Sendable { case user, agent, idle }
+    public static let bars = 5
+    public static let floor = 0.02
+    /// Agent playback wins while it is actually loud; otherwise the mic; otherwise idle.
+    public static func source(mic: Double, out: Double, floor: Double = TalkWave.floor) -> Source {
+        out > floor ? .agent : mic > floor ? .user : .idle
+    }
+    /// Bar height 0...1 for a raw level.
+    public static func bar(_ level: Double) -> Double { min(1, level * 8) }
+}
+
 public enum TalkPhase: Equatable, Sendable { case listening, thinking, speaking, waiting, ending }
 
 public struct TalkLine: Identifiable, Equatable, Sendable {

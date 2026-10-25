@@ -64,4 +64,12 @@ final class TalkTests: XCTestCase {
         XCTAssertEqual(TalkMachine.pill(bot: "Pebble", seconds: 192), "Talking with Pebble · 03:12")
         XCTAssertEqual(TalkMachine.elapsed(3723), "1:02:03")
     }
+
+    func testWaveSource() {
+        XCTAssertEqual(TalkWave.source(mic: 0.5, out: 0.5), .agent)
+        XCTAssertEqual(TalkWave.source(mic: 0.5, out: 0.01), .user)
+        XCTAssertEqual(TalkWave.source(mic: 0.02, out: 0.02), .idle)
+        XCTAssertEqual(TalkWave.bar(0.5), 1)
+        XCTAssertEqual(TalkWave.bar(0.05), 0.4, accuracy: 1e-9)
+    }
 }
