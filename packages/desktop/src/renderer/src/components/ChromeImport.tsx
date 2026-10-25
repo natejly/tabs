@@ -56,7 +56,7 @@ export function ChromeImport({ agent }: { agent: Agent }) {
 }
 
 function ImportDialog({ agentId, granted, onClose }: { agentId: string; granted: string[]; onClose(): void }) {
-  const { advancedMode } = useApp()
+  const { devMode } = useApp()
   const now = useNow(60_000)
   const [ok, setOk] = useState(false)
   const [hint, setHint] = useState<string | null>(null)
@@ -120,7 +120,7 @@ function ImportDialog({ agentId, granted, onClose }: { agentId: string; granted:
                     <div>
                       <strong>{r.site}</strong>
                       <div className="hint">{r.cookies} cookie{r.cookies === 1 ? '' : 's'}{r.imported ? ' · already imported' : ''}</div>
-                      {advancedMode && <div className="hint">{r.hosts.join(', ')}</div>}
+                      {devMode && <div className="hint">{r.hosts.join(', ')}</div>}
                     </div>
                     <button className="btn sm ghost" onClick={() => setChosen((c) => c.filter((s) => s !== r.site))}>Remove</button>
                   </li>

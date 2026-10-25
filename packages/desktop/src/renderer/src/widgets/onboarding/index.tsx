@@ -2,7 +2,7 @@ import { useState, type FC } from 'react'
 import { PhoneAccess } from '../../components/onboarding/PhoneAccess'
 import { emit } from '../../lib/bus'
 import { PLAIN, TAILSCALE_STEP } from '../../lib/plain'
-import { useTweaker } from '../../lib/tweaker'
+import { useDevMode } from '../../lib/devMode'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../kit'
 
 const PROVIDERS = [
@@ -12,11 +12,11 @@ const PROVIDERS = [
 ] as const
 
 const Setup: FC<WidgetProps> = (props) => {
-  const tweaker = useTweaker()
-  // One screen for everyday use. The step UI below, including Tailscale, stays for Tweaker mode.
-  if (!tweaker) {
+  const dev = useDevMode()
+  // One screen for everyday use. The step UI below, including Tailscale, stays for Dev mode.
+  if (!dev) {
     if (props.state !== 'active') return null
-    // Tailscale stays in SetupSteps for Tweaker mode. Everyday setup never shows that step.
+    // Tailscale stays in SetupSteps for Dev mode. Everyday setup never shows that step.
     return (
       <Card>
         <Row><strong className="wg-title">{PLAIN.welcomeTitle}</strong></Row>

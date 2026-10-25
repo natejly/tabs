@@ -115,7 +115,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/events', (c) => {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
-    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Tweaker mode shows the real thinking instead
+    const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
     const presented = bearer(c) ?? c.req.query('token')
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
@@ -171,7 +171,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
     return c.json(await contextReport(ctx, a))
   })
-  // Tweaker › Context live preview: the prompt's weight under unsaved settings.
+  // Dev mode › Context live preview: the prompt's weight under unsaved settings.
   app.post('/api/agents/:id/context/preview', async (c) => {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')

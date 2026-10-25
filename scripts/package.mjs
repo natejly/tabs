@@ -37,6 +37,7 @@ const pdfjs = createRequire(createRequire(resolve(root, 'packages/server/package
 cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.worker.mjs'), `${stage}/server/pdf.worker.mjs`)
 cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
 cpSync(resolve(root, 'docs/skills'), `${stage}/docs/skills`, { recursive: true })
+cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box-display`, { recursive: true }) // the Bot computer image is built in-app from this
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])

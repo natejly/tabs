@@ -6,7 +6,7 @@ import { decisionWidget, errorView, isReadTool, isStockAck, presenceLine, recent
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
 const turn = (usd: number): TurnStats => ({ model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, priced: true, ms: 5, toolCalls: 0 })
 
-test('simple chat hides thinking, tools and routine noise; Tweaker shows all', () => {
+test('simple chat hides thinking, tools and routine noise; Dev mode shows all', () => {
   const hidden: EntryBody[] = [
     { kind: 'thinking', summary: 'x', streaming: false },
     { kind: 'tool_call', toolUseId: 't', name: 'box_shell', input: {}, status: 'done', startedAt: 1 },
@@ -65,7 +65,7 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
   assert.equal(statusLine('Working on it in the main chat', true), 'Working on it in the main chat')
 })
 
-test('errors are plain in simple mode, raw in Tweaker mode', () => {
+test('errors are plain in simple mode, raw in Dev mode', () => {
   const raw = '{"type":"error","error":{"message":"overloaded"}}'
   assert.equal(errorView({ kind: 'error', message: raw }, false).text, 'Something went wrong. Try again.')
   assert.equal(errorView({ kind: 'error', message: raw }, false).retry, true)
@@ -85,7 +85,7 @@ test('recentTurns keeps the last stamped reply of each turn, newest first', () =
   assert.deepEqual(recentTurns(es).map((t) => t.turn.usd), [3, 2])
 })
 
-test('routine chrome (Routine badge, Held, Watch finished) is Tweaker-only, as one meta row', () => {
+test('routine chrome (Routine badge, Held, Watch finished) is Dev-only, as one meta row', () => {
   const pro = { source: 'routine', why: 'Reminder "x"' }
   assert.equal(routineChrome(pro, false), false)
   assert.equal(routineChrome(pro, true), true)

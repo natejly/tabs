@@ -17,9 +17,9 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
   for (const hidden of ['memory', 'routines', 'computer', 'activity'] as const) {
     assert.equal(visibleSettingsPages(false).includes(hidden), false)
   }
-  const tweaker = visibleSettingsPages(true)
+  const dev = visibleSettingsPages(true)
   for (const id of ['general', 'appearance', 'memory', 'apps', 'devices', 'routines', 'computer', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const) {
-    assert.ok(tweaker.includes(id), id)
+    assert.ok(dev.includes(id), id)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Tap the microphone to keep talking.')
   const names = matchCommands('', false).map((c) => c.name)
@@ -30,15 +30,15 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
 })
 
 test('everyday and coder: activity tabs show only while that work is on', () => {
-  const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
+  const idle = { dev: false, meeting: false, subagents: false, coding: false }
   assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Context'])
-  assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
-  assert.equal(paneTabs({ ...idle, tweaker: true }).includes('Coding'), false)
+  assert.deepEqual(paneTabs({ ...idle, dev: true }), ['Details', 'Library', 'Computer', 'Context'])
+  assert.equal(paneTabs({ ...idle, dev: true }).includes('Coding'), false)
   assert.ok(paneTabs({ ...idle, coding: true }).includes('Coding'))
-  assert.ok(paneTabs({ ...idle, tweaker: true }).includes('Computer'))
+  assert.ok(paneTabs({ ...idle, dev: true }).includes('Computer'))
 })
 
-test('productivity: Routines is a Tweaker settings page', () => {
+test('productivity: Routines is a Dev mode settings page', () => {
   assert.equal(visibleSettingsPages(true).includes('routines'), true)
   assert.equal(visibleSettingsPages(false).includes('routines'), false)
   assert.deepEqual(startersFor({ name: 'Inbox', role: 'Inbox helper', plugins: ['google'] }).slice(0, 2), [

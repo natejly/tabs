@@ -30,7 +30,7 @@ const core: PluginManifest = {
   defaultEnabled: true,
   guide: CORE_GUIDE,
   migrate: migrateGuide,
-  // The context index (a Bot's opt-in Tweaker › Context switch) goes last, so it ends the cached system prefix.
+  // The context index (a Bot's opt-in Dev mode › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
   contextInfo: () => ({ label: 'Context index', group: 'index' }),

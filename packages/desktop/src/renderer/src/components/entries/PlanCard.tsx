@@ -13,15 +13,15 @@ const LABEL: Record<string, string> = {
   pending: 'Pending',
 }
 
-/** Owner-facing plan. Dependency names and blocked status always; ids and edges only in Tweaker mode. */
-export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boolean }) {
+/** Owner-facing plan. Dependency names and blocked status always; ids and edges only in Dev mode. */
+export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
   const byId = new Map(todos.map((t, i) => [t.id ?? String(i + 1), t]))
   const edges = todos.flatMap((t, i) => {
     const id = t.id ?? String(i + 1)
     if (t.status === 'cancelled') return []
     return [
       ...(t.dependsOn ?? []).filter((d) => byId.get(d)?.status !== 'cancelled').map((d) => `${d} → ${id}`),
-      ...(tweaker && t.blockedBy ? [`${id} failed because ${t.blockedBy}`] : []),
+      ...(dev && t.blockedBy ? [`${id} failed because ${t.blockedBy}`] : []),
     ]
   })
   return (
@@ -40,14 +40,14 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
               {state === 'completed' && <Icon name="check" size={12} />}
               {state === 'in_progress' || state === 'completed' ? <span className="sr-only">{LABEL[state]}</span> : LABEL[state] ?? state}
             </span>
-            {tweaker && <span className="plan-id hint">{id}</span>}
+            {dev && <span className="plan-id hint">{id}</span>}
             <span className="plan-content">{t.content}</span>
             {deps.length > 0 && <span className="plan-deps hint">after {names.join(', ')}</span>}
             {(t.reason || t.result) && (state === 'waiting' || state === 'blocked' || state === 'failed' || state === 'cancelled') && <span className="plan-reason hint">{t.reason || t.result}</span>}
           </div>
         )
       })}
-      {tweaker && edges.length > 0 && <pre className="plan-graph">{edges.join('\n')}</pre>}
+      {dev && edges.length > 0 && <pre className="plan-graph">{edges.join('\n')}</pre>}
     </div>
   )
 }

@@ -113,7 +113,7 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
   })
 }
 
-export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Tweaker mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
+export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Dev mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {

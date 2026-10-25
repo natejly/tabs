@@ -38,7 +38,7 @@ function MsgTag({ tag, at }: { tag: string; at: number }) {
   return <div className="msg-tag">{tag} · {clock(at)}</div>
 }
 
-/** Tweaker mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
+/** Dev mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
 function MetaRow({ meta }: { meta: { text: string; why?: string } }) {
   return <div className="meta-row hint" title={meta.why}>{meta.text}</div>
 }
@@ -87,7 +87,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   )
 }
 
-/** Tweaker-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
+/** Dev-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
 function TurnFooter({ t }: { t: TurnStats }) {
   const model = t.model.slice(t.model.indexOf(':') + 1)
   return (
@@ -144,7 +144,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 }
 
 export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
-  const { agents, openBeside, advancedMode, navigate } = useApp()
+  const { agents, openBeside, devMode, navigate } = useApp()
   const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
@@ -200,7 +200,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'assistant_text':
       if (!b.text && b.streaming) return null
       return (
-        <div className={`assistant msg${b.held && advancedMode ? ' held' : ''}`}>
+        <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
           {byline}
           {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
           {b.streaming && stopIds.has(entry.entryId) && (
@@ -208,14 +208,14 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
           )}
           {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
           {b.proactive?.source === 'routine'
-            ? advancedMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
+            ? devMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
             : <>
-                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={advancedMode && b.held} />}
-                {advancedMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
+                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
+                {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
-          {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming && advancedMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
           <Sources items={b.turn?.manifest} agentId={entry.agentId} />
-          {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
+          {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={!b.streaming && b.text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
         </div>
@@ -232,10 +232,10 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       )
     case 'routine_report':
       return (
-        <div className={`assistant${b.held && advancedMode ? ' held' : ''}`}>
+        <div className={`assistant${b.held && devMode ? ' held' : ''}`}>
           {byline}
           <MsgTag tag={`⏰ ${b.name}`} at={entry.createdAt} />
-          {advancedMode && <MetaRow meta={routineMeta(b, 'routine_report')!} />}
+          {devMode && <MetaRow meta={routineMeta(b, 'routine_report')!} />}
           <Markdown text={b.text} />
         </div>
       )
@@ -266,7 +266,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'notice':
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     case 'error': {
-      const v = errorView(b, advancedMode)
+      const v = errorView(b, devMode)
       const again = retryText(entries)
       return (
         <div className="error-entry" role="alert">

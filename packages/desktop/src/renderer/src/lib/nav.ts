@@ -5,12 +5,12 @@ export type View = (typeof VIEWS)[number]
 
 export const SETTINGS_PAGES = ['general', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'approvals', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
-/** Pages only listed when Tweaker mode is on. They sit in the Tweaker group. */
+/** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'approvals', 'limits', 'loop']
-/** Hidden when Tweaker mode is off, and left in the main list when it is on. */
+/** Hidden when Dev mode is off, and left in the main list when it is on. */
 export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity', 'routines']
 
-/** Settings pages for this mode. Tweaker mode keeps the full list. */
+/** Settings pages for this mode. Dev mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {
   return SETTINGS_PAGES.filter((p) => advanced || (!ADVANCED_PAGES.includes(p) && !PLAIN_HIDDEN.includes(p)))
 }
@@ -21,7 +21,7 @@ export const AUTONOMY: { id: Mode; label: string }[] = [
   { id: 'always-allow', label: 'Act on its own' },
   { id: 'blocked', label: "Don't act" },
 ]
-/** One posture when every surface agrees; 'mixed' when Tweaker mode set them apart. */
+/** One posture when every surface agrees; 'mixed' when Dev mode set them apart. */
 export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
   const vals = SURFACES.map((s) => modes[s])
   return vals.every((v) => v === vals[0]) ? vals[0]! : 'mixed'

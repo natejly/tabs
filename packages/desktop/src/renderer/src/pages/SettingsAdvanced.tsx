@@ -14,7 +14,7 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 /** Provider keys, default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
 export function ModelsPage({ save }: { save: Save }) {
-  const { settings, agents, refreshAgents, advancedMode } = useApp()
+  const { settings, agents, refreshAgents, devMode } = useApp()
   const { list, reload } = useProviders()
   const [err, setErr] = useState<string | null>(null)
   const bots = agents.filter((a) => a.kind === 'bot')
@@ -39,39 +39,39 @@ export function ModelsPage({ save }: { save: Save }) {
         <p className="hint desc">API keys are encrypted on the server and never shown again once saved.</p>
         <ChatGptPlan />
         {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
-        <LocalBackends reload={reload} />
+        {devMode && <LocalBackends reload={reload} />}
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {pick('Default model', 'Used by every Bot that has no override below.', 'model')}
-      <Field label="Reviewer model">
+      {devMode && <Field label="Reviewer model">
         {(id) => (
           <>
             {list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />}
             <span className="hint desc">Checks risky actions before they run. If its provider has no key, those actions wait for you.</span>
           </>
         )}
-      </Field>
+      </Field>}
       <Field label="Live activity line">
         {(id) => (
           <>
             <label className="check"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
-            <span className="hint desc">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
-            {settings.activity.enabled && (list
+            <span className="hint desc">Simple chat only (Dev mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
+            {devMode && settings.activity.enabled && (list
               ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
               : <Skeleton lines={1} />)}
           </>
         )}
       </Field>
-      <Field label="Effort">
+      {devMode && <Field label="Effort">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
             {EFFORTS.map((x) => <option key={x} value={x}>{cap(x)}</option>)}
           </select>
         )}
-      </Field>
-      <PluginSettings place="models" />
-      {advancedMode && <details>
+      </Field>}
+      {devMode && <PluginSettings place="models" />}
+      {devMode && <details>
         <summary className="item-title">Per-Bot model ({bots.length})</summary>
         {bots.length === 0 ? <EmptyState title="No Bots" /> : (
           <table className="table">
@@ -99,7 +99,7 @@ const USAGE_URL = 'https://chatgpt.com/settings/usage'
 
 /** ChatGPT subscription. The token is not an API key. Remaining usage is shown only when the API provides it. */
 function ChatGptPlan() {
-  const { settings, patchSettings, advancedMode } = useApp()
+  const { settings, patchSettings, devMode } = useApp()
   const [row, setRow] = useState<{ status: string; sharing: boolean; email?: string; usage: number | null; usageNote: string; manageUrl: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
@@ -107,7 +107,7 @@ function ChatGptPlan() {
   useEffect(() => { void load() }, [load])
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); setNote(null)
-    try { await fn(); await load() } catch (e) { setNote(shownError(errText(e), advancedMode)) } finally { setBusy(false) }
+    try { await fn(); await load() } catch (e) { setNote(shownError(errText(e), devMode)) } finally { setBusy(false) }
   }
   const on = row?.status === 'connected' && row.sharing
   const again = row?.status === 'reauth_required'
@@ -273,7 +273,7 @@ export function LimitsPage({ save }: { save: Save }) {
       <Field label="Bot-to-Bot chats, all crews, per hour">
         {(id) => <UsdSelect id={id} value={c.botGlobalHourlyUsd} presets={[1, 3, 5, 10, 20]} onPick={(n) => save({ crew: { ...c, botGlobalHourlyUsd: n } })} hint="The same limit across every crew together." />}
       </Field>
-      <span className="hint">Fixed brakes: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter, whether or not Tweaker mode is on.</span>
+      <span className="hint">Fixed brakes: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter, whether or not Dev mode is on.</span>
     </Sec>
   )
 }

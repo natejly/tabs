@@ -7,9 +7,9 @@ import { WorkingMark } from './WorkingMark'
 
 const FADE_MS = 200
 
-/** In-chat presence while the Bot isn't idle. Normal mode: the working mark and the one-line status. Tweaker: the rower. */
+/** In-chat presence while the Bot isn't idle. Normal mode: the working mark and the one-line status. Dev mode: the rower. */
 export function Presence({ agent }: { agent: { id: string; name: string; status: AgentStatus } }) {
-  const { activity, advancedMode } = useApp()
+  const { activity, devMode } = useApp()
   const busy = agent.status === 'thinking' || agent.status === 'working'
   const [live, setLive] = useState(busy)
   const [out, setOut] = useState(false)
@@ -19,18 +19,18 @@ export function Presence({ agent }: { agent: { id: string; name: string; status:
     const t = setTimeout(() => setLive(false), FADE_MS)
     return () => clearTimeout(t)
   }, [busy])
-  return <PresenceView agent={agent} advancedMode={advancedMode} line={busy ? activity[agent.id] : undefined} live={live} out={out} />
+  return <PresenceView agent={agent} devMode={devMode} line={busy ? activity[agent.id] : undefined} live={live} out={out} />
 }
 
-export function PresenceView({ agent, advancedMode, line, live, out }: {
+export function PresenceView({ agent, devMode, line, live, out }: {
   agent: { id: string; name: string; status: AgentStatus }
-  advancedMode: boolean
+  devMode: boolean
   line?: string
   live: boolean
   out: boolean
 }) {
   const busy = agent.status === 'thinking' || agent.status === 'working'
-  if (!advancedMode) {
+  if (!devMode) {
     if (!busy) return null
     const shown = presenceLine(true, line)
     if (!shown) return <WorkingMark />

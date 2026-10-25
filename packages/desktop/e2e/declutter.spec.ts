@@ -37,9 +37,9 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
     await settle()
   }
   const setMode = async (on: boolean) => {
-    await page.evaluate((v) => (window as any).desktop.setAdvancedMode(v), on)
+    await page.evaluate((v) => (window as any).desktop.setDevMode(v), on)
     await page.reload(); await page.locator('.rail').waitFor(); await settle()
-    mode = on ? 'tweaker' : 'normal'
+    mode = on ? 'dev' : 'normal'
   }
 
   try {

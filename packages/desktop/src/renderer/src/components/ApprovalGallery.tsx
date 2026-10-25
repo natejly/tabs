@@ -20,9 +20,9 @@ const CARDS: A[] = [
   card(7, 'host_shell', undefined, { title: 'Run a command', summary: 'git status', detail: '{"command":"git status"}' }),
 ]
 
-/** Dev-only (`#approvals-a`/`-b`): mock approval cards for the screenshot hook; `-tweaker` shows the Technical details disclosure. */
+/** Dev-only (`#approvals-a`/`-b`): mock approval cards for the screenshot hook; `-dev` shows the Technical details disclosure. */
 export function ApprovalGallery() {
-  const tweaker = location.hash.includes('tweaker')
+  const dev = location.hash.includes('dev')
   const cards = location.hash.includes('-a') ? CARDS.slice(0, 3) : CARDS.slice(3)
-  return <div className="approval-gallery">{cards.map((a) => <ApprovalCardView key={a.approvalId} approval={a} tweaker={tweaker} />)}</div>
+  return <div className="approval-gallery">{cards.map((a) => <ApprovalCardView key={a.approvalId} approval={a} dev={dev} />)}</div>
 }

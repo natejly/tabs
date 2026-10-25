@@ -1,22 +1,22 @@
 import Foundation
 
-// Desktop-parity (Tweaker mode off) models, request bodies and view logic that the SwiftUI views share and the tests cover.
+// Desktop-parity (Dev mode off) models, request bodies and view logic that the SwiftUI views share and the tests cover.
 
 // MARK: - Settings pages
 
-/// The Settings pages the phone shows: `visibleSettingsPages(false)` in lib/nav.ts (Tweaker off) minus Appearance (the phone follows the system), Apps accounts and Devices.
+/// The Settings pages the phone shows: `visibleSettingsPages(false)` in lib/nav.ts (Dev mode off) minus Appearance (the phone follows the system), Apps accounts and Devices.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case general, plugins
     public var id: String { rawValue }
     public var title: String {
         switch self { case .general: return "General"; case .plugins: return "Plugins" }
     }
-    /// ADVANCED_PAGES from the desktop: reachable only with Tweaker mode on, which the phone never has.
-    public static let tweakerPages = ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers"]
-    /// PLAIN_HIDDEN in lib/nav.ts: pages that disappear with Tweaker mode off.
+    /// ADVANCED_PAGES from the desktop: reachable only with Dev mode on, which the phone never has.
+    public static let devPages = ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers"]
+    /// PLAIN_HIDDEN in lib/nav.ts: pages that disappear with Dev mode off.
     public static let plainHidden = ["memory", "computer", "usage", "activity", "routines"]
-    /// Everything that must never appear: the Tweaker pages, the plain-hidden pages, voice, and the Devices page.
-    public static let neverShown = tweakerPages + plainHidden + ["voice", "devices"]
+    /// Everything that must never appear: the Dev mode pages, the plain-hidden pages, voice, and the Devices page.
+    public static let neverShown = devPages + plainHidden + ["voice", "devices"]
 }
 
 // MARK: - Bot editor (general + proactivity)
@@ -29,7 +29,7 @@ public enum BotColors {
     ]
 }
 
-/// Editable copy of a Bot's non-Tweaker fields; `patch(against:)` builds the PATCH /api/agents/:id body with only what changed.
+/// Editable copy of a Bot's non-Dev-mode fields; `patch(against:)` builds the PATCH /api/agents/:id body with only what changed.
 public struct BotEditorForm: Equatable, Sendable {
     public static let intervals = [30, 60, 120, 240, 480, 720, 1440]
     public static let minInterval = 30
@@ -249,7 +249,7 @@ public struct AppRow: Codable, Equatable, Sendable, Identifiable {
     /// Present on installed packages (`GET /api/plugins/manage`); only its presence matters.
     public var package: JSONValue?
 
-    /// Settings > Apps without Tweaker mode: built-in plugins always show, installed packages only while on (`groupPage`).
+    /// Settings > Apps without Dev mode: built-in plugins always show, installed packages only while on (`groupPage`).
     public var plainPlugin: Bool {
         if package != nil || id.hasPrefix("pkg:") { return enabledGlobally ?? true }
         return kind == "builtin" && app != true

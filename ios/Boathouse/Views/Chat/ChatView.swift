@@ -38,7 +38,7 @@ struct ChatView: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .onChange(of: list.last?.updatedSeq) { _, _ in if state.focusEntry == nil { proxy.scrollTo("bottom", anchor: .bottom) } }
+                .onChange(of: list.last?.updatedSeq) { _, _ in if state.focusEntry == nil && atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
                 .onChange(of: queued.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list) }
                 .onAppear { focusIfNeeded(proxy, list) }
@@ -54,8 +54,8 @@ struct ChatView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.15), value: atBottom)
+                .safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice) }
             }
-            ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice)
         }
         .background(Theme.bg)
         .environment(voice)
@@ -121,8 +121,7 @@ struct ChatView: View {
                 }
             }
         }
-        .padding(.leading, 10).padding(.trailing, 16).frame(height: 44)
-        .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.borderStrong, lineWidth: 1))
+        .padding(.horizontal, 10).frame(height: 44)
         .frame(maxWidth: 220)
     }
 }

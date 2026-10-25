@@ -11,7 +11,7 @@ async function openBot(page: Page) {
 }
 
 /** Plus sits left of the field; mic sits beside send and matches its size. */
-async function row(page: Page, tweaker: boolean) {
+async function row(page: Page, dev: boolean) {
   const composer = page.locator('.composer')
   const plus = composer.getByRole('button', { name: 'Attach files' })
   const input = composer.getByRole('textbox', { name: 'Message' })
@@ -30,7 +30,7 @@ async function row(page: Page, tweaker: boolean) {
   expect(Math.abs(mid(p) - mid(t))).toBeLessThan(8)
   expect(Math.abs(mid(m) - mid(s))).toBeLessThan(2)
   expect(Math.abs(mid(m) - mid(t))).toBeLessThan(8)
-  if (tweaker) {
+  if (dev) {
     const model = await boxOf(composer.getByLabel('Model'))
     expect(model.x).toBeGreaterThan(t.x + t.width - 1)
     expect(model.x + model.width).toBeLessThanOrEqual(m.x + 1)
@@ -43,7 +43,7 @@ async function row(page: Page, tweaker: boolean) {
   expect(wrap.x + wrap.width).toBeLessThanOrEqual(view.width + 1)
 }
 
-test('composer: plus, field, and a send-sized mic, with and without Tweaker mode', async ({ page }) => {
+test('composer: plus, field, and a send-sized mic, with and without Dev mode', async ({ page }) => {
   await openBot(page)
   await page.waitForFunction(() => !!(window as unknown as { __voice?: { down(): void } }).__voice)
   await page.evaluate(() => (window as unknown as { __voice: { down(): void } }).__voice.down())
@@ -55,10 +55,10 @@ test('composer: plus, field, and a send-sized mic, with and without Tweaker mode
   await row(page, false)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
-  await expect(tweaker).toHaveAttribute('aria-checked', 'false')
-  await tweaker.click()
-  await expect(tweaker).toHaveAttribute('aria-checked', 'true')
+  const dev = page.getByRole('switch', { name: 'Dev mode' })
+  await expect(dev).toHaveAttribute('aria-checked', 'false')
+  await dev.click()
+  await expect(dev).toHaveAttribute('aria-checked', 'true')
   await openBot(page)
   await row(page, true)
 })

@@ -20,7 +20,7 @@ test('retry resends the same prompt once and does not describe the box', () => {
   assert.notEqual(again, failed)
 })
 
-test('send and load errors are a short sentence unless Tweaker mode is on', () => {
+test('send and load errors are a short sentence unless Dev mode is on', () => {
   assert.equal(surfaceError('connect ECONNREFUSED 127.0.0.1:4000', false), PLAIN_ERROR)
   assert.equal(surfaceError('No such session', false), PLAIN_ERROR)
   assert.equal(surfaceError('No such session', true), 'No such session')

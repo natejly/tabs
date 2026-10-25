@@ -55,7 +55,7 @@ test('activity plugin: no cheap model publishes the static phrase and does not c
   }
 })
 
-test('activity plugin: no subscribed simple-chat client (Tweaker mode) -> no summary calls; vault values are scrubbed from the prompt', async () => {
+test('activity plugin: no subscribed simple-chat client (Dev mode) -> no summary calls; vault values are scrubbed from the prompt', async () => {
   const claude = new FakeClaude([], () => ({ line: 'Doing a thing' }))
   const { ctx, cleanup } = makeCtx(claude)
   ctx.vault = { scrubAll: (t: string) => t.replaceAll('hunter2', '[vault]') } as typeof ctx.vault
@@ -89,13 +89,13 @@ test('/events?activity=1 counts as a viewer and is the only stream that gets act
   try {
     const plain = await open('')
     assert.equal(ctx.hub.activityViewers, 0)
-    const tweaker = await open('&activity=1')
+    const dev = await open('&activity=1')
     assert.equal(ctx.hub.activityViewers, 1)
     ctx.hub.publish('activity', { agentId: 'a', line: 'Searching…' })
-    assert.match(await text(tweaker.reader), /event: activity/)
+    assert.match(await text(dev.reader), /event: activity/)
     ctx.hub.publish('agent', { id: 'zz' } as never)
     assert.doesNotMatch(await text(plain.reader), /activity/) // the plain stream's first frame is the agent one
-    await tweaker.close()
+    await dev.close()
     await waitFor(() => ctx.hub.activityViewers === 0)
     await plain.close()
   } finally {
