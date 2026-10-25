@@ -83,7 +83,7 @@ struct ScreenView: View {
             }
             .padding(16)
             .background(Theme.bg)
-            .navigationTitle("Screen")
+            .navigationTitle("Bot's computer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { state.screen = nil } } }
         }

@@ -51,7 +51,7 @@ test('transcribe ?engine= uses that engine and rejects an unknown one', async ()
     assert.equal((await t.tr(new Uint8Array([1, 2, 3]), 'audio/wav', '?engine=nope')).status, 400)
     const ok = await t.tr(new Uint8Array([1, 2, 3]), 'audio/wav', '?engine=openai')
     assert.equal(ok.status, 200)
-    assert.equal(model(calls.at(-1)!), 'gpt-4o-transcribe')
+    assert.equal(model(calls.at(-1)!), 'gpt-transcribe')
   } finally { t.cleanup() }
 })
 
@@ -87,11 +87,12 @@ test('transcribe: success sends multipart + bearer key, trims; ?fast and ?langua
     const c = calls[0]!
     assert.equal(c.url, 'https://api.openai.com/v1/audio/transcriptions')
     assert.equal((c.init.headers as Record<string, string>).authorization, `Bearer ${KEY}`)
-    assert.equal(model(c), 'gpt-4o-transcribe')
+    assert.equal(model(c), 'gpt-transcribe')
     assert.ok((c.init.body as FormData).get('file') instanceof Blob)
     await t.tr(undefined, 'audio/wav', '?fast=1&language=en')
-    assert.equal(model(calls[1]!), 'gpt-4o-mini-transcribe')
-    assert.equal((calls[1]!.init.body as FormData).get('language'), 'en')
+    assert.equal(model(calls[1]!), 'gpt-transcribe')
+    assert.equal((calls[1]!.init.body as FormData).get('language'), null) // never the legacy field with gpt-transcribe
+    assert.deepEqual((calls[1]!.init.body as FormData).getAll('languages[]'), ['en'])
   } finally { t.cleanup() }
 })
 
@@ -124,11 +125,11 @@ test('limits: finals have their own 30/min; speak (120/min) and partial/spec tra
   } finally { t.cleanup() }
 })
 
-test('transcribe ?partial=1: small model, own limiter, does not touch the fallback or the main budget', async () => {
+test('transcribe ?partial=1: gpt-transcribe, own limiter, does not touch the fallback or the main budget', async () => {
   const t = mk()
   try {
     assert.equal((await t.tr(undefined, undefined, '?partial=1')).status, 200)
-    assert.equal(model(calls[0]!), 'gpt-4o-mini-transcribe')
+    assert.equal(model(calls[0]!), 'gpt-transcribe')
     for (let i = 0; i < 29; i++) assert.equal((await t.tr(undefined, undefined, '?partial=1')).status, 200) // past 30 partials: main budget untouched
     assert.equal((await t.tr()).status, 200)
     for (let i = 0; i < 90; i++) await t.tr(undefined, undefined, '?partial=1')
@@ -137,13 +138,13 @@ test('transcribe ?partial=1: small model, own limiter, does not touch the fallba
   } finally { t.cleanup() }
 })
 
-test('partial: a model-access 404 does not flip the fallback; whisper-1 only once it is set; slot without partial uses fast transcribe', async () => {
+test('partial: a model-access 404 does not flip the fallback; the legacy model only once it is set; slot without partial uses fast transcribe', async () => {
   const tr = openAiTranscriber({ key: () => KEY, fetch: globalThis.fetch })
   reply = () => new Response('{"error":{"message":"model not found"}}', { status: 404 })
   await assert.rejects(tr.partial!({ bytes: Buffer.from('a'), mime: 'audio/wav' }))
   reply = () => Response.json({ text: 'x' })
   await tr.transcribe({ bytes: Buffer.from('a'), mime: 'audio/wav' })
-  assert.equal(model(calls.at(-1)!), 'gpt-4o-transcribe') // still not sticky
+  assert.equal(model(calls.at(-1)!), 'gpt-transcribe') // still not sticky
   const t = mk()
   try {
     t.ctx.settings.put({ capabilities: { transcriber: 'openai' } }) // the default is local now; pin the engine this test mutates
@@ -166,14 +167,15 @@ test('limiter: sliding window with injected clock', () => {
   assert.equal(ok(), true)
 })
 
-test('transcribe: model-access 404 retries with whisper-1 once and sticks', async () => {
+test('transcribe: model-access 404 retries with the legacy model once and sticks', async () => {
   const t = mk()
   try {
-    reply = (c) => (model(c) === 'whisper-1' ? Response.json({ text: 'ok' }) : new Response('{"error":{"message":"The model does not exist"}}', { status: 404 }))
+    reply = (c) => (model(c) === 'gpt-4o-transcribe' ? Response.json({ text: 'ok' }) : new Response('{"error":{"message":"The model does not exist"}}', { status: 404 }))
     assert.deepEqual(await (await t.tr()).json(), { text: 'ok' })
-    assert.deepEqual(calls.map(model), ['gpt-4o-transcribe', 'whisper-1'])
-    await t.tr(undefined, 'audio/webm', '?fast=1')
-    assert.deepEqual(calls.map(model), ['gpt-4o-transcribe', 'whisper-1', 'whisper-1'])
+    assert.deepEqual(calls.map(model), ['gpt-transcribe', 'gpt-4o-transcribe'])
+    await t.tr(undefined, 'audio/webm', '?fast=1&language=en')
+    assert.deepEqual(calls.map(model), ['gpt-transcribe', 'gpt-4o-transcribe', 'gpt-4o-transcribe'])
+    assert.equal((calls[2]!.init.body as FormData).get('language'), 'en') // the legacy model keeps `language`
   } finally { t.cleanup() }
 })
 
@@ -182,12 +184,12 @@ test('transcribe: a 400 about the audio does not switch models; a bad language i
   try {
     reply = () => new Response('{"error":{"message":"Audio file might be corrupted"}}', { status: 400 })
     assert.equal((await t.tr(undefined, 'audio/webm', '?language=en;rm')).status, 502)
-    assert.deepEqual(calls.map(model), ['gpt-4o-transcribe'])
+    assert.deepEqual(calls.map(model), ['gpt-transcribe'])
     assert.equal((calls[0]!.init.body as FormData).get('language'), null)
     reply = () => Response.json({ text: 'ok' })
     await t.tr(undefined, 'audio/webm', '?language=en')
-    assert.equal(model(calls[1]!), 'gpt-4o-transcribe')
-    assert.equal((calls[1]!.init.body as FormData).get('language'), 'en')
+    assert.equal(model(calls[1]!), 'gpt-transcribe')
+    assert.deepEqual((calls[1]!.init.body as FormData).getAll('languages[]'), ['en'])
   } finally { t.cleanup() }
 })
 
