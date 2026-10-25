@@ -35,6 +35,10 @@ final class ChatCardsTests: XCTestCase {
         XCTAssertEqual(ChatCards.approvedTag(title: title, entries: rows), "Approved")
         XCTAssertNil(ChatCards.approvedTag(title: "Roadrunner", entries: rows))
         XCTAssertEqual(ChatCards.approvedTag(title: "Later", entries: rows), nil)
+        let renamed = try entry("g", 6, #"{"kind":"approval","approvalId":"g","toolUseId":"tu","surface":"outbound","title":"Send","summary":"s","status":"approved","decidedBy":"user","presentation":{"title":"Update event?","items":[{"primary":"Old name"}]}}"#)
+        let renamedEvent = try entry("h", 7, #"{"kind":"widget","type":"google.event","toolUseId":"tu","data":{"title":"New name","start":"2026-10-25","end":"2026-10-26","allDay":true},"fallback":"Event","state":"active"}"#)
+        XCTAssertEqual(Visibility.feed([renamed, renamedEvent]).map(\.entryId), ["h"])
+        XCTAssertEqual(ChatCards.approvedTag(toolUseId: "tu", title: "New name", entries: [renamed, renamedEvent]), "Approved")
     }
 
     func testActivityNullMeansIdle() throws {

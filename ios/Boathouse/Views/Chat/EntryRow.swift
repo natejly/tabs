@@ -52,7 +52,7 @@ struct EntryRow: View {
         case .widget(let w):
             if w.type == "computer.handoff" { HandoffCard(widget: w, entryId: entry.entryId, agentId: agentId) }
             else if w.type == "google.event", let ev = ChatCards.event(w.data) {
-                EventResultCard(title: ev.title, when: ev.when, tag: ChatCards.approvedTag(title: ev.title, entries: entries))
+                EventResultCard(title: ev.title, when: ev.when, tag: ChatCards.approvedTag(toolUseId: w.toolUseId, title: ev.title, entries: entries))
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
             } else { Card { Text(w.fallback).font(.subheadline) } }
