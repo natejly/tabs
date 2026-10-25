@@ -1851,3 +1851,14 @@ button.reaction-pill { cursor: pointer; }
 .routine-row .switch[aria-checked='true']::after { background: #fff; }
 .file-thumb-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 100%; color: var(--text-2); }
 .file-thumb-icon small { font-size: 7px; line-height: 1; text-transform: uppercase; }
+
+/* Hold-⌘ shortcut badges (ShortcutHints) */
+.kbd-hints { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.kbd-hints kbd {
+  position: absolute; transform: translate(-100%, -100%); min-width: 16px; padding: 1px 5px; text-align: center;
+  font: 600 10.5px/14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--text);
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent); border: 1px solid var(--border-strong); border-radius: 5px;
+  box-shadow: var(--shadow-1); backdrop-filter: blur(6px); animation: kbd-in 120ms ease-out;
+}
+@keyframes kbd-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .kbd-hints kbd { animation: none; } }
