@@ -107,16 +107,9 @@ struct ComposerView: View {
     }
 
     @ViewBuilder private var actionButton: some View {
-        if busy && !hasContent {
-            Button { Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } } } label: { circle(icon: "stop", Theme.bad) }
-                .accessibilityLabel("Stop")
-        } else if busy {
-            // Tap steers. "Queue for after" is Dev-only on the desktop.
-            Button { submit(.steer) } label: { circle(icon: "send", Theme.accent) }
-                .disabled(state.halted)
-            .accessibilityLabel("Steer")
-        } else if hasContent {
-            Button { submit(.send) } label: { circle(icon: "send", Theme.accent) }
+        if hasContent {
+            // Send always shows as Send. During a busy turn it steers; a stop-intent text aborts instead.
+            Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", Theme.accent) }
                 .disabled(state.halted)
                 .accessibilityLabel("Send")
         } else if !isCrew {
@@ -128,6 +121,15 @@ struct ComposerView: View {
             .accessibilityLabel("Hands-free")
             .disabled(state.halted)
         }
+    }
+
+    private static let stopIntentPatterns: Set<String> = [
+        "stop", "cancel", "halt", "abort", "quit", "nevermind", "never mind", "nvm",
+        "stop it", "stop that", "stop now", "stop please", "please stop",
+        "cancel it", "cancel that",
+    ]
+    private func isStopIntent(_ text: String) -> Bool {
+        Self.stopIntentPatterns.contains(text.lowercased().trimmingCharacters(in: .whitespaces))
     }
 
     private func circle(icon: String, _ c: Color) -> some View {
@@ -159,6 +161,10 @@ struct ComposerView: View {
         let imgs = images.map(\.0), fs = files
         let quote = reply?.entryId
         text = ""; images = []; files = []; reply = nil
+        if mode == .steer && imgs.isEmpty && fs.isEmpty && isStopIntent(t) {
+            Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } }
+            return
+        }
         Task { await state.send(agentId: agentId, text: t, images: imgs, files: fs, replyTo: quote, mode: mode) }
     }
 
