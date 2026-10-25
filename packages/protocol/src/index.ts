@@ -1732,6 +1732,8 @@ export interface CodeConfig {
   cliPath?: string
   defaultAgentId?: string
   permissions?: CodePermissions
+  /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. Off by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
+  interactive?: boolean
 }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]

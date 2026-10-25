@@ -16,7 +16,7 @@ import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, i
 export const MAX_TEXT = 1_048_576, KEEP_VERSIONS = 50, TRASH_DAYS = 30
 /** The source marker for a file nobody could attribute (written while a turn ran for too long). It counts as untrusted like any other source. */
 export const UNKNOWN_SOURCE = 'unknown-source'
-/** About as long as a box stays up after its last command (BOX_IDLE_MS). */
+/** How long a file written by an untrusted turn stays tainted. */
 export const TAINT_WINDOW_MS = 15 * 60_000
 /** Files per Bot or crew. An object so a test can lower it. */
 export const caps = { files: 500 }
