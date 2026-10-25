@@ -112,6 +112,8 @@ public final class BoathouseAPI: @unchecked Sendable {
     // MARK: agents and transcript
 
     public func agents() async throws -> [Agent] { try await call("GET", "/api/agents") }
+    /// GET /api/agents/previews -> newest text per Bot id (sidebar preview line); older servers 404.
+    public func agentPreviews() async throws -> [String: String] { try await call("GET", "/api/agents/previews") }
     public func updateAgent(_ id: String, _ patch: AgentPatch) async throws -> Agent { try await call("PATCH", "/api/agents/\(id)", body: patch) }
     /// GET /api/agents/:id/transcript?before=<seq>&limit=<n> -> {entries}. `id` may be a crew id.
     public func transcript(_ id: String, before: Int? = nil, limit: Int = 100) async throws -> [Entry] {
