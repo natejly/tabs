@@ -32,7 +32,7 @@ function CalendarList({ accountId }: { accountId: string }) {
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {cals === null ? <p className="hint">{open ? 'Loading...' : ''}</p> : cals.length === 0 ? <p className="hint">No calendars found.</p> : (
         <div className="stack">
-          <span className="hint">Bots read the checked calendars. Unchecked ones are ignored.</span>
+          <span className="hint desc">Bots read the checked calendars. Unchecked ones are ignored.</span>
           {cals.map((c) => (
             <label key={c.id} className="check"><input type="checkbox" checked={c.included} onChange={(e) => toggle(c, e.target.checked)} /> <span className="acc-dot" style={{ background: c.color ?? 'var(--text-3)' }} aria-hidden="true" /> {c.name}</label>
           ))}
@@ -102,9 +102,9 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
           {() => <div className="stack" role="group" aria-label={`Bots that may use ${a.email}`}>{bots.map((b) => <label key={b.id} className="check"><input type="checkbox" checked={botIds.includes(b.id)} onChange={(e) => onBots(e.target.checked ? [...botIds, b.id] : botIds.filter((x) => x !== b.id))} /> {b.name}</label>)}</div>}
         </Field>
       </div>
-      <p className="hint gacct-fields">Read+draft cannot send; Google's grant still allows sending, Boathouse blocks it. Lowering a level stops Boathouse using it at once, but Google keeps the broader grant until you remove the account or sign in again.</p>
+      <p className="hint desc gacct-fields">Read+draft cannot send; Google's grant still allows sending, Boathouse blocks it. Lowering a level stops Boathouse using it at once, but Google keeps the broader grant until you remove the account or sign in again.</p>
       {!a.invalid && <CalendarList accountId={a.id} />}
-      {a.invalid && <p className="hint gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
+      {a.invalid && <p className="hint desc gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
       {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Boathouse's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
     </li>
   )
@@ -161,7 +161,7 @@ function BotRow({ agent, accounts, prefs, onSave }: { agent: { id: string; name:
       <strong style={{ minWidth: 100 }}>{agent.name}</strong>
       <div className="gbot-body" role="group" aria-label={`${agent.name} Google accounts`}>
         <label className="check"><input type="checkbox" checked={prefs.allowed === null} onChange={(e) => set(e.target.checked ? null : ids, prefs.default)} /> All accounts</label>
-        <span className="hint">{prefs.allowed === null ? 'Every account, including ones you add later.' : prefs.allowed.length === 0 ? 'No accounts: this Bot cannot use Google.' : 'Only the checked accounts.'}</span>
+        <span className="hint desc">{prefs.allowed === null ? 'Every account, including ones you add later.' : prefs.allowed.length === 0 ? 'No accounts: this Bot cannot use Google.' : 'Only the checked accounts.'}</span>
         {prefs.allowed !== null && accounts.map((a) => (
           <label key={a.id} className="check"><input type="checkbox" checked={prefs.allowed!.includes(a.id)} onChange={(e) => set(toggleAllowed(ids, prefs.allowed, a.id, e.target.checked), prefs.default)} /> <AccountChip account={a} /></label>
         ))}
@@ -230,7 +230,7 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
       {accounts && accounts.length > 0 && (
         <section className="sec" aria-label="Per Bot">
           <h2 className="sec-title">Per Bot</h2>
-          <p className="hint">Pick which accounts each Bot may use. With a default account, the Bot uses it when it names none; without one, email send and invite tools need the account named.</p>
+          <p className="hint desc">Pick which accounts each Bot may use. With a default account, the Bot uses it when it names none; without one, email send and invite tools need the account named.</p>
           <ul className="list">
             {bots.map((b) => (
               <BotRow key={b.id} agent={b} accounts={accounts} prefs={prefs[b.id] ?? { allowed: null, default: null }}

@@ -66,7 +66,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {done !== null && (
         <div className="card" role="status">
           <div className="row gap"><strong className="grow">Installed, currently {done ? 'on' : 'off'}.</strong><span className="hint">Turn on</span><Switch label={`Turn on ${p.name}`} checked={done} onChange={turn} /></div>
-          <span className="hint">Then choose which Bots use it in Settings &gt; Apps.</span>
+          <span className="hint desc">Then choose which Bots use it in Settings &gt; Apps.</span>
         </div>
       )}
       {done === null && !upToDate && warnings.map((w) => <Banner key={w} kind="warn">{w}</Banner>)}
@@ -90,7 +90,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {p.guide && (
         <section className="stack gap" aria-label="Guide text">
           <h3 className="sec-title">Guide text</h3>
-          <p className="hint">Added to what a Bot is told whenever it has this package.</p>
+          <p className="hint desc">Added to what a Bot is told whenever it has this package.</p>
           <pre className="card pre-wrap mono">{p.guide}</pre>
         </section>
       )}

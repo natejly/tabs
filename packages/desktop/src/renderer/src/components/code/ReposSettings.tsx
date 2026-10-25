@@ -36,7 +36,7 @@ export function ReposSettings() {
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const number = (label: string, k: Parameters<typeof num>[0], hint?: string) => (
-    <Field label={label}>{(id) => <><input id={id} type="number" min={0} step="any" value={draft[k]} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint">{hint}</span>}</>}</Field>
+    <Field label={label}>{(id) => <><input id={id} type="number" min={0} step="any" value={draft[k]} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
   )
   return (
     <div className="stack gap-4">
