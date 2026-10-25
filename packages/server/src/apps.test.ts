@@ -32,7 +32,7 @@ test('GET /api/apps: one row per plugin with kind, usedBy, tools and default pol
   assert.deepEqual(by('core').usedBy, [main.id])
   assert.equal(by('acme').kind, 'account')
   assert.equal(by('acme').state, 'ready')
-  assert.deepEqual(by('acme').usedBy, [])
+  assert.deepEqual(by('acme').usedBy, [main.id]) // installed apps default on (PR #141)
   const t = (n: string) => by('acme').tools.find((x) => x.name === n)!
   assert.deepEqual([t('acme_read').policy, t('acme_send').policy, t('acme_send').outbound], ['allow', 'ask', true])
   assert.equal(by('web').tools.find((x) => x.name === 'web_search')!.policy, 'allow')
