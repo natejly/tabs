@@ -18,7 +18,7 @@ struct AppSettingsSheet: View {
                 } footer: { Text("Face ID or your passcode is asked each time Boathouse opens.") }
 
                 Section {
-                    LabeledContent("Server", value: state.creds?.url.host ?? "-")
+                    NavigationLink { ServersView() } label: { LabeledContent("Server", value: state.creds?.url.host ?? "-") }
                     if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text("Connected").foregroundStyle(Theme.ok) }
                 }
 
@@ -28,7 +28,7 @@ struct AppSettingsSheet: View {
                     Button("Stop everything", role: .destructive) { confirmStop = true }
                 } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on your Mac.") }
 
-                Section { Button("Unpair this phone", role: .destructive) { confirmUnpair = true } }
+                Section { Button("Forget this server", role: .destructive) { confirmUnpair = true } }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("Boathouse").navigationBarTitleDisplayMode(.inline)
@@ -38,10 +38,10 @@ struct AppSettingsSheet: View {
                 Button("Stop everything", role: .destructive) { Task { await state.stopAll(); dismiss() } }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("You can only resume on your Mac.") }
-            .confirmationDialog("Unpair this phone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) { dismiss(); state.unpair() }
+            .confirmationDialog("Forget this server?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+                Button("Forget", role: .destructive) { dismiss(); state.unpair() }
                 Button("Cancel", role: .cancel) {}
-            }             message: { Text("The token is removed from this phone. Revoke it on your Mac too if the phone is lost.") }
+            }             message: { Text("The token is removed from this phone, the server is asked to revoke it, and unsent messages are discarded.") }
         }
     }
 }
