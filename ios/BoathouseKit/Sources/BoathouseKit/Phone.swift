@@ -21,6 +21,8 @@ public struct ReactionRequest: Codable, Equatable, Sendable {
 public enum FileSaveRules {
     /// UI rule: the only hand edit is markdown. Other kinds stay read-only.
     public static func editable(kind: String?) -> Bool { kind == "md" }
+    /// HTML files render as a page (JS off, offline) with a source toggle.
+    public static func isHtml(name: String) -> Bool { let n = name.lowercased(); return n.hasSuffix(".html") || n.hasSuffix(".htm") }
     public static func isConflict(_ error: Error) -> Bool {
         if case APIError.server(let status, _) = error { return status == 409 }
         return false

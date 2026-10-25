@@ -1,7 +1,7 @@
 import { BrowserWindow, nativeTheme, session, shell } from 'electron'
 import { join } from 'node:path'
 import { isOpenableExternally } from './external'
-import { parseCanvasUrl } from './canvas'
+import { parseCanvasUrl, parseFileUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
@@ -59,7 +59,7 @@ export function secureWindow(win: BrowserWindow, hash = ''): void {
   // Sandboxed canvas iframes may only load canvas://c/<id>/<version>; no sub-frame can go anywhere else.
   win.webContents.on('will-frame-navigate', (e) => {
     // about:srcdoc / about:blank: sandboxed html-document previews (<iframe srcDoc>).
-    if (!e.isMainFrame && !parseCanvasUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
+    if (!e.isMainFrame && !parseCanvasUrl(e.url) && !parseFileUrl(e.url) && e.url !== 'about:srcdoc' && e.url !== 'about:blank') e.preventDefault()
   })
   win.webContents.on('will-navigate', (e, url) => {
     let origin = ''
