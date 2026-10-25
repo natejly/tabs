@@ -1,5 +1,5 @@
 import type { Agent, BoxResponse, Crew, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
@@ -25,9 +25,6 @@ import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from './ScreenCard'
-
-const TodoGraph = lazy(() => import('./TodoGraph'))
-const todoView = (): 'list' | 'graph' => { try { return localStorage.getItem('boathouse.todoView') === 'graph' ? 'graph' : 'list' } catch { return 'list' } }
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -166,20 +163,13 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const showTasks = devMode && jobs.length > 0
   const showRoutines = devMode && mine.length > 0
-  const [view, setView] = useState(todoView)
-  const pick = (v: 'list' | 'graph') => { setView(v); try { localStorage.setItem('boathouse.todoView', v) } catch { /* private mode */ } }
   if (!showPlan && !showWorkers && !showTasks && !showRoutines) return <div className="empty-state">Nothing here for now</div>
   return (
     <>
       {plan && showPlan && (
         <section className="pane-section">
-          <div className="row gap">
-            <h3 className="pane-title grow">Todo</h3>
-            <div className="seg" role="group" aria-label="Todo view">
-              {(['list', 'graph'] as const).map((v) => <button key={v} aria-pressed={view === v} onClick={() => pick(v)}>{v === 'list' ? 'List' : 'Graph'}</button>)}
-            </div>
-          </div>
-          {view === 'graph' ? <Suspense fallback={<Skeleton />}><TodoGraph todos={plan} /></Suspense> : <PlanCard todos={plan} dev={devMode} />}
+          <h3 className="pane-title">Todo</h3>
+          <PlanCard todos={plan} dev={devMode} />
         </section>
       )}
       <BackgroundWorkers agentId={agent.id} variant="pane" />
