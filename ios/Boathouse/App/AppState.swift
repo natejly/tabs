@@ -444,6 +444,18 @@ final class AppState {
         if let f = try? await api?.crewFloor(crewId) { crewFloors[crewId] = f }
     }
 
+    /// Create a Bot or crew, refresh the lists, and open it. Returns an error message, or nil.
+    func create(bot input: AgentPatch? = nil, crew: CrewCreate? = nil) async -> String? {
+        do {
+            var dest: NavDestination?
+            if let input, let a = try await api?.createAgent(input) { dest = .chat(a.id) }
+            if let crew, let c = try await api?.createCrew(crew) { dest = .crew(c.id) }
+            await refresh()
+            if let dest { path.append(dest) }
+            return nil
+        } catch { return Visibility.surfaceError(error.localizedDescription) }
+    }
+
     func stopCrew(_ crewId: String) async {
         do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
