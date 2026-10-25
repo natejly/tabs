@@ -8,6 +8,25 @@ enum VoiceStore {
         get { UserDefaults.standard.string(forKey: key) ?? "device:" }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
+    /// Voices the pickers offer: this language's first dozen, or any if none match.
+    static var deviceVoices: [AVSpeechSynthesisVoice] {
+        let lang = AVSpeechSynthesisVoice.currentLanguageCode()
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == lang }
+        return Array((all.isEmpty ? AVSpeechSynthesisVoice.speechVoices() : all).prefix(12))
+    }
+    /// Live-call settings, the desktop panel's Speed and "Pause before I finish". The Mac's own copies are not on the phone API.
+    static var wpm: Int {
+        get { UserDefaults.standard.object(forKey: "boathouse.voice.wpm") as? Int ?? 160 }
+        set { UserDefaults.standard.set(newValue, forKey: "boathouse.voice.wpm") }
+    }
+    static var pause: Double {
+        get { UserDefaults.standard.object(forKey: "boathouse.voice.pause") as? Double ?? 0.5 }
+        set { UserDefaults.standard.set(newValue, forKey: "boathouse.voice.pause") }
+    }
+    static var pushToTalk: Bool {
+        get { UserDefaults.standard.bool(forKey: "boathouse.voice.ptt") }
+        set { UserDefaults.standard.set(newValue, forKey: "boathouse.voice.ptt") }
+    }
 }
 
 /// Hold-to-talk recording and read-aloud playback. Server audio when it works; the phone speaks otherwise.
