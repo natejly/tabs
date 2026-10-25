@@ -478,7 +478,7 @@ A crew is a folder in the rail that holds Bots, gives all of them the same brief
 - **Shared brief**: in Crew settings, the instructions (up to 8,000 characters) are added to the context of every member, in the crew thread and in its own chat with you, as their own block, so editing it does not disturb the Bot's own instructions.
 - **Shared files**: files in Crew settings are visible to every member. Bots read and edit them like their own, and can create one with file_create scope "crew". Taking a Bot out of the crew removes them from its context; nothing is copied.
 - **How the thread runs**: there are no fixed turns. After each message a Bot speaks next only if it was tagged, or if a small fast model judges that it has something new to add; when nobody does, the conversation simply ends. A Bot that is picked can pass and say nothing. Up to two Bots think at once and their messages appear one after another as they finish. "Planner is thinking..." shows under the thread.
-- **Brakes**: at most 8 Bot messages per message of yours and 3 per Bot, a cost cap (default $0.50, set in Dev mode > Crew), and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the thread says "Crew paused. Say continue to keep going."
+- **Brakes**: at most 16 Bot messages per message of yours and 6 per Bot, a cost cap (default $1.00, set in Dev mode > Crew), and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the thread says "Crew paused. Say continue to keep going."
 - **Old group chats and sections**: they became crews with the same members, brief, files and conversation.
 
 ## @mentions

@@ -46,6 +46,11 @@ export function railModel(agents: A[], st: CrewsState, opts: { keep?: string | n
   return { pinned, crews, recent: recent.map((a) => a.id), bench: bench.map((a) => ({ id: a.id, archived: !!a.archived })) }
 }
 
+/** Bots the rail doesn't list: hidden (except the open one), plus archived when there's no Bench (`withArchived`). Hidden first. */
+export function unlistedBots<T extends A>(bots: T[], keep: string | null | undefined, withArchived: boolean): T[] {
+  return bots.filter((a) => a.archived ? withArchived : a.hidden && a.id !== keep).sort((x, y) => Number(!!x.archived) - Number(!!y.archived))
+}
+
 export interface RailSection { crew: Crew | null; ids: string[] }
 /**
  * Expanded rail: one section per crew in layout order (its home members), then Unassigned (null crew) with the rest of Pinned + Recent.
