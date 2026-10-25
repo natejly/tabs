@@ -1,5 +1,5 @@
-import type { VoiceSettings } from '@boathouse/protocol'
-import { useEffect, useState } from 'react'
+import type { VoiceOverlayState, VoiceSettings } from '@boathouse/protocol'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { voiceInfo } from '../api'
 import { useTalk } from './TalkProvider'
 import { Icon } from './icons'
@@ -7,6 +7,7 @@ import { BoathouseMark } from '../ui'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { VOICE_THREAD_KEY, voiceThreadOpen, voiceThreadStored } from '../lib/pluginHost'
 import { usePanel } from '../lib/talk/panel'
+import { nearBottom } from '../lib/talk/scroll'
 
 const PAUSES = [300, 500, 700, 1000, 1500, 2000]
 
@@ -23,6 +24,27 @@ export function useVoiceThread(): [boolean, () => void] {
 
 export function VoiceThreadButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return <button type="button" className="btn ghost icon" aria-label="Voice thread" aria-pressed={open} onClick={onToggle}><Icon name="chat" size={18} /></button>
+}
+
+/** The voice thread. Follows the newest line unless the reader has scrolled up. */
+export function VoiceLog({ lines }: { lines: VoiceOverlayState['lines'] }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const onScroll = () => {
+    const el = ref.current
+    if (el) stick.current = nearBottom(el)
+  }
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (el && stick.current) el.scrollTop = el.scrollHeight
+  }, [lines])
+  return (
+    <div className="vover-log" ref={ref} onScroll={onScroll} role="log" aria-live="polite">
+      {lines.map((l) => l.who === 'status'
+        ? <p key={l.id} className="vover-status hint">{l.text}</p>
+        : <div key={l.id} className={l.who === 'user' ? 'vover-user' : 'vover-bot'}><span className={l.who === 'user' ? 'bubble user' : 'bubble'}>{l.text}</span></div>)}
+    </div>
+  )
 }
 
 /** Hands-free call, drawn inside the chat. Settings here are the live voice, not the app Settings. */
@@ -83,11 +105,7 @@ export function VoicePanel({ agentId }: { agentId: string }) {
           </label>
         </form>
       )}
-      {thread && <div className="vover-log" aria-live="polite">
-        {s.lines.map((l) => l.who === 'status'
-          ? <p key={l.id} className="vover-status hint">{l.text}</p>
-          : <div key={l.id} className={l.who === 'user' ? 'vover-user' : 'vover-bot'}><span className={l.who === 'user' ? 'bubble user' : 'bubble'}>{l.text}</span></div>)}
-      </div>}
+      {thread && <VoiceLog lines={s.lines} />}
     </div>
   )
 }

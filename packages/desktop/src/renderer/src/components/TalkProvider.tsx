@@ -1,6 +1,6 @@
 import { takeSpoken, type Entry } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, speakResponse, transcribe, voiceEnding, voiceInfo, voiceTurn } from '../api'
+import { api, speakResponse, transcribe, voiceInfo, voiceLive, voiceTurn } from '../api'
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
@@ -12,7 +12,9 @@ import { createPipelineEngine } from '../lib/talk/engine'
 import { dropLast, patchPanel, pushLine } from '../lib/talk/panel'
 import { createSentenceChunker } from '../lib/talk/chunk'
 import { holdFor, QUIET_MS } from '../lib/talk/endpoint'
+import { hangUpAfterTurn } from '../lib/talk/endCall'
 import { createFillerScheduler } from '../lib/talk/filler'
+import { queueHandback } from '../lib/talk/handback'
 import { createLatencyTracker, type TurnLatency } from '../lib/talk/latency'
 import { createTalkState, talkReduce, DEFAULT_TALK_CFG, type TalkAction, type TalkEvent } from '../lib/talk/machine'
 import { createSpeechQueue } from '../lib/talk/queue'
@@ -132,7 +134,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       if (!signal.aborted && replyLines.delete(text)) played.push(text) // played to the end (a cut chunk is not counted as heard)
     },
     prefetch: (text, signal) => readSettings().then((s) => { if (pickEngine(s, !!info?.transcriber.openaiReady) === 'openai') return loadAudio(text, s.openaiVoice, s.speechWpm, signal) }).catch(() => {}),
-    onState: (playing) => { if (playing) { filler.audio(); if (tts === 'local' || tts === 'openai') barge.playbackStarted(); markLat('audio'); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }) },
+    onState: (playing) => { if (playing) { filler.audio(); if (tts === 'local' || tts === 'openai') barge.playbackStarted(); markLat('audio'); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }); if (!playing) flushBack() },
     onError: () => {},
   })
 
@@ -172,9 +174,13 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         const my = ++gen
         muteReply = false; cutOff = null; played.length = 0; raw = sent = spoken = ''; chunker.flush(); filler.turnSent(); h.onPhase?.('thinking')
         const signal = turnStop.signal
-        const done = (r: { handoff: boolean }) => {
+        const done = (r: { handoff: boolean; end?: boolean }) => {
           if (my !== gen) return
           speakDelta('', true)
+          if (hangUpAfterTurn(r, a.text)) {
+            void queue.idle().then(() => { if (my === gen) dispatch({ type: 'end', reason: 'goodbye' }) })
+            return
+          }
           const wait = statusLine('Working on it in the main chat', h.tweaker.current)
           if (r.handoff && wait) pushLine('status', wait)
         }
@@ -207,6 +213,18 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   let raw = ''
   let sent = ''
   let working = false
+  let ownerSpeaking = false
+  let heldBack: string[] = []
+  const backGate = () => ({ speaking: ownerSpeaking, busy: state.busy, playing: queue.speaking || state.ttsPlaying })
+  const speakHeard = (t: string) => {
+    if (outputOn) { replyLines.add(t); queue.enqueue(t) }
+    pushLine('assistant', t)
+  }
+  const flushBack = () => {
+    const q = queueHandback(backGate(), heldBack, '')
+    heldBack = q.held
+    for (const s of q.say) speakHeard(s)
+  }
   const speakDelta = (delta: string, final: boolean) => {
     if (muteReply) { if (final) { chunker.flush(); raw = sent = spoken = '' }; return }
     raw += delta
@@ -231,6 +249,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     onSpeechStart: () => {
       bargeCut = false
       echo = state.ttsPlaying && lastLevel < DEFAULT_TALK_CFG.bargeLevel
+      if (!echo) ownerSpeaking = true
       if (!state.ttsPlaying) dispatch({ type: 'speechStart', level: lastLevel, ttsPlaying: false })
     },
     onResume: () => early.stop(),
@@ -241,23 +260,19 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       lat.speechEnded(info.endedAgoMs)
       chain = chain.then(async () => {
         const text = (await stt.final(pcm, info.quietLen)).trim()
-        if (!text) { early.stop(); return }
+        if (!text) { ownerSpeaking = false; early.stop(); flushBack(); return }
         pipeline.heard(text)
         markLat('transcript')
         pushLine('user', text)
-        if (await voiceEnding(text)) {
-          early.stop()
-          if (outputOn) await pipeline.speak('Bye!')
-          dispatch({ type: 'end', reason: 'goodbye' })
-          return
-        }
+        ownerSpeaking = false
         ready = early.take(text)
         working = false
         h.onPhase?.('thinking')
         dispatch({ type: 'utterance', text })
+        flushBack()
       }).catch((e) => h.toast(e instanceof Error ? e.message : 'Could not transcribe'))
     },
-    onDiscard: () => stt.reset(),
+    onDiscard: () => { ownerSpeaking = false; stt.reset(); flushBack() },
   })
   let chain: Promise<unknown> = Promise.resolve()
 
@@ -299,14 +314,15 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       }
       if (r.retract) { chunker.flush(); spoken = ''; replyLines.clear(); queue.stop(); dropLast('assistant') }
     },
-    /** A finished handoff: read the short summary, not the main chat's transcript. */
+    /** A finished handoff or a live-call update. Spoken at a pause, never over the owner. */
     hear(text: string) {
       const t = cleanForSpeech(text)
       if (!t) return
-      if (outputOn) { replyLines.add(t); queue.enqueue(t) }
-      pushLine('assistant', t)
+      const q = queueHandback(backGate(), heldBack, t)
+      heldBack = q.held
+      for (const s of q.say) speakHeard(s)
     },
-    busy: (busy: boolean) => { if (!busy) filler.audio(); dispatch({ type: 'botBusy', busy }) },
+    busy: (busy: boolean) => { if (!busy) filler.audio(); dispatch({ type: 'botBusy', busy }); if (!busy) flushBack() },
   }
 }
 type Call = Awaited<ReturnType<typeof openCall>>
@@ -346,10 +362,11 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       if (info && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
       const c = await openCall(agentId, {
         level, held: heldRef, tweaker, toast: setToast, onLatency: setLatency, onPhase: (p) => patchPanel({ phase: p }),
-        onEnd: () => { callRef.current = null; setCall(null); setLatency(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
+        onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setLatency(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
         help: (text) => showHelp(text, place.current),
       })
       patchPanel({ active: true, agentId, listen: c.listen, muted: false, phase: 'listening', lines: [] })
+      voiceLive(agentId, true)
       callRef.current = c
       setCall({ agentId, startedAt: c.startedAt })
     } catch (e) {
