@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
-import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin } from '../renderer/src/lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
 const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1 })
@@ -120,4 +120,13 @@ test('unlistedBots: hidden minus the open one; archived only without a Bench; hi
   const a = [ag('v'), ag('h', undefined, { hidden: true }), ag('o', undefined, { hidden: true }), ag('z', undefined, { archived: true, hidden: true })]
   assert.deepEqual(unlistedBots(a, 'o', false).map((x) => x.id), ['h'])
   assert.deepEqual(unlistedBots(a, 'o', true).map((x) => x.id), ['h', 'z'])
+})
+
+test('wideRail: an expanded sidebar keeps each crew as one grouped row, never its member rows', () => {
+  const crew = { id: 'cr1', name: 'Recruiting' } as unknown as NonNullable<RailSection['crew']>
+  const secs: RailSection[] = [{ crew, ids: ['a', 'b'] }, { crew: null, ids: ['c', 'd'] }]
+  const w = wideRail(secs)
+  assert.deepEqual(w.crews.map((c) => c.id), ['cr1'])
+  assert.deepEqual(w.chats, ['c', 'd'])
+  assert.ok(!w.chats.includes('a') && !w.chats.includes('b'))
 })
