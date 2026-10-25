@@ -333,8 +333,6 @@ extension BoathouseAPI {
     public func inboxRead(_ id: String, read: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/read", body: ["read": read]) }
     public func inboxArchive(_ id: String, archived: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/archive", body: ["archived": archived]) }
     public func inboxDelete(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/inbox/\(id)") }
-    /// PATCH /api/routines/:id {paused}: pause or resume one routine (not the kill switch).
-    public func setRoutinePaused(_ id: String, paused: Bool) async throws -> Routine { try await call("PATCH", "/api/routines/\(id)", body: ["paused": paused]) }
     public func apps() async throws -> [AppRow] { try await call("GET", "/api/apps") }
     public func skills() async throws -> [SkillRow] { try await call("GET", "/api/skills") }
     public func managedPlugins() async throws -> [AppRow] { try await call("GET", "/api/plugins/manage") }
