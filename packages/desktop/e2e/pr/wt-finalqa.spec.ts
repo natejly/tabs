@@ -90,7 +90,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await shot(page, 'cmd-i')
 
   await pane.getByRole('tab', { name: 'Computer' }).click()
-  await pane.getByRole('button', { name: 'Screen' }).click()
+  await pane.getByRole('button', { name: 'Screen', exact: true }).click()
   // A shared React key used to leak another Screen card on each poll. Hold the count.
   await page.waitForTimeout(6000)
   await expect(page.locator('.screen-card')).toHaveCount(1)

@@ -3,11 +3,7 @@
     "rail": [
       {
         "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
+        "label": "Inbox"
       },
       {
         "kind": "button",
@@ -19,7 +15,11 @@
       },
       {
         "kind": "button",
-        "label": "Recent, 21"
+        "label": "Recent, 22"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
       },
       {
         "kind": "button",
@@ -107,27 +107,11 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
+        "label": "Files"
       },
       {
         "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
+        "label": "More"
       },
       {
         "kind": "button",
@@ -138,51 +122,19 @@
       "header": [
         {
           "kind": "button",
-          "label": "Show details"
+          "label": "Show side panel"
         },
         {
           "kind": "button",
-          "label": "Save to Library"
+          "label": "Fix a bug in this repo"
         },
         {
           "kind": "button",
-          "label": "React 👍"
+          "label": "Explain how this code works"
         },
         {
           "kind": "button",
-          "label": "React ❤️"
-        },
-        {
-          "kind": "button",
-          "label": "React 😂"
-        },
-        {
-          "kind": "button",
-          "label": "React ✅"
-        },
-        {
-          "kind": "button",
-          "label": "React 👀"
-        },
-        {
-          "kind": "button",
-          "label": "React 🎉"
-        },
-        {
-          "kind": "button",
-          "label": "React 😮"
-        },
-        {
-          "kind": "button",
-          "label": "React 🙏"
-        },
-        {
-          "kind": "button",
-          "label": "React 👎"
-        },
-        {
-          "kind": "button",
-          "label": "Reply"
+          "label": "Write a test for the change"
         },
         {
           "kind": "button",
@@ -194,6 +146,10 @@
         },
         {
           "kind": "button",
+          "label": "Hands-free voice"
+        },
+        {
+          "kind": "button",
           "label": "Send"
         }
       ],
@@ -202,51 +158,19 @@
     "rightPane": [
       {
         "kind": "button",
-        "label": "Hide details"
+        "label": "Hide side panel"
       },
       {
         "kind": "button",
-        "label": "Save to Library"
+        "label": "Fix a bug in this repo"
       },
       {
         "kind": "button",
-        "label": "React 👍"
+        "label": "Explain how this code works"
       },
       {
         "kind": "button",
-        "label": "React ❤️"
-      },
-      {
-        "kind": "button",
-        "label": "React 😂"
-      },
-      {
-        "kind": "button",
-        "label": "React ✅"
-      },
-      {
-        "kind": "button",
-        "label": "React 👀"
-      },
-      {
-        "kind": "button",
-        "label": "React 🎉"
-      },
-      {
-        "kind": "button",
-        "label": "React 😮"
-      },
-      {
-        "kind": "button",
-        "label": "React 🙏"
-      },
-      {
-        "kind": "button",
-        "label": "React 👎"
-      },
-      {
-        "kind": "button",
-        "label": "Reply"
+        "label": "Write a test for the change"
       },
       {
         "kind": "button",
@@ -258,6 +182,10 @@
       },
       {
         "kind": "button",
+        "label": "Hands-free voice"
+      },
+      {
+        "kind": "button",
         "label": "Send"
       }
     ],
@@ -265,6 +193,18 @@
       {
         "kind": "button",
         "label": "Close"
+      },
+      {
+        "kind": "button",
+        "label": "Coding"
+      },
+      {
+        "kind": "button",
+        "label": "Inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Research"
       },
       {
         "kind": "textarea",
@@ -286,11 +226,7 @@
     "inbox": [
       {
         "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
+        "label": "Inbox"
       },
       {
         "kind": "button",
@@ -302,7 +238,11 @@
       },
       {
         "kind": "button",
-        "label": "Recent, 21"
+        "label": "Recent, 22"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
       },
       {
         "kind": "button",
@@ -390,27 +330,11 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
+        "label": "Files"
       },
       {
         "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
+        "label": "More"
       },
       {
         "kind": "button",
@@ -432,11 +356,7 @@
     "library": [
       {
         "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
+        "label": "Inbox"
       },
       {
         "kind": "button",
@@ -448,7 +368,11 @@
       },
       {
         "kind": "button",
-        "label": "Recent, 21"
+        "label": "Recent, 22"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
       },
       {
         "kind": "button",
@@ -536,129 +460,31 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
+        "label": "Files"
       },
       {
         "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
+        "label": "More"
       },
       {
         "kind": "button",
         "label": "Settings"
-      },
-      {
-        "kind": "select",
-        "label": "Kind"
-      },
-      {
-        "kind": "select",
-        "label": "Author"
-      },
-      {
-        "kind": "select",
-        "label": "Bot"
       },
       {
         "kind": "input:search",
         "label": "Search titles and contents"
       },
       {
-        "kind": "button",
-        "label": "extra-6.mdFile · 9 B · Yours · just now"
+        "kind": "radio",
+        "label": "Browse"
       },
       {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-5.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-4.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-3.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-2.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-1.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "notes.mdFile · 689 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "input:checkbox",
-        "label": "Auto-save long replies (documents over 1,500 words and whole code files) to the "
-      }
-    ],
-    "apps": [
-      {
-        "kind": "button",
-        "label": "Agent inbox"
+        "kind": "radio",
+        "label": "Recent"
       },
       {
         "kind": "button",
         "label": "Boathouse"
-      },
-      {
-        "kind": "button",
-        "label": "Crews, 1"
-      },
-      {
-        "kind": "button",
-        "label": "Crew"
-      },
-      {
-        "kind": "button",
-        "label": "Recent, 21"
       },
       {
         "kind": "button",
@@ -679,6 +505,22 @@
       {
         "kind": "button",
         "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 06"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 07"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 08"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 09"
       },
       {
         "kind": "button",
@@ -746,424 +588,40 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
-      },
-      {
-        "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
-      },
-      {
-        "kind": "button",
-        "label": "Settings"
-      },
-      {
-        "kind": "button",
-        "label": "GGoogle WorkspaceGmail, Calendar, Tasks, Drive, Docs and SheetsNeeds sign-in"
-      },
-      {
-        "kind": "button",
-        "label": "Add server"
-      },
-      {
-        "kind": "button",
-        "label": "boathouse-guideHow Boathouse works: features, settings, commands — read when the"
-      },
-      {
-        "kind": "button",
-        "label": "Add skill"
-      },
-      {
-        "kind": "button",
-        "label": "CorePlan, conversation search, skills and suggestionsConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "MemoryPermanent memory, kept by the memory provider chosen in SettingsConnected+"
-      },
-      {
-        "kind": "button",
-        "label": "Bot's computerThe Bot's own Linux computer: shell, files, a screen you can watch"
-      },
-      {
-        "kind": "button",
-        "label": "YYour computerRun commands and read or write files on the owner's computer, with"
-      },
-      {
-        "kind": "button",
-        "label": "WebSearch the web and read pagesConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "RRoutinesRecurring tasks on a scheduleConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "SSubagentsAsk or message other Bots and crews, or hand jobs to background worker"
-      },
-      {
-        "kind": "button",
-        "label": "DDocsWrite documents and reports the owner can openConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "CanvasMake live HTML pages the owner can open beside the chatConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "Generative UIDraw interactive forms, calculators, tables and dashboards in the c"
-      },
-      {
-        "kind": "button",
-        "label": "FilesText, PDF, Word, Excel and image files a Bot always knows about; it edits t"
-      },
-      {
-        "kind": "button",
-        "label": "CCode modeRun TypeScript that calls your tools in one stepOff"
-      },
-      {
-        "kind": "button",
-        "label": "MessagesRead and send texts on the owner's MacNeeds setup"
-      },
-      {
-        "kind": "button",
-        "label": "Phone notificationsPush alerts to your phone with ntfyNeeds setup+22"
-      },
-      {
-        "kind": "button",
-        "label": "VaultSecrets the Bot can use without ever seeing themOff"
-      },
-      {
-        "kind": "button",
-        "label": "MMeetingsRecord meetings, take rough notes, get enhanced notesConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "CClaude CodeRun Claude Code sessions in your repos, with approvals and mergeNeed"
-      },
-      {
-        "kind": "button",
-        "label": "BackupsEncrypted, versioned backups of your Boathouse dataNeeds setup"
-      }
-    ],
-    "tasks": [
-      {
-        "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
-      },
-      {
-        "kind": "button",
-        "label": "Crews, 1"
-      },
-      {
-        "kind": "button",
         "label": "Crew"
-      },
-      {
-        "kind": "button",
-        "label": "Recent, 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 01"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 02"
-      },
-      {
-        "kind": "button",
-        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
-      },
-      {
-        "kind": "button",
-        "label": "Ünïcödé 机器人 Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 05"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 10"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 11"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 12"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 13"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 14"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 15"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 16"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 17"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 18"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 19"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 20"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 22"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 23"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 24"
-      },
-      {
-        "kind": "button",
-        "label": "Throwaway"
-      },
-      {
-        "kind": "button",
-        "label": "New crew"
-      },
-      {
-        "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
-      },
-      {
-        "kind": "button",
-        "label": "Settings"
-      }
-    ],
-    "routines": [
-      {
-        "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
-      },
-      {
-        "kind": "button",
-        "label": "Crews, 1"
-      },
-      {
-        "kind": "button",
-        "label": "Crew"
-      },
-      {
-        "kind": "button",
-        "label": "Recent, 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 01"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 02"
-      },
-      {
-        "kind": "button",
-        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
-      },
-      {
-        "kind": "button",
-        "label": "Ünïcödé 机器人 Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 05"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 10"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 11"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 12"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 13"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 14"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 15"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 16"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 17"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 18"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 19"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 20"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 22"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 23"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 24"
-      },
-      {
-        "kind": "button",
-        "label": "Throwaway"
-      },
-      {
-        "kind": "button",
-        "label": "New crew"
-      },
-      {
-        "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
-      },
-      {
-        "kind": "button",
-        "label": "Settings"
-      },
-      {
-        "kind": "button",
-        "label": "Add routine"
       }
     ],
     "settings": {
       "General": {
-        "count": 15,
+        "count": 17,
         "controls": [
           {
-            "kind": "select",
-            "label": "Theme"
+            "kind": "switch",
+            "label": "Notifications"
+          },
+          {
+            "kind": "switch",
+            "label": "Save long replies as files"
+          },
+          {
+            "kind": "switch",
+            "label": "Quick checks"
           },
           {
             "kind": "select",
-            "label": "Message bubbles"
+            "label": "Morning note"
           },
           {
             "kind": "combobox",
             "label": "Timezone"
           },
           {
-            "kind": "select",
-            "label": "Transcription"
+            "kind": "switch",
+            "label": "Incoming webhooks"
           },
           {
-            "kind": "select",
-            "label": "Model size"
-          },
-          {
-            "kind": "button",
-            "label": "Download"
-          },
-          {
-            "kind": "button",
-            "label": "Quick entry shortcut, ⌥ Space. Click to change."
+            "kind": "switch",
+            "label": "Dev mode"
           },
           {
             "kind": "select",
@@ -1174,49 +632,239 @@
             "label": "Play sample"
           },
           {
+            "kind": "input:range",
+            "label": "Live voice speed"
+          },
+          {
+            "kind": "select",
+            "label": "Spoken replies model"
+          },
+          {
             "kind": "switch",
-            "label": "Tweaker mode"
+            "label": "Wake word"
           },
           {
             "kind": "switch",
-            "label": "Allow incoming webhooks"
+            "label": "On-device transcription"
+          },
+          {
+            "kind": "switch",
+            "label": "Notch"
+          },
+          {
+            "kind": "switch",
+            "label": "Hide in full screen"
+          },
+          {
+            "kind": "switch",
+            "label": "Show on displays without a notch"
           },
           {
             "kind": "select",
-            "label": "Talk mode engine"
+            "label": "Display"
+          }
+        ]
+      },
+      "Appearance": {
+        "count": 15,
+        "controls": [
+          {
+            "kind": "radio",
+            "label": "Auto"
+          },
+          {
+            "kind": "radio",
+            "label": "Light"
+          },
+          {
+            "kind": "radio",
+            "label": "Dark"
+          },
+          {
+            "kind": "radio",
+            "label": "Cream"
+          },
+          {
+            "kind": "radio",
+            "label": "default"
+          },
+          {
+            "kind": "radio",
+            "label": "blue"
+          },
+          {
+            "kind": "radio",
+            "label": "purple"
+          },
+          {
+            "kind": "radio",
+            "label": "pink"
+          },
+          {
+            "kind": "radio",
+            "label": "red"
+          },
+          {
+            "kind": "radio",
+            "label": "orange"
+          },
+          {
+            "kind": "radio",
+            "label": "green"
+          },
+          {
+            "kind": "radio",
+            "label": "graphite"
           },
           {
             "kind": "select",
-            "label": "Model for spoken turns"
+            "label": "Font"
           },
           {
             "kind": "select",
-            "label": "Longest pause before I'm done speaking"
+            "label": "Text size"
+          },
+          {
+            "kind": "select",
+            "label": "Dashboard style"
+          }
+        ]
+      },
+      "Apps": {
+        "count": 31,
+        "controls": [
+          {
+            "kind": "input:search",
+            "label": "Search apps and plugins"
           },
           {
             "kind": "button",
-            "label": "Replay"
+            "label": "Google WorkspaceGmail, Calendar, Tasks, Drive, Docs and SheetsConnect"
+          },
+          {
+            "kind": "button",
+            "label": "Add Google credentials"
+          },
+          {
+            "kind": "button",
+            "label": "CClaude CodeClaude Code sessions your Bot runs in your repos, with approvals"
+          },
+          {
+            "kind": "button",
+            "label": "CCursorcursor-agent runs in a git worktree, non-interactively"
+          },
+          {
+            "kind": "button",
+            "label": "CCodexOpenAI Codex CLI runs in a git worktree, non-interactively"
+          },
+          {
+            "kind": "button",
+            "label": "Add server"
+          },
+          {
+            "kind": "button",
+            "label": "CorePlan, conversation search, skills and suggestions"
+          },
+          {
+            "kind": "button",
+            "label": "MemoryPermanent memory, kept by the memory provider chosen in Settings"
+          },
+          {
+            "kind": "button",
+            "label": "Bot's computerThe Bot's own Linux computer: shell, files, a screen you can watch"
+          },
+          {
+            "kind": "button",
+            "label": "YYour computerRun commands and read or write files on the owner's computer, with"
+          },
+          {
+            "kind": "button",
+            "label": "Connect"
+          },
+          {
+            "kind": "button",
+            "label": "WebSearch the web and read pages"
+          },
+          {
+            "kind": "button",
+            "label": "RRoutinesRecurring tasks on a schedule"
+          },
+          {
+            "kind": "button",
+            "label": "SSubagentsAsk or message other Bots and crews, or hand jobs to background worker"
+          },
+          {
+            "kind": "button",
+            "label": "DDocsWrite documents and reports the owner can open"
+          },
+          {
+            "kind": "button",
+            "label": "CanvasMake live React pages the owner can open beside the chat"
+          },
+          {
+            "kind": "button",
+            "label": "Generative UIDraw interactive forms, calculators, tables and dashboards in the c"
+          },
+          {
+            "kind": "button",
+            "label": "FilesText, PDF, Word, Excel and image files a Bot always knows about; it edits t"
+          },
+          {
+            "kind": "button",
+            "label": "CCode modeRun TypeScript that calls your tools in one step"
+          },
+          {
+            "kind": "button",
+            "label": "MessagesRead and send texts on the owner's MacConnect"
+          },
+          {
+            "kind": "button",
+            "label": "Connect"
+          },
+          {
+            "kind": "button",
+            "label": "Phone notificationsPush alerts to your phone with ntfyConnect"
+          },
+          {
+            "kind": "button",
+            "label": "Connect"
+          },
+          {
+            "kind": "button",
+            "label": "VaultSecrets the Bot can use without ever seeing themOff"
+          },
+          {
+            "kind": "button",
+            "label": "MMeetingsRecord meetings, take rough notes, get enhanced notes"
+          },
+          {
+            "kind": "button",
+            "label": "BackupsEncrypted, versioned backups of your Boathouse dataConnect"
+          },
+          {
+            "kind": "button",
+            "label": "Connect"
+          },
+          {
+            "kind": "button",
+            "label": "boathouse-guideHow Boathouse works: features, settings, commands — read when the"
+          },
+          {
+            "kind": "button",
+            "label": "codingUse when the user asks for any code change, bug fix, review, build, or QA "
+          },
+          {
+            "kind": "button",
+            "label": "Add skill"
           }
         ]
       },
       "Devices": {
-        "count": 7,
+        "count": 4,
         "controls": [
           {
             "kind": "button",
-            "label": "Turn on tailnet access"
-          },
-          {
-            "kind": "button",
-            "label": "Check again"
-          },
-          {
-            "kind": "select",
-            "label": "Send captures to"
-          },
-          {
-            "kind": "button",
-            "label": "Create token"
+            "label": "Turn on access"
           },
           {
             "kind": "input:text",
@@ -1232,169 +880,8 @@
           }
         ]
       },
-      "Plugins": {
-        "count": 39,
-        "controls": [
-          {
-            "kind": "input:search",
-            "label": "Search plugins"
-          },
-          {
-            "kind": "button",
-            "label": "Corev1.0.0Built inPlan, conversation search, skills and suggestions"
-          },
-          {
-            "kind": "button",
-            "label": "Memoryv1.0.0Built inPermanent memory, kept by the memory provider chosen in Sett"
-          },
-          {
-            "kind": "switch",
-            "label": "Memory on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Bot's computerv1.1.0Built inThe Bot's own Linux computer: shell, files, a screen"
-          },
-          {
-            "kind": "switch",
-            "label": "Bot's computer on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Your computerv1.0.0Built inRun commands and read or write files on the owner's c"
-          },
-          {
-            "kind": "switch",
-            "label": "Your computer on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Webv1.0.0Built inSearch the web and read pages"
-          },
-          {
-            "kind": "switch",
-            "label": "Web on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Routinesv1.0.0Built inRecurring tasks on a schedule"
-          },
-          {
-            "kind": "switch",
-            "label": "Routines on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Subagentsv1.1.0Built inAsk or message other Bots and crews, or hand jobs to back"
-          },
-          {
-            "kind": "switch",
-            "label": "Subagents on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Docsv1.0.0Built inWrite documents and reports the owner can open"
-          },
-          {
-            "kind": "switch",
-            "label": "Docs on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Canvasv1.0.0Built inMake live HTML pages the owner can open beside the chat"
-          },
-          {
-            "kind": "switch",
-            "label": "Canvas on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Generative UIv1.0.0Built inDraw interactive forms, calculators, tables and dashb"
-          },
-          {
-            "kind": "switch",
-            "label": "Generative UI on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Filesv1.0.0Built inText, PDF, Word, Excel and image files a Bot always knows abo"
-          },
-          {
-            "kind": "switch",
-            "label": "Files on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Code modev1.0.0Built inRun TypeScript that calls your tools in one step"
-          },
-          {
-            "kind": "switch",
-            "label": "Code mode on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Messagesv1.0.0Built inRead and send texts on the owner's Mac"
-          },
-          {
-            "kind": "switch",
-            "label": "Messages on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Phone notificationsv1.0.0Built inPush alerts to your phone with ntfy"
-          },
-          {
-            "kind": "switch",
-            "label": "Phone notifications on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Vaultv1.0.0Built inSecrets the Bot can use without ever seeing them"
-          },
-          {
-            "kind": "switch",
-            "label": "Vault on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Meetingsv1.0.0Built inRecord meetings, take rough notes, get enhanced notes"
-          },
-          {
-            "kind": "switch",
-            "label": "Meetings on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Claude Codev1.0.0Built inRun Claude Code sessions in your repos, with approvals "
-          },
-          {
-            "kind": "switch",
-            "label": "Claude Code on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Backupsv1.0.0Built inEncrypted, versioned backups of your Boathouse data"
-          },
-          {
-            "kind": "switch",
-            "label": "Backups on for the whole app"
-          },
-          {
-            "kind": "button",
-            "label": "Install from URL or file…"
-          },
-          {
-            "kind": "input:text",
-            "label": "GitHub repo (owner/repo, optionally @branch and /path)"
-          },
-          {
-            "kind": "button",
-            "label": "Save catalog"
-          }
-        ]
-      },
       "Usage": {
-        "count": 19,
+        "count": 8,
         "controls": [
           {
             "kind": "radio",
@@ -1421,52 +908,8 @@
             "label": "All Bots (USD)"
           },
           {
-            "kind": "input:number",
-            "label": "Anthropic"
-          },
-          {
-            "kind": "input:number",
-            "label": "OpenAI"
-          },
-          {
-            "kind": "input:number",
-            "label": "Fireworks"
-          },
-          {
-            "kind": "input:number",
-            "label": "Chat"
-          },
-          {
-            "kind": "input:number",
-            "label": "Routines"
-          },
-          {
-            "kind": "input:number",
-            "label": "Background tasks"
-          },
-          {
-            "kind": "input:number",
-            "label": "Heartbeat"
-          },
-          {
-            "kind": "input:number",
-            "label": "Bot-to-Bot"
-          },
-          {
-            "kind": "input:number",
-            "label": "Claude Code"
-          },
-          {
-            "kind": "input:number",
-            "label": "Reviewer & misc"
-          },
-          {
             "kind": "switch",
             "label": "Stop calls at the limit"
-          },
-          {
-            "kind": "switch",
-            "label": "Push alerts to phone"
           },
           {
             "kind": "button",
@@ -1474,81 +917,88 @@
           }
         ]
       },
-      "Activity": {
-        "count": 13,
+      "Models": {
+        "count": 12,
         "controls": [
           {
-            "kind": "select",
-            "label": "Bot"
+            "kind": "button",
+            "label": "Sign in with ChatGPT"
           },
           {
             "kind": "switch",
-            "label": "Auto-refresh"
+            "label": "When my ChatGPT plan runs out, use my API key"
           },
           {
             "kind": "button",
-            "label": "Refresh"
+            "label": "Test"
+          },
+          {
+            "kind": "button",
+            "label": "Replace key"
+          },
+          {
+            "kind": "button",
+            "label": "Test"
+          },
+          {
+            "kind": "button",
+            "label": "Replace key"
+          },
+          {
+            "kind": "input:password",
+            "label": "Fireworks API key"
+          },
+          {
+            "kind": "button",
+            "label": "Save"
           },
           {
             "kind": "select",
-            "label": "Bot"
+            "label": "Default model"
           },
           {
-            "kind": "input:search",
-            "label": "Search activity"
+            "kind": "select",
+            "label": "Reviewer model"
           },
           {
-            "kind": "button",
-            "label": "All"
+            "kind": "switch",
+            "label": "Live activity line"
           },
           {
-            "kind": "button",
-            "label": "bridge"
-          },
-          {
-            "kind": "button",
-            "label": "credential"
-          },
-          {
-            "kind": "button",
-            "label": "chrome_origins"
-          },
+            "kind": "select",
+            "label": "Effort"
+          }
+        ]
+      },
+      "System": {
+        "count": 2,
+        "controls": [
           {
             "kind": "button",
-            "label": "chrome_origins"
+            "label": "Stop all"
           },
           {
-            "kind": "button",
-            "label": "chrome_origins"
-          },
-          {
-            "kind": "button",
-            "label": "imsg"
-          },
-          {
-            "kind": "button",
-            "label": "machineId, label"
+            "kind": "select",
+            "label": "Local execution"
           }
         ]
       }
     },
     "settingsNav": [
       "General",
+      "Appearance",
+      "Apps",
       "Devices",
-      "Plugins",
       "Usage",
-      "Activity"
+      "Models",
+      "System"
     ]
   },
-  "tweaker": {
+  "dev": {
     "rail": [
       {
         "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
+        "label": "Inbox"
       },
       {
         "kind": "button",
@@ -1560,7 +1010,11 @@
       },
       {
         "kind": "button",
-        "label": "Recent, 21"
+        "label": "Recent, 22"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
       },
       {
         "kind": "button",
@@ -1648,27 +1102,11 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
+        "label": "Files"
       },
       {
         "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
+        "label": "More"
       },
       {
         "kind": "button",
@@ -1679,51 +1117,19 @@
       "header": [
         {
           "kind": "button",
-          "label": "Show details"
+          "label": "Show side panel"
         },
         {
           "kind": "button",
-          "label": "Save to Library"
+          "label": "Fix a bug in this repo"
         },
         {
           "kind": "button",
-          "label": "React 👍"
+          "label": "Explain how this code works"
         },
         {
           "kind": "button",
-          "label": "React ❤️"
-        },
-        {
-          "kind": "button",
-          "label": "React 😂"
-        },
-        {
-          "kind": "button",
-          "label": "React ✅"
-        },
-        {
-          "kind": "button",
-          "label": "React 👀"
-        },
-        {
-          "kind": "button",
-          "label": "React 🎉"
-        },
-        {
-          "kind": "button",
-          "label": "React 😮"
-        },
-        {
-          "kind": "button",
-          "label": "React 🙏"
-        },
-        {
-          "kind": "button",
-          "label": "React 👎"
-        },
-        {
-          "kind": "button",
-          "label": "Reply"
+          "label": "Write a test for the change"
         },
         {
           "kind": "button",
@@ -1734,6 +1140,14 @@
           "label": "Message"
         },
         {
+          "kind": "select",
+          "label": "Model"
+        },
+        {
+          "kind": "button",
+          "label": "Hands-free voice"
+        },
+        {
           "kind": "button",
           "label": "Send"
         },
@@ -1742,56 +1156,26 @@
           "label": "Context 0% full"
         }
       ],
-      "banners": []
+      "banners": [
+        "1"
+      ]
     },
     "rightPane": [
       {
         "kind": "button",
-        "label": "Hide details"
+        "label": "Hide side panel"
       },
       {
         "kind": "button",
-        "label": "Save to Library"
+        "label": "Fix a bug in this repo"
       },
       {
         "kind": "button",
-        "label": "React 👍"
+        "label": "Explain how this code works"
       },
       {
         "kind": "button",
-        "label": "React ❤️"
-      },
-      {
-        "kind": "button",
-        "label": "React 😂"
-      },
-      {
-        "kind": "button",
-        "label": "React ✅"
-      },
-      {
-        "kind": "button",
-        "label": "React 👀"
-      },
-      {
-        "kind": "button",
-        "label": "React 🎉"
-      },
-      {
-        "kind": "button",
-        "label": "React 😮"
-      },
-      {
-        "kind": "button",
-        "label": "React 🙏"
-      },
-      {
-        "kind": "button",
-        "label": "React 👎"
-      },
-      {
-        "kind": "button",
-        "label": "Reply"
+        "label": "Write a test for the change"
       },
       {
         "kind": "button",
@@ -1800,6 +1184,14 @@
       {
         "kind": "textarea",
         "label": "Message"
+      },
+      {
+        "kind": "select",
+        "label": "Model"
+      },
+      {
+        "kind": "button",
+        "label": "Hands-free voice"
       },
       {
         "kind": "button",
@@ -1814,6 +1206,18 @@
       {
         "kind": "button",
         "label": "Close"
+      },
+      {
+        "kind": "button",
+        "label": "Coding"
+      },
+      {
+        "kind": "button",
+        "label": "Inbox"
+      },
+      {
+        "kind": "button",
+        "label": "Research"
       },
       {
         "kind": "textarea",
@@ -1835,11 +1239,7 @@
     "inbox": [
       {
         "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
+        "label": "Inbox"
       },
       {
         "kind": "button",
@@ -1851,7 +1251,11 @@
       },
       {
         "kind": "button",
-        "label": "Recent, 21"
+        "label": "Recent, 22"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
       },
       {
         "kind": "button",
@@ -1939,27 +1343,11 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
+        "label": "Files"
       },
       {
         "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
+        "label": "More"
       },
       {
         "kind": "button",
@@ -1976,16 +1364,24 @@
       {
         "kind": "switch",
         "label": "Show archived"
+      },
+      {
+        "kind": "button",
+        "label": "Open"
+      },
+      {
+        "kind": "button",
+        "label": "Archive"
+      },
+      {
+        "kind": "button",
+        "label": "Delete"
       }
     ],
     "library": [
       {
         "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
+        "label": "Inbox"
       },
       {
         "kind": "button",
@@ -1997,7 +1393,11 @@
       },
       {
         "kind": "button",
-        "label": "Recent, 21"
+        "label": "Recent, 22"
+      },
+      {
+        "kind": "button",
+        "label": "Boathouse"
       },
       {
         "kind": "button",
@@ -2085,129 +1485,31 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
+        "label": "Files"
       },
       {
         "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
+        "label": "More"
       },
       {
         "kind": "button",
         "label": "Settings"
-      },
-      {
-        "kind": "select",
-        "label": "Kind"
-      },
-      {
-        "kind": "select",
-        "label": "Author"
-      },
-      {
-        "kind": "select",
-        "label": "Bot"
       },
       {
         "kind": "input:search",
         "label": "Search titles and contents"
       },
       {
-        "kind": "button",
-        "label": "extra-6.mdFile · 9 B · Yours · just now"
+        "kind": "radio",
+        "label": "Browse"
       },
       {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-5.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-4.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-3.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-2.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "extra-1.mdFile · 9 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "button",
-        "label": "notes.mdFile · 689 B · Yours · just now"
-      },
-      {
-        "kind": "button",
-        "label": "Delete"
-      },
-      {
-        "kind": "input:checkbox",
-        "label": "Auto-save long replies (documents over 1,500 words and whole code files) to the "
-      }
-    ],
-    "apps": [
-      {
-        "kind": "button",
-        "label": "Agent inbox"
+        "kind": "radio",
+        "label": "Recent"
       },
       {
         "kind": "button",
         "label": "Boathouse"
-      },
-      {
-        "kind": "button",
-        "label": "Crews, 1"
-      },
-      {
-        "kind": "button",
-        "label": "Crew"
-      },
-      {
-        "kind": "button",
-        "label": "Recent, 21"
       },
       {
         "kind": "button",
@@ -2228,6 +1530,22 @@
       {
         "kind": "button",
         "label": "Bot 05"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 06"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 07"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 08"
+      },
+      {
+        "kind": "button",
+        "label": "Bot 09"
       },
       {
         "kind": "button",
@@ -2295,412 +1613,84 @@
       },
       {
         "kind": "button",
-        "label": "New crew"
-      },
-      {
-        "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
-      },
-      {
-        "kind": "button",
-        "label": "Settings"
-      },
-      {
-        "kind": "button",
-        "label": "GGoogle WorkspaceGmail, Calendar, Tasks, Drive, Docs and SheetsNeeds sign-in"
-      },
-      {
-        "kind": "button",
-        "label": "Add server"
-      },
-      {
-        "kind": "button",
-        "label": "boathouse-guideHow Boathouse works: features, settings, commands — read when the"
-      },
-      {
-        "kind": "button",
-        "label": "Add skill"
-      },
-      {
-        "kind": "button",
-        "label": "CorePlan, conversation search, skills and suggestionsConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "MemoryPermanent memory, kept by the memory provider chosen in SettingsConnected+"
-      },
-      {
-        "kind": "button",
-        "label": "Bot's computerThe Bot's own Linux computer: shell, files, a screen you can watch"
-      },
-      {
-        "kind": "button",
-        "label": "YYour computerRun commands and read or write files on the owner's computer, with"
-      },
-      {
-        "kind": "button",
-        "label": "WebSearch the web and read pagesConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "RRoutinesRecurring tasks on a scheduleConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "SSubagentsAsk or message other Bots and crews, or hand jobs to background worker"
-      },
-      {
-        "kind": "button",
-        "label": "DDocsWrite documents and reports the owner can openConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "CanvasMake live HTML pages the owner can open beside the chatConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "Generative UIDraw interactive forms, calculators, tables and dashboards in the c"
-      },
-      {
-        "kind": "button",
-        "label": "FilesText, PDF, Word, Excel and image files a Bot always knows about; it edits t"
-      },
-      {
-        "kind": "button",
-        "label": "CCode modeRun TypeScript that calls your tools in one stepOff"
-      },
-      {
-        "kind": "button",
-        "label": "MessagesRead and send texts on the owner's MacNeeds setup"
-      },
-      {
-        "kind": "button",
-        "label": "Phone notificationsPush alerts to your phone with ntfyNeeds setup+22"
-      },
-      {
-        "kind": "button",
-        "label": "VaultSecrets the Bot can use without ever seeing themOff"
-      },
-      {
-        "kind": "button",
-        "label": "MMeetingsRecord meetings, take rough notes, get enhanced notesConnected+22"
-      },
-      {
-        "kind": "button",
-        "label": "CClaude CodeRun Claude Code sessions in your repos, with approvals and mergeNeed"
-      },
-      {
-        "kind": "button",
-        "label": "BackupsEncrypted, versioned backups of your Boathouse dataNeeds setup"
-      }
-    ],
-    "tasks": [
-      {
-        "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
-      },
-      {
-        "kind": "button",
-        "label": "Crews, 1"
-      },
-      {
-        "kind": "button",
         "label": "Crew"
-      },
-      {
-        "kind": "button",
-        "label": "Recent, 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 01"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 02"
-      },
-      {
-        "kind": "button",
-        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
-      },
-      {
-        "kind": "button",
-        "label": "Ünïcödé 机器人 Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 05"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 10"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 11"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 12"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 13"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 14"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 15"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 16"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 17"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 18"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 19"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 20"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 22"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 23"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 24"
-      },
-      {
-        "kind": "button",
-        "label": "Throwaway"
-      },
-      {
-        "kind": "button",
-        "label": "New crew"
-      },
-      {
-        "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
-      },
-      {
-        "kind": "button",
-        "label": "Settings"
-      }
-    ],
-    "routines": [
-      {
-        "kind": "button",
-        "label": "Agent inbox"
-      },
-      {
-        "kind": "button",
-        "label": "Boathouse"
-      },
-      {
-        "kind": "button",
-        "label": "Crews, 1"
-      },
-      {
-        "kind": "button",
-        "label": "Crew"
-      },
-      {
-        "kind": "button",
-        "label": "Recent, 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 01"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 02"
-      },
-      {
-        "kind": "button",
-        "label": "Quarterly Financial Reconciliation and Audit Assistant for the North-West Region"
-      },
-      {
-        "kind": "button",
-        "label": "Ünïcödé 机器人 Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 05"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 10"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 11"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 12"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 13"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 14"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 15"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 16"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 17"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 18"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 19"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 20"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 21"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 22"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 23"
-      },
-      {
-        "kind": "button",
-        "label": "Bot 24"
-      },
-      {
-        "kind": "button",
-        "label": "Throwaway"
-      },
-      {
-        "kind": "button",
-        "label": "New crew"
-      },
-      {
-        "kind": "button",
-        "label": "Expand sidebar"
-      },
-      {
-        "kind": "button",
-        "label": "Search"
-      },
-      {
-        "kind": "button",
-        "label": "New Bot"
-      },
-      {
-        "kind": "button",
-        "label": "Library"
-      },
-      {
-        "kind": "button",
-        "label": "Apps"
-      },
-      {
-        "kind": "button",
-        "label": "Settings"
-      },
-      {
-        "kind": "button",
-        "label": "Add routine"
       }
     ],
     "settings": {
       "General": {
-        "count": 15,
+        "count": 29,
         "controls": [
           {
-            "kind": "select",
-            "label": "Theme"
+            "kind": "switch",
+            "label": "Notifications"
+          },
+          {
+            "kind": "switch",
+            "label": "Save long replies as files"
+          },
+          {
+            "kind": "switch",
+            "label": "Quick checks"
           },
           {
             "kind": "select",
-            "label": "Message bubbles"
+            "label": "Morning note"
           },
           {
             "kind": "combobox",
             "label": "Timezone"
           },
           {
+            "kind": "switch",
+            "label": "Incoming webhooks"
+          },
+          {
+            "kind": "switch",
+            "label": "Dev mode"
+          },
+          {
             "kind": "select",
-            "label": "Transcription"
+            "label": "Voice"
+          },
+          {
+            "kind": "button",
+            "label": "Play sample"
+          },
+          {
+            "kind": "input:range",
+            "label": "Live voice speed"
+          },
+          {
+            "kind": "select",
+            "label": "Spoken replies model"
+          },
+          {
+            "kind": "switch",
+            "label": "Wake word"
+          },
+          {
+            "kind": "switch",
+            "label": "On-device transcription"
+          },
+          {
+            "kind": "switch",
+            "label": "Notch"
+          },
+          {
+            "kind": "switch",
+            "label": "Hide in full screen"
+          },
+          {
+            "kind": "switch",
+            "label": "Show on displays without a notch"
+          },
+          {
+            "kind": "select",
+            "label": "Display"
+          },
+          {
+            "kind": "select",
+            "label": "Dictation"
           },
           {
             "kind": "select",
@@ -2712,35 +1702,35 @@
           },
           {
             "kind": "button",
-            "label": "Quick entry shortcut, ⌥ Space. Click to change."
-          },
-          {
-            "kind": "select",
-            "label": "Voice"
+            "label": "Open voice shortcut, ⌥ Space. Click to change."
           },
           {
             "kind": "button",
-            "label": "Play sample"
+            "label": "Push-to-talk shortcut, ⌃ ⌥ Space. Click to change."
           },
           {
-            "kind": "switch",
-            "label": "Tweaker mode"
-          },
-          {
-            "kind": "switch",
-            "label": "Allow incoming webhooks"
+            "kind": "button",
+            "label": "Input Monitoring"
           },
           {
             "kind": "select",
-            "label": "Talk mode engine"
+            "label": "Spoken reply engine"
           },
           {
             "kind": "select",
-            "label": "Model for spoken turns"
+            "label": "Pause before done"
           },
           {
             "kind": "select",
-            "label": "Longest pause before I'm done speaking"
+            "label": "Autonomy"
+          },
+          {
+            "kind": "select",
+            "label": "Prompt size"
+          },
+          {
+            "kind": "select",
+            "label": "Quick check model"
           },
           {
             "kind": "button",
@@ -2748,45 +1738,135 @@
           }
         ]
       },
-      "Devices": {
-        "count": 7,
+      "Appearance": {
+        "count": 18,
         "controls": [
           {
-            "kind": "button",
-            "label": "Turn on tailnet access"
+            "kind": "radio",
+            "label": "Auto"
           },
           {
-            "kind": "button",
-            "label": "Check again"
+            "kind": "radio",
+            "label": "Light"
+          },
+          {
+            "kind": "radio",
+            "label": "Dark"
+          },
+          {
+            "kind": "radio",
+            "label": "Cream"
+          },
+          {
+            "kind": "radio",
+            "label": "default"
+          },
+          {
+            "kind": "radio",
+            "label": "blue"
+          },
+          {
+            "kind": "radio",
+            "label": "purple"
+          },
+          {
+            "kind": "radio",
+            "label": "pink"
+          },
+          {
+            "kind": "radio",
+            "label": "red"
+          },
+          {
+            "kind": "radio",
+            "label": "orange"
+          },
+          {
+            "kind": "radio",
+            "label": "green"
+          },
+          {
+            "kind": "radio",
+            "label": "graphite"
           },
           {
             "kind": "select",
-            "label": "Send captures to"
+            "label": "Font"
           },
           {
-            "kind": "button",
-            "label": "Create token"
+            "kind": "select",
+            "label": "Text size"
           },
           {
-            "kind": "input:text",
-            "label": "Home address"
+            "kind": "select",
+            "label": "Corner radius"
           },
           {
-            "kind": "input:text",
-            "label": "Pairing code"
+            "kind": "select",
+            "label": "Chat width"
           },
           {
-            "kind": "button",
-            "label": "Pair"
+            "kind": "select",
+            "label": "Message bubbles"
+          },
+          {
+            "kind": "select",
+            "label": "Dashboard style"
           }
         ]
       },
-      "Plugins": {
-        "count": 48,
+      "Memory": {
+        "count": 2,
+        "controls": [
+          {
+            "kind": "select",
+            "label": "Bot"
+          },
+          {
+            "kind": "input:search",
+            "label": "Search memories"
+          }
+        ]
+      },
+      "Computer": {
+        "count": 1,
+        "controls": [
+          {
+            "kind": "select",
+            "label": "Bot computers run in"
+          }
+        ]
+      },
+      "Apps": {
+        "count": 43,
         "controls": [
           {
             "kind": "input:search",
-            "label": "Search plugins"
+            "label": "Search apps and plugins"
+          },
+          {
+            "kind": "button",
+            "label": "Google WorkspaceGmail, Calendar, Tasks, Drive, Docs and SheetsConnect"
+          },
+          {
+            "kind": "button",
+            "label": "Add Google credentials"
+          },
+          {
+            "kind": "button",
+            "label": "CClaude CodeClaude Code sessions your Bot runs in your repos, with approvals"
+          },
+          {
+            "kind": "button",
+            "label": "CCursorcursor-agent runs in a git worktree, non-interactively"
+          },
+          {
+            "kind": "button",
+            "label": "CCodexOpenAI Codex CLI runs in a git worktree, non-interactively"
+          },
+          {
+            "kind": "button",
+            "label": "Add server"
           },
           {
             "kind": "select",
@@ -2826,143 +1906,99 @@
           },
           {
             "kind": "button",
-            "label": "Corev1.0.0Built inPlan, conversation search, skills and suggestions"
+            "label": "CorePlan, conversation search, skills and suggestions"
           },
           {
             "kind": "button",
-            "label": "Memoryv1.0.0Built inPermanent memory, kept by the memory provider chosen in Sett"
-          },
-          {
-            "kind": "switch",
-            "label": "Memory on for the whole app"
+            "label": "MemoryPermanent memory, kept by the memory provider chosen in Settings"
           },
           {
             "kind": "button",
-            "label": "Bot's computerv1.1.0Built inThe Bot's own Linux computer: shell, files, a screen"
-          },
-          {
-            "kind": "switch",
-            "label": "Bot's computer on for the whole app"
+            "label": "Bot's computerThe Bot's own Linux computer: shell, files, a screen you can watch"
           },
           {
             "kind": "button",
-            "label": "Your computerv1.0.0Built inRun commands and read or write files on the owner's c"
-          },
-          {
-            "kind": "switch",
-            "label": "Your computer on for the whole app"
+            "label": "YYour computerRun commands and read or write files on the owner's computer, with"
           },
           {
             "kind": "button",
-            "label": "Webv1.0.0Built inSearch the web and read pages"
-          },
-          {
-            "kind": "switch",
-            "label": "Web on for the whole app"
+            "label": "Connect"
           },
           {
             "kind": "button",
-            "label": "Routinesv1.0.0Built inRecurring tasks on a schedule"
-          },
-          {
-            "kind": "switch",
-            "label": "Routines on for the whole app"
+            "label": "WebSearch the web and read pages"
           },
           {
             "kind": "button",
-            "label": "Subagentsv1.1.0Built inAsk or message other Bots and crews, or hand jobs to back"
-          },
-          {
-            "kind": "switch",
-            "label": "Subagents on for the whole app"
+            "label": "RRoutinesRecurring tasks on a schedule"
           },
           {
             "kind": "button",
-            "label": "Docsv1.0.0Built inWrite documents and reports the owner can open"
-          },
-          {
-            "kind": "switch",
-            "label": "Docs on for the whole app"
+            "label": "SSubagentsAsk or message other Bots and crews, or hand jobs to background worker"
           },
           {
             "kind": "button",
-            "label": "Canvasv1.0.0Built inMake live HTML pages the owner can open beside the chat"
-          },
-          {
-            "kind": "switch",
-            "label": "Canvas on for the whole app"
+            "label": "DDocsWrite documents and reports the owner can open"
           },
           {
             "kind": "button",
-            "label": "Generative UIv1.0.0Built inDraw interactive forms, calculators, tables and dashb"
-          },
-          {
-            "kind": "switch",
-            "label": "Generative UI on for the whole app"
+            "label": "CanvasMake live React pages the owner can open beside the chat"
           },
           {
             "kind": "button",
-            "label": "Filesv1.0.0Built inText, PDF, Word, Excel and image files a Bot always knows abo"
-          },
-          {
-            "kind": "switch",
-            "label": "Files on for the whole app"
+            "label": "Generative UIDraw interactive forms, calculators, tables and dashboards in the c"
           },
           {
             "kind": "button",
-            "label": "Code modev1.0.0Built inRun TypeScript that calls your tools in one step"
-          },
-          {
-            "kind": "switch",
-            "label": "Code mode on for the whole app"
+            "label": "FilesText, PDF, Word, Excel and image files a Bot always knows about; it edits t"
           },
           {
             "kind": "button",
-            "label": "Messagesv1.0.0Built inRead and send texts on the owner's Mac"
-          },
-          {
-            "kind": "switch",
-            "label": "Messages on for the whole app"
+            "label": "CCode modeRun TypeScript that calls your tools in one step"
           },
           {
             "kind": "button",
-            "label": "Phone notificationsv1.0.0Built inPush alerts to your phone with ntfy"
-          },
-          {
-            "kind": "switch",
-            "label": "Phone notifications on for the whole app"
+            "label": "MessagesRead and send texts on the owner's MacConnect"
           },
           {
             "kind": "button",
-            "label": "Vaultv1.0.0Built inSecrets the Bot can use without ever seeing them"
-          },
-          {
-            "kind": "switch",
-            "label": "Vault on for the whole app"
+            "label": "Connect"
           },
           {
             "kind": "button",
-            "label": "Meetingsv1.0.0Built inRecord meetings, take rough notes, get enhanced notes"
-          },
-          {
-            "kind": "switch",
-            "label": "Meetings on for the whole app"
+            "label": "Phone notificationsPush alerts to your phone with ntfyConnect"
           },
           {
             "kind": "button",
-            "label": "Claude Codev1.0.0Built inRun Claude Code sessions in your repos, with approvals "
-          },
-          {
-            "kind": "switch",
-            "label": "Claude Code on for the whole app"
+            "label": "Connect"
           },
           {
             "kind": "button",
-            "label": "Backupsv1.0.0Built inEncrypted, versioned backups of your Boathouse data"
+            "label": "VaultSecrets the Bot can use without ever seeing themOff"
           },
           {
-            "kind": "switch",
-            "label": "Backups on for the whole app"
+            "kind": "button",
+            "label": "MMeetingsRecord meetings, take rough notes, get enhanced notes"
+          },
+          {
+            "kind": "button",
+            "label": "BackupsEncrypted, versioned backups of your Boathouse dataConnect"
+          },
+          {
+            "kind": "button",
+            "label": "Connect"
+          },
+          {
+            "kind": "button",
+            "label": "boathouse-guideHow Boathouse works: features, settings, commands — read when the"
+          },
+          {
+            "kind": "button",
+            "label": "codingUse when the user asks for any code change, bug fix, review, build, or QA "
+          },
+          {
+            "kind": "button",
+            "label": "Add skill"
           },
           {
             "kind": "button",
@@ -2978,8 +2014,45 @@
           }
         ]
       },
+      "Devices": {
+        "count": 8,
+        "controls": [
+          {
+            "kind": "button",
+            "label": "Listen on 100.126.200.19"
+          },
+          {
+            "kind": "button",
+            "label": "Turn on access"
+          },
+          {
+            "kind": "button",
+            "label": "Check again"
+          },
+          {
+            "kind": "input:text",
+            "label": "Home address"
+          },
+          {
+            "kind": "input:text",
+            "label": "Pairing code"
+          },
+          {
+            "kind": "button",
+            "label": "Pair"
+          },
+          {
+            "kind": "select",
+            "label": "Send captures to"
+          },
+          {
+            "kind": "button",
+            "label": "Create token"
+          }
+        ]
+      },
       "Usage": {
-        "count": 19,
+        "count": 18,
         "controls": [
           {
             "kind": "radio",
@@ -3050,17 +2123,13 @@
             "label": "Stop calls at the limit"
           },
           {
-            "kind": "switch",
-            "label": "Push alerts to phone"
-          },
-          {
             "kind": "button",
             "label": "Save limits"
           }
         ]
       },
       "Activity": {
-        "count": 13,
+        "count": 6,
         "controls": [
           {
             "kind": "select",
@@ -3085,40 +2154,29 @@
           {
             "kind": "button",
             "label": "All"
-          },
+          }
+        ]
+      },
+      "Routines": {
+        "count": 1,
+        "controls": [
           {
             "kind": "button",
-            "label": "bridge"
-          },
-          {
-            "kind": "button",
-            "label": "credential"
-          },
-          {
-            "kind": "button",
-            "label": "chrome_origins"
-          },
-          {
-            "kind": "button",
-            "label": "chrome_origins"
-          },
-          {
-            "kind": "button",
-            "label": "chrome_origins"
-          },
-          {
-            "kind": "button",
-            "label": "imsg"
-          },
-          {
-            "kind": "button",
-            "label": "machineId, label"
+            "label": "Add routine"
           }
         ]
       },
       "Models": {
-        "count": 37,
+        "count": 40,
         "controls": [
+          {
+            "kind": "button",
+            "label": "Sign in with ChatGPT"
+          },
+          {
+            "kind": "switch",
+            "label": "When my ChatGPT plan runs out, use my API key"
+          },
           {
             "kind": "button",
             "label": "Test"
@@ -3142,6 +2200,10 @@
           {
             "kind": "button",
             "label": "Save"
+          },
+          {
+            "kind": "select",
+            "label": "Local backend"
           },
           {
             "kind": "select",
@@ -3269,176 +2331,17 @@
           }
         ]
       },
-      "Context": {
-        "count": 16,
-        "controls": [
-          {
-            "kind": "radio",
-            "label": "Lean"
-          },
-          {
-            "kind": "radio",
-            "label": "Balanced"
-          },
-          {
-            "kind": "radio",
-            "label": "Generous"
-          },
-          {
-            "kind": "select",
-            "label": "Own memory at wake"
-          },
-          {
-            "kind": "select",
-            "label": "Shared memory at wake"
-          },
-          {
-            "kind": "select",
-            "label": "Files shown inline"
-          },
-          {
-            "kind": "select",
-            "label": "Long tool output"
-          },
-          {
-            "kind": "select",
-            "label": "Clear old tool results at"
-          },
-          {
-            "kind": "select",
-            "label": "Keep latest"
-          },
-          {
-            "kind": "select",
-            "label": "Clear at least"
-          },
-          {
-            "kind": "select",
-            "label": "Heartbeat memory"
-          },
-          {
-            "kind": "select",
-            "label": "Tool search"
-          },
-          {
-            "kind": "switch",
-            "label": "Compaction"
-          },
-          {
-            "kind": "switch",
-            "label": "Context index"
-          },
-          {
-            "kind": "switch",
-            "label": "Quote relevant file passages"
-          },
-          {
-            "kind": "select",
-            "label": "Preview for"
-          }
-        ]
-      },
-      "Approvals & review": {
-        "count": 15,
-        "controls": [
-          {
-            "kind": "button",
-            "label": "Apps"
-          },
-          {
-            "kind": "select",
-            "label": "Run a command on your local computer"
-          },
-          {
-            "kind": "select",
-            "label": "Read files on your local computer"
-          },
-          {
-            "kind": "select",
-            "label": "Write files on your local computer"
-          },
-          {
-            "kind": "select",
-            "label": "Run a command on Boathouse's computer"
-          },
-          {
-            "kind": "select",
-            "label": "Create or change a routine"
-          },
-          {
-            "kind": "select",
-            "label": "Start a subagent"
-          },
-          {
-            "kind": "select",
-            "label": "Send or share something outside Boathouse"
-          },
-          {
-            "kind": "select",
-            "label": "Use a connected app"
-          },
-          {
-            "kind": "select",
-            "label": "Operate the Bot's screen"
-          },
-          {
-            "kind": "switch",
-            "label": "Review actions automatically"
-          },
-          {
-            "kind": "textarea",
-            "label": "New allow rules rule"
-          },
-          {
-            "kind": "button",
-            "label": "Add rule"
-          },
-          {
-            "kind": "textarea",
-            "label": "New block rules rule"
-          },
-          {
-            "kind": "button",
-            "label": "Add rule"
-          }
-        ]
-      },
-      "Limits": {
-        "count": 7,
-        "controls": [
-          {
-            "kind": "input:number",
-            "label": "Max steps per turn"
-          },
-          {
-            "kind": "input:number",
-            "label": "Max steps per subagent"
-          },
-          {
-            "kind": "input:number",
-            "label": "Parallel subagents"
-          },
-          {
-            "kind": "input:number",
-            "label": "Cost cap per owner message"
-          },
-          {
-            "kind": "select",
-            "label": "Concierge routing"
-          },
-          {
-            "kind": "select",
-            "label": "Bot-started chats, per crew, per hour"
-          },
-          {
-            "kind": "select",
-            "label": "Bot-to-Bot chats, all crews, per hour"
-          }
-        ]
-      },
       "System": {
-        "count": 58,
+        "count": 60,
         "controls": [
+          {
+            "kind": "button",
+            "label": "Rebuild"
+          },
+          {
+            "kind": "button",
+            "label": "Turn on access"
+          },
           {
             "kind": "button",
             "label": "Re-check"
@@ -3672,19 +2575,236 @@
             "label": "Reset"
           }
         ]
+      },
+      "Context": {
+        "count": 18,
+        "controls": [
+          {
+            "kind": "switch",
+            "label": "Conversation tree"
+          },
+          {
+            "kind": "radio",
+            "label": "Lean"
+          },
+          {
+            "kind": "radio",
+            "label": "Balanced"
+          },
+          {
+            "kind": "radio",
+            "label": "Generous"
+          },
+          {
+            "kind": "select",
+            "label": "Own memory at wake"
+          },
+          {
+            "kind": "select",
+            "label": "Shared memory at wake"
+          },
+          {
+            "kind": "select",
+            "label": "Files shown inline"
+          },
+          {
+            "kind": "select",
+            "label": "Long tool output"
+          },
+          {
+            "kind": "select",
+            "label": "Clear old tool results at"
+          },
+          {
+            "kind": "select",
+            "label": "Keep latest"
+          },
+          {
+            "kind": "select",
+            "label": "Clear at least"
+          },
+          {
+            "kind": "select",
+            "label": "Heartbeat memory"
+          },
+          {
+            "kind": "select",
+            "label": "Tool search"
+          },
+          {
+            "kind": "switch",
+            "label": "Compaction"
+          },
+          {
+            "kind": "switch",
+            "label": "Context index"
+          },
+          {
+            "kind": "switch",
+            "label": "Quote relevant file passages"
+          },
+          {
+            "kind": "switch",
+            "label": "Rerank search results"
+          },
+          {
+            "kind": "select",
+            "label": "Preview for"
+          }
+        ]
+      },
+      "Approvals & review": {
+        "count": 21,
+        "controls": [
+          {
+            "kind": "select",
+            "label": "Run a command on your local computer"
+          },
+          {
+            "kind": "select",
+            "label": "Read files on your local computer"
+          },
+          {
+            "kind": "select",
+            "label": "Write files on your local computer"
+          },
+          {
+            "kind": "select",
+            "label": "Run a command on Boathouse's computer"
+          },
+          {
+            "kind": "select",
+            "label": "Create or change a routine"
+          },
+          {
+            "kind": "select",
+            "label": "Start a subagent"
+          },
+          {
+            "kind": "select",
+            "label": "Send or share something outside Boathouse"
+          },
+          {
+            "kind": "select",
+            "label": "Use a connected app"
+          },
+          {
+            "kind": "select",
+            "label": "Operate the Bot's screen"
+          },
+          {
+            "kind": "switch",
+            "label": "Let the Bot decide"
+          },
+          {
+            "kind": "input:checkbox",
+            "label": "Irreversible deletes outside the workspace"
+          },
+          {
+            "kind": "input:checkbox",
+            "label": "Force pushes"
+          },
+          {
+            "kind": "input:checkbox",
+            "label": "Sending email or messages to others"
+          },
+          {
+            "kind": "input:checkbox",
+            "label": "Purchases or payments"
+          },
+          {
+            "kind": "input:checkbox",
+            "label": "Credential exfiltration"
+          },
+          {
+            "kind": "input:checkbox",
+            "label": "System-level changes"
+          },
+          {
+            "kind": "switch",
+            "label": "Review actions automatically"
+          },
+          {
+            "kind": "textarea",
+            "label": "New allow rules rule"
+          },
+          {
+            "kind": "button",
+            "label": "Add rule"
+          },
+          {
+            "kind": "textarea",
+            "label": "New block rules rule"
+          },
+          {
+            "kind": "button",
+            "label": "Add rule"
+          }
+        ]
+      },
+      "Limits": {
+        "count": 8,
+        "controls": [
+          {
+            "kind": "input:number",
+            "label": "Max steps per turn"
+          },
+          {
+            "kind": "input:number",
+            "label": "Max steps per subagent"
+          },
+          {
+            "kind": "input:number",
+            "label": "Parallel subagents"
+          },
+          {
+            "kind": "input:number",
+            "label": "Job stall"
+          },
+          {
+            "kind": "input:number",
+            "label": "Cost cap per owner message"
+          },
+          {
+            "kind": "select",
+            "label": "Concierge routing"
+          },
+          {
+            "kind": "select",
+            "label": "Bot-started chats, per crew, per hour"
+          },
+          {
+            "kind": "select",
+            "label": "Bot-to-Bot chats, all crews, per hour"
+          }
+        ]
+      },
+      "Loop log": {
+        "count": 1,
+        "controls": [
+          {
+            "kind": "button",
+            "label": "Refresh"
+          }
+        ]
       }
     },
     "settingsNav": [
       "General",
+      "Appearance",
+      "Memory",
+      "Computer",
+      "Apps",
       "Devices",
-      "Plugins",
       "Usage",
       "Activity",
+      "Routines",
       "Models",
+      "System",
       "Context",
       "Approvals & review",
       "Limits",
-      "System"
+      "Loop log"
     ]
   }
 }

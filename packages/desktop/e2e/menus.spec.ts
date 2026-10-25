@@ -82,11 +82,14 @@ test.describe('right-click menus', () => {
     })
     const menu = page.locator('.ctx-menu')
     await checkMenu(page, menu, 'Bot menu (throwaway)')
+    await menu.getByRole('menuitem').last().click() // Delete is two-step: the first click arms it and keeps the menu open
+    await expect(menu.getByRole('menuitem').last()).toContainText('Click to confirm')
     await menu.getByRole('menuitem').last().click()
     await expect(page.locator('.ctx-menu')).toHaveCount(0)
   })
 
   test('crew menu: Color list fully reachable', async ({ page }) => {
+    await page.keyboard.press('ControlOrMeta+Shift+t') // crew right-click menus are Dev mode only
     const folder = page.locator('.rail-folder').first()
     await folder.scrollIntoViewIfNeeded()
     await folder.click({ button: 'right' })
