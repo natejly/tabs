@@ -52,7 +52,7 @@ export function placeScreen(id: string): void {
   if (s.host.parentElement !== holder.el) holder.el.appendChild(s.host)
   const slow = paceQuality(sizes, document.hidden) === 0
   if (s.rfb) {
-    s.rfb.qualityLevel = slow ? 0 : 6
+    s.rfb.qualityLevel = slow ? 0 : 9
     s.rfb.scaleViewport = holder.size === 'thumb' ? true : holder.fit
     const control = [...s.claims].some((c) => !c.viewOnly)
     s.rfb.viewOnly = !control
@@ -71,7 +71,7 @@ function snapshot(s: Session, holder: ScreenClaim): void {
   const canvas = s.host.querySelector('canvas')
   if (!canvas) return
   let url = ''
-  try { url = canvas.toDataURL('image/jpeg', 0.5) } catch { return }
+  try { url = canvas.toDataURL('image/jpeg', 0.85) } catch { return }
   for (const c of s.claims) {
     if (c === holder) continue
     c.el.dataset.snap = url
@@ -91,7 +91,7 @@ async function connect(id: string): Promise<void> {
     const r = new RFB(s.host, displayWsUrl(c.url, id), { wsProtocols: [bearerProtocol(c.token)] })
     r.clipViewport = false
     r.showDotCursor = true
-    r.compressionLevel = 4
+    r.compressionLevel = 2
     r.addEventListener('connect', () => { s.attempt = 0; tell(s, 'live'); placeScreen(id) })
     r.addEventListener('disconnect', () => {
       if (s.rfb !== r) return
