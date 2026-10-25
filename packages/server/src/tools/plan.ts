@@ -5,16 +5,35 @@ import { PLAN_PARALLEL_CAP, applyPlan, formatPlan } from './planDag.js'
 
 const STATUSES = ['pending', 'in_progress', 'completed', 'cancelled', 'failed']
 
-/** One line per new todo and per todo that just became completed. Quiet turns stay quiet. */
+/** Collapse consecutive same-kind task events into one summary line; single items use the original phrasing. */
 function noteTodos(c: ToolCtx, prev: { id?: string; content: string; status: string }[] | undefined, next: { id: string; content: string; status: string }[]): void {
   if (c.turn.quiet) return
   const before = new Map((prev ?? []).map((t, i) => [t.id ?? String(i + 1), t]))
   const session = c.t.tSessionId || c.t.agent.currentSessionId
+  const created: string[] = []
+  const completed: string[] = []
   for (const t of next) {
     const old = before.get(t.id)
-    const text = !old ? `New task ${quoted(t.content)}` : old.status !== 'completed' && t.status === 'completed' ? `Completed task ${quoted(t.content)}` : ''
-    if (text) eventLine(c.ctx, c.t.tAgentId, session, text, { kind: 'todo' })
+    if (!old) created.push(t.content)
+    else if (old.status !== 'completed' && t.status === 'completed') completed.push(t.content)
   }
+  const emit = (items: string[], singular: (s: string) => string, plural: (n: number, first: string) => string) => {
+    if (!items.length) return
+    if (items.length === 1) {
+      eventLine(c.ctx, c.t.tAgentId, session, singular(items[0]!), { kind: 'todo' })
+    } else {
+      const summary = plural(items.length, items[0]!)
+      eventLine(c.ctx, c.t.tAgentId, session, summary, { kind: 'todo' }, items.map(quoted))
+    }
+  }
+  emit(created,
+    (s) => `New task ${quoted(s)}`,
+    (n) => `Added ${n} tasks`,
+  )
+  emit(completed,
+    (s) => `Completed task ${quoted(s)}`,
+    (n) => `Completed ${n} tasks`,
+  )
 }
 
 /** L5: replaces the whole list; one plan card per turn, updated in place. */
