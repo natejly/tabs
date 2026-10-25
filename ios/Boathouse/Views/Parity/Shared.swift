@@ -13,21 +13,6 @@ extension AppState {
     }
 }
 
-struct BotAvatar: View {
-    let agent: Agent?
-    var size: CGFloat = 32
-    private var mark: String {
-        let emoji = agent?.emoji?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !emoji.isEmpty { return emoji }
-        let name = agent?.name ?? ""
-        return name.isEmpty ? "?" : String(name.prefix(1)).uppercased()
-    }
-    var body: some View {
-        Text(mark).font(.body).frame(minWidth: size, minHeight: size).background(Theme.surface2, in: Circle())
-            .accessibilityLabel(agent?.name ?? "Bot")
-    }
-}
-
 struct Pill: View {
     enum Tone { case ok, warn, bad, info, plain }
     let text: String
