@@ -93,9 +93,48 @@ public protocol TerminalSource: Sendable {
     func terminalPage(_ id: String, after: Int) async throws -> TermPage
     func terminalInput(_ id: String, _ data: String) async throws
     func terminalResize(_ id: String, _ size: TermSize) async throws
+    /// The live pty websocket (url + bearer token), or nil to poll only.
+    func terminalSocket(_ id: String) -> (url: URL, token: String)?
+}
+
+extension TerminalSource {
+    public func terminalSocket(_ id: String) -> (url: URL, token: String)? { nil }
+}
+
+/// Websocket frames of `/api/coding/terminals/:id/ws`. Pure so the wire shapes are testable.
+public enum TermFrame: Equatable, Sendable {
+    case hello(pty: Bool)
+    case out(String)
+    case exit
+
+    public static func decode(_ text: String) -> TermFrame? {
+        guard let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any], let t = o["t"] as? String else { return nil }
+        switch t {
+        case "hello": return .hello(pty: o["pty"] as? Bool ?? false)
+        case "out": return (o["d"] as? String).flatMap { $0.isEmpty ? nil : .out($0) }
+        case "exit": return .exit
+        default: return nil
+        }
+    }
+    public static func input(_ d: String) -> String { json(["t": "in", "d": d]) }
+    public static func resize(_ s: TermSize) -> String { json(["t": "resize", "cols": s.cols, "rows": s.rows]) }
+    /// Event text (not a pty) has bare \n; xterm needs \r\n.
+    public static func fixEol(_ s: String) -> String {
+        s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\n", with: "\r\n")
+    }
+    private static func json(_ o: [String: Any]) -> String {
+        String(data: (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data(), encoding: .utf8) ?? "{}"
+    }
 }
 
 extension BoathouseAPI: TerminalSource {
+    public func terminalSocket(_ id: String) -> (url: URL, token: String)? {
+        guard var c = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
+        c.scheme = c.scheme == "https" ? "wss" : "ws"
+        let base = c.path.hasSuffix("/") ? String(c.path.dropLast()) : c.path
+        c.path = base + "/api/coding/terminals/\(Self.seg(id))/ws"
+        return c.url.map { ($0, token) }
+    }
     public func terminals(agentId: String) async throws -> [CodingTerminal] {
         try await call("GET", "/api/coding/terminals", query: ["agentId": agentId])
     }
@@ -157,6 +196,43 @@ public final class TermStream {
         task = nil
         running = false
     }
+}
+
+/// One live pty websocket. `onFrame` gets decoded frames; `onClose` fires once when the socket ends (never opened or dropped).
+@MainActor
+public final class TermSocket {
+    private let ws: URLSessionWebSocketTask
+    private var dead = false
+    public private(set) var opened = false
+    private let onFrame: (TermFrame) -> Void
+    private let onClose: () -> Void
+
+    public init(url: URL, token: String, onFrame: @escaping (TermFrame) -> Void, onClose: @escaping () -> Void) {
+        ws = URLSession.shared.webSocketTask(with: url, protocols: ["bearer.\(token)"])
+        self.onFrame = onFrame; self.onClose = onClose
+        ws.resume()
+        receive()
+    }
+    private func receive() {
+        ws.receive { [weak self] r in
+            Task { @MainActor in
+                guard let self, !self.dead else { return }
+                switch r {
+                case .failure: self.finish()
+                case .success(let m):
+                    if case .string(let s) = m, let f = TermFrame.decode(s) {
+                        if case .hello = f { self.opened = true }
+                        self.onFrame(f)
+                    }
+                    self.receive()
+                }
+            }
+        }
+    }
+    public func send(_ text: String) async throws { try await ws.send(.string(text)) }
+    private func finish() { guard !dead else { return }; dead = true; ws.cancel(with: .goingAway, reason: nil); onClose() }
+    /// Caller-initiated close: no `onClose`.
+    public func close() { dead = true; ws.cancel(with: .goingAway, reason: nil) }
 }
 
 /// Keystrokes go out in order, one request at a time; bytes typed while a request is in flight ride the next one.

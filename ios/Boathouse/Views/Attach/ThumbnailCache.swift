@@ -23,11 +23,24 @@ final class ThumbnailCache {
     /// Same fetch path as ViewerSheet: attachment row -> blob -> temp file.
     func image(for a: AttachmentRef, api: BoathouseAPI?, side: CGFloat) async -> UIImage? {
         await image(key: a.id, side: side, tempDir: true) {
-            guard let api, let f = try? await api.attachment(a.id), let blob = f.blobId, let data = try? await api.blob(blob, name: f.name) else { return nil }
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))
-            guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil, (try? data.write(to: url)) != nil else { return nil }
-            return url
+            guard let api, let f = try? await api.attachment(a.id) else { return nil }
+            return await Self.tempFile(api, f)
         }
+    }
+
+    /// Stored file (Files / Library rows): file row -> blob -> temp file. Text files have no blob, so nil.
+    func image(forFile id: String, api: BoathouseAPI?, side: CGFloat) async -> UIImage? {
+        await image(key: "file-" + id, side: side, tempDir: true) {
+            guard let api, let f = try? await api.file(id) else { return nil }
+            return await Self.tempFile(api, f)
+        }
+    }
+
+    private static func tempFile(_ api: BoathouseAPI, _ f: StoredFile) async -> URL? {
+        guard let blob = f.blobId, let data = try? await api.blob(blob, name: f.name) else { return nil }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil, (try? data.write(to: url)) != nil else { return nil }
+        return url
     }
 }

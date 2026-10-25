@@ -13,6 +13,7 @@ struct ScreenView: View {
     @State private var err: String?
     @State private var password = false
     @State private var misses = 0
+    @State private var full = false
     #if DEBUG
     @State private var previewControl = false
     private var preview: Bool { agentId == "preview" }
@@ -33,25 +34,7 @@ struct ScreenView: View {
                 ZStack {
                     Theme.bg
                     if let image {
-                        GeometryReader { geo in
-                            Image(uiImage: image).resizable().scaledToFit()
-                                .frame(width: geo.size.width, height: geo.size.height)
-                                .contentShape(Rectangle())
-                                .gesture(DragGesture(minimumDistance: 0).onEnded { g in
-                                    guard controlling, let api = state.api else { return }
-                                    let w = info?.width ?? 1280, h = info?.height ?? 800
-                                    let dx = g.translation.width, dy = g.translation.height
-                                    if let dir = ScreenScroll.direction(dx: dx, dy: dy),
-                                       let p = TapPoint.map(viewX: g.startLocation.x, viewY: g.startLocation.y, viewW: geo.size.width, viewH: geo.size.height, screenW: w, screenH: h) {
-                                        password = false
-                                        Task { try? await api.displayInput(agentId, DisplayInputBody(type: "scroll", x: p.x, y: p.y, dir: dir, amount: ScreenScroll.amount(dx: dx, dy: dy))) }
-                                        return
-                                    }
-                                    guard let p = TapPoint.map(viewX: g.location.x, viewY: g.location.y, viewW: geo.size.width, viewH: geo.size.height, screenW: w, screenH: h) else { return }
-                                    password = false
-                                    Task { try? await api.displayInput(agentId, DisplayInputBody(type: "click", x: p.x, y: p.y)) }
-                                })
-                        }
+                        ZoomablePicture(image: image, onGesture: gesture)
                     } else {
                         VStack(spacing: 8) {
                             ProgressView()
@@ -86,12 +69,44 @@ struct ScreenView: View {
             .background(Theme.bg)
             .navigationTitle("Bot's computer")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { state.screen = nil } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { state.screen = nil } }
+                if image != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { full = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                            .accessibilityLabel("Full screen")
+                    }
+                }
+            }
+        }
+        .fullScreenCover(isPresented: $full) {
+            ZStack(alignment: .topTrailing) {
+                Color.black.ignoresSafeArea()
+                if let image { ZoomablePicture(image: image, onGesture: gesture) }
+                Button { full = false } label: { Image(systemName: "arrow.down.right.and.arrow.up.left").padding(12).background(.ultraThinMaterial, in: Circle()) }
+                    .accessibilityLabel("Exit full screen").padding(16)
+            }
         }
         .task(id: "\(scene)-\(state.cellular)") { await frames() }
         .task {
             if state.takeScreen { state.takeScreen = false; await setControl(true) }
         }
+    }
+
+    /// A drag on the picture, already mapped back to unzoomed view space: scroll if it travelled, else click.
+    private func gesture(start: CGPoint, end: CGPoint, size: CGSize) {
+        guard controlling, let api = state.api else { return }
+        let w = info?.width ?? 1280, h = info?.height ?? 800
+        let dx = end.x - start.x, dy = end.y - start.y
+        if let dir = ScreenScroll.direction(dx: dx, dy: dy),
+           let p = TapPoint.map(viewX: start.x, viewY: start.y, viewW: size.width, viewH: size.height, screenW: w, screenH: h) {
+            password = false
+            Task { try? await api.displayInput(agentId, DisplayInputBody(type: "scroll", x: p.x, y: p.y, dir: dir, amount: ScreenScroll.amount(dx: dx, dy: dy))) }
+            return
+        }
+        guard let p = TapPoint.map(viewX: end.x, viewY: end.y, viewW: size.width, viewH: size.height, screenW: w, screenH: h) else { return }
+        password = false
+        Task { try? await api.displayInput(agentId, DisplayInputBody(type: "click", x: p.x, y: p.y)) }
     }
 
     private func frames() async {
@@ -137,6 +152,57 @@ struct ScreenView: View {
             let message = error.localizedDescription
             if PasswordType.blocked(message) { password = true; typed = text }
             err = message
+        }
+    }
+}
+
+/// The frame with pinch-zoom (1x-5x) and one-finger pan while zoomed. Taps and swipes come back through `onGesture`
+/// mapped to the unzoomed fit-view space, so `TapPoint.map` stays correct at any zoom or pan.
+private struct ZoomablePicture: View {
+    let image: UIImage
+    let onGesture: (_ start: CGPoint, _ end: CGPoint, _ size: CGSize) -> Void
+    @State private var scale: CGFloat = 1
+    @State private var base: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var panBase: CGSize = .zero
+
+    private func clamp(_ o: CGSize, _ s: CGFloat, _ size: CGSize) -> CGSize {
+        let mx = size.width * (s - 1) / 2, my = size.height * (s - 1) / 2
+        return CGSize(width: min(mx, max(-mx, o.width)), height: min(my, max(-my, o.height)))
+    }
+    /// Inverse of scaleEffect(scale, center) + offset(pan).
+    private func unzoom(_ p: CGPoint, _ size: CGSize) -> CGPoint {
+        let c = CGPoint(x: size.width / 2, y: size.height / 2)
+        return CGPoint(x: (p.x - c.x - pan.width) / scale + c.x, y: (p.y - c.y - pan.height) / scale + c.y)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            Image(uiImage: image).resizable().scaledToFit()
+                .frame(width: size.width, height: size.height)
+                .scaleEffect(scale).offset(pan)
+                .frame(width: size.width, height: size.height)
+                .clipped()
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        if scale > 1, hypot(g.translation.width, g.translation.height) > 10 {
+                            pan = clamp(CGSize(width: panBase.width + g.translation.width, height: panBase.height + g.translation.height), scale, size)
+                        }
+                    }
+                    .onEnded { g in
+                        if scale > 1, hypot(g.translation.width, g.translation.height) > 10 { panBase = pan; return }
+                        onGesture(unzoom(g.startLocation, size), unzoom(g.location, size), size)
+                    })
+                .simultaneousGesture(MagnifyGesture()
+                    .onChanged { v in
+                        scale = min(5, max(1, base * v.magnification))
+                        pan = clamp(pan, scale, size)
+                    }
+                    .onEnded { _ in
+                        base = scale; pan = clamp(pan, scale, size); panBase = pan
+                    })
         }
     }
 }
