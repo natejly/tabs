@@ -1,0 +1,12 @@
+#!/bin/bash
+# Runs as `box`, started by the server after box-display. Idempotent: returns at once; a detached loop opens an xterm per line written to /tmp/.box-term.
+F=/tmp/.box-term
+if [ "$1" != --loop ]; then
+  pgrep -r R,S,D -u box -f 'box-term-listen --[l]oop' >/dev/null || setsid nohup "$0" --loop >/dev/null 2>&1 </dev/null &
+  exit 0
+fi
+[ -p $F ] || { rm -f $F; mkfifo -m 622 $F; }
+exec 3<>$F
+while read -r _ <&3; do
+  (cd /home/box && DISPLAY=:1 setsid xterm -T Terminal -fa Monospace -fs 11 -bg '#1e1e1e' -fg '#dddddd' -e bash -l >/dev/null 2>&1 &)
+done

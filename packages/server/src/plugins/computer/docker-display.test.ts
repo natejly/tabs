@@ -99,3 +99,12 @@ test('view: socat to 127.0.0.1:5900 as an argv array, pipes bytes, does not touc
   assert.equal(closed, 1)
   assert.ok(s.children[0].killed)
 })
+
+test('ensure: on an isolated box the Terminal listener is started as box after box-display', async () => {
+  const calls: string[][] = []
+  const run: DockerFn = async (a) => (calls.push(a), { ...ok })
+  const box = { exec: async () => ({ output: '', exitCode: 0 }), state: async () => 'running', isolated: async () => true } as unknown as Sandbox
+  assert.equal(await createDockerDisplay({ box, run, name: (i) => `box-${i}` }).ensure('a'), 'ready')
+  assert.deepEqual(calls.at(-1), ['exec', '-u', 'box', 'box-a', 'box-term-listen'])
+  assert.ok(!setup().calls.some((c) => c.includes('box-term-listen')))
+})
