@@ -12,6 +12,7 @@ import { addWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
+import { dropHookSecret, newHookSecret } from './policy.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { claudeArgs } from './interactive.js'
 import { codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
@@ -473,11 +474,15 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
   const settings = path.join(jobs, `claude-${s.id}.settings.json`)
   const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
-  const cmd = `/usr/bin/tr '\\n' ' ' >> '${hooksFile.replace(/'/g, `'\\''`)}'; echo >> '${hooksFile.replace(/'/g, `'\\''`)}'`
+  const q = (x: string): string => `'${x.replace(/'/g, `'\\''`)}'`
+  const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
+  // PreToolUse also asks the server for a verdict and prints Claude's hook JSON. No answer (curl fails, 204) = the TUI's normal prompt.
+  const secret = newHookSecret(s.id)
+  const preCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 25 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
   try {
     fs.mkdirSync(jobs, { recursive: true })
     fs.writeFileSync(hooksFile, '')
-    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: cmd }] }]])) }))
+    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PreToolUse' ? preCmd : cmd }] }]])) }))
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
   const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
@@ -538,7 +543,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     env.report(ctx, s, `failed to start: ${s.error}`)
   }, timing.startupMs)
   startup.unref()
-  l.unwatch = () => (clearInterval(poll), clearTimeout(startup))
+  l.unwatch = () => (clearInterval(poll), clearTimeout(startup), dropHookSecret(s.id))
   proc.on('close', (code) => {
     if (l.done) return
     if (code) { const out = tail(); finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `claude exited with status ${code}${out ? `: ${out}` : ''}`) }
