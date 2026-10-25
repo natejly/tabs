@@ -7,7 +7,7 @@ import { mentionedIds } from './mentions.js'
 import { pickSpeakers, type Candidate } from './router.js'
 
 /** The brakes. Enforced here, never by the model. Tests shrink them. */
-export const LIMITS = { botMsgs: 8, perBot: 3, ms: 300_000, parallel: 2, routerUsd: 0.0005 }
+export const LIMITS = { botMsgs: 16, perBot: 6, ms: 300_000, parallel: 2, routerUsd: 0.0005 }
 export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
 export const BUDGET_NOTICE = 'Crew paused (budget). Say continue.'
 
