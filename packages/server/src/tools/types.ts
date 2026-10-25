@@ -109,6 +109,12 @@ export interface ToolDef {
   write?: boolean
   /** Reaches arbitrary URLs the model builds (a local web fetch): gated on the `outbound` surface once the turn is tainted. */
   outboundWhenTainted?: boolean
+  /** With `outboundWhenTainted`: false when this call cannot carry data out (a plain GET), so it never gates. Default: gates. */
+  taintGate?(input: Record<string, unknown>): boolean
+  /** A plugin `outbound` tool is outbound only when this returns true (e.g. an event with attendees). Default: always. */
+  outboundIf?(input: Record<string, unknown>): boolean
+  /** Cannot be undone (a permanent delete). Default: outbound or destructive. Consulted by the plan gate. */
+  irreversible?(input: Record<string, unknown>): boolean
   /** Raw JSON schema passed to the model as is (MCP tools); `properties`/`required` are then ignored. Never strict. */
   inputSchema?: Record<string, unknown>
   /** Opt in to `{{vault:name}}` substitution in this tool's input. `site` returns the host the call talks to (omit when it has none). */
