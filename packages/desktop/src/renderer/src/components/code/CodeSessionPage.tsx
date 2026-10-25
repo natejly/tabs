@@ -91,7 +91,7 @@ export function CodeSessionPage({ id, kind, onClose }: { id: string; kind?: stri
 
 function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
   usePanelOpen()
-  const { advancedMode } = useApp()
+  const { devMode } = useApp()
   const [view, setView] = useCodeView(id)
   const leave = useCallback(() => { requestPane('Coding'); onClose?.() }, [onClose])
   useDetach(view === 'terminal', leave)
@@ -123,7 +123,7 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
         ? <TermView load={loadTerm} />
         : <>
           <div ref={frame} className="code-activity-wrap">
-            <ActivityStream events={events} agentId={s.agentId} sessionId={id} live={s.live} tweaker={advancedMode} />
+            <ActivityStream events={events} agentId={s.agentId} sessionId={id} live={s.live} dev={devMode} />
           </div>
           <footer className="code-steer">
             <SessionInput origin={s.origin} live={s.live} value={text} onChange={setText} onSubmit={send} />
@@ -135,7 +135,7 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
 
 function CursorSession({ id, onClose }: { id: string; onClose?: () => void }) {
   usePanelOpen()
-  const { tasks, advancedMode } = useApp()
+  const { tasks, devMode } = useApp()
   const task = tasks.find((t) => t.id === id)
   const [view, setView] = useCodeView(id)
   const leave = useCallback(() => { requestPane('Coding'); onClose?.() }, [onClose])
@@ -170,7 +170,7 @@ function CursorSession({ id, onClose }: { id: string; onClose?: () => void }) {
           <div ref={frame} className="code-activity-wrap">
             {entries.length === 0
               ? <div className="code-activity"><p className="hint">{live ? 'Waiting for the first message…' : 'Not running'}</p></div>
-              : <SummaryBubbles entries={entries} tweaker={advancedMode} live={live} />}
+              : <SummaryBubbles entries={entries} dev={devMode} live={live} />}
           </div>
           <footer className="code-steer">
             <SessionInput origin="agent" live={live} value={text} onChange={setText} onSubmit={send} />

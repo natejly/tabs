@@ -13,7 +13,7 @@ test('pass is hidden in every mode; Bot-to-Bot cards are visible in simple mode'
   for (const t of [false, true]) assert.equal(visibleEntry(e(tool('pass', 'p')), t), false)
   for (const name of ['message_bot', 'ask_bot']) assert.equal(visibleEntry(e(tool(name, 't1')), false), true)
   assert.equal(visibleEntry(e(tool('task', 't1', { agent: 'Budget' })), false), true)
-  assert.equal(visibleEntry(e(tool('task', 't1', { title: 'x' })), false), false) // plain subagent stays Tweaker-only
+  assert.equal(visibleEntry(e(tool('task', 't1', { title: 'x' })), false), false) // plain subagent stays Dev-only
   assert.equal(visibleEntry(e(tool('box_shell', 't2', {}, 'ask1')), false), false)
   assert.equal(visibleEntry(e(tool('box_shell', 't2', {}, 'ask1')), true), true)
 })

@@ -11,7 +11,7 @@ const todos: PlanItem[] = [
   { id: 'c', content: 'Later', status: 'failed', state: 'failed', dependsOn: ['b'], reason: 'blocked by b (failed)', blockedBy: 'b' },
 ]
 
-const html = (tweaker: boolean) => renderToStaticMarkup(createElement(PlanCard, { todos, tweaker }))
+const html = (dev: boolean) => renderToStaticMarkup(createElement(PlanCard, { todos, dev }))
 
 test('plan rows show dependency names and waiting status', () => {
   const h = html(false)
@@ -28,7 +28,7 @@ test('plan rows show dependency names and waiting status', () => {
 
 test('a pending item with an unfinished dependency is waiting even without a stored state', () => {
   const h = renderToStaticMarkup(createElement(PlanCard, {
-    tweaker: false,
+    dev: false,
     todos: [
       { id: 'a', content: 'Root', status: 'in_progress' },
       { id: 'b', content: 'Child', status: 'pending', dependsOn: ['a'] },
@@ -40,7 +40,7 @@ test('a pending item with an unfinished dependency is waiting even without a sto
   assert.equal(h.includes('plan-graph'), false)
 })
 
-test('tweaker mode adds the dependency graph', () => {
+test('dev mode adds the dependency graph', () => {
   const h = html(true)
   assert.match(h, /plan-graph/)
   assert.match(h, /a → b/)
@@ -51,7 +51,7 @@ test('tweaker mode adds the dependency graph', () => {
 
 test('Blocked is only the label for a real blocker', () => {
   const h = renderToStaticMarkup(createElement(PlanCard, {
-    tweaker: false,
+    dev: false,
     todos: [{ id: 'a', content: 'Needs a decision', status: 'pending', state: 'blocked', reason: 'owner has to pick' }],
   }))
   assert.match(h, /Blocked/)

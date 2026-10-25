@@ -25,7 +25,7 @@ const openBot = async (page: Page, name: string) => {
 }
 
 const simple = async (page: Page) => {
-  await page.evaluate(() => (window as any).desktop.setAdvancedMode(false))
+  await page.evaluate(() => (window as any).desktop.setDevMode(false))
   await page.reload()
   await page.locator('.rail').waitFor()
 }
@@ -145,11 +145,11 @@ test('replies have no thumbs bar', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Thumbs down' })).toHaveCount(0)
 })
 
-test('Tweaker mode shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
+test('Dev mode shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
   await simple(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Approvals & review' })).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
   await page.getByRole('tab', { name: 'Approvals & review' }).click()
   await expect(page.getByRole('switch', { name: 'Let the Bot decide' })).toHaveAttribute('aria-checked', 'true')
   const payment = page.getByRole('checkbox', { name: 'Purchases or payments' })

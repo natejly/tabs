@@ -4,10 +4,10 @@ export type PaneTab = (typeof PANE_TABS)[number]
 
 const TWEAKER_ONLY = new Set<PaneTab>(['Computer'])
 
-export function paneTabs(f: { tweaker: boolean; meeting: boolean; subagents: boolean; coding: boolean }): PaneTab[] {
+export function paneTabs(f: { dev: boolean; meeting: boolean; subagents: boolean; coding: boolean }): PaneTab[] {
   const show = { Meetings: f.meeting, Subagents: f.subagents, Coding: f.coding }
   return PANE_TABS.filter((t) => {
-    if (!f.tweaker && TWEAKER_ONLY.has(t)) return false
+    if (!f.dev && TWEAKER_ONLY.has(t)) return false
     if (t === 'Meetings' || t === 'Subagents' || t === 'Coding') return show[t]
     return true
   })

@@ -9,7 +9,7 @@ const SHOWN = 5
 /** Status only. The agent runs the session; this card has no controls. */
 const CodingCard: FC<WidgetProps> = ({ data }) => {
   const d = data as CodeCardData
-  const { advancedMode } = useApp()
+  const { devMode } = useApp()
   const tone = d.state === 'failed' ? 'bad' : d.state === 'running' ? 'ok' : undefined
   const more = d.filesCount - Math.min(d.files.length, SHOWN)
   return (
@@ -18,7 +18,7 @@ const CodingCard: FC<WidgetProps> = ({ data }) => {
       <Row><Meta>{d.repo}{d.branch ? ` · ${d.branch}` : ''}</Meta></Row>
       {d.step && <Row><Meta>{d.step}</Meta></Row>}
       {d.filesCount > 0 && <Row><Meta>{d.files.slice(0, SHOWN).join(', ')}{more > 0 ? ` +${more}` : ''}</Meta></Row>}
-      {advancedMode && <Row><Meta>{usd(d.costUsd)} · {d.turns} {d.turns === 1 ? 'turn' : 'turns'}</Meta></Row>}
+      {devMode && <Row><Meta>{usd(d.costUsd)} · {d.turns} {d.turns === 1 ? 'turn' : 'turns'}</Meta></Row>}
     </Card>
   )
 }

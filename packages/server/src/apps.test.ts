@@ -41,7 +41,7 @@ test('GET /api/apps: one row per plugin with kind, usedBy, tools and default pol
   cleanup()
 })
 
-test('a built-in plugin that is off by default stays listed and can be turned on (no Tweaker mode needed)', async () => {
+test('a built-in plugin that is off by default stays listed and can be turned on (no Dev mode needed)', async () => {
   const { ctx, app, cleanup } = mk([], acct([], { id: 'cm', name: 'Cm', connection: undefined }))
   try {
     const by = async () => ((await (await call(app, 'GET', '/api/plugins/manage')).json()) as AppRow[]).find((r) => r.id === 'cm')

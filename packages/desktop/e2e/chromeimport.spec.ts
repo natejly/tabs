@@ -64,8 +64,8 @@ const shot = async (page: Page, info: TestInfo, name: string) => {
 async function openComputer(page: Page, botId: string) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true }).click()
-  const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
-  if ((await tweaker.getAttribute('aria-checked')) !== 'true') await tweaker.click()
+  const dev = page.getByRole('switch', { name: 'Dev mode' })
+  if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
   await page.locator(`.rail-bot[data-id="${botId}"]`).click()
   await page.getByRole('button', { name: 'Show side panel' }).click()
   await page.getByRole('tab', { name: 'Computer' }).click()

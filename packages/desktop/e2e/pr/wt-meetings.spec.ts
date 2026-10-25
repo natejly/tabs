@@ -3,8 +3,8 @@ import { expect, test } from '../fixtures'
 test('meetings page renders, and idle bot panel hides activity tabs', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('tab', { name: 'General' }).click()
-  const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
-  if (await tweaker.getAttribute('aria-checked') !== 'true') await tweaker.click()
+  const dev = page.getByRole('switch', { name: 'Dev mode' })
+  if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   await page.getByRole('region', { name: 'Plugins', exact: true }).getByRole('button', { name: /Meetings/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()

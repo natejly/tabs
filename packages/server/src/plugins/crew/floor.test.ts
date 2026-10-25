@@ -142,7 +142,7 @@ test('brake: 3 per Bot with two Bots', run(async ({ cast, a, b, owner, said, idl
   assert.deepEqual(notices(), [PAUSED_NOTICE])
 }))
 
-test('brake: the cost cap stops the thread (Tweaker › Crew), and "continue" starts it again with a fresh budget', run(async ({ cast, ctx, a, owner, said, idle, notices }) => {
+test('brake: the cost cap stops the thread (Dev mode › Crew), and "continue" starts it again with a fresh budget', run(async ({ cast, ctx, a, owner, said, idle, notices }) => {
   ctx.settings.put({ crew: { costCapUsd: 0.01 } })
   cast.route = () => []
   cast.say(a.id, { text: 'long answer @Ben', usage: { input_tokens: 150_000, output_tokens: 20_000 } })

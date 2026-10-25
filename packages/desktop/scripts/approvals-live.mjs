@@ -1,6 +1,6 @@
 // Real-app check of the approval cards: run packages/server/scripts/approvals-demo.ts first, then
 //   PORT=<its port> BOATHOUSE_DATA_ROOT=<its root> OUT=<dir> node scripts/approvals-live.mjs
-// Sends the prompt, then shoots the cards in the chat and in Activity (light/dark, plain and Tweaker mode, collapsed and expanded).
+// Sends the prompt, then shoots the cards in the chat and in Activity (light/dark, plain and Dev mode, collapsed and expanded).
 import { _electron as electron } from '@playwright/test'
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,13 +33,13 @@ try {
   const cards = () => page.locator('.approval').first().scrollIntoViewIfNeeded()
   for (const theme of ['light', 'dark']) {
     await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), theme })
-    for (const tweaker of [false, true]) {
-      await page.evaluate((t) => window.desktop.setAdvancedMode(t), tweaker)
+    for (const dev of [false, true]) {
+      await page.evaluate((t) => window.desktop.setDevMode(t), dev)
       await page.reload(); await page.locator('.approval.pending').first().waitFor(); await sleep(1200)
       await page.evaluate(() => document.querySelector('[role=dialog] button[aria-label="Close"]')?.click())
       await cards()
-      await shot(`chat-${theme}${tweaker ? '-tweaker' : ''}`)
-      if (tweaker) continue
+      await shot(`chat-${theme}${dev ? '-dev' : ''}`)
+      if (dev) continue
       // expand "show more", "Show all", Details
       for (const b of await page.locator('.pres-more').all()) await b.click().catch(() => {})
       for (const d of await page.locator('.approval details summary').all()) await d.click().catch(() => {})

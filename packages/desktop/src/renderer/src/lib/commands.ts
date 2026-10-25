@@ -55,7 +55,7 @@ export const COMMANDS: Command[] = [
   pane('context', 'Context', "Show what is in this chat's prompt"),
   { name: 'edit', description: "Edit this Bot", advancedOnly: true, run: (_, e) => e.edit() },
   {
-    name: 'model', args: '<model|default>', description: "Set this Bot's model (Tweaker mode only)", advancedOnly: true,
+    name: 'model', args: '<model|default>', description: "Set this Bot's model (Dev mode only)", advancedOnly: true,
     async run(a, e) {
       const v = a.trim()
       if (!v) throw new Error('Usage: /model <model|default>')
@@ -69,7 +69,7 @@ export const COMMANDS: Command[] = [
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'code', description: 'Open Coding', advancedOnly: true, run: (a, e) => e.code(a) },
-  { name: 'tweaker', description: 'Toggle Tweaker mode (⌘⇧T)', run: () => emit('toggle-tweaker') },
+  { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]
 

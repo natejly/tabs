@@ -20,7 +20,7 @@ import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/Settings
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
 
-/** Tweaker mode: per-Bot engine overrides, saved as soon as they change (the server validates). */
+/** Dev mode: per-Bot engine overrides, saved as soon as they change (the server validates). */
 function BotEngines({ agentId, current, onSaved }: { agentId: string; current: Record<string, string>; onSaved(): Promise<void> | void }) {
   const [slots, setSlots] = useState<CapabilitySlot[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -51,7 +51,7 @@ function BotEngines({ agentId, current, onSaved }: { agentId: string; current: R
   )
 }
 
-/** Tweaker mode: which device this Bot's tools run on; empty = the Settings default. */
+/** Dev mode: which device this Bot's tools run on; empty = the Settings default. */
 function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: string | null | undefined; onSaved(): Promise<void> | void }) {
   const { settings } = useApp()
   const [devices, setDevices] = useState<Device[]>([])
@@ -73,7 +73,7 @@ function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: 
 }
 
 export function BotEditor() {
-  const { editor, setEditor, agents, advancedMode, refreshAgents, select, removeAgent, settings } = useApp()
+  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
   const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
@@ -154,7 +154,7 @@ export function BotEditor() {
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(advancedMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
         saved = await api.createAgent({ ...input, ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
         if (proChanged) {
@@ -275,7 +275,7 @@ export function BotEditor() {
     >
       <form id="bot-editor" className="stack gap-4" onSubmit={submit}>
         <div className="tabs" role="tablist">
-          {(['general', 'proactivity', ...(advancedMode && existing ? (['context'] as const) : [])] as const).map((t) => (
+          {(['general', 'proactivity', ...(devMode && existing ? (['context'] as const) : [])] as const).map((t) => (
             <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
               {t === 'general' ? 'General' : t === 'proactivity' ? 'Proactivity' : 'Context'}
             </button>
@@ -323,8 +323,8 @@ export function BotEditor() {
               </div>
             </fieldset>
             <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
-            {advancedMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
-            {advancedMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
+            {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
+            {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
           </>
         )}
 

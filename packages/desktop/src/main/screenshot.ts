@@ -12,7 +12,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'approvals') {
-    await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Tweaker mode
+    await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Dev mode
     console.log('screenshots done')
     return
   }
@@ -40,14 +40,14 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     return
   }
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'activity') {
-    // Simple chat (shimmering activity line) and Tweaker chat (thinking preview, per-turn + running usage), both themes.
+    // Simple chat (shimmering activity line) and Dev mode chat (thinking preview, per-turn + running usage), both themes.
     for (const theme of ['light', 'dark']) {
       wc.send('desktop:navigate', 'settings:general')
       await sleep(1000)
       await setTheme(theme)
       await sleep(500)
-      for (const tweaker of [false, true]) {
-        await wc.executeJavaScript(`window.desktop.setAdvancedMode(${tweaker})`)
+      for (const dev of [false, true]) {
+        await wc.executeJavaScript(`window.desktop.setDevMode(${dev})`)
         wc.reload()
         await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
         await sleep(2500)
@@ -60,25 +60,25 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
           writeFileSync(file, (await wc.capturePage()).toPNG())
           console.log(file)
         }
-        await snap(tweaker ? 'chat-tweaker' : 'chat-simple')
-        if (tweaker) {
+        await snap(dev ? 'chat-dev' : 'chat-simple')
+        if (dev) {
           await wc.executeJavaScript(`document.querySelectorAll('.thinking-head')[0]?.click()`)
           await sleep(400)
-          await snap('chat-tweaker-expanded')
+          await snap('chat-dev-expanded')
         }
       }
     }
-    await wc.executeJavaScript('window.desktop.setAdvancedMode(false)')
+    await wc.executeJavaScript('window.desktop.setDevMode(false)')
     console.log('screenshots done')
     return
   }
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'context') {
-    await contextStep(wc, dir, setTheme) // fast path: Tweaker > Context with the Context index switch off and on, both themes
+    await contextStep(wc, dir, setTheme) // fast path: Dev mode > Context with the Context index switch off and on, both themes
     console.log('screenshots done')
     return
   }
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'routines') {
-    await routinesStep(wc, dir, setTheme) // fast path: reminder + work-routine messages in simple chat, then the Tweaker-mode meta row
+    await routinesStep(wc, dir, setTheme) // fast path: reminder + work-routine messages in simple chat, then the Dev-mode meta row
     console.log('screenshots done')
     return
   }
@@ -113,7 +113,7 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     return
   }
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'ctxpanel') {
-    await ctxPanelStep(wc, dir, setTheme) // fast path: the Tweaker Context tab, both themes
+    await ctxPanelStep(wc, dir, setTheme) // fast path: the Dev mode Context tab, both themes
     console.log('screenshots done')
     return
   }
@@ -190,9 +190,9 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     }
     await wc.executeJavaScript("location.hash = ''")
   }
-  // Tweaker mode: reload with it on, then Apps, chat and every Settings page in light and dark.
-  const wasTweaker = await wc.executeJavaScript('window.desktop.getAdvancedMode()')
-  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  // Dev mode: reload with it on, then Apps, chat and every Settings page in light and dark.
+  const wasDev = await wc.executeJavaScript('window.desktop.getDevMode()')
+  await wc.executeJavaScript('window.desktop.setDevMode(true)')
   wc.reload()
   await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await sleep(2500)
@@ -210,16 +210,16 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
       if (view === 'chat') { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1200) }
       wc.invalidate()
       await sleep(400)
-      const file = join(dir, `tweaker-${view.replace(':', '-')}-${theme}.png`)
+      const file = join(dir, `dev-${view.replace(':', '-')}-${theme}.png`)
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
     }
   }
-  // restore the owner's theme and Tweaker setting
+  // restore the owner's theme and Dev mode setting
   wc.send('desktop:navigate', 'settings:general')
   await sleep(800)
   if (origTheme) await setTheme(origTheme)
-  await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
+  await wc.executeJavaScript(`window.desktop.setDevMode(${wasDev === true})`)
   await viewersStep(wc, dir)
   console.log('screenshots done')
 }
@@ -448,9 +448,9 @@ async function voiceStep(wc: BrowserWindow['webContents'], dir: string, quick?: 
   await wc.executeJavaScript("location.hash = ''")
 }
 
-/** Tweaker mode > Settings > Context, the Context index switch off then on, in light and dark. */
+/** Dev mode > Settings > Context, the Context index switch off then on, in light and dark. */
 async function contextStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
-  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  await wc.executeJavaScript('window.desktop.setDevMode(true)')
   wc.reload()
   await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await sleep(2500)
@@ -525,9 +525,9 @@ async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise
   await wc.executeJavaScript("location.hash = ''")
 }
 
-/** Tweaker mode > chat > right pane > Context tab: top of the panel, then the lower sections, in each theme. */
+/** Dev mode > chat > right pane > Context tab: top of the panel, then the lower sections, in each theme. */
 async function ctxPanelStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
-  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  await wc.executeJavaScript('window.desktop.setDevMode(true)')
   wc.reload()
   await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await sleep(2500)
@@ -766,7 +766,7 @@ async function crewStep(wc: BrowserWindow['webContents'], dir: string, setTheme:
     await click(tile('Pip')); await js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'ask @'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); t.setSelectionRange(5, 5) })()`)
     await shot(`crew-mention-picker-${theme}`, 700)
     wc.send('desktop:navigate', 'settings:crew')
-    await shot(`crew-tweaker-settings-${theme}`, 1200)
+    await shot(`crew-dev-settings-${theme}`, 1200)
   }
 }
 
@@ -828,10 +828,10 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
   }
 }
 
-/** Mock approval cards from the #approvals gallery: light and dark, with and without Tweaker mode's Technical details. */
+/** Mock approval cards from the #approvals gallery: light and dark, with and without Dev mode's Technical details. */
 async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
   const wc = win.webContents
-  for (const hash of ['#approvals-a', '#approvals-b', '#approvals-b-tweaker']) {
+  for (const hash of ['#approvals-a', '#approvals-b', '#approvals-b-dev']) {
     await wc.executeJavaScript(`location.hash = '${hash}'`)
     await sleep(800)
     for (const theme of ['light', 'dark']) {
@@ -850,10 +850,10 @@ async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
   await wc.executeJavaScript("location.hash = ''")
 }
 
-/** The chat with a reminder and a work-routine result: simple chat (light, dark), then Tweaker mode (light, dark). Needs a server seeded with those entries. */
+/** The chat with a reminder and a work-routine result: simple chat (light, dark), then Dev mode (light, dark). Needs a server seeded with those entries. */
 async function routinesStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
-  for (const [mode, tweaker] of [['simple', false], ['tweaker', true]] as const) {
-    await wc.executeJavaScript(`window.desktop.setAdvancedMode(${tweaker})`)
+  for (const [mode, dev] of [['simple', false], ['dev', true]] as const) {
+    await wc.executeJavaScript(`window.desktop.setDevMode(${dev})`)
     wc.reload()
     await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
     await sleep(2500)

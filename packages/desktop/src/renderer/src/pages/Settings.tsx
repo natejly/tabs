@@ -62,10 +62,9 @@ const NAV_MAX = () => 320
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { settings, patchSettings, advancedMode, setAdvancedMode, page, setPage, waitingCount } = useApp()
-  const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
+  const { settings, patchSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
   const [err, setErr] = useState<string | null>(null)
-  const allowed = visibleSettingsPages(advancedMode)
+  const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
   const cur = pages.some((p) => p.id === page) || page === 'routines' ? page : 'general'
 
@@ -102,9 +101,9 @@ export function Settings() {
     <div className="settings">
       <div className="set-nav-wrap" style={{ width: nav.size }}>
       <Splitter pane={nav} edge="right" label="Resize settings sidebar" />
-      <div className={advancedMode ? 'set-nav' : 'set-nav plain'} role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
+      <div className={devMode ? 'set-nav' : 'set-nav plain'} role="tablist" aria-orientation="vertical" aria-label="Settings pages" onKeyDown={arrows}>
         {main.map(tab)}
-        {adv.length > 0 && <div className="set-group" role="presentation">Tweaker</div>}
+        {adv.length > 0 && <div className="set-group" role="presentation">Dev mode</div>}
         {adv.map(tab)}
       </div>
       </div>
@@ -112,22 +111,23 @@ export function Settings() {
         <div className="settings-page">
           <select className="set-select" aria-label="Settings page" value={cur} onChange={(e) => setPage(e.target.value as SettingsPage)}>
             {main.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            {adv.length > 0 && <optgroup label="Tweaker">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
+            {adv.length > 0 && <optgroup label="Dev mode">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
           </select>
-          {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, advancedMode)}</Banner>}
-          {cur === 'general' && !advancedMode && (
+          {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, devMode)}</Banner>}
+          {cur === 'general' && !devMode && (
             <>
             <Sec title="General">
               <Notifications save={save} />
               <SaveLongReplies />
+              <TimezoneSection save={save} />
               <PluginSettings place="notch" />
             </Sec>
-            <Sec title={PLAIN.tweakerSection}>
-              <LocalSwitch label={PLAIN.tweakerLabel} hint={PLAIN.tweakerHint} checked={advancedMode} set={setAdvancedMode} />
+            <Sec title={PLAIN.devSection}>
+              <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
             </Sec>
             </>
           )}
-          {cur === 'general' && advancedMode && (
+          {cur === 'general' && devMode && (
             <>
             <Sec title="General">
               <DefaultModel save={save} />
@@ -136,11 +136,10 @@ export function Settings() {
               <SaveLongReplies />
               <QuickChecks save={save} />
               <MorningNote />
-              <LocalSwitch label="Tweaker mode" hint="Show the rest of Settings, and full chat details" checked={advancedMode} set={setAdvancedMode} />
-              <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
-              {advancedMode && (
+              <TimezoneSection save={save} />
+              <LocalSwitch label="Dev mode" hint="Show the rest of Settings, and full chat details" checked={devMode} set={setDevMode} />
+              {devMode && (
                 <>
-                  <TimezoneSection save={save} />
                   <PluginSettings place="general" />
                   <PluginSettings place="notch" />
                   <div className="field">
@@ -162,7 +161,7 @@ export function Settings() {
           {cur === 'memory' && <MemoryPage />}
           {cur === 'computer' && <ComputerSettings />}
           {cur === 'apps' && <Apps />}
-          {cur === 'devices' && <>{advancedMode && <PhoneAccess kind="row" />}<DevicesPage /></>}
+          {cur === 'devices' && <>{devMode && <PhoneAccess kind="row" />}<DevicesPage /></>}
           
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
@@ -172,7 +171,7 @@ export function Settings() {
           {cur === 'context' && <ContextPage save={save} />}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><DangerList save={save} /><Corrections /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
-          {cur === 'system' && <Sec title="System"><SetupChecklist /><ServerSection /><KillSwitch /><LocalExecution /><BotComputers /></Sec>}
+          {cur === 'system' && <Sec title="System"><SetupChecklist />{devMode && <ServerSection />}<KillSwitch /><LocalExecution />{devMode && <BotComputers />}</Sec>}
         </div>
       </div>
     </div>
@@ -180,7 +179,8 @@ export function Settings() {
 }
 
 function Appearance({ save }: { save: Save }) {
-  const { settings, advancedMode } = useApp()
+  const { settings, devMode } = useApp()
+  const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
   return (
     <Sec title="Appearance">
       <Field label="Theme">
@@ -192,10 +192,10 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </Field>
-      {advancedMode && <Field label="Message bubbles">
+      {devMode && <Field label="Message bubbles">
         {(id) => (
           <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
-            <option value="auto">Auto (on unless Tweaker mode)</option>
+            <option value="auto">Auto (on unless Dev mode)</option>
             <option value="on">On</option>
             <option value="off">Off</option>
           </select>
@@ -213,6 +213,7 @@ function Appearance({ save }: { save: Save }) {
         )}
       </Field>
       {settings.dashboardStyle === 'custom' && <StylePrompt save={save} />}
+      <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
     </Sec>
   )
 }
@@ -259,7 +260,7 @@ function Autonomy({ save }: { save: Save }) {
 const QUARTER_HOURS = Array.from({ length: 96 }, (_, i) => `${String(i >> 2).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
 const clock = (t: string) => new Date(2000, 0, 1, +t.slice(0, 2), +t.slice(3)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
-/** Morning note time. Shown on General only while Tweaker mode is on. */
+/** Morning note time. Shown on General only while Dev mode is on. */
 function MorningNote() {
   type Cfg = { agentId: string | null; morning: { enabled: boolean; time: string; weekdaysOnly: boolean; notify: boolean; sections: Record<string, boolean> }; meetings: { enabled: boolean; leadMinutes: number; notify: boolean; related: boolean } }
   const [cfg, setCfg] = useState<Cfg | null>(null)
@@ -310,13 +311,13 @@ function SaveLongReplies() {
 }
 
 function Notifications({ save }: { save: Save }) {
-  const { settings, advancedMode } = useApp()
+  const { settings, devMode } = useApp()
   return (
     <div className="field">
       <div className="row gap-3">
         <div className="grow stack">
           <span className="item-title">Notifications</span>
-          <span className="hint desc">{advancedMode ? 'Push budget and approval alerts to your phone. Set the phone up under Apps.' : PLAIN.notifyHint}</span>
+          <span className="hint desc">{devMode ? 'Push budget and approval alerts to your phone. Set the phone up under Apps.' : PLAIN.notifyHint}</span>
         </div>
         <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
       </div>

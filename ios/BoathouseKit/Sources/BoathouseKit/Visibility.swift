@@ -1,6 +1,6 @@
 import Foundation
 
-/// Simple-mode (Tweaker off) transcript rules; mirrors `visibleEntry(e, false)` in desktop lib/visibility.ts.
+/// Simple-mode (Dev mode off) transcript rules; mirrors `visibleEntry(e, false)` in desktop lib/visibility.ts.
 public enum Visibility {
     /// What a Bot-to-Bot tool call is: `message_bot`, `ask_bot` (or the old `task {agent}`), or neither.
     public static func botToolKind(name: String, input: JSONValue?) -> String? {
@@ -62,7 +62,7 @@ public enum Visibility {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong. Try again."
     }
 
-    /// An error as shown: a plain sentence always (`errorView` with tweaker off).
+    /// An error as shown: a plain sentence always (`errorView` with dev off).
     public static func errorText(_ message: String) -> String {
         let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let technical = raw.hasPrefix("{") || raw.hasPrefix("[") || raw.count > 160

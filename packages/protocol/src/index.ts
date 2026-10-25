@@ -40,7 +40,7 @@ export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export type BillingSource = 'subscription' | 'api_key' | 'local'
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Tweaker mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local' }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local' }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
   id: ProviderId
@@ -73,7 +73,7 @@ export interface Settings {
   taskLocation: 'host' | 'box'
   /** How the Bot sees web pages on its computer. `screenshots` is pixels only; `map` adds a numbered page map. */
   webPages: 'screenshots' | 'map'
-  /** Chat message bubbles: auto = on unless Tweaker mode. */
+  /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
   dashboardStyle: 'apple-hig' | 'editorial' | 'terminal' | 'boathouse' | 'custom'
@@ -94,13 +94,13 @@ export interface Settings {
   allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
-  /** How much of the prompt goes to memory, files and tools (Tweaker › Context). Per-Bot overrides: `Agent.context`. */
+  /** How much of the prompt goes to memory, files and tools (Dev mode › Context). Per-Bot overrides: `Agent.context`. */
   context: ContextSettings
-  /** Tweaker › Crew and the main Bot's routing. */
+  /** Dev mode › Crew and the main Bot's routing. */
   crew: CrewSettings
-  /** Simple chat's live "what it's doing" line (Tweaker › Models). */
+  /** Simple chat's live "what it's doing" line (Dev mode › Models). */
   activity: ActivitySettings
-  /** Tweaker › Approvals: the Bot approves its own tool calls except the danger list. */
+  /** Dev mode › Approvals: the Bot approves its own tool calls except the danger list. */
   assistant: AssistantSettings
   /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
   quickChecks: QuickCheckSettings
@@ -109,7 +109,7 @@ export interface Settings {
   /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
   rerank: boolean
 }
-/** Actions that still need the owner, even when the Bot decides other approvals. Editable in Tweaker mode. */
+/** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
 export const DANGER_LABELS: Record<DangerId, string> = {
@@ -177,7 +177,7 @@ export interface LoopSettings {
 export const PROFILE_MAX = 2000
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
 export const TOOL_SEARCH_MODES: ToolSearchMode[] = ['auto', 'native', 'local', 'off']
-/** The knobs of Tweaker › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
+/** The knobs of Dev mode › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
 export interface ContextSettings {
   /** Lines of a Bot's own memory shown at wake. */
   ownWakeLines: number
@@ -326,7 +326,7 @@ export interface Agent {
   hidden?: boolean
   /** Owner chose "Mark as unread"; cleared when the chat is opened. */
   markedUnread?: boolean
-  /** Tweaker › Context overrides for this Bot; missing field = the global setting. */
+  /** Dev mode › Context overrides for this Bot; missing field = the global setting. */
   context?: ContextOverride
   /** Per-Bot capability provider overrides; missing slot = the global setting. */
   capabilities?: Partial<Record<SlotId, string>>
@@ -757,7 +757,7 @@ export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved'
 export type DecidedBy = 'user' | 'auto-review' | 'mode'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
 export type ApprovalStrength = 'normal' | 'touchid'
-/** What the turn has used so far, stamped on its assistant text when that text is final (Tweaker-mode footer). usd is 0 when the model has no known price. */
+/** What the turn has used so far, stamped on its assistant text when that text is final (Dev-mode footer). usd is 0 when the model has no known price. */
 export interface TurnStats {
   model: string
   inputTokens: number
@@ -1186,6 +1186,8 @@ export interface LocalSettings {
   localRoot?: string
   halted?: boolean
   /** Desktop only: show Tasks, Routines, models and approval controls; absent = off. */
+  devMode?: boolean
+  /** Pre-rename name of `devMode`; read as a fallback only. */
   advancedMode?: boolean
   /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
   remoteServer?: ServerConnection | null
@@ -1325,8 +1327,8 @@ export interface DesktopApi {
   setLocalToolPermission(p: PermissionLevel): Promise<void>
   /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
   setTheme(t: 'dark' | 'light' | 'system'): Promise<void>
-  getAdvancedMode(): Promise<boolean>
-  setAdvancedMode(on: boolean): Promise<void>
+  getDevMode(): Promise<boolean>
+  setDevMode(on: boolean): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>

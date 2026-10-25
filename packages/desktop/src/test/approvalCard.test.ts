@@ -8,7 +8,7 @@ import { asPresentation, presentationLine } from '../renderer/src/lib/presentati
 
 type A = Extract<EntryBody, { kind: 'approval' }>
 const mk = (p?: Presentation, extra: Partial<A> = {}): A => ({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'writes', title: 'Server title', summary: 'Old summary', detail: '{"raw":"json"}', status: 'pending', ...(p ? { presentation: p } : {}), ...extra })
-const html = (a: A, tweaker = false, extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ApprovalCardView, { approval: a, tweaker, ...extra }))
+const html = (a: A, dev = false, extra: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(ApprovalCardView, { approval: a, dev, ...extra }))
 
 const P: Presentation = { title: 'Archive 2 emails', summary: 'Moves them out of the inbox.', items: [{ icon: 'mail', primary: 'Hello there', secondary: 'a@b.example', meta: 'Oct 3' }, { icon: 'weird', primary: 'Second' }] }
 
@@ -18,7 +18,7 @@ test('renders title, summary, items with secondary and meta, and the actions', (
   assert.ok(!h.includes('Server title'))
 })
 
-test('raw JSON is hidden outside Tweaker mode and collapsed inside it', () => {
+test('raw JSON is hidden outside Dev mode and collapsed inside it', () => {
   assert.ok(!html(mk(P)).includes('raw'))
   const t = html(mk(P), true)
   assert.ok(t.includes('Technical details') && t.includes('&quot;raw&quot;'))
@@ -68,7 +68,7 @@ test('a Bot item shows that Bot (avatar, name, role); an unknown Bot id falls ba
   assert.equal((h.match(/class="pres-icon"><svg/g) ?? []).length, 1, 'only the unknown Bot gets the icon')
 })
 
-test('one card: the plugin review wins, the presentation gives the title and summary, Tweaker still gets Technical details', () => {
+test('one card: the plugin review wins, the presentation gives the title and summary, Dev mode still gets Technical details', () => {
   const Rev: FC<{ data: unknown }> = () => createElement('div', { className: 'the-review' }, 'REVIEW UI')
   const a = mk({ title: 'Add event Standup?', summary: 'On your Work calendar.', items: [{ icon: 'mail', primary: 'should not render' }] }, { review: { type: 'x.rev', data: {} } })
   const h = html(a, true, { reviews: { 'x.rev': Rev } })

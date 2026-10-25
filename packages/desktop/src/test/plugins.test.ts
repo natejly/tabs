@@ -30,7 +30,7 @@ test('groupSettingsApps: accounts vs MCP servers, packages excluded, search', ()
   assert.equal(groupSettingsApps(rows, 'PAPERS').accounts.length, 0)
 })
 
-test('groupPage: Claude Code and Cursor are apps; off packages hide unless Tweaker mode; built-in plugins always show', () => {
+test('groupPage: Claude Code and Cursor are apps; off packages hide unless Dev mode; built-in plugins always show', () => {
   const rows = [row({ id: 'meetings' }), row({ id: 'claude-code', app: true }), row({ id: 'cursor', name: 'Cursor', icon: 'code', app: true }), row({ id: 'google', kind: 'account' }), row({ id: 'mcp:a', kind: 'mcp' }),
     row({ id: 'pkg:on' }), row({ id: 'pkg:off', enabledGlobally: false })]
   const ids = (l: AppRow[]) => l.map((r) => r.id)
@@ -49,7 +49,7 @@ test('moreEntries: installed plugins, then New bot and New crew', () => {
     row({ id: 'pkg:on', name: 'Acme' }),
     row({ id: 'pkg:off', name: 'Offpack', enabledGlobally: false }),
   ]
-  const labels = (q = '', tweaker = false) => moreEntries(rows, q, tweaker).map((e) => e.label)
+  const labels = (q = '', dev = false) => moreEntries(rows, q, dev).map((e) => e.label)
   assert.deepEqual(labels(), ['Memory', 'New bot', 'New crew'])
   assert.deepEqual(labels('', true), ['Memory', 'New bot', 'New crew'])
   assert.deepEqual(labels('e', true).slice(0, 3), ['Meetings', 'Memory', 'Acme'])
