@@ -44,6 +44,14 @@ test('publish redacts secrets from title and summary', () => {
   } finally { s.cleanup() }
 })
 
+test('publish keeps an https action url and drops any other', () => {
+  const s = mk()
+  try {
+    const it = s.ctx.inbox.publish(pub('x:u', { actions: [{ id: 'a', label: 'A', url: 'https://mail.google.com/x' }, { id: 'b', label: 'B', url: 'http://x.co' }, { id: 'c', label: 'C', url: 'javascript:alert(1)' }, { id: 'd', label: 'D' }] }))
+    assert.deepEqual(it.actions!.map((a) => a.url), ['https://mail.google.com/x', undefined, undefined, undefined])
+  } finally { s.cleanup() }
+})
+
 test('publish, republish keeps state, retract, unread, archive, read-all, hub events', () => {
   const s = mk()
   try {

@@ -1,13 +1,17 @@
 import { log } from '../../log.js';
-import type { Routine, Task } from '@boathouse/protocol'
+import { z } from 'zod'
+import type { InboxAction, InboxItem, Routine, Task } from '@boathouse/protocol'
 import { proactivityOf } from '../../agents.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { clean } from '../../inbox.js'
 import { localMinutes, toMinutes } from '../../heartbeat.js'
 import { routineIntent } from '../../feel.js'
 import { promiseOf, followUp, digestBody } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
-import { errMsg } from '../../util.js'
+import { errMsg, HttpError, uid } from '../../util.js'
+import { transition, type Act } from './state.js'
+import { getConfig, HOURS, nudges, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
 
 export interface Watch {
   id: string
@@ -130,6 +134,7 @@ export function postMorning(ctx: Ctx, now = new Date()): boolean {
 
 function onTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
+  recordOwnerMessage(ctx, e.agentId, e.messageText)
   const agent = ctx.agents.get(e.agentId)
   if (!agent) return
   if (routineIntent(e.messageText, Date.now(), ctx.settings.timezone())?.action === 'create') return
@@ -161,6 +166,34 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
   } catch { /* duplicate or at the open limit: do not stack another */ }
 }
 
+const HOUR = 3_600_000
+const cfgSchema = z.object({ enabled: z.boolean(), everyHours: z.number().refine((n) => HOURS.includes(n), 'Pick 1, 2, 3, 4, 6 or 12'), idleCheckin: z.boolean() })
+
+/** The owner's tap on a nudge. Reminders and draft requests are the only effects, and only from here; nothing is ever sent. */
+async function act(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void> {
+  const rec = nudges(ctx).get(item.id)
+  if (!rec) throw new HttpError(404, 'That check-in is gone')
+  const now = Date.now()
+  const done = (a: Act) => { nudges(ctx).put(transition(rec, a, now)); ctx.inbox.retract(item.id) }
+  switch (action.id) {
+    case 'remind': {
+      const at = rec.deadline != null && rec.deadline - 2 * HOUR > now + 60_000 ? rec.deadline - 2 * HOUR : now + (rec.deadline != null ? 15 * 60_000 : 3 * HOUR)
+      ctx.scheduler.create(rec.agentId, { name: `Remind: ${clean(rec.title, 60)}`, prompt: 'Remind the owner.', reminder: `Reminder: ${clean(rec.title, 120)}`, reminderUntrusted: true, trigger: { kind: 'once', at } })
+      return done('done')
+    }
+    case 'draft': {
+      if (!rec.threadId) throw new HttpError(400, 'Only email can be drafted')
+      const from = clean(rec.waitingOn ?? 'the sender', 60)
+      await ctx.loop.sendPrompt({ agentId: rec.agentId, messageId: uid(), text: `Draft a reply to the Gmail thread ${rec.threadId}${rec.account ? ` (account ${rec.account})` : ''}, from ${from}. Read it, save your reply as a Gmail draft, and do not send it. Then tell me what the draft says.` })
+      return done('done')
+    }
+    case 'done': return done('done')
+    case 'dismiss': return done('dismiss')
+    case 'mute': return done('mute')
+    default: throw new HttpError(400, 'Not an action of this check-in')
+  }
+}
+
 const proactive: PluginManifest = {
   id: 'proactive',
   name: 'Proactive',
@@ -173,7 +206,21 @@ const proactive: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: false,
-  collections: ['watches'],
+  collections: ['watches', 'nudges', 'proactive_config'],
+  inbox: {
+    act,
+    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open').map((n) => rowOf(ctx, n)),
+  },
+  routes: (app, ctx) => {
+    app.get('/api/proactive/config', (c) => c.json(getConfig(ctx)))
+    app.put('/api/proactive/config', async (c) => {
+      const b = cfgSchema.parse(await c.req.json().catch(() => ({})))
+      setConfig(ctx, b)
+      return c.json(b)
+    })
+    app.post('/api/proactive/sweep', async (c) => c.json({ published: await runSweep(ctx) }))
+    app.get('/api/proactive/nudges', (c) => c.json(nudges(ctx).list().sort((a, b) => b.updatedAt - a.updatedAt)))
+  },
   turnDone: onTurn,
   start(ctx) {
     for (const t of ctx.tasks.list()) if (t.status === 'running') onTask(ctx, t)
@@ -185,6 +232,7 @@ const proactive: PluginManifest = {
     if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return off
     const timer = setInterval(() => {
       try { sweep(ctx); postMorning(ctx) } catch (e) { log.error('proactive', `[proactive] ${errMsg(e)}`) }
+      if (sweepDue(ctx, Date.now())) runSweep(ctx).catch((e) => log.error('proactive', `[proactive] sweep: ${errMsg(e)}`))
     }, 60_000)
     timer.unref()
     return () => { off(); clearInterval(timer) }
