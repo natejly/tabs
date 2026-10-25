@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 
-const LONG = Array.from({ length: 40 }, (_, i) => `word${i + 1}`).join(' ')
+const LONG = Array.from({ length: 90 }, (_, i) => `word${i + 1}`).join(' ')
 
 async function openBot(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+k')
@@ -48,7 +48,7 @@ test('composer while busy: no stop button, steer label, "stop!" ends the turn ea
   await box.press('Enter')
   await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 10_000 })
   await page.waitForTimeout(1500)
-  await expect(log.locator('.assistant .md').last()).not.toContainText('word40')
+  await expect(log.locator('.assistant .md').last()).not.toContainText('word90')
 })
 
 test('trailing button: live voice when empty, Send once there is text', async ({ page }) => {
