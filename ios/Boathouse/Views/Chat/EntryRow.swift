@@ -51,11 +51,13 @@ struct EntryRow: View {
             } }
         case .widget(let w):
             if w.type == "computer.handoff" { HandoffCard(widget: w, entryId: entry.entryId, agentId: agentId) }
-            else if w.type == "google.event", let ev = ChatCards.event(w.data) {
+            else if w.type == "google.event", !(w.state == nil || w.state == "active") || w.data?["myResponse"] == nil, let ev = ChatCards.event(w.data) {
                 EventResultCard(title: ev.title, when: ev.when, tag: ChatCards.approvedTag(toolUseId: w.toolUseId, title: ev.title, entries: entries))
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
-            } else { Card { Text(w.fallback).font(.subheadline) } }
+            } else if let m = WidgetCards.model(type: w.type, data: w.data, state: w.state, fallback: w.fallback) {
+                WidgetModelCard(entryId: entry.entryId, agentId: agentId, model: m, note: w.note)
+            }
         case .suggestion(let s): SuggestionCard(s: s)
         case .toolCall(let t): BotCard(t: t)
         case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(10).card()
@@ -152,7 +154,6 @@ struct UserBubble: View {
 
 struct AssistantBubble: View {
     @Environment(AppState.self) private var state
-    @Environment(VoiceSession.self) private var voice
     let entry: Entry
     let m: AssistantTextBody
     var entries: [Entry]
@@ -170,13 +171,6 @@ struct AssistantBubble: View {
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
             Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
                 .font(.system(size: 17))
-            if m.streaming != true && !m.text.isEmpty {
-                Button(voice.playing ? "Stop" : "Listen") {
-                    if voice.playing { voice.stop() } else { Task { await listen() } }
-                }
-                .font(.caption).foregroundStyle(Theme.text3)
-                .accessibilityLabel(voice.playing ? "Stop reading" : "Read aloud")
-            }
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -187,15 +181,6 @@ struct AssistantBubble: View {
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 
-    private func listen() async {
-        switch VoicePick.route(picked: VoiceStore.picked, openaiVoices: (try? await state.api?.voiceInfo())?.openaiVoices ?? []) {
-        case .server(let name):
-            if let data = try? await state.api?.speak(text: m.text, voice: name), !data.isEmpty { voice.play(data); return }
-            voice.speak(m.text, voice: nil)
-        case .device(let name):
-            voice.speak(m.text, voice: name)
-        }
-    }
 }
 
 struct QuoteButton: View {
@@ -344,23 +329,155 @@ struct ChoiceCardView: View {
     }
 }
 
-/// Paragraphs through AttributedString(markdown:), fenced code as monospace blocks.
+/// GFM blocks like the desktop's remark-gfm + remark-math: headings, lists, quotes, tables (scroll sideways),
+/// fenced code and `$$` math. Inline bold, italic, links and inline code go through AttributedString(markdown:).
 struct MarkdownText: View {
     let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(MarkdownBlocks.split(text).enumerated()), id: \.offset) { _, b in
-                switch b {
-                case .paragraph(let p):
-                    if let a = try? AttributedString(markdown: p, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) { Text(a) } else { Text(p) }
-                case .code(_, let c):
-                    ScrollView(.horizontal) { Text(c).font(.system(.footnote, design: .monospaced)).padding(10) }
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 0.5))
+            ForEach(Array(MarkdownBlocks.split(text).enumerated()), id: \.offset) { _, b in block(b) }
+        }
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder private func block(_ b: MarkdownBlock) -> some View {
+        switch b {
+        case .paragraph(let p): Inline(p)
+        case .heading(let level, let t):
+            Inline(t).font(level == 1 ? .title3.weight(.bold) : level == 2 ? .headline : .subheadline.weight(.semibold))
+                .padding(.top, level <= 2 ? 4 : 0)
+        case .list(let items):
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(it.marker).foregroundStyle(Theme.text3).monospacedDigit()
+                        Inline(it.text)
+                    }
+                    .padding(.leading, CGFloat(it.depth) * 16)
+                }
+            }
+        case .quote(let q):
+            MarkdownText(text: q).foregroundStyle(Theme.text2)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.borderStrong).frame(width: 3) }
+        case .rule: Rectangle().fill(Theme.border).frame(height: 1)
+        case .code(_, let c): mono(c)
+        case .math(let m): mono(m)
+        case .table(let header, let rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    GridRow { ForEach(Array(header.enumerated()), id: \.offset) { _, h in cell(h, head: true) } }
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
+                        GridRow { ForEach(Array(r.enumerated()), id: \.offset) { _, c in cell(c, head: false) } }
+                    }
+                }
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 0.5))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .accessibilityIdentifier("md-table")
+        }
+    }
+
+    private func cell(_ t: String, head: Bool) -> some View {
+        Inline(t).font(head ? .subheadline.weight(.semibold) : .subheadline)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(minWidth: 60, alignment: .leading)
+            .background(head ? Theme.surface : Color.clear)
+            .overlay(Rectangle().stroke(Theme.border, lineWidth: 0.5))
+    }
+
+    private func mono(_ c: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) { Text(c).font(.system(.footnote, design: .monospaced)).padding(10) }
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 0.5))
+    }
+}
+
+/// One line of inline markdown.
+struct Inline: View {
+    let s: String
+    init(_ s: String) { self.s = s }
+    var body: some View {
+        if var a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            let _ = { for r in a.runs where r.inlinePresentationIntent?.contains(.code) == true { a[r.range].backgroundColor = Theme.surface } }()
+            Text(a).tint(Theme.accent)
+        } else { Text(s) }
+    }
+}
+
+/// A desktop widget type without its own view (see WidgetCards): title, lines, rows, and the desktop's actions.
+struct WidgetModelCard: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.openURL) private var openURL
+    let entryId: String
+    let agentId: String
+    let model: WidgetCardModel
+    let note: String?
+    @State private var typing: WidgetCardModel.Action?
+    @State private var words = ""
+    @State private var busy = false
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(model.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                    if let c = model.chip { Spacer(minLength: 4); Text(c).font(.caption).foregroundStyle(Theme.text3) }
+                }
+                ForEach(Array(model.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.footnote).foregroundStyle(Theme.text2) }
+                ForEach(model.rows) { r in
+                    if let t = r.toggle {
+                        Button { run(t) } label: { rowLabel(r) }.buttonStyle(.plain).disabled(busy || !state.canWrite)
+                            .accessibilityLabel(r.title).accessibilityAddTraits(r.done == true ? .isSelected : [])
+                    } else { rowLabel(r) }
+                }
+                if let t = typing {
+                    TextField(t.label, text: $words, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
+                    HStack {
+                        Button("Send") { var a = t; a.input[t.textKey ?? "text"] = .string(words); run(a) { typing = nil; words = "" } }
+                            .buttonStyle(AccentButtonStyle()).disabled(busy || words.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button("Cancel") { typing = nil }.buttonStyle(AccentButtonStyle(filled: false))
+                    }
+                } else if !model.actions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(model.actions) { a in
+                                Button(a.label) {
+                                    if let u = a.url { openURL(u) } else if a.textKey != nil { typing = a } else { run(a) }
+                                }
+                                .buttonStyle(AccentButtonStyle(filled: a.primary)).frame(minHeight: 44)
+                                .disabled(busy || (a.url == nil && !state.canWrite))
+                            }
+                        }
+                    }
+                } else if let note, !note.isEmpty {
+                    HStack(spacing: 6) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
                 }
             }
         }
-        .textSelection(.enabled)
+    }
+
+    private func rowLabel(_ r: WidgetCardModel.Row) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if let d = r.done { Image(systemName: d ? "checkmark.circle.fill" : "circle").foregroundStyle(d ? Theme.ok : Theme.text3) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(r.title).font(.subheadline).strikethrough(r.done == true).foregroundStyle(Theme.text)
+                if let d = r.detail { Text(d).font(.caption).foregroundStyle(Theme.text3).lineLimit(3) }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(minHeight: r.toggle == nil ? nil : 44)
+        .contentShape(Rectangle())
+    }
+
+    private func run(_ a: WidgetCardModel.Action, then: @escaping () -> Void = {}) {
+        busy = true
+        Task {
+            defer { busy = false }
+            await state.attempt { try await state.api?.widgetAction(entryId, action: a.action, json: a.input) }
+            then()
+            await state.loadTranscript(agentId)
+        }
     }
 }
 

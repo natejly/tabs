@@ -358,6 +358,22 @@ test('deleting a Bot calls the provider reset; /box and /box/reset answer from t
   } finally { cleanup() }
 })
 
+test('box reset/stop surface the sandbox failure reason as a 503, not Internal error', async () => {
+  const box = new FakeBox()
+  const boom = async () => { throw new Error('chown: changing ownership of /home/box/files: Operation not permitted') }
+  box.reset = boom
+  box.stop = boom
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
+  try {
+    const id = ctx.agents.create({ name: 'B' }).id
+    for (const act of ['reset', 'stop']) {
+      const r = await call(ctx, 'POST', `/api/agents/${id}/box/${act}`)
+      assert.equal(r.status, 503)
+      assert.match(JSON.stringify(await r.json()), /Operation not permitted/)
+    }
+  } finally { cleanup() }
+})
+
 test('the docker provider labels with boxName and the plugin consumes only the sandbox', () => {
   assert.equal(createDockerBox('img').label('a1'), boxName('a1'))
   assert.deepEqual(computer.consumes, ['sandbox'])

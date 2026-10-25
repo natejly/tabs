@@ -44,6 +44,8 @@ final class AppState {
     var screen: ScreenRoute?
     /// Hands-free talk with this Bot. A Siri Shortcut or `boathouse://talk` sets it.
     var talk: TalkRoute?
+    /// The newest `voice` summary (finished main-chat work) for an open call. `n` bumps so a repeat still fires.
+    var voiceNote: (n: Int, agentId: String, text: String)?
     /// Open the screen already holding control (the handoff card's Take control).
     var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
@@ -398,6 +400,10 @@ final class AppState {
             if let c = try? dec.decode(CrewsState.self, from: d) { crews = c; cache.saveCrews(c) }
         case "crewfloor":
             if let f = try? dec.decode(CrewFloor.self, from: d) { crewFloors[f.crewId] = f }
+        case "voice":
+            if let v = try? dec.decode(VoiceSummary.self, from: d), v.type == "summary", !v.text.isEmpty {
+                voiceNote = ((voiceNote?.n ?? 0) + 1, v.agentId, v.text)
+            }
         case "inbox":
             Task { if let l = try? await api?.inbox() { applyInbox(l) } }
         default: break
@@ -464,6 +470,16 @@ final class AppState {
             if let dest { path.append(dest) }
             return nil
         } catch { return Visibility.surfaceError(error.localizedDescription) }
+    }
+
+    // MARK: Bot row menu (same endpoints as the desktop sidebar menu)
+
+    /// Run a row-menu action, then refresh the lists. Returns true on success.
+    @discardableResult
+    func rowAction(_ work: (BoathouseAPI) async throws -> String?) async -> Bool {
+        guard let api else { return false }
+        do { let msg = try await work(api); await refresh(); if let msg { show(msg) }; return true }
+        catch { show(Visibility.surfaceError(error.localizedDescription)); return false }
     }
 
     func stopCrew(_ crewId: String) async {
