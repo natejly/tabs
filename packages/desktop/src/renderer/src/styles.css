@@ -1250,9 +1250,10 @@ html:not([data-dev]) .desc { display: none !important; }
 :root { --sec-blue: var(--info); --sec-green: var(--ok); --sec-amber: var(--warn); --sec-red: var(--bad); --sec-violet: #9b7bff; --sec-gray: var(--text-3); }
 :root[data-theme="light"] { --sec-violet: #6a3fd1; }
 .rail-section { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; }
-.rail-folder { background: color-mix(in srgb, var(--sec) 16%, transparent); color: var(--sec); }
-.rail-folder:hover { background: color-mix(in srgb, var(--sec) 26%, transparent); color: var(--sec); }
-.rail-folder.active { background: color-mix(in srgb, var(--sec) 30%, transparent); color: var(--sec); }
+/* Crew tile: the grey avatar fills the tile (no tinted ring); selected = stronger border, not color. */
+.rail-folder, .rail-folder:hover, .rail-folder.active { background: none; color: var(--sec); }
+.rail-folder:hover .crew-ava { background: color-mix(in srgb, var(--text) 14%, transparent); }
+.rail-folder.active .crew-ava { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
 .folder-grid { display: grid; grid-template-columns: 17px 17px; gap: 3px; }
 .folder-more { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--sec) 28%, transparent); color: var(--text); font-size: 9px; font-weight: 600; line-height: 1; }
 .rail-label { max-width: 62px; font-size: 10px; line-height: 12px; color: var(--text-3); text-align: center; margin-bottom: var(--s-1); }
