@@ -20,6 +20,7 @@ const api: DesktopApi = {
   testRemoteServer: (s) => ipcRenderer.invoke('desktop:testRemoteServer', s),
   tailscaleStatus: () => ipcRenderer.invoke('desktop:tailscaleStatus'),
   tailscaleServe: () => ipcRenderer.invoke('desktop:tailscaleServe'),
+  tailscaleUnserve: () => ipcRenderer.invoke('desktop:tailscaleUnserve'),
   tailscaleIp: () => ipcRenderer.invoke('desktop:tailscaleIp'),
   tailscaleReachable: (ip) => ipcRenderer.invoke('desktop:tailscaleReachable', ip),
   pairWithHome: (s) => ipcRenderer.invoke('desktop:pairWithHome', s),

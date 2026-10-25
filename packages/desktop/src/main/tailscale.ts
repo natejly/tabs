@@ -1,14 +1,15 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { isTailnetBindHost, isTailnetIpv4, type TailscaleStatus } from '@boathouse/protocol'
 
 export const TAILSCALE_APP = '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
-const CLIS = [TAILSCALE_APP, '/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']
+const CLIS = ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale']
 const port = () => String(process.env.PORT ?? 4000)
 
-/** `tailscale` on PATH, else the app bundle, else the usual install paths. */
+/** The app bundle (matches the running daemon), else `tailscale` on PATH, else the usual install paths. */
 export function findCli(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = existsSync): string | undefined {
+  if (exists(TAILSCALE_APP)) return TAILSCALE_APP
   for (const dir of (env.PATH ?? '').split(path.delimiter)) {
     if (!dir) continue
     const p = path.join(dir, 'tailscale')
@@ -68,25 +69,66 @@ export function parseStatus(statusJson: unknown, serveJson: unknown, p = port())
   return out
 }
 
-const run = (cli: string, args: string[]) =>
+type Run = (cli: string, args: string[]) => Promise<string>
+const run: Run = (cli, args) =>
   new Promise<string>((resolve, reject) =>
     execFile(cli, args, { timeout: 3000 }, (err, stdout) => (err ? reject(err) : resolve(stdout))))
 
-export async function status(): Promise<TailscaleStatus> {
+export async function status(exec: Run = run): Promise<TailscaleStatus> {
   const cli = findCli()
   if (!cli) return { installed: false, connected: false, funnel: false }
   let st: unknown
-  try { st = JSON.parse(await run(cli, ['status', '--json'])) } catch { return { installed: true, connected: false, funnel: false } }
+  try { st = JSON.parse(await exec(cli, ['status', '--json'])) } catch { return { installed: true, connected: false, funnel: false } }
   let sv: unknown = null
-  try { sv = JSON.parse(await run(cli, ['serve', 'status', '--json'])) } catch { /* no serveUrl */ }
+  try { sv = JSON.parse(await exec(cli, ['serve', 'status', '--json'])) } catch { /* no serveUrl */ }
   return parseStatus(st, sv)
 }
 
+export interface ServeDeps { spawn?: typeof spawn; run?: Run; cli?: string; timeoutMs?: number }
+const ENABLE_URL = /https:\/\/login\.tailscale\.com\/\S+/
+const clean = (t: string) => t.split(/\r?\n/).filter((l) => !/client version .* != tailscaled server version/i.test(l)).join('\n').trim()
+
+/** Runs a serve command, watching output as it arrives. Kills the child on timeout or once the enable URL shows up. */
+function runServe(cli: string, args: string[], d: ServeDeps): Promise<{ code: number | null; out: string; enableUrl?: string }> {
+  return new Promise((resolve, reject) => {
+    const child = (d.spawn ?? spawn)(cli, args)
+    let out = ''
+    let done = false
+    const finish = (fn: () => void) => { if (done) return; done = true; clearTimeout(timer); fn() }
+    const timer = setTimeout(() => finish(() => {
+      child.kill()
+      reject(new Error('Tailscale did not respond. Open the Tailscale app and try again.'))
+    }), d.timeoutMs ?? 15000)
+    const onData = (b: Buffer | string) => {
+      out += b.toString()
+      const enableUrl = out.match(ENABLE_URL)?.[0]
+      if (enableUrl) finish(() => { child.kill(); resolve({ code: null, out, enableUrl }) })
+    }
+    child.stdout?.on('data', onData)
+    child.stderr?.on('data', onData)
+    child.on('error', (e) => finish(() => reject(e)))
+    child.on('close', (code) => finish(() => resolve({ code, out })))
+  })
+}
+
 /** `tailscale serve --bg <port>` (tailnet only). Refuses while Funnel is on. */
-export async function serve(p = port()): Promise<TailscaleStatus> {
-  const cli = findCli()
+export async function serve(p = port(), d: ServeDeps = {}): Promise<TailscaleStatus> {
+  const cli = d.cli ?? findCli()
   if (!cli) throw new Error('Tailscale is not installed')
-  if ((await status()).funnel) throw new Error('Funnel is on. Turn it off first: tailscale funnel off')
-  await run(cli, ['serve', '--bg', p])
-  return status()
+  if ((await status(d.run)).funnel) throw new Error('Funnel is on. Turn it off first: tailscale funnel off')
+  const r = await runServe(cli, ['serve', '--bg', p], d)
+  const st = await status(d.run)
+  if (r.enableUrl) return { ...st, enableUrl: r.enableUrl }
+  if (st.serveUrl || r.code === 0) return st
+  throw new Error(clean(r.out) || `tailscale serve exited with code ${r.code}`)
+}
+
+/** `tailscale serve --https=443 off`. */
+export async function unserve(p = port(), d: ServeDeps = {}): Promise<TailscaleStatus> {
+  const cli = d.cli ?? findCli()
+  if (!cli) throw new Error('Tailscale is not installed')
+  const r = await runServe(cli, ['serve', '--https=443', 'off'], d)
+  const st = await status(d.run)
+  if (r.code !== 0 && st.serveUrl) throw new Error(clean(r.out) || `tailscale serve exited with code ${r.code}`)
+  return st
 }
