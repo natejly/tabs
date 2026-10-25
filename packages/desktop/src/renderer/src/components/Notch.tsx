@@ -5,7 +5,8 @@ import { useApp } from '../context'
 import { bars, oneLine } from '../lib/notch'
 import { recorder } from '../lib/meetings/recorder'
 import { getPanel, usePanel } from '../lib/talk/panel'
-import { Field, Switch } from '../ui'
+import { Switch } from '../ui'
+import { SettingRow } from '../pages/settingRow'
 import { useTalk } from './TalkProvider'
 
 /** Pushes call and meeting state to the helper and runs its commands. Renders nothing, so the voice widget stays put. */
@@ -75,28 +76,16 @@ export function NotchSettings() {
   const known = displays.some((d) => d.id === s.display)
   return (
     <>
-      <div className="field">
-        <div className="row gap-3">
-          <div className="grow stack">
-            <span className="item-title">Notch</span>
-            <span className="hint desc">Pill in the menu bar during a call or a meeting</span>
-          </div>
-          <Switch checked={s.on} label="Notch" onChange={(v) => save({ on: v })} />
-        </div>
-      </div>
-      <div className="field">
-        <div className="row gap-3">
-          <span className="grow item-title">Hide in full screen</span>
-          <Switch checked={s.hideFullscreen} label="Hide in full screen" onChange={(v) => save({ hideFullscreen: v })} />
-        </div>
-      </div>
-      <div className="field">
-        <div className="row gap-3">
-          <span className="grow item-title">Show on displays without a notch</span>
-          <Switch checked={s.fallback} label="Show on displays without a notch" onChange={(v) => save({ fallback: v })} />
-        </div>
-      </div>
-      <Field label="Display">
+      <SettingRow label="Notch" desc="Shows a pill in the menu bar during a call or a meeting.">
+        <Switch checked={s.on} label="Notch" onChange={(v) => save({ on: v })} />
+      </SettingRow>
+      <SettingRow label="Hide in full screen" desc="Hides the pill while an app is full screen.">
+        <Switch checked={s.hideFullscreen} label="Hide in full screen" onChange={(v) => save({ hideFullscreen: v })} />
+      </SettingRow>
+      <SettingRow label="Other displays" desc="Shows the pill on screens that have no notch.">
+        <Switch checked={s.fallback} label="Show on displays without a notch" onChange={(v) => save({ fallback: v })} />
+      </SettingRow>
+      <SettingRow label="Display" desc="Which screen shows the pill.">
         {(id) => (
           <select id={id} aria-label="Display" value={s.display} onChange={(e) => save({ display: e.target.value })}>
             <option value="">Automatic</option>
@@ -104,7 +93,7 @@ export function NotchSettings() {
             {s.display && !known && <option value={s.display}>Unknown</option>}
           </select>
         )}
-      </Field>
+      </SettingRow>
     </>
   )
 }

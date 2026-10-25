@@ -47,8 +47,8 @@ export function DevicesPage() {
         </ul>
       </Sec>
       <PairDevice />
+      <PairWithHome />
       {devMode && <Capture />}
-      {devMode && <PairWithHome />}
     </>
   )
 }
@@ -135,6 +135,7 @@ function PairWithHome() {
   }
   return (
     <Sec title="Pair this computer with a home device">
+      <p className="hint">Connects this Mac to a Boathouse on another computer.</p>
       <Field label="Home address">{(id) => <input id={id} value={url} placeholder="https://home.tailnet.ts.net" onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={6} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <div className="row gap">
