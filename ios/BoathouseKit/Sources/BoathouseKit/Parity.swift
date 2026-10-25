@@ -124,7 +124,7 @@ public func exchangeStatusLabel(_ x: BotExchange, targetName: String) -> String 
     let ask = x.kind == "ask"
     let note = { (s: String) in x.note.map { "\(s): \($0)" } ?? s }
     switch x.status {
-    case "delivered", "thinking": return ask || x.status == "thinking" ? "\(targetName) is thinking…" : "Delivered"
+    case "delivered", "thinking": return ask || x.status == "thinking" ? "\(targetName) is thinking" : "Delivered"
     case "replied": return ask ? "Answered" : "Replied"
     case "passed": return "\(targetName) had nothing to add"
     case "failed": return note("Failed")
