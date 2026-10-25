@@ -311,15 +311,18 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
+
+  /** Chown /home/box ourselves (mount points pruned) before box-provision: images in the wild chown host-folder mounts, which Apple containers refuse. */
+  const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && echo isolated`
 
   /** Hand the volumes to the right users (as root, once per container start). Only an image with `box-provision` is isolated; failing to prepare one fails closed. */
   async function start(agentId: string): Promise<void> {
     await start0(agentId)
     if (iso.has(agentId)) return
-    const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', 'command -v box-provision >/dev/null || exit 3; box-provision && echo isolated'])
+    const r = await execRun(agentId, ['exec', '-u', 'root', boxName(agentId), 'sh', '-c', PROVISION])
     if (r.code !== 0 && r.code !== 3) throw new Error(`Could not prepare the computer: ${(r.stderr || r.stdout).trim().slice(-300)}`)
     iso.set(agentId, r.code === 0 && r.stdout.trim() === 'isolated')
   }
@@ -408,6 +411,11 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
         if (r.code !== 0) throw new Error(r.stderr.trim() || `Could not copy ${p}`)
         try { return untar1(r.stdout, max) } catch (e) { throw new Error(`${p}: ${(e as Error).message}`) }
       }),
+    async adoptRunning() {
+      for (const label of ['boathouse.clone=1', 'grokbot.clone=1'])
+        for (const n of ((await run(['ps', '--filter', `label=${label}`, '--format', '{{.Names}}']).catch(() => undefined))?.stdout ?? '').split('\n').map((l) => l.trim()))
+          if (BOX_PREFIXES.some((p) => n.startsWith(p))) touch(boxId(n))
+    },
     async stop(agentId) {
       clearTimeout(idle.get(agentId))
       idle.delete(agentId)
