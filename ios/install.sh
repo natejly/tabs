@@ -37,11 +37,14 @@ if [ -z "$DEVICE" ]; then
   DEVICE="$(/usr/bin/python3 - "$JSON" <<'PY'
 import json, sys
 devs = json.load(open(sys.argv[1])).get("result", {}).get("devices", [])
-for d in devs:
-    hw = d.get("hardwareProperties", {})
-    conn = d.get("connectionProperties", {})
-    if hw.get("platform") == "iOS" and conn.get("tunnelState") != "unavailable":
-        print(d.get("identifier")); break
+# A physical iPhone that is connected right now; never a paired-but-disconnected iPad or a simulator.
+def ok(d, need_phone):
+    hw = d.get("hardwareProperties", {}); conn = d.get("connectionProperties", {})
+    if hw.get("platform") != "iOS" or hw.get("reality") != "physical": return False
+    if conn.get("tunnelState") != "connected": return False
+    return (hw.get("deviceType") == "iPhone") if need_phone else True
+pick = next((d for d in devs if ok(d, True)), None) or next((d for d in devs if ok(d, False)), None)
+if pick: print(pick.get("identifier"))
 PY
 )"
   rm -f "$JSON"
@@ -51,6 +54,6 @@ if [ -z "$DEVICE" ]; then
   exit 1
 fi
 
-echo "==> Installing on device $DEVICE"
+echo "==> Installing on device $DEVICE ($(xcrun devicectl list devices 2>/dev/null | grep -F "$DEVICE" | awk -F'   +' '{print $1}'))"
 xcrun devicectl device install app --device "$DEVICE" "$APP"
 echo "==> Done. First time only: Settings > General > VPN & Device Management > trust your developer certificate."
