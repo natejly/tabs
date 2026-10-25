@@ -55,7 +55,7 @@ export function PresentationView({ p, agents = [] }: { p: Presentation; agents?:
         <ul className="pres-items">
           {shown.map((it, i) => (
             <li key={i} className="pres-item">
-              <span className="pres-icon">{(() => { const bot = it.bot ? agents.find((a) => a.id === it.bot) : undefined; return bot ? <Avatar agent={bot} size={22} badge={false} /> : <Icon name={iconFor(it.icon)} size={14} /> })()}</span>
+              <span className="pres-icon">{(() => { const bot = it.bot ? agents.find((a) => a.id === it.bot) : undefined; return bot ? <Avatar agent={bot} size={22} /> : <Icon name={iconFor(it.icon)} size={14} /> })()}</span>
               <span className="pres-text">
                 <span className="pres-primary"><Link href={it.href}>{it.primary}</Link></span>
                 {it.secondary && <span className="pres-secondary">{it.secondary}</span>}

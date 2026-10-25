@@ -16,19 +16,19 @@ struct EntryRow: View {
         switch entry.body {
         case .userMessage(let m): UserBubble(entry: entry, m: m, entries: entries, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
-            if m.text.isEmpty && m.streaming == true { TypingDots() }
+            if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !m.text.isEmpty {
                 AssistantBubble(entry: entry, m: m, entries: entries, stop: stopIds.contains(entry.entryId), reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
             Card { VStack(alignment: .leading, spacing: 6) {
-                Label("Routine · \(r.name)", systemImage: "clock").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Tweaker-only
                 MarkdownText(text: r.text)
             } }
         case .digest(let d):
             Card { VStack(alignment: .leading, spacing: 8) {
-                Label("Digest", systemImage: "list.bullet").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text("Digest").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
                 ForEach(d.items, id: \.entryId) { i in VStack(alignment: .leading, spacing: 2) {
                     Text(i.preview).font(.subheadline); if let w = i.why { Text(w).font(.caption).foregroundStyle(Theme.text3) }
                 } }
@@ -39,14 +39,14 @@ struct EntryRow: View {
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
         case .document(let d):
-            OpenRow(icon: "doc.text", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title) }
+            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title) }
         case .artifact(let a):
-            OpenRow(icon: a.type == "canvas" ? "rectangle.on.rectangle" : "doc", title: a.title, subtitle: a.type.capitalized) {
+            OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized) {
                 viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title)
             }
         case .outbox(let o):
             Card { VStack(alignment: .leading, spacing: 4) {
-                Label(o.status.capitalized, systemImage: "paperplane").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text(o.status.capitalized).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
                 Text(o.summary).font(.subheadline)
             } }
         case .widget(let w):
@@ -99,9 +99,9 @@ struct OpenRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon).foregroundStyle(Theme.accent)
+                BHIcon(name: icon, size: 20).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 1) { Text(title).font(.subheadline.weight(.medium)); Text(subtitle).font(.caption).foregroundStyle(Theme.text3) }
-                Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3)
+                Spacer(); BHIcon(name: "chevron", size: 14).foregroundStyle(Theme.text3)
             }
             .foregroundStyle(Theme.text).padding(12).card()
         }
@@ -131,18 +131,19 @@ struct UserBubble: View {
             }
             ForEach(m.attachments ?? []) { a in
                 Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name) } label: {
-                    Label(a.name, systemImage: "paperclip").font(.footnote).padding(.horizontal, 10).padding(.vertical, 6).card(Theme.surface2, radius: 14)
-                }.foregroundStyle(Theme.text).accessibilityLabel("Attachment \(a.name)")
+                    AttachmentPreview(name: a.name, kind: a.kind, size: a.size, pages: a.pages, cacheKey: a.id, remote: a)
+                }.buttonStyle(.plain)
             }
             if !m.text.isEmpty {
-                Text(m.text).padding(.horizontal, 14).padding(.vertical, 9)
-                    .foregroundStyle(fromBot == nil ? Theme.accentFg : Theme.text)
-                    .background(fromBot == nil ? Theme.accent : Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+                Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 9)
+                    .foregroundStyle(Theme.text)
+                    .background(fromBot == nil ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
             }
             if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
+        .padding(.leading, fromBot == nil ? 48 : 0)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 }
@@ -166,12 +167,13 @@ struct AssistantBubble: View {
             }
             QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
-            if let p = m.proactive {
+            if let p = m.proactive, p.source != "routine" { // routine plumbing is Tweaker-only
                 Button { why = true } label: { Text("Why you're seeing this").font(.caption).foregroundStyle(Theme.accent) }
                     .accessibilityLabel("Why you're seeing this")
                     .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }
             }
-            if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) }
+            Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
+                .font(.system(size: 17))
             if m.streaming != true && !m.text.isEmpty {
                 Button(voice.playing ? "Stop" : "Listen") {
                     if voice.playing { voice.stop() } else { Task { await listen() } }
@@ -181,7 +183,11 @@ struct AssistantBubble: View {
             }
             ReactionPills(entry: entry, reactions: m.reactions)
         }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 0.5))
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 32)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 
@@ -216,17 +222,19 @@ struct ReactionPills: View {
     let reactions: [Reaction]?
     var body: some View {
         if let reactions, !reactions.isEmpty {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 ForEach(Array(reactions.enumerated()), id: \.offset) { _, r in
                     if r.by == "owner" {
                         Button(r.emoji) { Task { try? await state.api?.react(entry.entryId, emoji: r.emoji, on: false) } }
-                            .font(.caption)
                             .accessibilityLabel("Remove your reaction")
                     } else {
-                        Text(r.emoji).font(.caption).accessibilityLabel("Bot reaction")
+                        Text(r.emoji).accessibilityLabel("Bot reaction")
                     }
                 }
             }
+            .font(.system(size: 17)).buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         }
     }
 }

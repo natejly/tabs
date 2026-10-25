@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, globalShortcut, protocol } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol } from 'electron'
 import { CANVAS_CSP, isKitUrl, parseCanvasUrl, TSX_CSP, tsxShell } from './canvas'
 import { stopAll } from './control'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
@@ -17,7 +17,6 @@ import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { notchMainPlugin } from './notchPlugin'
 import { voiceMainPlugin } from './voicePlugin'
-import type { VoiceOverlay } from './voiceOverlay'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
@@ -59,7 +58,6 @@ if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActi
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
 const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
-const voiceSlot: { overlay: VoiceOverlay | null } = { overlay: null }
 
 async function syncDesktopPlugins() {
   try {
@@ -173,9 +171,9 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, voice: () => voiceSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), quick, slot: voiceSlot }))
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick }))
     desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
@@ -187,6 +185,14 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     createTray(showMain, quit)
+    // Tweaker Mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
+    const menu = Menu.getApplicationMenu()
+    const view = menu?.items.find((i) => i.role === 'viewMenu')?.submenu
+    if (menu && view) {
+      view.append(new MenuItem({ type: 'separator' }))
+      view.append(new MenuItem({ label: 'Tweaker Mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('tweaker:toggle') }))
+      Menu.setApplicationMenu(menu)
+    }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())
     const q = quick.start()
     if (!q.ok) console.error('[desktop] quick-entry shortcut:', q.error)

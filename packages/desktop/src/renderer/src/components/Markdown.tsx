@@ -1,4 +1,4 @@
-import { Children, isValidElement, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Children, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -75,6 +75,24 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
   )
 }
 
+/** Module-level so react-markdown sees one component type across renders (an inline one remounts every link, and its icon). */
+const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => (
+  <a
+    href={href}
+    onClick={(e) => {
+      e.preventDefault()
+      const ml = parseMeetingLink(href)
+      if (ml) return emit('meeting:open', ml)
+      const cl = href && parseConnectLink(href)
+      if (cl) return emit('navigate', `connect:${cl}`)
+      if (href) void window.desktop.openExternal(href).catch(() => {})
+    }}
+  >
+    <LinkIcon href={href} />
+    {children}
+  </a>
+)
+
 /** Links open in the system browser through the preload bridge. */
 /** `mentions`: Bot/crew names whose `@Name` shows as a chip (plain text only). */
 export function Markdown({ text, streaming, saveTo, mentions }: { text: string; streaming?: boolean; saveTo?: string; mentions?: string[] }) {
@@ -83,42 +101,33 @@ export function Markdown({ text, streaming, saveTo, mentions }: { text: string; 
   useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
   const withMath = wantsMath && !!math
   const src = withMath ? prepMath(text) : text
+  const srcRef = useRef(src)
+  srcRef.current = src
+  const names = mentions?.join('\n')
+  const hasAt = text.includes('@')
+  const components = useMemo<NonNullable<Options['components']>>(() => ({
+    ...(mentions && hasAt ? mentionComponents(mentions) : {}),
+    a: MdLink,
+    pre: ({ node, children }) => {
+      const code = Children.toArray(children)[0]
+      const cls = isValidElement(code) ? ((code.props as { className?: string }).className ?? '') : ''
+      const lang = /language-([\w+-]+)/.exec(cls)?.[1] ?? ''
+      const body = textOf(children).replace(/\n$/, '')
+      const block = <CodeBlock lang={lang} code={body} saveTo={streaming ? undefined : saveTo} />
+      if (lang !== 'mermaid') return block
+      const end = node?.position?.end.offset ?? srcRef.current.length
+      return <MermaidBlock code={body} pending={!!streaming && !mermaidClosed(srcRef.current, end)} source={block} />
+    },
+    table: ({ children }) => <MdTable saveTo={streaming ? undefined : saveTo}>{children}</MdTable>,
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `names` stands in for `mentions` (new array each render)
+  }), [names, hasAt, streaming, saveTo])
   return (
     <div className={streaming ? 'md streaming' : 'md'}>
       <ReactMarkdown
         remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
         rehypePlugins={withMath ? [math.rehype] : []}
         urlTransform={(u) => (parseMeetingLink(u) || parseConnectLink(u) ? u : defaultUrlTransform(u))} // the default drops `meeting:` and `boathouse:` links
-        components={{
-          ...(mentions && text.includes('@') ? mentionComponents(mentions) : {}),
-          a: ({ href, children }) => (
-            <a
-              href={href}
-              onClick={(e) => {
-                e.preventDefault()
-                const ml = parseMeetingLink(href)
-                if (ml) return emit('meeting:open', ml)
-                const cl = href && parseConnectLink(href)
-                if (cl) return emit('navigate', `connect:${cl}`)
-                if (href) void window.desktop.openExternal(href).catch(() => {})
-              }}
-            >
-              <LinkIcon href={href} />
-              {children}
-            </a>
-          ),
-          pre: ({ node, children }) => {
-            const code = Children.toArray(children)[0]
-            const cls = isValidElement(code) ? ((code.props as { className?: string }).className ?? '') : ''
-            const lang = /language-([\w+-]+)/.exec(cls)?.[1] ?? ''
-            const body = textOf(children).replace(/\n$/, '')
-            const block = <CodeBlock lang={lang} code={body} saveTo={streaming ? undefined : saveTo} />
-            if (lang !== 'mermaid') return block
-            const end = node?.position?.end.offset ?? src.length
-            return <MermaidBlock code={body} pending={!!streaming && !mermaidClosed(src, end)} source={block} />
-          },
-          table: ({ children }) => <MdTable saveTo={streaming ? undefined : saveTo}>{children}</MdTable>,
-        }}
+        components={components}
       >
         {src}
       </ReactMarkdown>

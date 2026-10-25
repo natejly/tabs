@@ -75,6 +75,7 @@ export function searchAll(ctx: Ctx, raw: string): SearchHit[] {
   n = 0
   for (const t of ctx.tasks.list()) {
     if (n >= PER) break
+    if (t.status === 'cancelled') continue
     if (!has(`${t.title}\n${t.result ?? ''}`, words)) continue
     n++
     hits.push({ kind: 'task', id: t.id, title: t.title, detail: t.status, agentId: t.agentId })

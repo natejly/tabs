@@ -19,6 +19,7 @@ test('search finds chat titles, messages, files, tasks and routines', async () =
       id: 'c1', agentId: main.id, title: 'Trip map', version: 3, html: '<p>ignore</p>', createdAt: 1, updatedAt: 1,
     })
     ctx.tasks.start(main.id, 'subagent', 'Book flights')
+    ctx.tasks.cancel(ctx.tasks.start(main.id, 'subagent', 'Book hotels').task.id)
     ctx.scheduler.create(main.id, { name: 'Morning digest', prompt: 'summarize berlin news', cron: '0 9 * * *' })
 
     const of = (q: string, kind: SearchHit['kind']) => searchAll(ctx, q).filter((h) => h.kind === kind)

@@ -7,7 +7,8 @@ import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import type { PanelItem } from '../lib/panel'
 import { desktopPlugins } from '../lib/pluginHost'
-import { moreEntries, rowsForMore } from '../lib/plugins'
+import { layout, paletteCmds, settingsEntries } from '../lib/palette'
+import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
 import { openAppNext } from '../lib/tour'
@@ -22,12 +23,20 @@ const COMMANDS: { id: string; label: string; icon: IconName; run: string }[] = [
 
 type Row = { crew: Crew; bot?: undefined } | { bot: Agent; crew?: undefined }
 
+type Item =
+  | { k: 'hit'; h: SearchHit }
+  | { k: 'row'; r: Row }
+  | { k: 'cmd'; c: (typeof COMMANDS)[number] }
+  | { k: 'more'; m: MoreRow }
+  | { k: 'set'; id: string; label: string }
+
 const GROUPS: { kind: SearchHit['kind']; label: string }[] = [
   { kind: 'chat', label: 'Chats' },
   { kind: 'file', label: 'Files' },
   { kind: 'task', label: 'Tasks' },
   { kind: 'routine', label: 'Routines' },
 ]
+const isAction = (m: MoreRow) => m.id === 'new-bot' || m.id === 'new-crew'
 
 /** Scroll to a task, routine, or message once its view has mounted. */
 function reveal(id: string) {
@@ -68,14 +77,20 @@ export function Switcher() {
       : []
     const resume = resumeSetup ? [{ id: 'resume-setup', label: 'Resume setup', icon: 'sparkle' as IconName, run: 'resume-setup' }] : []
     const all = [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS]
-    return (advancedMode ? all : all.filter((c) => c.run === 'talk'))
-      .filter((c) => voiceOn || c.run !== 'talk')
-      .filter((c) => !q || c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0)
-  }, [query, q, selected, resumeSetup, advancedMode, voiceOn])
-  const shown = (hits.q === q ? hits.hits : []).filter((h) => advancedMode || h.kind === 'chat' || h.kind === 'file')
+    return paletteCmds(all, query, voiceOn)
+  }, [query, selected, resumeSetup, voiceOn])
+  const shown = hits.q === q ? hits.hits : []
   const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, advancedMode, plugins.more), [pluginRows, query, advancedMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q
-  const total = shown.length + ranked.length + cmds.length + more.length
+  const settings = useMemo(() => settingsEntries(query, advancedMode), [query, advancedMode])
+  const rows = useMemo(() => layout<Item>([
+    { label: 'Bots', items: ranked.map((r): Item => ({ k: 'row', r })) },
+    ...GROUPS.map((g) => ({ label: g.label, items: shown.filter((h) => h.kind === g.kind).map((h): Item => ({ k: 'hit', h })) })),
+    { label: 'Actions', items: [...cmds.map((c): Item => ({ k: 'cmd', c })), ...more.filter(isAction).map((m): Item => ({ k: 'more', m }))] },
+    { label: 'Apps', items: more.filter((m) => !isAction(m)).map((m): Item => ({ k: 'more', m })) },
+    { label: 'Settings', items: settings.map((s): Item => ({ k: 'set', ...s })) },
+  ]), [ranked, shown, cmds, more, settings])
+  const total = rows.length
 
   useEffect(() => {
     if (!switcherOpen) return
@@ -125,19 +140,21 @@ export function Switcher() {
     if (h.kind === 'task' || h.kind === 'routine') { navigate('settings:routines'); reveal(`${h.kind}-${h.id}`); return }
   }
   const choose = (i: number) => {
-    if (i < shown.length) return openHit(shown[i]!)
+    const it = rows[i]?.item
+    if (!it) return
+    if (it.k === 'hit') return openHit(it.h)
     close()
-    const j = i - shown.length
-    if (j < ranked.length) return select((ranked[j]!.crew ?? ranked[j]!.bot!).id)
-    const c = cmds[j - ranked.length]
-    if (!c) {
-      const m = more[j - ranked.length - cmds.length]
-      if (m?.to) navigate(m.to)
-      else if (m?.pluginId) { openAppNext(m.pluginId); emit('apps:open'); navigate('apps') }
-      else if (m?.id === 'new-bot') setEditor({})
-      else if (m?.id === 'new-crew') emit('new-crew')
+    if (it.k === 'row') return select((it.r.crew ?? it.r.bot!).id)
+    if (it.k === 'set') return navigate(`settings:${it.id}`)
+    if (it.k === 'more') {
+      const m = it.m
+      if (m.to) navigate(m.to)
+      else if (m.pluginId) { openAppNext(m.pluginId); emit('apps:open'); navigate('apps') }
+      else if (m.id === 'new-bot') setEditor({})
+      else if (m.id === 'new-crew') emit('new-crew')
       return
     }
+    const c = it.c
     if (c.run === 'resume-setup') emit('resume-setup')
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
@@ -172,40 +189,28 @@ export function Switcher() {
           <Icon name="search" />
           <input
             ref={input} value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder={advancedMode ? (q ? 'Search chats, files, tasks…' : 'Switch Bot or jump to…') : (q ? 'Search chats and files' : 'Search or jump to…')} role="combobox" aria-expanded="true" aria-controls={listId}
+            placeholder="Search Bots, chats, files, settings…" role="combobox" aria-expanded="true" aria-controls={listId}
             aria-activedescendant={total ? optId(idx) : undefined} aria-autocomplete="list" autoComplete="off" spellCheck={false}
           />
+          {query ? <button className="palette-clear" aria-label="Clear search" onClick={() => { setQuery(''); input.current?.focus() }}><Icon name="x" /></button> : <kbd className="kbd">esc</kbd>}
         </div>
         <ul id={listId} className="palette-list" role="listbox" aria-label="Results">
-          {q && GROUPS.map((g) => {
-            const hs = shown.filter((h) => h.kind === g.kind)
-            if (!hs.length) return null
-            return (
-              <Fragment key={g.kind}>
-                <li className="palette-label" role="presentation">{g.label}</li>
-                {hs.map((h) => {
-                  const i = shown.findIndex((x) => x.kind === h.kind && x.id === h.id && x.entryId === h.entryId)
-                  const sel = i === idx
-                  return (
-                    <li key={`${h.kind}-${h.id}-${h.entryId ?? ''}`} id={optId(i)} role="option" aria-selected={sel} className={`palette-hit ${sel ? 'sel' : ''}`}
-                      onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
-                      <span className="palette-hit-text">
-                        <span className="truncate">{h.title}</span>
-                        {h.detail && <span className="palette-detail truncate">{h.detail}</span>}
-                      </span>
-                    </li>
-                  )
-                })}
-              </Fragment>
-            )
-          })}
-          {ranked.map((r, i) => {
-            i += shown.length
-            const a = r.bot
-            const c = r.crew
-            return (
-              <li key={(c ?? a)!.id} id={optId(i)} role="option" aria-selected={i === idx} className={`${i === idx ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}
-                onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
+          {rows.map(({ label, first, item: it }, i) => {
+            const sel = i === idx
+            const li = { id: optId(i), role: 'option', 'aria-selected': sel, onMouseMove: () => setIdx(i), onClick: () => choose(i) } as const
+            let body
+            if (it.k === 'hit') {
+              const h = it.h
+              body = <li key={`${h.kind}-${h.id}-${h.entryId ?? ''}`} {...li} className={`palette-hit ${sel ? 'sel' : ''}`}>
+                <span className="palette-hit-text">
+                  <span className="truncate">{h.title}</span>
+                  {h.detail && <span className="palette-detail truncate">{h.detail}</span>}
+                </span>
+              </li>
+            } else if (it.k === 'row') {
+              const a = it.r.bot
+              const c = it.r.crew
+              body = <li key={(c ?? a)!.id} {...li} className={`${sel ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}>
                 {c ? <span className="palette-icon" style={{ color: `var(--sec-${c.color})` }}><Icon name="folder" /></span> : <Avatar agent={a!} size="sm" />}
                 {c ? <span className="truncate">{c.name}</span> : <BotLabel agent={a!} />}
                 {c && <span className="badge">Crew</span>}
@@ -215,26 +220,18 @@ export function Switcher() {
                 {c ? <span className="hint">{plural(c.memberIds.length, 'Bot')}</span>
                   : advancedMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs your OK</span> : null}
               </li>
-            )
-          })}
-          {cmds.map((c, j) => {
-            const i = shown.length + ranked.length + j
-            return (
-              <li key={c.id} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
-                onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
-                <span className="palette-icon"><Icon name={c.icon} /></span>
-                <span className="truncate">{c.label}</span>
+            } else if (it.k === 'cmd') {
+              body = <li key={it.c.id} {...li} className={sel ? 'sel' : ''}>
+                <span className="palette-icon"><Icon name={it.c.icon} /></span>
+                <span className="truncate">{it.c.label}</span>
               </li>
-            )
-          })}
-          {more.map((m, j) => {
-            const i = shown.length + ranked.length + cmds.length + j
-            return (
-              <li key={`more-${m.id}`} id={optId(i)} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
-                onMouseMove={() => setIdx(i)} onClick={() => choose(i)}>
-                <span className="truncate">{m.label}</span>
+            } else {
+              const text = it.k === 'more' ? it.m.label : it.label
+              body = <li key={it.k === 'more' ? `more-${it.m.id}` : `set-${it.id}`} {...li} className={sel ? 'sel' : ''}>
+                <span className="truncate">{text}</span>
               </li>
-            )
+            }
+            return <Fragment key={i}>{first && <li className="palette-label" role="presentation">{label}</li>}{body}</Fragment>
           })}
           {total === 0 && <li className="palette-none" role="presentation">{loading ? 'Searching…' : hits.error && q ? 'Search unavailable' : 'No matches'}</li>}
         </ul>

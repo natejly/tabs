@@ -6,34 +6,46 @@ struct Credentials: Codable, Equatable {
     var token: String
 }
 
-/// The server URL and device token live in one Keychain item: this device only, never synced, readable after first unlock.
+/// Every paired server (URL + device token) and which one is active, in one Keychain item: this device only, never synced, readable after first unlock.
+struct SavedServers: Codable, Equatable {
+    var active: URL?
+    var servers: [Credentials] = []
+    var activeCreds: Credentials? { servers.first { $0.url == active } }
+}
+
 enum Keychain {
     private static let service = "boathouse.credentials"
-    private static let account = "device"
 
-    private static var query: [String: Any] {
+    private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
 
-    static func load() -> Credentials? {
-        var q = query
+    private static func read<T: Decodable>(_ account: String, _ type: T.Type) -> T? {
+        var q = query(account)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(Credentials.self, from: d)
+        return try? JSONDecoder().decode(T.self, from: d)
+    }
+
+    /// Reads the list; the pre-multi-server single `device` item is migrated into it once.
+    static func load() -> SavedServers {
+        if let l = read("servers", SavedServers.self) { return l }
+        guard let old = read("device", Credentials.self) else { return SavedServers() }
+        let l = SavedServers(active: old.url, servers: [old])
+        if save(l) { SecItemDelete(query("device") as CFDictionary) }
+        return l
     }
 
     @discardableResult
-    static func save(_ c: Credentials) -> Bool {
-        guard let d = try? JSONEncoder().encode(c) else { return false }
-        SecItemDelete(query as CFDictionary)
-        var q = query
+    static func save(_ l: SavedServers) -> Bool {
+        guard let d = try? JSONEncoder().encode(l) else { return false }
+        SecItemDelete(query("servers") as CFDictionary)
+        var q = query("servers")
         q[kSecValueData as String] = d
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         q[kSecAttrSynchronizable as String] = false
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
-
-    static func delete() { SecItemDelete(query as CFDictionary) }
 }

@@ -35,7 +35,7 @@ struct ComposerView: View {
                 HStack {
                     Text(reply.quote).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
                     Spacer()
-                    Button { self.reply = nil } label: { Image(systemName: "xmark") }.accessibilityLabel("Clear reply")
+                    Button { self.reply = nil } label: { BHIcon(name: "x", size: 16) }.accessibilityLabel("Clear reply")
                 }
                 .padding(.horizontal, 12)
             }
@@ -43,18 +43,29 @@ struct ComposerView: View {
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
             HStack(alignment: .bottom, spacing: 8) {
                 attachMenu
-                micButton
-                TextField(state.halted ? "Stopped" : "Message", text: $text, axis: .vertical)
-                    .lineLimit(1...6).focused($focused)
-                    .padding(.horizontal, 12).padding(.vertical, 9).card(Theme.surface, radius: 18)
-                    .disabled(state.halted)
+                HStack(alignment: .bottom, spacing: 4) {
+                    TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
+                        .lineLimit(1...6).focused($focused).font(.system(size: 17))
+                        .padding(.leading, 16).padding(.vertical, 11)
+                        .disabled(state.halted)
+                    micButton
+                }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.borderStrong, lineWidth: 1))
                 actionButton
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
         }
         .padding(.vertical, 6)
         .background(Theme.bg)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 0.5) }
+        #if DEBUG
+        .task {
+            guard files.isEmpty, let p = ProcessInfo.processInfo.environment["BH_PDF"] else { return }
+            let txt = FileManager.default.temporaryDirectory.appendingPathComponent("meeting-notes-from-last-tuesday.txt")
+            try? "hello".write(to: txt, atomically: true, encoding: .utf8)
+            files = [PendingFile(name: "trip-itinerary.pdf", mime: "application/pdf", url: URL(fileURLWithPath: p)), PendingFile(name: "meeting-notes-from-last-tuesday.txt", mime: "text/plain", url: txt)]
+        }
+        #endif
         .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
         .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
@@ -70,31 +81,21 @@ struct ComposerView: View {
             if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { showCamera = true } label: { Label("Camera", systemImage: "camera") } }
             Button { showImporter = true } label: { Label("Document", systemImage: "doc") }
         } label: {
-            Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 36, height: 36).foregroundStyle(Theme.text2)
+            BHIcon(name: "plus", size: 22).foregroundStyle(Theme.text).frame(width: 44, height: 44)
+                .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
         }
+        .accessibilityLabel("Attach")
         .disabled(state.halted)
     }
 
     private var micButton: some View {
-        HStack(spacing: 0) {
-            Image(systemName: voice.recording ? "mic.fill" : "mic")
-                .font(.title3.weight(.semibold)).frame(width: 36, height: 36)
-                .foregroundStyle(voice.recording ? Theme.bad : Theme.text2)
-                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold() }.onEnded { _ in Task { await finishTalk() } })
-                .accessibilityLabel("Hold to talk")
-            if !isCrew {
-                Button {
-                    state.talk = state.talk?.id == agentId ? nil : TalkRoute(id: agentId)
-                } label: {
-                    Image(systemName: state.talk?.id == agentId ? "waveform.circle.fill" : "waveform")
-                        .font(.title3.weight(.semibold)).frame(width: 36, height: 36)
-                        .foregroundStyle(state.talk?.id == agentId ? Theme.accent : Theme.text2)
-                }
-                .accessibilityLabel("Hands-free")
-                .disabled(state.halted)
-            }
-        }
-        .disabled(state.halted)
+        BHIcon(name: "mic", size: 20)
+            .foregroundStyle(voice.recording ? Theme.bad : Theme.text3)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold() }.onEnded { _ in Task { await finishTalk() } })
+            .accessibilityLabel("Hold to talk")
+            .disabled(state.halted)
     }
 
     private func finishTalk() async {
@@ -108,25 +109,30 @@ struct ComposerView: View {
 
     @ViewBuilder private var actionButton: some View {
         if busy && !hasContent {
-            Button { Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } } } label: { circle("stop.fill", Theme.bad) }
+            Button { Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } } } label: { circle(icon: "stop", Theme.bad) }
                 .accessibilityLabel("Stop")
         } else if busy {
-            // Tap steers; long-press offers "Queue for after" (queue: true).
-            Menu {
-                Button("Queue for after") { submit(.queue) }
-            } label: { circle("arrow.turn.down.right", Theme.accent) } primaryAction: { submit(.steer) }
-            .disabled(state.halted)
+            // Tap steers. "Queue for after" is Tweaker-only on the desktop.
+            Button { submit(.steer) } label: { circle(icon: "send", Theme.accent) }
+                .disabled(state.halted)
             .accessibilityLabel("Steer")
-        } else {
-            Button { submit(.send) } label: { circle("arrow.up", Theme.accent) }
-                .disabled(!hasContent || state.halted)
-                .opacity(hasContent && !state.halted ? 1 : 0.4)
+        } else if hasContent {
+            Button { submit(.send) } label: { circle(icon: "send", Theme.accent) }
+                .disabled(state.halted)
                 .accessibilityLabel("Send")
+        } else if !isCrew {
+            // Hands-free talk: no desktop icon for it, so the waveform stays an SF Symbol.
+            Button { state.talk = state.talk?.id == agentId ? nil : TalkRoute(id: agentId) } label: {
+                Image(systemName: "waveform").font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.bg)
+                    .frame(width: 44, height: 44).background(Theme.text, in: Circle())
+            }
+            .accessibilityLabel("Hands-free")
+            .disabled(state.halted)
         }
     }
 
-    private func circle(_ icon: String, _ c: Color) -> some View {
-        Image(systemName: icon).font(.subheadline.weight(.bold)).foregroundStyle(Theme.accentFg).frame(width: 36, height: 36).background(c, in: Circle())
+    private func circle(icon: String, _ c: Color) -> some View {
+        BHIcon(name: icon, size: 20).foregroundStyle(Theme.accentFg).frame(width: 44, height: 44).background(c, in: Circle())
     }
 
     private var chips: some View {
@@ -137,7 +143,7 @@ struct ComposerView: View {
                         .overlay(alignment: .topTrailing) { removeX { images.remove(at: i) } }
                 }
                 ForEach(files) { f in
-                    Label(f.name, systemImage: "doc").font(.caption).lineLimit(1).padding(8).card(Theme.surface2, radius: 8)
+                    AttachmentPreview(name: f.name, size: (try? f.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, cacheKey: f.id.uuidString, side: 52, fileURL: f.url)
                         .overlay(alignment: .topTrailing) { removeX { files.removeAll { $0.id == f.id } } }
                 }
             }.padding(.horizontal, 12)

@@ -75,6 +75,9 @@ export interface Settings {
   webPages: 'screenshots' | 'map'
   /** Chat message bubbles: auto = on unless Tweaker mode. */
   messageBubbles: 'auto' | 'on' | 'off'
+  /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
+  dashboardStyle: 'apple-hig' | 'editorial' | 'terminal' | 'boathouse' | 'custom'
+  dashboardStylePrompt: string
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
@@ -268,6 +271,8 @@ export const DEFAULT_SETTINGS: Settings = {
   taskLocation: 'box',
   webPages: 'screenshots',
   messageBubbles: 'auto',
+  dashboardStyle: 'apple-hig',
+  dashboardStylePrompt: '',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   toolPolicy: {},
@@ -674,7 +679,9 @@ export interface PairStartRequest { url: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
 export interface PairCompleteResponse { deviceId: string; deviceToken: string }
-export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
+  /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
+  enableUrl?: string }
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
 export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
 
@@ -1289,6 +1296,8 @@ export interface DesktopApi {
   tailscaleStatus?(): Promise<TailscaleStatus>
   /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
   tailscaleServe?(): Promise<TailscaleStatus>
+  /** Stop publishing the server on the tailnet (`tailscale serve --https=443 off`) and return the new status. */
+  tailscaleUnserve?(): Promise<TailscaleStatus>
   /** Tailscale installed, and its tailnet IPv4 from `tailscale ip -4` when there is one. */
   tailscaleIp?(): Promise<{ installed: boolean; ip?: string }>
   /** HTTP GET `http://ip:port/health` with a short timeout. */
@@ -1364,16 +1373,6 @@ export interface DesktopApi {
     openInputSettings?(): Promise<void>
     onWake?(cb: () => void): () => void
     onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
-    /** Main window: show the floating voice panel while a call is up. */
-    overlay?: {
-      sync(state: VoiceOverlayState): Promise<void>
-      onCommand(cb: (cmd: 'settings' | 'mute' | 'end') => void): () => void
-    }
-    /** Voice overlay window only (`#/voice`). */
-    overlayWindow?: {
-      onState(cb: (s: VoiceOverlayState) => void): () => void
-      command(cmd: 'settings' | 'chat' | 'mute' | 'end'): Promise<void>
-    }
   }
   /** Menu-bar pill. Does not replace the floating voice widget. */
   notch?: {
