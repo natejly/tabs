@@ -45,4 +45,10 @@ public enum Rail {
         }
         return RailModel(pinned: pinned, crews: tiles, recent: recent.map(\.id), bench: bench.map(\.id))
     }
+
+    /// Bots the list doesn't show: hidden (except the open one) and archived (iOS has no Bench). Hidden first.
+    public static func unlisted(agents: [Agent], keep: String? = nil) -> [Agent] {
+        let l = agents.filter { $0.isMain != true && $0.kind == "bot" && ($0.archived == true || ($0.hidden == true && $0.id != keep)) }
+        return l.filter { $0.archived != true } + l.filter { $0.archived == true }
+    }
 }

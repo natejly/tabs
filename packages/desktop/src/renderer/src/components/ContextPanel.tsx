@@ -1,9 +1,9 @@
-import type { Agent, ContextBlock, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
+import type { Agent, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
 import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { contextTiles, groupManifest, isOn, legendRows, pickTile, rowId, switchPatch, targetOf, windowUsed, type MapTile, type ScopeKey } from '../lib/ctxpanel'
+import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, type ScopeKey } from '../lib/ctxpanel'
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
@@ -17,8 +17,6 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
   const [panel, setPanel] = useState<CtxPanelResponse | null>(null)
   const [reply, setReply] = useState<string | null>(null)
   const [err, setErr] = useState<unknown>(null)
-  const [sel, setSel] = useState<string>()
-  const [block, setBlock] = useState<ContextBlock | null>(null)
   const load = useCallback(() => {
     setErr(null)
     api.context(agent.id).then(setCtx).catch((e) => { setErr(e); setCtx(null) })
@@ -29,20 +27,6 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
   }, [agent.id, agent.currentSessionId])
   // Live: reload when a turn ends (status goes idle) and when the chat changes.
   useEffect(() => { if (agent.status === 'idle') load() }, [load, agent.status])
-  useEffect(() => { setSel(undefined); setBlock(null) }, [agent.id, agent.currentSessionId])
-  useEffect(() => {
-    if (!sel || !ctx || typeof document === 'undefined') return
-    const row = contextTiles(ctx).find((t) => t.id === sel)?.rows[0]
-    if (!row) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    document.getElementById(rowId(row))?.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' })
-  }, [sel, ctx])
-  const pick = (t: MapTile) => {
-    setSel(t.id)
-    const hit = pickTile(t)
-    if (!hit.blockId) { setBlock(null); return }
-    api.contextBlock(agent.id, hit.blockId).then(setBlock).catch((e) => setErr(e))
-  }
   const open = (i: Parameters<typeof targetOf>[0]) => {
     const t = targetOf(i)
     if (!t) return
@@ -53,7 +37,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <ContextMeter ctx={ctx} selected={sel} block={block} onSelect={pick} />
+      <ContextMeter ctx={ctx} />
       <Manifest panel={panel} open={open} />
       <Preview text={reply} />
       <ExactRequestView agentId={agent.id} ready={panel?.hasRequest ?? false} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />
@@ -64,74 +48,31 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
 
 const tok = (n: number) => formatTokens(n)
 
-const pct = (n: number) => `${Math.round(n * 100) / 100}%`
-
-/** The window as a tile map. Replaces the stacked bar; the source rows stay below it. */
-export function ContextMeter({ ctx, selected, onSelect, block }: {
-  ctx: ContextResponse | null
-  selected?: string
-  onSelect?(t: MapTile): void
-  block?: ContextBlock | null
-}) {
+/** The window as one slim stacked bar plus a column legend. Unused space stays as track. */
+export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
   if (!ctx) return <section className="pane-section"><h3 className="pane-title">Context window</h3><Skeleton lines={4} /></section>
   if (!ctx.sources) return <section className="pane-section"><h3 className="pane-title">Context window</h3><EmptyState title="The server did not send a breakdown" /></section>
-  const tiles = contextTiles(ctx)
-  const open = new Set(tiles.find((t) => t.id === selected)?.rows ?? [])
+  const rows = legendRows(ctx.sources)
   return (
     <section className="pane-section">
       <h3 className="pane-title">Context window</h3>
-      <p className="tnum cm-head">{windowUsed(ctx.used, ctx.window)}</p>
-      <p className="hint tnum">{ctx.model} · {tok(ctx.used)} used</p>
-      <div className="cm-map" role="group" aria-label="Context window">
-        {tiles.map((t) => {
-          // Inset interior edges by half the gutter so neighbours sit a full gutter apart; outer edges stay flush.
-          const h = 'var(--cm-gap-h)'
-          const [l, r, tp, b] = [t.x > 0.01, t.x + t.w < 99.99, t.y > 0.01, t.y + t.h < 99.99].map((f) => (f ? h : '0px'))
-          const style = { left: `calc(${pct(t.x)} + ${l})`, top: `calc(${pct(t.y)} + ${tp})`, width: `calc(${pct(t.w)} - ${l} - ${r})`, height: `calc(${pct(t.h)} - ${tp} - ${b})` }
-          const tiny = t.w < 15 || t.h < 12
-          const card = (
-            <span className="cm-card" role="tooltip">
-              <span>{t.label}</span>
-              <span className="tnum">{tok(t.tokens)}</span>
-              <span className="tnum">cached {tok(t.cachedTokens)}</span>
-            </span>
-          )
-          const mark = t.tokens > 0 && t.cachedTokens > 0 ? <span className="cm-cache" style={{ width: pct(Math.min(100, (t.cachedTokens / t.tokens) * 100)) }} /> : null
-          if (t.kind === 'free') return <div key={t.id} className={`cm-tile k-free${tiny ? ' tiny' : ''}`} style={style}>{card}</div>
-          return (
-            <button key={t.id} type="button" className={`cm-tile k-${t.kind}${selected === t.id ? ' on' : ''}${tiny ? ' tiny' : ''}`} style={style}
-              data-row={t.rows[0] ? rowId(t.rows[0]) : undefined} data-block={t.blockId} aria-pressed={selected === t.id} onClick={() => onSelect?.(t)}>
-              <span className="cm-label">{t.label}</span>
-              {mark}{card}
-            </button>
-          )
-        })}
+      <p className="cm-head tnum"><strong>{pctOf(ctx.used, ctx.window)}</strong><span className="hint">{tok(ctx.used)} / {tok(ctx.window)}</span></p>
+      <div className="cm-bar" role="img" aria-label={`${pctOf(ctx.used, ctx.window)} of the context window used`}>
+        {rows.map((s) => <span key={s.id} className={`g-${s.group}`} style={{ width: `${Math.min(100, (s.tokens / ctx.window) * 100)}%` }} />)}
       </div>
-      {ctx.compaction && <p className="hint tnum">Summarized {ctx.compaction.turns} turns: {tok(ctx.compaction.before)} {'->'} {tok(ctx.compaction.after)}</p>}
-      {block && (
-        <div className="cm-branch">
-          <p className="hint tnum">{block.id} · {block.range}</p>
-          <p className="cp-preview">{block.summary}</p>
-          {block.children.map((c) => <p key={c.id} className="hint">{c.id}: {c.summary}</p>)}
-          {block.text ? <p className="cp-preview">{block.text}</p> : null}
-        </div>
-      )}
-      <ul className="cp-legend">
-        {legendRows(ctx.sources).map((s) => {
-          const on = s.ids.some((i) => open.has(i))
-          return (
-          <li key={s.id} id={rowId(s.id)} data-selected={on ? 'true' : undefined} className={on ? 'cp-on' : undefined}>
-            <span className={`cp-dot g-${s.group} k-${s.kind}`} aria-hidden="true" />
-            <span className="grow truncate" title={s.label}>{s.label}</span>
+      <ul className="cm-legend">
+        {rows.map((s) => (
+          <li key={s.id}>
+            <span className={`cp-dot g-${s.group}`} aria-hidden="true" />
+            <span className="truncate" title={s.label}>{s.label}</span>
             <span className="tnum">{tok(s.tokens)}</span>
-            <span className={`cp-cache ${s.cachedTokens >= s.tokens ? 'yes' : s.cachedTokens > 0 ? 'part' : ''}`}>
-              {s.cachedTokens >= s.tokens ? 'cached' : s.cachedTokens > 0 ? 'partly' : 'new'}
-            </span>
+            <span className="tnum hint">{pctOf(s.tokens, ctx.window)}</span>
+            <span className="cm-tag">{s.cachedTokens >= s.tokens ? 'cached' : ''}</span>
           </li>
-          )
-        })}
-        <li><span className="cp-dot g-free" aria-hidden="true" /><span className="grow">Free space</span><span className="tnum">{tok(ctx.free ?? 0)}</span><span /></li>
+        ))}
       </ul>
+      <p className="hint">{ctx.model}</p>
+      {ctx.compaction && <p className="hint tnum">Summarized {ctx.compaction.turns} turns: {tok(ctx.compaction.before)} {'->'} {tok(ctx.compaction.after)}</p>}
     </section>
   )
 }

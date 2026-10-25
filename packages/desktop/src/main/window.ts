@@ -41,7 +41,7 @@ export const webPreferences = () => ({
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
-  backgroundThrottling: !process.env.BOATHOUSE_SCREENSHOT,
+  backgroundThrottling: false, // a hidden window must keep mic capture and call audio running
 })
 
 /** Shared by the main and quick-entry windows: mic trust, popup and navigation locks, renderer load. */

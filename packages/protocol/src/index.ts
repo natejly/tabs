@@ -158,7 +158,7 @@ export interface CrewSettings {
   /** Most Bot-started floors may spend across all crews per rolling hour, in USD. */
   botGlobalHourlyUsd: number
 }
-export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 0.5, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
+export const DEFAULT_CREW_SETTINGS: CrewSettings = { costCapUsd: 1, concierge: 'auto', botHourlyUsd: 1, botGlobalHourlyUsd: 3 }
 export interface LoopSettings {
   thinkingDisplay: 'summarized' | 'omitted'
   maxRounds: number

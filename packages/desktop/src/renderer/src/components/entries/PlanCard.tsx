@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import type { PlanItem } from '@boathouse/protocol'
-import { shown } from '../../lib/todoDag'
+import { orderPlan, type PlanRow } from '../../lib/todoDag'
 import { Icon } from '../icons'
 
 const LABEL: Record<string, string> = {
@@ -9,12 +10,13 @@ const LABEL: Record<string, string> = {
   in_progress: 'In progress',
   completed: 'Done',
   failed: 'Failed',
-  cancelled: 'Cancelled',
   pending: 'Pending',
 }
 
-/** Owner-facing plan. Dependency names and blocked status always; ids and edges only in Dev mode. */
+/** Owner-facing plan as cards. Dependency names and blocked status always; ids and edges only in Dev mode. */
 export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
+  const [showDone, setShowDone] = useState(false)
+  const { open, done } = orderPlan(todos)
   const byId = new Map(todos.map((t, i) => [t.id ?? String(i + 1), t]))
   const edges = todos.flatMap((t, i) => {
     const id = t.id ?? String(i + 1)
@@ -24,29 +26,33 @@ export function PlanCard({ todos, dev }: { todos: PlanItem[]; dev: boolean }) {
       ...(dev && t.blockedBy ? [`${id} failed because ${t.blockedBy}`] : []),
     ]
   })
+  const card = ({ id, item: t, state }: PlanRow) => {
+    const names = (t.dependsOn ?? []).filter((d) => byId.get(d)?.status !== 'cancelled').map((d) => byId.get(d)?.content ?? d)
+    const bad = state === 'blocked' || state === 'failed'
+    const detail = t.reason || t.result
+    return (
+      <div key={id} className={`plan-item plan-${state}${bad ? ' is-blocked' : ''}`} role="listitem">
+        <span className="plan-ico" title={LABEL[state] ?? state}>
+          {state === 'in_progress' ? <span className="plan-spin" aria-hidden /> : state === 'completed' ? <Icon name="check" size={12} /> : bad ? <Icon name="x" size={12} /> : <span className="plan-ring" aria-hidden />}
+          <span className="sr-only">{LABEL[state] ?? state}</span>
+        </span>
+        <div className="plan-body">
+          <span className="plan-content">{dev && <span className="plan-id hint">{id} </span>}{t.content}</span>
+          {detail && state !== 'completed' && state !== 'in_progress' && <span className="plan-reason hint">{detail}</span>}
+          {names.length > 0 && state !== 'completed' && <span className="plan-after">after: {names.join(', ')}</span>}
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="plan-card" role="list" aria-label="Plan">
-      {todos.map((t, i) => {
-        if (t.status === 'cancelled') return null
-        const id = t.id ?? String(i + 1)
-        const deps = t.dependsOn ?? []
-        const state = shown(t, todos)
-        const blocked = state === 'blocked' || state === 'failed'
-        const names = deps.map((d) => byId.get(d)?.content ?? d)
-        return (
-          <div key={id} className={`plan-row${blocked ? ' is-blocked' : ''}`} role="listitem">
-            <span className={`plan-state plan-${state}`}>
-              {state === 'in_progress' && <span className="plan-spin" aria-hidden />}
-              {state === 'completed' && <Icon name="check" size={12} />}
-              {state === 'in_progress' || state === 'completed' ? <span className="sr-only">{LABEL[state]}</span> : LABEL[state] ?? state}
-            </span>
-            {dev && <span className="plan-id hint">{id}</span>}
-            <span className="plan-content">{t.content}</span>
-            {deps.length > 0 && <span className="plan-deps hint">after {names.join(', ')}</span>}
-            {(t.reason || t.result) && (state === 'waiting' || state === 'blocked' || state === 'failed' || state === 'cancelled') && <span className="plan-reason hint">{t.reason || t.result}</span>}
-          </div>
-        )
-      })}
+      {open.map(card)}
+      {done.length > 0 && (
+        <>
+          <button className="plan-done-toggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>{done.length} done</button>
+          {showDone && done.map(card)}
+        </>
+      )}
       {dev && edges.length > 0 && <pre className="plan-graph">{edges.join('\n')}</pre>}
     </div>
   )
