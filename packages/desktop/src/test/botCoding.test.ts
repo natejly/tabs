@@ -12,10 +12,10 @@ import { codingRows, confirmedStatus } from '../renderer/src/lib/code/rows'
 import { subagentRows } from '../renderer/src/lib/subagents'
 
 test('pane tabs: meetings, subagents, and coding only while that work is active', () => {
-  const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
+  const idle = { dev: false, meeting: false, subagents: false, coding: false }
   assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Computer', 'Context'])
-  assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
-  assert.deepEqual(paneTabs({ tweaker: false, meeting: true, subagents: true, coding: true }), ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Computer', 'Context'])
+  assert.deepEqual(paneTabs({ ...idle, dev: true }), ['Details', 'Library', 'Computer', 'Context'])
+  assert.deepEqual(paneTabs({ dev: false, meeting: true, subagents: true, coding: true }), ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Computer', 'Context'])
   assert.equal(shownPaneTab('Coding', ['Details', 'Library']), 'Details')
   assert.equal(shownPaneTab('Library', ['Details', 'Library']), 'Library')
 })
@@ -34,7 +34,7 @@ test('user and agent sessions both take input and add no controls', () => {
   assert.doesNotMatch(idle, /<button/)
 })
 
-test('summary bubbles: owner on the right, Claude on the left, no role prefix; tools only in Tweaker mode', () => {
+test('summary bubbles: owner on the right, Claude on the left, no role prefix; tools only in Dev mode', () => {
   const events = [
     { seq: 1, at: 1, kind: 'note', text: 'Owner: hello from me' },
     { seq: 2, at: 2, kind: 'note', text: 'orchestrator: ship it' },
@@ -55,7 +55,7 @@ test('summary bubbles: owner on the right, Claude on the left, no role prefix; t
   assert.doesNotMatch(html, /Server restarted/)
   assert.doesNotMatch(html, /a\.ts/)
   assert.doesNotMatch(html, /Steer|Resume|Queue merge|Approve|Deny/)
-  const tweak = renderToStaticMarkup(createElement(ActivityStream, { events, agentId: 'a', sessionId: 's', live: true, tweaker: true }))
+  const tweak = renderToStaticMarkup(createElement(ActivityStream, { events, agentId: 'a', sessionId: 's', live: true, dev: true }))
   assert.match(tweak, /\$ ls/)
   assert.match(tweak, /Server restarted/)
   assert.match(tweak, /a\.ts/)

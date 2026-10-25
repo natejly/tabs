@@ -68,7 +68,7 @@ if (!ctx.agents.list().some((a) => a.name === 'Budget')) {
   ctx.settings.put({ toolPolicy: { file_edit: 'ask', ask_bot: 'ask', execute: 'ask' } }) // the owner's "Ask": these tools wait for a card
 }
 const token = ensureToken(cfg.dataRoot)
-fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ remoteServer: { url: `http://127.0.0.1:${port}`, token }, advancedMode: false }, null, 2), { mode: 0o600 })
+fs.writeFileSync(path.join(root, 'settings.json'), JSON.stringify({ remoteServer: { url: `http://127.0.0.1:${port}`, token }, devMode: false }, null, 2), { mode: 0o600 })
 fs.writeFileSync(path.join(root, 'demo-ids.json'), JSON.stringify({ main: main.id }))
 serve({ fetch: createApp(ctx, token).fetch, port, hostname: '127.0.0.1' }, () => console.log('ready'))
 process.on('SIGTERM', () => { ctx.plugins.stop(); ctx.scheduler.stop(); process.exit(0) })

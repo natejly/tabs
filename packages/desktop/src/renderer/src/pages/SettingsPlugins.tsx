@@ -99,7 +99,7 @@ function LlamaHint() {
   return l ? <span className="hint">llama-server {l.version && `b${l.version} · `}{l.path}</span> : null
 }
 
-/** Tweaker mode: which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
+/** Dev mode: which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
 export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload(): void; onError(e: unknown): void }) {
   const [ask, setAsk] = useState<{ slot: CapabilitySlot; to: string } | null>(null)
   const set = async (slot: CapabilitySlot, to: string) => {

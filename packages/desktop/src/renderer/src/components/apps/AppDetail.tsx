@@ -47,7 +47,7 @@ function MemoryMove() {
 }
 
 export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean }) {
-  const { agents, navigate, advancedMode } = useApp()
+  const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
@@ -84,7 +84,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
-              {advancedMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
+              {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
               {row.id === 'memory' && <MemoryMove />}</div>
           ))}
         </div>

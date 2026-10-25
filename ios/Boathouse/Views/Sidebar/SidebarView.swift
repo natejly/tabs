@@ -34,7 +34,7 @@ struct SidebarView: View {
                     ForEach(r.crews, id: \.crew.id) { t in
                         group("crew-" + t.crew.id, t.crew.name, ids: t.homeMembers, crew: t.crew.id)
                     }
-                    group("recent", "Recent", ids: r.recent) // the Bench is Tweaker-only
+                    group("recent", "Recent", ids: r.recent) // the Bench is Dev-only
                 }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
@@ -204,7 +204,7 @@ struct BotRow: View {
                         Text(RowTime.label(agent.lastActiveAt)).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        if agent.status == .waiting { StatusDot(status: agent.status) } // other states are Tweaker-only; the chat shows the working mark
+                        if agent.status == .waiting { StatusDot(status: agent.status) } // other states are Dev-only; the chat shows the working mark
                         Text(subtitle).font(.system(size: 15)).foregroundStyle(Theme.text3).lineLimit(1)
                         Spacer(minLength: 0)
                         if state.unreadAgents.contains(agent.id) || agent.markedUnread == true { Circle().fill(Theme.accent).frame(width: 9, height: 9) }

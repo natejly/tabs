@@ -23,7 +23,7 @@ function Bar({ spent, cap }: { spent: number; cap: number }) {
 }
 
 export function Usage() {
-  const { agents, settings, advancedMode } = useApp()
+  const { agents, settings, devMode } = useApp()
   const [days, setDays] = useState('7')
   const [data, setData] = useState<UsageResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
@@ -91,7 +91,7 @@ export function Usage() {
         )}
       </section>
 
-      <section className="sec">
+      {devMode && <section className="sec">
         <h2 className="sec-title">Budget</h2>
         {!data && !error ? <SkeletonList rows={3} /> : data && (
           <div>
@@ -109,7 +109,7 @@ export function Usage() {
             )}
           </div>
         )}
-      </section>
+      </section>}
 
       <section className="sec">
         <h2 className="sec-title">Last {days} days{data && <span className="hint tnum"> · {formatUsd(summary.totalUsd)} total</span>}</h2>
@@ -129,8 +129,8 @@ export function Usage() {
                 )
               })}
             </div>
-            {advancedMode && <BreakdownTable title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} />}
-            {advancedMode && <BreakdownTable title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} />}
+            {devMode && <BreakdownTable title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} />}
+            {devMode && <BreakdownTable title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} />}
             {data.rows.some((r) => r.priced === false) && <p className="hint desc">Some models have no known price: their tokens are counted, their cost shows as —, and daily caps only count models with a known price.</p>}
           </div>
         ))}
@@ -165,7 +165,7 @@ const cleaned = (rec: Record<string, string>) => Object.fromEntries(Object.entri
 const toStr = (r: Record<string, number | undefined> | undefined, ids: readonly string[]) => Object.fromEntries(ids.map((k) => [k, String(r?.[k] ?? 0)]))
 
 function BudgetEditor() {
-  const { settings, patchSettings } = useApp()
+  const { settings, patchSettings, devMode } = useApp()
   const sb = settings.budget
   const [perBot, setPerBot] = useState(String(sb.dailyUsdPerBot))
   const [totalCap, setTotalCap] = useState(String(sb.dailyUsdTotal))
@@ -208,14 +208,16 @@ function BudgetEditor() {
           {num('Per Bot (USD)', perBot, setPerBot)}
           {num('All Bots (USD)', totalCap, setTotalCap)}
         </div>
-        <span className="hint desc">Per provider, USD per day (0 = off)</span>
-        <div className="budget-grid cols-4">
-          {PROVIDER_IDS.filter((id) => id !== 'local').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v }))))}
-        </div>
-        <span className="hint desc">Per feature, USD per day (0 = off)</span>
-        <div className="budget-grid cols-4">
-          {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v }))))}
-        </div>
+        {devMode && <>
+          <span className="hint">Per provider, USD per day (0 = off)</span>
+          <div className="budget-grid cols-4">
+            {PROVIDER_IDS.filter((id) => id !== 'local').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v }))))}
+          </div>
+          <span className="hint">Per feature, USD per day (0 = off)</span>
+          <div className="budget-grid cols-4">
+            {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v }))))}
+          </div>
+        </>}
         <div className="row gap">
           <div className="grow stack"><span>Stop calls at the limit</span><span className="hint desc">Off: limits only alert; calls keep going.</span></div>
           <Switch checked={hardStop} onChange={setHardStop} label="Stop calls at the limit" />

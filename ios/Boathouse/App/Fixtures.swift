@@ -41,7 +41,7 @@ extension AppState {
             entry(2, #"{"kind":"assistant_text","text":"I'm adding the Pickwick stay and your flights to your calendar and updating the old Hotel VIA placeholder."}"#),
             entry(3, "{\"kind\":\"assistant_text\",\"text\":\(String(data: try! JSONEncoder().encode(md), encoding: .utf8)!)}"),
             entry(4, #"{"kind":"user_message","initiator":"user","text":"yea","reactions":[{"emoji":"👍","by":"bot"}]}"#),
-            // Tweaker-only in the desktop chat: simple mode hides all five of these.
+            // Dev-only in the desktop chat: simple mode hides all five of these.
             entry(5, #"{"kind":"tool_call","toolUseId":"t1","name":"web_search","input":{"query":"The Pickwick check-in time"}}"#),
             entry(6, #"{"kind":"assistant_text","text":"On it."}"#),
             entry(7, #"{"kind":"thinking","summary":"Checking the placeholder"}"#),

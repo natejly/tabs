@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -213,8 +213,19 @@ test('local settings: defaults, 0600, invalid patch rejected, rejected shortcut 
   assert.deepEqual(conflict, { ok: false, error: 'That shortcut is in use' })
   assert.equal(ls.getVoice().talk, true)
   assert.equal(ls.getVoice().shortcut, 'Alt+Space')
-  ls.setAdvancedMode(true)
+  ls.setDevMode(true)
   assert.equal(ls.getVoice().sayVoice, 'Alex', 'other writers keep voice')
   assert.equal(ls.setVoice({ sayVoice: '' }).ok, true)
   assert.equal(ls.getVoice().sayVoice, undefined)
+})
+
+test('local settings: legacy advancedMode key is read, then replaced by devMode on write', async () => {
+  process.env.BOATHOUSE_DATA_ROOT = mkdtempSync(join(tmpdir(), 'devmode-ls-'))
+  writeFileSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json'), JSON.stringify({ advancedMode: true, halted: true }))
+  const ls = await import('../main/local-settings')
+  assert.equal(ls.getDevMode(), true)
+  ls.setDevMode(false)
+  const saved = JSON.parse(readFileSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json'), 'utf8'))
+  assert.deepEqual(saved, { halted: true, devMode: false })
+  assert.equal(ls.getDevMode(), false)
 })

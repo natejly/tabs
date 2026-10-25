@@ -6,6 +6,7 @@ import { useApp, type View } from '../context'
 import { on } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
+import { agentForDigit } from '../lib/shortcuts'
 import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { Avatar, ContextMenu, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
@@ -22,17 +23,17 @@ const FOOT: { view: View; label: string; icon: IconName }[] = [
 ]
 
 type TileProps = {
-  label: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'; main?: boolean
+  label: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, tip = label, active, className = '', id, list, main, onClick, onContextMenu, children, drag }: TileProps) {
+function Tile({ label, tip = label, active, className = '', id, list, main, shortcut, onClick, onContextMenu, children, drag }: TileProps) {
   return (
     <Tip label={tip} side="right">
       <button
         className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
-        data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined}
+        data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu}
         draggable={!!drag} onDragStart={drag && ((e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id ?? ''); e.dataTransfer.setData('application/x-boathouse-bot', id ?? ''); drag.start() })}
         onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
@@ -93,7 +94,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen, advancedMode } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen, devMode } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -185,14 +186,14 @@ export function Sidebar() {
   }
 
   // ---- tiles ----
-  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : advancedMode ? agentStatusLabel(a.status) : undefined} />
+  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : devMode ? agentStatusLabel(a.status) : undefined} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
     const active = view === 'chat' && selectedId === a.id
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
-      <Tile key={a.id} id={a.id} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
         <Avatar agent={a} size={38} />
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
@@ -207,7 +208,7 @@ export function Sidebar() {
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
       <Tip key={a.id} label={state(a)} side="right">
-        <button data-id={a.id} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
+        <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           onClick={() => select(a.id)} onContextMenu={ctx(a)}>
           <span className="rail-row-av">
             <Avatar agent={a} size={38} />
@@ -226,7 +227,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={advancedMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
           <span className="folder-ico"><Icon name="folder" size={22} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
@@ -271,10 +272,10 @@ export function Sidebar() {
       m.confirm
         ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(() => {}) } }
         : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) },
-      ...(advancedMode ? [{ label: `Edit ${a.name}`, icon: 'edit' as const, onSelect: () => setEditor({ agent: a }) }] : []),
+      ...(devMode ? [{ label: `Edit ${a.name}`, icon: 'edit' as const, onSelect: () => setEditor({ agent: a }) }] : []),
     ]
-    const tail: MenuItem[] = advancedMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
-    if (!advancedMode) return [...base, { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }]
+    const tail: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
+    if (!devMode) return [...base, { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }]
     if (isHome) return [...base, ...tail]
     const pinned = layout.pins.includes(a.id)
     const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
@@ -338,6 +339,21 @@ export function Sidebar() {
     const withHome = !home ? base : i < 0 ? [...base, { crew: null, ids: [home.id] }] : base.map((s, n) => n === i ? { ...s, ids: [home.id, ...s.ids] } : s)
     return withHome.map((s) => ({ ...s, ids: s.ids.filter((id) => !pinSet.has(id)) })).filter((s) => s.ids.length > 0 || !!s.crew)
   })()
+  // ⌘1-9 open Bots in the order the rail renders them; badges come from data-shortcut={slot(id)}.
+  const order = [...model.pinned, ...(wide ? sections.flatMap((s) => s.ids) : recentIds)]
+  const slot = (id: string) => { const n = order.indexOf(id); return n >= 0 && n < 9 ? `agent:${n + 1}` : undefined }
+  const orderRef = useRef(order)
+  orderRef.current = order
+  useEffect(() => {
+    const mac = /Mac/.test(navigator.platform)
+    const onKey = (e: KeyboardEvent) => {
+      if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
+      const id = agentForDigit(e.key, orderRef.current)
+      if (id) { e.preventDefault(); select(id) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [select])
   const shownPins = model.pinned.length > 0 || !!dragId
   const dot = waitingCount > 0 ? <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} /> : null
   const inboxTip = inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'
@@ -346,8 +362,8 @@ export function Sidebar() {
     const on = view === n.view
     const open = () => setView(n.view)
     return wide
-      ? <Tip key={n.label} label={n.label} side="right"><button className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{extra}</button></Tip>
-      : <Tile key={n.label} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{extra}</Tile>
+      ? <Tip key={n.label} label={n.label} side="right"><button className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} data-shortcut={n.view === 'settings' ? 'settings' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{extra}</button></Tip>
+      : <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : undefined} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{extra}</Tile>
   }
   return (
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
@@ -367,8 +383,8 @@ export function Sidebar() {
           {sections.map((sec) => (
             <section key={sec.crew?.id ?? 'unassigned'} className="rail-sec">
               {sec.crew
-                ? <Tip label={sec.crew.name} side="right"><button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={advancedMode ? crewCtx(sec.crew) : undefined}>{sec.crew.name}</button></Tip>
-                : <Tip label={advancedMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{advancedMode ? 'Unassigned' : 'Chats'}</span></Tip>}
+                ? <Tip label={sec.crew.name} side="right"><button className="rail-sec-head" onClick={() => select(sec.crew!.id)} onContextMenu={devMode ? crewCtx(sec.crew) : undefined}>{sec.crew.name}</button></Tip>
+                : <Tip label={devMode ? 'Unassigned' : 'Chats'} side="right"><span className="rail-sec-head">{devMode ? 'Unassigned' : 'Chats'}</span></Tip>}
               {sec.ids.map(row)}
             </section>
           ))}
@@ -385,8 +401,8 @@ export function Sidebar() {
         {isOpen('crews') && model.crews.map((t) => crewTile(t.crew, t.memberIds))}
         {recentIds.length > 0 && head('recent', recentIds.length)}
         {isOpen('recent') && recentIds.map((id) => item(id, 'rail'))}
-        {advancedMode && benchAgents.length > 0 && head('bench', benchAgents.length)}
-        {advancedMode && benchAgents.length > 0 && isOpen('bench') && (
+        {devMode && benchAgents.length > 0 && head('bench', benchAgents.length)}
+        {devMode && benchAgents.length > 0 && isOpen('bench') && (
           <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
             <span className="bench-n tnum">{benchAgents.length}</span>
           </Tile>
@@ -396,8 +412,8 @@ export function Sidebar() {
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} />More</button></Tip>
-          : <Tile id="more" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} /></Tile>}
+          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} />More</button></Tip>
+          : <Tile id="more" shortcut="switcher" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} /></Tile>}
         {navBtn(FOOT[1]!, dot)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}

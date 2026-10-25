@@ -263,7 +263,7 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   await page.keyboard.press('Escape')
 })
 
-test('journey 5: settings, bubbles, tweaker budget, google permissions, backup', async ({ page, env }, info) => {
+test('journey 5: settings, bubbles, dev budget, google permissions, backup', async ({ page, env }, info) => {
   const shot = shooter(page, 'settings', info)
   execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES('acct1', NULL, '${JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', drive: 'read' } })}')`])
   await page.reload()
@@ -273,9 +273,9 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await expect(page.getByLabel('Model')).toBeVisible()
   await expect(page.getByLabel('Autonomy')).toBeVisible()
   await shot('general')
-  // Limits (cost budget) only exists in Tweaker mode
+  // Limits (cost budget) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')
@@ -290,7 +290,7 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await cap.fill('5')
   await page.getByRole('button', { name: 'Save' }).first().click()
   await shot('limits-capped')
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click().catch(() => {})
+  await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
   // Google account permissions
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible()
@@ -310,13 +310,13 @@ test('journey 5: settings, bubbles, tweaker budget, google permissions, backup',
   await shot('backup')
 })
 
-test('journey 7: settings apps tab, plugins section, tweaker gates voice engines', async ({ page }, info) => {
+test('journey 7: settings apps tab, plugins section, dev gates voice engines', async ({ page }, info) => {
   const shot = shooter(page, 'settings-apps', info)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const tweaker = page.getByRole('switch', { name: 'Tweaker mode' })
+  const dev = page.getByRole('switch', { name: 'Dev mode' })
   await page.getByRole('tab', { name: 'General' }).click()
-  if (await tweaker.getAttribute('aria-checked') === 'true') await tweaker.click()
-  // Tweaker off: model, autonomy, notifications. The tour and voice engines are Tweaker-only.
+  if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
+  // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(0)
   await expect(page.getByLabel('Transcription')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
@@ -337,8 +337,8 @@ test('journey 7: settings apps tab, plugins section, tweaker gates voice engines
   await shot('plugin-settings')
   await page.locator('.back', { hasText: 'Apps' }).click()
   await expect(plugins).toBeVisible()
-  // Tweaker on: Models page with the voice engine controls, and the catalog
-  await tweaker.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await tweaker.click() })
+  // Dev mode on: Models page with the voice engine controls, and the catalog
+  await dev.click().catch(async () => { await page.getByRole('tab', { name: 'General' }).click(); await dev.click() })
   await page.getByRole('tab', { name: 'Models' }).click()
   await expect(page.getByLabel('Transcription')).toBeVisible()
   await shot('models-voice')
@@ -348,7 +348,7 @@ test('journey 7: settings apps tab, plugins section, tweaker gates voice engines
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
-  await tweaker.click()
+  await dev.click()
 })
 
 test('journey 6: a subagent opens its conversation, a coding session opens its transcript', async ({ page, env }, info) => {
@@ -367,7 +367,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     { id: 'task-short', agentId: a.id, kind: 'subagent', title: 'Short note', status: 'done', worker: 'task-short', result: 'All fine.', startedAt: now - 5000, endedAt: now - 4000 },
   ]
   for (const t of rows) execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO tasks(id, agent_id, data) VALUES('${t.id}', '${a.id}', '${JSON.stringify(t).replace(/'/g, "''")}')`])
-  await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+  await page.evaluate(() => (window as any).desktop.setDevMode(true))
   await page.reload()
   await page.locator('.rail').waitFor()
   await openBot(page, 'Detail Bot')

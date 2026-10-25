@@ -11,7 +11,7 @@ export function retryPayload<T extends { messageId: string; queue?: boolean }>(f
 }
 
 /** Send failures and a chat that will not load. A stopped turn keeps its own sentence. */
-export function surfaceError(raw: string, tweaker: boolean): string {
-  if (tweaker || /^stopped\b/i.test(raw.trim())) return raw
+export function surfaceError(raw: string, dev: boolean): string {
+  if (dev || /^stopped\b/i.test(raw.trim())) return raw
   return PLAIN_ERROR
 }

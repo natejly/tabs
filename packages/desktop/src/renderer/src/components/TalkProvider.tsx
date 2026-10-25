@@ -49,7 +49,7 @@ const Ctx = createContext<TalkCtx>({ active: false, agentId: null, startedAt: 0,
 export const useTalk = (): TalkCtx => useContext(Ctx)
 
 /** One call: mic -> VAD -> transcribe -> send, and the Bot's reply -> sentences -> speech. Everything is decided by talkReduce. */
-async function openCall(agentId: string, h: { level: { current: number }; held: { current: boolean }; tweaker: { current: boolean }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; onPhase?(p: 'listening' | 'speaking' | 'thinking'): void; toast(t: string): void; help?(text: string): string | null }) {
+async function openCall(agentId: string, h: { level: { current: number }; held: { current: boolean }; dev: { current: boolean }; onLatency(l: TurnLatency): void; onEnd(reason: string): void; onPhase?(p: 'listening' | 'speaking' | 'thinking'): void; toast(t: string): void; help?(text: string): string | null }) {
   const settings = await window.desktop!.voice.getSettings()
   const info = await voiceInfo().catch(() => null)
   const pttMode = settings.handsFree === 'ptt'
@@ -172,7 +172,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
             void queue.idle().then(() => { if (my === gen) dispatch({ type: 'end', reason: 'goodbye' }) })
             return
           }
-          const wait = statusLine('Working on it in the main chat', h.tweaker.current)
+          const wait = statusLine('Working on it in the main chat', h.dev.current)
           if (r.handoff && wait) pushLine('status', wait)
         }
         const fail = (e: unknown) => {
@@ -295,7 +295,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         if (ev.type === 'toolStart') {
           if (!working) {
             working = true
-            const wait = statusLine('Working on it in the main chat', h.tweaker.current)
+            const wait = statusLine('Working on it in the main chat', h.dev.current)
             if (wait) pushLine('status', wait)
           }
         }
@@ -324,9 +324,9 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   const level = useRef(0)
   const heldRef = useRef(false)
   const [muted, setMuted] = useState(false)
-  const { view, page, advancedMode } = useApp()
-  const tweaker = useRef(advancedMode)
-  tweaker.current = advancedMode
+  const { view, page, devMode } = useApp()
+  const dev = useRef(devMode)
+  dev.current = devMode
   const place = useRef({ view, page })
   place.current = { view, page }
 
@@ -349,7 +349,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       if (hint && mic !== 'granted') return setToast(hint.text)
       if (info && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
       const c = await openCall(agentId, {
-        level, held: heldRef, tweaker, toast: setToast, onLatency: () => {}, onPhase: (p) => patchPanel({ phase: p }),
+        level, held: heldRef, dev, toast: setToast, onLatency: () => {}, onPhase: (p) => patchPanel({ phase: p }),
         onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
         help: (text) => showHelp(text, place.current),
       })

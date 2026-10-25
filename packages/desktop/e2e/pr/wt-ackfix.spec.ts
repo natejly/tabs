@@ -28,7 +28,7 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
 }
 
 test('normal chat shows the boat until the reply and no stock status line', async ({ page }) => {
-  await page.evaluate(() => window.desktop.setAdvancedMode(false))
+  await page.evaluate(() => window.desktop.setDevMode(false))
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.keyboard.press('ControlOrMeta+k')

@@ -102,15 +102,15 @@ const subKey = (e: Entry): string =>
  * Folds a tool_call run into one group. assistant_text/thinking between tool calls fold in too;
  * trailing ones (the final answer, even streaming) stay normal entries after the group.
  * Calls made inside an ask_bot nest under its card.
- * A subagent transcript (`sub:<taskId>`) stays out of the owner chat unless `tweaker`, then folds under the spawn.
+ * A subagent transcript (`sub:<taskId>`) stays out of the owner chat unless `dev`, then folds under the spawn.
  */
-export function groupEntries(entries: Entry[], tweaker = false): RenderItem[] {
+export function groupEntries(entries: Entry[], dev = false): RenderItem[] {
   const buckets = new Map<string, Entry[]>()
   const main: Entry[] = []
   for (const e of entries) {
     const key = subKey(e)
     if (key) {
-      if (tweaker) (buckets.get(key) ?? buckets.set(key, []).get(key)!).push(e)
+      if (dev) (buckets.get(key) ?? buckets.set(key, []).get(key)!).push(e)
       continue
     }
     main.push(e)
@@ -126,7 +126,7 @@ export function groupEntries(entries: Entry[], tweaker = false): RenderItem[] {
       const last = run.filter((e) => e.body.kind === 'assistant_text').pop()
       const note = last && last.body.kind === 'assistant_text' && last.body.text ? trunc(last.body.text, 80) : undefined
       out.push({ type: 'tools', entries: run, summary: summarizeTools(run), ...(note ? { note } : {}) })
-      if (tweaker) {
+      if (dev) {
         for (const e of run) {
           const id = e.body.kind === 'tool_call' ? e.body.taskId : undefined
           const ents = id ? buckets.get(id) : undefined

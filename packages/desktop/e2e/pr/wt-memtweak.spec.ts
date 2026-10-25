@@ -7,7 +7,7 @@ const EVERYDAY = [
   ['Devices', 'Pair a phone with this computer.'],
 ] as const
 
-test('everyday settings lists four plain sections; Memory, Quick checks and Morning note stay in Tweaker mode', async ({ page }) => {
+test('everyday settings lists four plain sections; Memory, Quick checks and Morning note stay in Dev mode', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const nav = page.locator('.set-nav')
   const tabs = nav.getByRole('tab')
@@ -25,7 +25,7 @@ test('everyday settings lists four plain sections; Memory, Quick checks and Morn
   await expect(page.getByLabel('Theme')).toBeVisible()
 
   await page.getByRole('tab', { name: 'General', exact: true }).click()
-  await page.getByRole('switch', { name: 'Tweaker mode' }).click()
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
   await expect(nav.getByRole('tab', { name: 'Memory', exact: true })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeVisible()
   await expect(page.getByLabel('Morning note')).toBeVisible()
