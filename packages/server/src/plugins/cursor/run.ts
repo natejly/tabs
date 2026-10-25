@@ -149,7 +149,7 @@ export const hooks: Hooks = {
     cwd, stdio: ['ignore', 'pipe', 'pipe'],
     ...(term ? { env: { ...process.env, COLUMNS: String(term.cols), LINES: String(term.rows) } } : {}),
   }) as ChildProcess),
-  spawnPty: (cmd, args, cwd, term) => spawnTmux(cmd, args, cwd, term?.cols, term?.rows),
+  spawnPty: (cmd, args, cwd, term) => (process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? null : spawnTmux(cmd, args, cwd, term?.cols, term?.rows)), // tests never open a real TUI
   worktree: async (repo, name) => (await addWorktree(repo, name, 'HEAD', '.cursor')).path,
   gitFiles: async (cwd) => (await git(cwd, ['status', '--porcelain'])).split('\n').map((l) => l.slice(3).trim()).filter(Boolean),
   cwdFor: (id) => remembered.get(id),
