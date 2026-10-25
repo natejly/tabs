@@ -501,7 +501,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// PATCH /api/agents/:id body: only the fields that are set are sent (non-Dev-mode fields only).
+/// PATCH /api/agents/:id body (also POST /api/agents): only the fields that are set are sent (non-Dev-mode fields only).
 public struct AgentPatch: Codable, Equatable, Sendable {
     public var name: String?
     public var emoji: String?
@@ -514,7 +514,9 @@ public struct AgentPatch: Codable, Equatable, Sendable {
     public var pauseBotMessages: Bool?
     public var role: String?
     public var roleBy: String?
-    public init(name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil) {
+    public var blade: String?
+    public init(name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil) {
+        self.blade = blade
         self.name = name; self.emoji = emoji; self.color = color; self.instructions = instructions; self.proactivity = proactivity
         self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role; self.roleBy = roleBy
     }
@@ -713,3 +715,10 @@ public struct SendPromptRequest: Codable, Equatable, Sendable {
 }
 
 public struct ServerError: Codable, Sendable { public var error: String?; public var message: String? }
+
+/// POST /api/crews body: a name and the member Bot ids.
+public struct CrewCreate: Codable, Equatable, Sendable {
+    public var name: String
+    public var memberIds: [String]
+    public init(name: String, memberIds: [String]) { self.name = name; self.memberIds = memberIds }
+}
