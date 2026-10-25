@@ -10,6 +10,8 @@ let token = 0
 let gen = 0
 let speakGain = 1
 const gains = new Set<GainNode>()
+let meter: AnalyserNode | null = null
+const meterBuf = new Uint8Array(256)
 let audio: HTMLAudioElement | null = null
 let url: string | null = null
 let live: { ctx: AudioContext; sources: AudioBufferSourceNode[] } | null = null
@@ -31,13 +33,34 @@ function drop() {
   }
 }
 
+/** Playback RMS (0..1) from the current speak graph. 0 when nothing is playing through Web Audio. */
+export function outputLevel(): number {
+  const a = meter
+  if (!a || a.context.state === 'closed') return 0
+  a.getByteTimeDomainData(meterBuf)
+  let s = 0
+  for (let i = 0; i < meterBuf.length; i++) {
+    const v = (meterBuf[i]! - 128) / 128
+    s += v * v
+  }
+  return Math.sqrt(s / meterBuf.length)
+}
+
+function tap(ctx: AudioContext, gain: GainNode): AnalyserNode {
+  const a = ctx.createAnalyser()
+  a.fftSize = meterBuf.length
+  gain.connect(a)
+  a.connect(ctx.destination)
+  return a
+}
+
 /** One clock so the next sentence starts where the previous ended, at the WAV's own sample rate. */
 export interface AudioClock { ctx: AudioContext; gain: GainNode; at: number; sources: AudioBufferSourceNode[] }
 export function createAudioClock(): AudioClock {
   const ctx = new AudioContext()
   const gain = ctx.createGain()
   gain.gain.value = speakGain
-  gain.connect(ctx.destination)
+  meter = tap(ctx, gain)
   gains.add(gain)
   return { ctx, gain, at: ctx.currentTime, sources: [] }
 }
@@ -49,6 +72,7 @@ export function stopAudioClock(clock: AudioClock): void {
 export function closeAudioClock(clock: AudioClock): void {
   stopAudioClock(clock)
   gains.delete(clock.gain)
+  if (meter?.context === clock.ctx) meter = null
   void clock.ctx.close().catch(() => {})
 }
 
@@ -64,7 +88,8 @@ export async function playSpeakStream(text: string, voice: string, signal?: Abor
   const wav = createWavReader()
   const ctx = clock?.ctx ?? new AudioContext()
   const g = clock?.gain ?? ctx.createGain()
-  if (!clock) { g.gain.value = speakGain; g.connect(ctx.destination); gains.add(g) }
+  let tapNode: AnalyserNode | null = null
+  if (!clock) { g.gain.value = speakGain; tapNode = tap(ctx, g); if (!meter) meter = tapNode; gains.add(g) }
   const sources = clock?.sources ?? []
   const owned = !signal && !clock
   if (owned) live = { ctx, sources }
@@ -107,7 +132,7 @@ export async function playSpeakStream(text: string, voice: string, signal?: Abor
     if (wait > 0 && !dead()) await new Promise((r) => setTimeout(r, wait * 1000))
   } finally {
     signal?.removeEventListener('abort', onAbort)
-    if (!clock) gains.delete(g)
+    if (!clock) { gains.delete(g); if (meter === tapNode) meter = null }
     if (owned && live?.ctx === ctx) drop()
     else if (!owned && !clock) halt()
   }

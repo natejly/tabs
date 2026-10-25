@@ -4,10 +4,44 @@ import { voiceInfo } from '../api'
 import { useTalk } from './TalkProvider'
 import { Icon } from './icons'
 import { BoathouseMark } from '../ui'
+import { outputLevel } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { VOICE_THREAD_KEY, voiceThreadOpen, voiceThreadStored } from '../lib/pluginHost'
-import { usePanel } from '../lib/talk/panel'
+import { pushLine, usePanel } from '../lib/talk/panel'
 import { nearBottom } from '../lib/talk/scroll'
+import { WAVE_BARS, waveLevels, waveSource, type WaveSource } from '../lib/talk/wave'
+
+type WaveWin = Window & { __voiceMockAudio?: boolean; __voiceWave?: { mic?: number; out?: number }; __voicePush?: (who: 'user' | 'assistant' | 'status', text: string) => void }
+
+/** A few bars. Mic level while you talk, playback level while the Bot talks, flat otherwise. */
+export function VoiceWave() {
+  const { level } = useTalk()
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const hist = Array<number>(WAVE_BARS).fill(0)
+    let raf = 0
+    const tick = () => {
+      const w = window as WaveWin
+      const live = waveLevels({ mic: level.current, out: outputLevel() }, w.__voiceMockAudio ? w.__voiceWave : null)
+      const src: WaveSource = waveSource(live.mic, live.out)
+      const v = Math.min(1, (src === 'agent' ? live.out : src === 'user' ? live.mic : 0) * 8)
+      hist.push(v)
+      hist.shift()
+      el.dataset.source = src
+      for (let i = 0; i < WAVE_BARS; i++) (el.children[i] as HTMLElement).style.transform = `scaleY(${0.2 + (hist[i] ?? 0) * 0.8})`
+      raf = requestAnimationFrame(tick)
+    }
+    tick()
+    return () => cancelAnimationFrame(raf)
+  }, [level])
+  return (
+    <span className="vover-wave" ref={ref} data-source="idle" aria-hidden="true">
+      {Array.from({ length: WAVE_BARS }, (_, i) => <i key={i} />)}
+    </span>
+  )
+}
 
 const PAUSES = [300, 500, 700, 1000, 1500, 2000]
 
@@ -57,10 +91,11 @@ export function VoicePanel({ agentId }: { agentId: string }) {
   const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
   const [openai, setOpenai] = useState<string[]>([])
   useEffect(() => {
-    const show = () => { if (s.active && s.agentId === agentId) setOpen(true) }
-    window.addEventListener('voice-live-settings', show)
-    return () => window.removeEventListener('voice-live-settings', show)
-  }, [s.active, s.agentId, agentId])
+    const w = window as WaveWin
+    if (!w.__voiceMockAudio) return
+    w.__voicePush = (who, text) => pushLine(who, text)
+    return () => { delete w.__voicePush }
+  }, [])
   useEffect(() => {
     if (!open) return
     vd().listVoices().then(setVoices).catch(() => {})
@@ -73,7 +108,7 @@ export function VoicePanel({ agentId }: { agentId: string }) {
     <div className="vover vover-dock" role="dialog" aria-label="Voice">
       <div className="vover-top">
         <BoathouseMark size={36} status={mark} />
-        <span className="vover-mode">{s.listen === 'ptt' ? 'Push to talk' : 'Always listening'}</span>
+        <span className="vover-mode">{s.listen === 'ptt' ? 'Push to talk' : null}<VoiceWave /></span>
         <div className="vover-actions">
           <button type="button" className="btn ghost icon" aria-label="Settings" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Icon name="settings" size={18} /></button>
           <VoiceThreadButton open={thread} onToggle={toggleThread} />

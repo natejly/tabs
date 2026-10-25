@@ -22,11 +22,7 @@ import { createReplyAdapter } from '../lib/talk/replies'
 import { createTurnStt } from '../lib/talk/stt'
 import { createSegmenter } from '../lib/talk/vad'
 import { wavBlob } from '../lib/talk/wav'
-import { isMock } from '../lib/mock'
 import { useEvents } from '../useEvents'
-import { clearSession, registerSession, updateSession } from '../lib/dock'
-import { fmtLatency } from '../lib/talk/latency'
-import { formatElapsed } from '../lib/talk/pill'
 import { statusLine } from '../lib/visibility'
 import { useApp } from '../context'
 import { showHelp } from '../lib/helpme'
@@ -41,8 +37,6 @@ export interface TalkCtx {
   startedAt: number
   /** Live mic level (RMS), read from a rAF loop so it does not re-render the tree. */
   level: { current: number }
-  /** The last spoken turn's timings (the Tweaker mode HUD). */
-  latency: TurnLatency | null
   start(agentId: string): Promise<void>
   end(reason?: string): void
   toggle(agentId: string): void
@@ -52,7 +46,7 @@ export interface TalkCtx {
   /** Push to talk: true while fn or the mic button is held. */
   hold(on: boolean): void
 }
-const Ctx = createContext<TalkCtx>({ active: false, agentId: null, startedAt: 0, level: { current: 0 }, latency: null, start: async () => {}, end: () => {}, toggle: () => {}, muted: false, mute: () => {}, hold: () => {} })
+const Ctx = createContext<TalkCtx>({ active: false, agentId: null, startedAt: 0, level: { current: 0 }, start: async () => {}, end: () => {}, toggle: () => {}, muted: false, mute: () => {}, hold: () => {} })
 export const useTalk = (): TalkCtx => useContext(Ctx)
 
 /** One call: mic -> VAD -> transcribe -> send, and the Bot's reply -> sentences -> speech. Everything is decided by talkReduce. */
@@ -335,8 +329,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   const level = useRef(0)
   const heldRef = useRef(false)
   const [muted, setMuted] = useState(false)
-  const [latency, setLatency] = useState<TurnLatency | null>(null)
-  const { agents, view, page, advancedMode } = useApp()
+  const { view, page, advancedMode } = useApp()
   const tweaker = useRef(advancedMode)
   tweaker.current = advancedMode
   const place = useRef({ view, page })
@@ -361,8 +354,8 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       if (hint && mic !== 'granted') return setToast(hint.text)
       if (info && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
       const c = await openCall(agentId, {
-        level, held: heldRef, tweaker, toast: setToast, onLatency: setLatency, onPhase: (p) => patchPanel({ phase: p }),
-        onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setLatency(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
+        level, held: heldRef, tweaker, toast: setToast, onLatency: () => {}, onPhase: (p) => patchPanel({ phase: p }),
+        onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
         help: (text) => showHelp(text, place.current),
       })
       patchPanel({ active: true, agentId, listen: c.listen, muted: false, phase: 'listening', lines: [] })
@@ -377,53 +370,12 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
     if (callRef.current) callRef.current.end(reason)
     else patchPanel({ active: false, phase: 'listening', muted: false, lines: [] })
   }, [])
-  const mutedRef = useRef(false)
-  mutedRef.current = muted
   const mute = useCallback((on: boolean) => { callRef.current?.mute(on); setMuted(on); patchPanel({ muted: on }) }, [])
   const hold = useCallback((on: boolean) => { heldRef.current = on }, [])
   const toggle = useCallback((id: string) => { if (callRef.current) end(); else void start(id) }, [start, end])
 
   useEffect(() => { if (!live) end('disabled') }, [live, end])
-  // The call shows in the dock for as long as it is open.
-  const name = agents.find((a) => a.id === call?.agentId)?.name ?? 'your Bot'
   const startedAt = call?.startedAt ?? 0
-  const open = !!call
-  useEffect(() => {
-    if (!live || !open) return
-    let dead = false
-    void import('../pages/SettingsVoice').then(({ VoiceSection }) => {
-      if (dead) return
-      registerSession({
-        id: 'talk', plugin: 'voice', icon: 'speaker', tone: 'live', label: `Talking with ${name}`, status: '', controls: [],
-        Detail: TalkDetail, Settings: VoiceSection,
-      })
-    })
-    return () => { dead = true; clearSession('talk') }
-  }, [live, open])
-  useEffect(() => {
-    if (!live || !open) return
-    updateSession('talk', {
-      label: `Talking with ${name}`,
-      status: (now) => formatElapsed(now - startedAt) + (muted ? ' · muted' : ''),
-      controls: [
-        { id: 'mute', label: muted ? 'Unmute' : 'Mute', pressed: muted, run: () => mute(!muted) },
-        { id: 'end', label: 'End', danger: true, run: () => end('owner') },
-      ],
-    })
-  }, [live, open, name, startedAt, muted, mute, end])
-
-  // #mock only: the screenshot hook shows the in-call dock icon without a mic
-  useEffect(() => {
-    if (!isMock()) return
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail as { kind?: string; agentId?: string } | undefined
-      level.current = 0.06
-      if (!liveRef.current) return
-      setCall(d?.kind === 'talk' ? { agentId: d.agentId ?? '', startedAt: Date.now() - 192_000 } : null)
-    }
-    window.addEventListener('mock-voice', h)
-    return () => window.removeEventListener('mock-voice', h)
-  }, [])
   // The mic never outlives the window: closing it to the tray, or unmounting the provider, ends the call at once.
   useEffect(() => window.desktop?.onWindowHidden?.(() => callRef.current?.close('window')), [])
   useEffect(() => () => callRef.current?.close('unmount'), [])
@@ -433,21 +385,13 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
     return window.desktop?.voice.onPtt?.((phase) => hold(phase === 'down'))
   }, [call, hold])
   useEffect(() => {
-    if (!live) return
-    return window.desktop?.voice.overlay?.onCommand((cmd) => {
-      if (cmd === 'mute') mute(!mutedRef.current)
-      if (cmd === 'end') end('owner')
-      if (cmd === 'settings') window.dispatchEvent(new Event('voice-live-settings'))
-    }) ?? (() => {})
-  }, [live, mute, end])
-  useEffect(() => {
     if (!call) return
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') end('esc') }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [call, end])
 
-  const value = useMemo<TalkCtx>(() => ({ active: !!call, agentId: call?.agentId ?? null, startedAt: call?.startedAt ?? 0, level, latency, start, end, toggle, muted, mute, hold }), [call, latency, muted, mute, hold, start, end, toggle])
+  const value = useMemo<TalkCtx>(() => ({ active: !!call, agentId: call?.agentId ?? null, startedAt, level, start, end, toggle, muted, mute, hold }), [call, startedAt, muted, mute, hold, start, end, toggle])
   return (
     <Ctx.Provider value={value}>
       {children}
@@ -468,27 +412,4 @@ function TalkStream({ agentId, callRef }: { agentId: string; callRef: { current:
     },
   }, [agentId])
   return null
-}
-
-/** Dock detail for the call: live mic level (a rAF loop, so no re-renders) and, in Tweaker mode, the last turn's latency. */
-function TalkDetail() {
-  const { level, latency } = useTalk()
-  const { advancedMode } = useApp()
-  const bar = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    let raf = 0, smooth = 0
-    const loop = () => {
-      smooth = Math.max(level.current, smooth * 0.85)
-      bar.current?.style.setProperty('--lvl', String(Math.min(1, smooth * 8)))
-      raf = requestAnimationFrame(loop)
-    }
-    loop()
-    return () => cancelAnimationFrame(raf)
-  }, [level])
-  return (
-    <div className="row gap wrap">
-      <span className="talk-level" ref={bar} aria-hidden="true"><i /></span>
-      {advancedMode && latency && <span className="talk-lat hint" title="From the end of your speech to the transcript, the first word from the Bot, and the first sound">{fmtLatency(latency)}</span>}
-    </div>
-  )
 }
