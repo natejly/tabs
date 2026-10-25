@@ -26,6 +26,7 @@ struct BoathouseApp: App {
                     if args.contains("-uiPreviewFixtures") { state.seedFixtures() }
                     if let i = args.firstIndex(of: "-uiPreviewServer"), let u = URL(string: args[i + 1]) { state.debugUseServer(u) }
                     if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
+                    if args.contains("-uiPreviewCrew") { state.path = [.crew("c1")] }
                     if args.contains("-screen-preview") || args.contains("-talk-preview") {
                         state.phase = .ready
                         state.locked = false
