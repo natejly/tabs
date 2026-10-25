@@ -7,7 +7,7 @@ import { subagentRows } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../lib/routineSplit'
 import { Icon } from './icons'
-import { lastText, maskUrl, nextText, routineSubtitle, webhookUrl } from '../lib/routines'
+import { maskUrl, routineSubtitle, webhookUrl } from '../lib/routines'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
@@ -153,17 +153,16 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
             <div className="row gap">
               <div className={`grow stack routine-main${pane ? ' clickable' : ''}`} {...(pane ? { role: 'button', tabIndex: 0, onClick: () => goRoutine(r.id), onKeyDown: (e) => e.key === 'Enter' && goRoutine(r.id) } : {})}>
                 <span className="item-title wrap-any">{r.name}</span>
-                <span className="hint">{routineSubtitle(r)}{showAgent ? ` · ${agentName(r.agentId)}` : ''}</span>
-                {pane && <span className="hint">{nextText(r, now)} · {lastText(r, now)}</span>}
+                {!pane && <span className="hint">{routineSubtitle(r)}{showAgent ? ` · ${agentName(r.agentId)}` : ''}</span>}
               </div>
-              <span className="routine-actions row">
+              {!pane && <span className="routine-actions row">
                 <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={() => run(api.runRoutine(r.id))}><Icon name="play" /></button>
                 <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={() => del(r)}><Icon name="trash" /></button>
-              </span>
-              {r.state !== 'done' && <Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={() => run(api.setRoutinePaused(r.id, r.state === 'active'))} />}
+              </span>}
+              {!pane && r.state !== 'done' && <Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={() => run(api.setRoutinePaused(r.id, r.state === 'active'))} />}
             </div>
-            {r.reminder && <ReminderRow routine={r} onError={setErr} />}
-            {r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
+            {!pane && r.reminder && <ReminderRow routine={r} onError={setErr} />}
+            {!pane && r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
           </li>
         ))}
       </ul>
