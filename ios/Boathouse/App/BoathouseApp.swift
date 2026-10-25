@@ -5,9 +5,15 @@ struct BoathouseApp: App {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        UIScrollView.appearance().showsVerticalScrollIndicator = false
+        UIScrollView.appearance().showsHorizontalScrollIndicator = false
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
+                .scrollIndicators(.hidden)
                 .environment(state)
                 .tint(Theme.accent)
                 .onOpenURL { state.handle($0) }
