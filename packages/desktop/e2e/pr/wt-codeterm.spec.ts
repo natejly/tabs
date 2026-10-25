@@ -52,6 +52,8 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.click()
     const panel = page.locator('.side-panel')
+    await expect(panel.getByRole('log', { name: 'Session terminal' })).toBeVisible() // Terminal is the default view
+    await panel.getByRole('radio', { name: 'Summary' }).click()
     await expect(panel.locator('.bub-agent', { hasText: 'Fake session: nothing ran.' })).toBeVisible()
     await expect(panel.locator('.bub-user')).toHaveCount(0)
     const box = panel.getByRole('textbox', { name: 'Message this session' })

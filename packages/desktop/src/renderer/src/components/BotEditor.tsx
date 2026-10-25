@@ -309,7 +309,7 @@ export function BotEditor() {
               <fieldset className="tool-picks" aria-label="Tools">
                 <legend className="hint">Tools</legend>
                 {TOOL_CHOICES.map((c) => (
-                  <label key={c.id} className="row gap-2"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
+                  <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
                 ))}
               </fieldset>
             )}

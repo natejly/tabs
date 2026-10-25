@@ -303,7 +303,7 @@ function PromptSize({ save }: { save: Save }) {
 
 function RowingSwitch() {
   const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
-  return <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
+  return <LocalSwitch label="Rowing animation" checked={rowing} set={async (v) => setRowing(v)} />
 }
 
 function Webhooks({ save }: { save: Save }) {
