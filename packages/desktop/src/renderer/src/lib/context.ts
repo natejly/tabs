@@ -11,11 +11,11 @@ const uses = (n: number) => `${n} tool uses`
 export const FIELDS: { key: NumKey; label: string; hint: string; choices: number[]; fmt(n: number): string }[] = [
   { key: 'ownWakeLines', label: 'Own memory at wake', hint: 'Lines of the Bot\'s own memory it sees at the start of each turn.', choices: [16, 32, 64, 96, 128, 200, 400], fmt: lines },
   { key: 'sharedWakeLines', label: 'Shared memory at wake', hint: 'Lines of what every Bot knows about you.', choices: [8, 12, 24, 48, 64, 100, 200], fmt: lines },
-  { key: 'filesInlineTokens', label: 'Files shown inline', hint: 'Budget for Bot files pasted into the prompt. Bigger files are read on demand.', choices: [0, 2000, 5000, 10000, 20000, 50000, 100000], fmt: tok },
+  { key: 'filesInlineTokens', label: 'Files shown inline', hint: 'How much of a file is pasted in before the Bot reads the rest.', choices: [0, 2000, 5000, 10000, 20000, 50000, 100000], fmt: tok },
   { key: 'spillChars', label: 'Long tool output', hint: 'Tool results longer than this are shortened; the Bot can read the rest.', choices: [5000, 10000, 25000, 60000, 120000], fmt: chars },
-  { key: 'clearTrigger', label: 'Clear old tool results at', hint: 'Anthropic only. Once the prompt passes this size, old tool results are dropped.', choices: [30000, 60000, 120000, 200000, 400000], fmt: tok },
-  { key: 'clearKeep', label: 'Keep latest', hint: 'Anthropic only. Tool uses that always stay.', choices: [2, 3, 6, 12, 24], fmt: uses },
-  { key: 'clearAtLeast', label: 'Clear at least', hint: 'Anthropic only. Each clearing frees at least this much, so it does not run every turn.', choices: [5000, 10000, 20000, 30000, 60000], fmt: tok },
+  { key: 'clearTrigger', label: 'Clear old tool results at', hint: 'Once the prompt passes this size, old tool results are dropped.', choices: [30000, 60000, 120000, 200000, 400000], fmt: tok },
+  { key: 'clearKeep', label: 'Keep latest', hint: 'How many recent tool results always stay in the prompt.', choices: [2, 3, 6, 12, 24], fmt: uses },
+  { key: 'clearAtLeast', label: 'Clear at least', hint: 'Each clearing frees at least this much.', choices: [5000, 10000, 20000, 30000, 60000], fmt: tok },
   { key: 'heartbeatExchanges', label: 'Heartbeat memory', hint: 'Past exchanges a heartbeat check remembers.', choices: [0, 1, 2, 4, 8, 12], fmt: times },
 ]
 
