@@ -131,3 +131,6 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .wg-head .wg-slot { min-width: 0; flex: 0 1 auto; }
 .wg-head .acc-email { display: none; }
 .wg-head .acc-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cr-lite { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cr-when { font-size: var(--fs-1); color: var(--text-2); }

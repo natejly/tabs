@@ -91,3 +91,8 @@ test('resolved cards collapse to one muted line; denied reads as declined', () =
   assert.ok(!h.includes('Approved by you') && !h.includes('approval-head'))
   assert.ok(html({ ...f, status: 'denied' }).includes('✕ Declined fetch jobs.ashbyhq.com'))
 })
+
+test('a resolved calendar card keeps its time on the one muted line', () => {
+  const c = mk({ title: 'Create event?', items: [{ icon: 'calendar', primary: 'Lunch', secondary: 'Wed Oct 21 · 12–1 PM' }] }, { summary: 'Create event "Lunch"', status: 'approved' })
+  assert.ok(html(c).includes('✓ Created “Lunch” · Wed Oct 21 · 12–1 PM'))
+})
