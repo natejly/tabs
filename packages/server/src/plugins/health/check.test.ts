@@ -14,7 +14,8 @@ test('health stays out of the inbox until something is broken, then leaves when 
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     addMac(ctx)
-    const main = ctx.agents.ensureMain()
+    const m0 = ctx.agents.ensureMain()
+    const main = ctx.agents.update(m0.id, { plugins: (m0.plugins ?? []).filter((p) => p !== 'google') }) // google is on by default; start without it
     publishHealth(ctx, collectHealth(ctx, bins))
     assert.equal(ctx.inbox.list().length, 0)
 

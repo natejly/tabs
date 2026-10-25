@@ -98,7 +98,7 @@ export class PolicyModel implements ClaudeClient {
     // the question = the last user message that is not a tool result; the steps are what happened after it
     let at = req.messages.length - 1
     while (at > 0 && !(req.messages[at]!.role === 'user' && !(Array.isArray(req.messages[at]!.content) && (req.messages[at]!.content as { type: string }[]).some((b) => b.type === 'tool_result')))) at--
-    const question = textOf(req.messages[at]!.content).replace(/<context>[\s\S]*?<\/context>/g, '').trim()
+    const question = textOf(req.messages[at]!.content).replace(/<(context|ambition)>[\s\S]*?<\/\1>/g, '').trim()
     const q = words(question)
     const steps: Step[] = []
     for (let i = at + 1; i < req.messages.length; i++) {
