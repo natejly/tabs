@@ -1,15 +1,23 @@
 import SwiftUI
+import UIKit
 
 @main
 struct BoathouseApp: App {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // Hide scroll bars app-wide (sheets and UIKit-backed lists too); scrolling still works.
+        UIScrollView.appearance().showsVerticalScrollIndicator = false
+        UIScrollView.appearance().showsHorizontalScrollIndicator = false
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(state)
                 .tint(Theme.accent)
+                .scrollIndicators(.hidden)
                 .onOpenURL { state.handle($0) }
                 .task {
                     state.launch()
