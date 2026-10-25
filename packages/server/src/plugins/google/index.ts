@@ -28,6 +28,7 @@ const google: PluginManifest = {
   id: 'google',
   name: 'Google Workspace',
   icon: 'mail',
+  homepage: 'https://google.com',
   version: '1.0.0',
   description: 'Gmail, Calendar, Tasks, Drive, Docs and Sheets',
   tools: googleTools.map((t) => (presenters[t.name] ? { ...t, present: (ctx, i, o) => presenters[t.name](ctx, i, o, acct(ctx, o.agent.id, i.account)) } as ToolDef : t)), // `review` (calendar grid, email composer) stays on the tool: the card renders it, present() gives its title and the text elsewhere
