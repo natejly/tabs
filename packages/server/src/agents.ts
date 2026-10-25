@@ -28,7 +28,7 @@ function cleanProactivity(p: Proactivity): Proactivity {
 
 /** Identity fields (look, role, badge) are stored as given; the logic lives in plugins/agents/botid.ts. Badge 'auto' clears the override. */
 function applyIdentity(to: Agent, patch: AgentInput): void {
-  for (const k of ['blade', 'role', 'roleBy', 'roleFrom', 'badge'] as const) if (patch[k] !== undefined) (to as unknown as Record<string, unknown>)[k] = patch[k]
+  for (const k of ['blade', 'role', 'roleBy', 'roleFrom', 'badge', 'avatar', 'avatarBy', 'avatarFrom'] as const) if (patch[k] !== undefined) (to as unknown as Record<string, unknown>)[k] = patch[k]
   if (patch.badge === 'auto') delete to.badge
 }
 

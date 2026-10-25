@@ -1,4 +1,4 @@
-import { BLADE_COLORS, PROVIDER_IDS, SURFACES, type AgentInput, type ProviderId } from '@boathouse/protocol'
+import { BLADE_COLORS, PROVIDER_IDS, type AgentInput, type ProviderId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Finding } from '../health/check.js'
 import { providerOf, tierModel } from '../../providers/models.js'
@@ -9,7 +9,7 @@ export type Step = (typeof STEPS)[number]
 export const VERIFY: readonly Step[] = ['gmail', 'calendar', 'cursor', 'claude', 'model']
 const isStep = (s: string): s is Step => (STEPS as readonly string[]).includes(s)
 
-export const AUTONOMY_LABEL = 'Ask me first'
+export const AUTONOMY_LABEL = 'High autonomy'
 export const NOTIFY_LABEL = 'On'
 
 export const COPY: Record<Step, { title: string; body: string }> = {
@@ -181,7 +181,3 @@ export function cardData(ctx: Ctx, st: Progress): Card {
 }
 
 export const fallbackOf = (c: Card): string => `${c.title}\n${c.body}`
-
-/** Surfaces the one-tap confirm sets to "Ask me first". */
-export const autonomyPatch = (): Record<(typeof SURFACES)[number], 'needs-approval'> =>
-  Object.fromEntries(SURFACES.map((s) => [s, 'needs-approval'])) as Record<(typeof SURFACES)[number], 'needs-approval'>

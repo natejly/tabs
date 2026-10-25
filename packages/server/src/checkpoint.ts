@@ -1,6 +1,7 @@
 import type { Initiator, PlanItem, PlanStatus } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { isDestructive } from './destructive.js'
+import type { ToolDef } from './tools/types.js'
 
 /** One retry, then the step and everything that waits on it are failed. */
 export const PLAN_RETRY_MS = 50
@@ -76,12 +77,11 @@ export function failDownstream(todos: DagStep[], id: string, reason: string): Da
   })
 }
 
-const HARD_NAME = /(?:^|[^a-z0-9])(?:send|spend|pay|purchase|delete|charge|transfer)(?:[^a-z0-9]|$)/i
-
-/** Send, spend, delete, or a destructive command. Everything else in an open plan runs without asking. */
-export function irreversible(name: string, input: Record<string, unknown>, flags: { outbound?: boolean; destructive?: boolean }): boolean {
+/** Send, permanent delete, or a destructive command: the tool says so (`irreversible`, else outbound or destructive). Everything else in an open plan runs without asking. */
+export function irreversible(def: ToolDef | undefined, input: Record<string, unknown>, flags: { outbound?: boolean; destructive?: boolean }): boolean {
+  const own = def?.irreversible?.(input)
+  if (own !== undefined) return own
   if (flags.outbound || flags.destructive) return true
-  if (HARD_NAME.test(name)) return true
   const cmd = typeof input.command === 'string' ? input.command : ''
   return !!cmd && isDestructive(cmd)
 }

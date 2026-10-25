@@ -15,8 +15,8 @@ const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 test('prompt: reply first, sparse updates, no fabrication, drafts, one question', () => {
   for (const s of [
     'Never go silent', 'No narration', 'skip the acknowledgement', 'Never invent numbers, names, or results', 'say it is missing',
-    'waiting on X', 'ask_owner', 'Do not start over', 'different route', 'offer a routine',
-    'never ask again', 'Correction memory', 'ask_bot', 'attach it', 'never send on your own',
+    'waiting on X', 'ask_owner', 'Do not start over', 'different route', 'create the routine',
+    'never ask again', 'Correction memory', 'ask_bot', 'attach it', 'Never send as the owner on your own',
   ]) assert.match(PRODUCT_PROMPT, new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(PRODUCT_PROMPT, /"Working on it"/)
   assert.doesNotMatch(PRODUCT_PROMPT, /names the actual first step/)
@@ -45,6 +45,13 @@ test('danger list: force push, outside delete, send, payment, secrets, system; s
   assert.equal(dangerHit('box_shell', { command: 'sudo reboot' }, on), 'system')
   assert.equal(dangerHit('box_shell', { command: 'git push --force' }, on.filter((id) => id !== 'force-push')), undefined)
   assert.equal(dangerHit('send_thing', {}, [], { outbound: true }), undefined)
+  assert.equal(dangerHit('file_delete', {}, on, { irreversible: true }), 'permanent-delete')
+  assert.equal(dangerHit('file_delete', {}, on), undefined)
+  assert.equal(dangerHit('file_delete', {}, on.filter((id) => id !== 'permanent-delete'), { irreversible: true }), undefined)
+  assert.equal(dangerHit('vault_request', {}, on), 'secrets')
+  assert.equal(dangerHit('vault_list', {}, on), undefined)
+  assert.equal(dangerHit('devices_revoke', {}, on), 'account-security')
+  assert.equal(dangerHit('devices_revoke', {}, on.filter((id) => id !== 'account-security')), undefined)
 })
 
 test('narration, done-claims, recovery, feedback lines', () => {
