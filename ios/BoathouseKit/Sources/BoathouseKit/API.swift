@@ -227,6 +227,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     /// GET /api/files/:id -> BotFile (`text`, `blobId`, `kind`, `name`).
     public func file(_ id: String) async throws -> StoredFile { try await call("GET", "/api/files/\(id)") }
     public func fileTree(agentId: String) async throws -> FileTree { try await call("GET", "/api/files/tree", query: ["agentId": agentId]) }
+    /// GET /api/agents/:id/context -> token breakdown.
+    public func contextWindow(agentId: String) async throws -> ContextResponse { try await call("GET", "/api/agents/\(agentId)/context") }
+    /// GET /api/agents/:id/ctxpanel -> manifest + hasRequest.
+    public func ctxPanel(agentId: String) async throws -> CtxPanelResponse { try await call("GET", "/api/agents/\(agentId)/ctxpanel") }
     public func saveFile(_ id: String, baseVersion: Int, text: String) async throws -> StoredFile {
         try await call("PUT", "/api/files/\(id)", body: FileSaveBody(baseVersion: baseVersion, text: text))
     }

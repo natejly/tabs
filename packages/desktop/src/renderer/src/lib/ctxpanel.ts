@@ -56,3 +56,36 @@ export type ScopeKey = 'ownWakeLines' | 'sharedWakeLines' | 'filesInlineTokens'
 export const isOn = (effective: Partial<Record<ScopeKey, number>>, k: ScopeKey): boolean => (effective[k] ?? 1) > 0
 /** Patch for a switch: off = 0 for this chat; on = drop the override so the Bot's setting applies again. */
 export const switchPatch = (k: ScopeKey, on: boolean): Record<string, 0 | null> => ({ [k]: on ? null : 0 })
+
+export interface TocRow {
+  kind: ContextKind | 'manifest' | 'request' | 'scope'
+  label: string
+  count: number
+  tokens: number
+  pct: string
+}
+
+const TOC_LABELS: Record<ContextKind | 'manifest' | 'request' | 'scope', string> = {
+  system: 'System', tools: 'Tools', memory: 'Memory', files: 'Files',
+  chat: 'History', results: 'Results', summary: 'Summary',
+  manifest: 'Last turn', request: 'Request', scope: 'Scope',
+}
+
+export function tocRows(sources: ContextSource[], window: number, manifestCount: number): TocRow[] {
+  const byKind = new Map<ContextKind, { count: number; tokens: number }>()
+  for (const s of sources) {
+    const e = byKind.get(s.kind) ?? { count: 0, tokens: 0 }
+    e.count++; e.tokens += s.tokens; byKind.set(s.kind, e)
+  }
+  const kinds: ContextKind[] = ['system', 'tools', 'memory', 'files', 'chat', 'results', 'summary']
+  const rows: TocRow[] = []
+  for (const k of kinds) {
+    const e = byKind.get(k)
+    if (!e) continue
+    rows.push({ kind: k, label: TOC_LABELS[k], count: e.count, tokens: e.tokens, pct: pctOf(e.tokens, window) })
+  }
+  rows.push({ kind: 'manifest', label: TOC_LABELS.manifest, count: manifestCount, tokens: 0, pct: '—' })
+  rows.push({ kind: 'request', label: TOC_LABELS.request, count: 0, tokens: 0, pct: '—' })
+  rows.push({ kind: 'scope', label: TOC_LABELS.scope, count: 0, tokens: 0, pct: '—' })
+  return rows
+}

@@ -16,9 +16,10 @@ test('Computer opens on Screen by default, and Terminal is one click away', asyn
   await expect(page.getByText('No terminal sessions')).toBeVisible()
 })
 
-test('a coding terminal gets a tab; detach hides it and Take control is off by default', async ({ page, env }) => {
+test('a coding terminal gets a tab; detach hides it and there is no Take control toggle', async ({ page, env }) => {
   // Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page.
   await page.evaluate((agentId) => {
+    window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never // the pty stream is down: poll
     const orig = window.fetch.bind(window)
     window.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -29,16 +30,18 @@ test('a coding terminal gets a tab; detach hides it and Take control is off by d
     }
   }, env.throwaway)
   await openComputer(page, env.throwaway)
+  await page.getByTestId('computer-view').getByRole('button', { name: 'Terminal' }).click()
   await expect(page.getByRole('tab', { name: 'Claude Code · fix login bug' })).toBeVisible()
   await expect(page.getByTestId('code-term')).toBeVisible()
-  await expect(page.getByLabel('Take control')).not.toBeChecked()
+  await expect(page.getByLabel('Take control')).toHaveCount(0)
   await page.getByRole('button', { name: 'Detach' }).click()
   await expect(page.getByTestId('code-term')).toHaveCount(0)
   await expect(page.getByText('The session keeps running.')).toBeVisible()
 })
 
-test('input is only sent after Take control', async ({ page, env }) => {
+test('typing into a live interactive terminal sends input directly', async ({ page, env }) => {
   await page.evaluate((agentId) => {
+    window.WebSocket = class { onerror?: () => void; constructor() { setTimeout(() => this.onerror?.()) } close() {} } as never // the pty stream is down: poll
     const w = window as unknown as { __sent: string[] }
     w.__sent = []
     const orig = window.fetch.bind(window)
@@ -53,10 +56,7 @@ test('input is only sent after Take control', async ({ page, env }) => {
     }
   }, env.throwaway)
   await openComputer(page, env.throwaway)
-  await page.getByTestId('code-term').click()
-  await page.keyboard.type('x')
-  expect(await page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)).toHaveLength(0)
-  await page.getByLabel('Take control').check()
+  await page.getByTestId('computer-view').getByRole('button', { name: 'Terminal' }).click()
   await page.getByTestId('code-term').click()
   await page.keyboard.type('y')
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')

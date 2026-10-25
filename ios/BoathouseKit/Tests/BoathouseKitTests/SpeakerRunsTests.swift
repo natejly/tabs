@@ -19,21 +19,48 @@ final class SpeakerRunsTests: XCTestCase {
 }
 
 final class TypingTests: XCTestCase {
+    /// streaming=true entry
     private func s(_ i: Int, _ author: String, _ text: String) -> Entry {
         let t = String(data: try! JSONEncoder().encode(text), encoding: .utf8)!
         return try! JSONDecoder().decode(Entry.self, from: Data(#"{"seq":\#(i),"entryId":"e\#(i)","agentId":"c1","authorAgentId":"\#(author)","createdAt":0,"body":{"kind":"assistant_text","text":\#(t),"streaming":true}}"#.utf8))
     }
-    func testBotDotsUntilTextArrives() {
-        XCTAssertEqual(Typing.bot("b", busy: true, list: []), ["b"])
-        XCTAssertEqual(Typing.bot("b", busy: true, list: [s(1, "b", "")]), ["b"])
-        XCTAssertEqual(Typing.bot("b", busy: true, list: [s(1, "b", "Hel")]), [])
+    /// streaming=false (completed) entry
+    private func done(_ i: Int, _ author: String, _ text: String = "done") -> Entry {
+        let t = String(data: try! JSONEncoder().encode(text), encoding: .utf8)!
+        return try! JSONDecoder().decode(Entry.self, from: Data(#"{"seq":\#(i),"entryId":"e\#(i)","agentId":"c1","authorAgentId":"\#(author)","createdAt":0,"body":{"kind":"assistant_text","text":\#(t)}}"#.utf8))
+    }
+    func testBotDotsOnlyWhileStreaming() {
+        XCTAssertEqual(Typing.bot("b", busy: true, list: []), [])                  // pre-text: no dots
+        XCTAssertEqual(Typing.bot("b", busy: true, list: [s(1, "b", "")]), [])     // empty stream: no dots
+        XCTAssertEqual(Typing.bot("b", busy: true, list: [s(1, "b", "Hel")]), ["b"]) // streaming: dots
         XCTAssertEqual(Typing.bot("b", busy: false, list: []), [])
         XCTAssertTrue(Typing.hidden(s(1, "b", "")))
         XCTAssertFalse(Typing.hidden(s(1, "b", "x")))
+        // Clears on stream end: last entry is done, overrides earlier streaming entry
+        XCTAssertEqual(Typing.bot("b", busy: true, list: [s(1, "b", "Hi"), done(2, "b")]), [])
     }
-    func testCrewOnePerBot() {
-        XCTAssertEqual(Typing.crew(thinking: ["cc", "cursor", "cc"], list: [s(1, "cursor", "Hi")]), ["cc"])
-        XCTAssertEqual(Typing.crew(thinking: ["cc", "cursor"], list: []), ["cc", "cursor"])
+    func testBotStatusClears() {
+        XCTAssertEqual(Typing.statusBot("b", busy: true, list: []), ["b"])           // pre-text: shimmer
+        XCTAssertEqual(Typing.statusBot("b", busy: true, list: [s(1, "b", "")]), ["b"]) // empty stream: shimmer
+        XCTAssertEqual(Typing.statusBot("b", busy: true, list: [s(1, "b", "Hi")]), []) // streaming: no shimmer
+        XCTAssertEqual(Typing.statusBot("b", busy: false, list: []), [])
+        // Clears on turn completion: done entry ends shimmer even if busy flag lags
+        XCTAssertEqual(Typing.statusBot("b", busy: true, list: [done(1, "b")]), [])
+        XCTAssertEqual(Typing.statusBot("b", busy: true, list: [s(1, "b", ""), done(2, "b")]), [])
+    }
+    func testCrewDotsOnlyWhileStreaming() {
+        XCTAssertEqual(Typing.crew(thinking: ["cc", "cursor", "cc"], list: [s(1, "cursor", "Hi")]), ["cursor"])
+        XCTAssertEqual(Typing.crew(thinking: ["cc", "cursor"], list: []), [])  // no tokens: no dots
+        // Clears when done entry overwrites streaming entry (last-wins)
+        XCTAssertEqual(Typing.crew(thinking: ["cc"], list: [s(1, "cc", "Hi"), done(2, "cc")]), [])
+        XCTAssertEqual(Typing.crew(thinking: ["cc"], list: [done(1, "cc"), s(2, "cc", "Hi")]), ["cc"])
+    }
+    func testCrewStatusClears() {
+        XCTAssertEqual(Typing.statusCrew(thinking: ["cc", "cursor"], list: []), ["cc", "cursor"])
+        XCTAssertEqual(Typing.statusCrew(thinking: ["cc", "cursor"], list: [s(1, "cursor", "Hi")]), ["cc"])
+        // Done entry clears shimmer for that bot
+        XCTAssertEqual(Typing.statusCrew(thinking: ["cc"], list: [done(1, "cc")]), [])
+        XCTAssertEqual(Typing.statusCrew(thinking: ["cc"], list: [s(1, "cc", ""), done(2, "cc")]), [])
     }
 }
 

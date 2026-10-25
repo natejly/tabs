@@ -1,29 +1,36 @@
-import type { Agent, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
+import type { Agent, ContextKind, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
 import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, type ScopeKey } from '../lib/ctxpanel'
+import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows, type ScopeKey } from '../lib/ctxpanel'
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Switch } from '../ui'
 import type { Tab } from './RightPane'
 
+type ActiveTab = ContextKind | 'manifest' | 'request' | 'scope'
+
+const tok = (n: number) => formatTokens(n)
+
 /** Where this chat's context goes. Counts come from the server; this only draws them. */
 export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): void }) {
   const { navigate, openBeside } = useApp()
   const [ctx, setCtx] = useState<ContextResponse | null>(null)
   const [panel, setPanel] = useState<CtxPanelResponse | null>(null)
-  const [reply, setReply] = useState<string | null>(null)
-  const [err, setErr] = useState<unknown>(null)
+  const [ctxErr, setCtxErr] = useState<unknown>(null)
+  const [panelErr, setPanelErr] = useState<unknown>(null)
+  const [active, setActive] = useState<ActiveTab>('chat')
   const load = useCallback(() => {
-    setErr(null)
-    api.context(agent.id).then(setCtx).catch((e) => { setErr(e); setCtx(null) })
-    api.ctxPanel(agent.id).then(setPanel).catch((e) => { setErr(e); setPanel(null) })
-    api.transcript(agent.id, undefined, 30, agent.currentSessionId)
-      .then((r) => setReply([...r.entries].reverse().flatMap((e) => (e.body.kind === 'assistant_text' && !e.body.streaming ? [e.body.text] : []))[0] ?? null))
-      .catch(() => setReply(null))
+    setCtxErr(null); setPanelErr(null)
+    api.context(agent.id).then(setCtx).catch((e) => { setCtxErr(e); setCtx(null) })
+    api.ctxPanel(agent.id).then(setPanel).catch((e) => {
+      // 404 = no request yet, not a real error
+      const is404 = e && typeof e === 'object' && 'status' in e && (e as { status: number }).status === 404
+      if (!is404) setPanelErr(e)
+      setPanel(null)
+    })
   }, [agent.id, agent.currentSessionId])
   // Live: reload when a turn ends (status goes idle) and when the chat changes.
   useEffect(() => { if (agent.status === 'idle') load() }, [load, agent.status])
@@ -34,19 +41,83 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
     else if (t.t === 'tab') onTab(t.tab)
     else navigate(t.to)
   }
+
+  const rows = ctx?.sources ? tocRows(ctx.sources, ctx.window, panel?.manifest.length ?? 0) : []
+
   return (
     <>
-      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <ContextMeter ctx={ctx} />
-      <Manifest panel={panel} open={open} />
-      <Preview text={reply} />
-      <ExactRequestView agentId={agent.id} ready={panel?.hasRequest ?? false} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />
-      <Scope agentId={agent.id} panel={panel} base={ctx} onChange={(p) => { setPanel(p); api.context(agent.id).then(setCtx).catch(() => {}) }} onError={setErr} />
+      <ErrorBanner error={ctxErr} onRetry={load} onDismiss={() => setCtxErr(null)} />
+      <ErrorBanner error={panelErr} onRetry={load} onDismiss={() => setPanelErr(null)} />
+      <section className="pane-section">
+        {ctx === null ? (
+          <Skeleton lines={4} />
+        ) : !ctx.sources ? (
+          <EmptyState title="The server did not send a breakdown" />
+        ) : (
+          <>
+            <p className="cm-head tnum"><strong>{pctOf(ctx.used, ctx.window)}</strong><span className="hint">{tok(ctx.used)} / {tok(ctx.window)}</span></p>
+            <div className="cm-bar" role="img" aria-label={`${pctOf(ctx.used, ctx.window)} of the context window used`}>
+              {legendRows(ctx.sources).map((s) => <span key={s.id} className={`g-${s.group}`} style={{ width: `${Math.min(100, (s.tokens / ctx.window) * 100)}%` }} />)}
+            </div>
+            <table className="ctx-toc">
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.kind} className={active === r.kind ? 'active' : ''} onClick={() => setActive(r.kind)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActive(r.kind) }}>
+                    <td>{r.label}</td>
+                    <td className="tnum">{r.count > 0 ? r.count : ''}</td>
+                    <td className="tnum">{r.tokens > 0 ? tok(r.tokens) : '—'}</td>
+                    <td className="tnum">{r.tokens > 0 ? r.pct : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </section>
+
+      {active !== 'manifest' && active !== 'request' && active !== 'scope' && ctx?.sources && (
+        <section className="pane-section">
+          {ctx.sources.filter((s) => s.kind === active).length === 0 ? (
+            <EmptyState title="Nothing in this category." />
+          ) : (
+            <ul className="list compact">
+              {ctx.sources.filter((s) => s.kind === active).map((s) => (
+                <li key={s.id}>
+                  <details className="ctx-source-row">
+                    <summary>
+                      <span className={`cp-dot g-${s.group}`} aria-hidden="true" />
+                      <span className="grow truncate">{s.label}</span>
+                      <span className="tnum hint">{tok(s.tokens)}</span>
+                      <span className="tnum hint">{pctOf(s.tokens, ctx.window)}</span>
+                    </summary>
+                    <div className="ctx-source-detail">
+                      <p className="hint tnum">tokens: {s.tokens}{s.cachedTokens > 0 ? ` · cached: ${s.cachedTokens}` : ''}</p>
+                      <p className="hint">group: {s.group} · kind: {s.kind}</p>
+                      {s.plugin && <p className="hint">plugin: {s.plugin}</p>}
+                      {ctx.breakpoints?.includes(s.id) && <span className="badge">cache breakpoint</span>}
+                    </div>
+                  </details>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {active === 'manifest' && (
+        <ManifestTab panel={panel} open={open} />
+      )}
+
+      {active === 'request' && (
+        <ExactRequestView agentId={agent.id} ready={panel?.hasRequest ?? false} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />
+      )}
+
+      {active === 'scope' && (
+        <Scope agentId={agent.id} panel={panel} base={ctx} onChange={(p) => { setPanel(p); api.context(agent.id).then(setCtx).catch(() => {}) }} onError={setPanelErr} />
+      )}
     </>
   )
 }
-
-const tok = (n: number) => formatTokens(n)
 
 /** The window as one slim stacked bar plus a column legend. Unused space stays as track. */
 export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
@@ -77,7 +148,7 @@ export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
   )
 }
 
-function Manifest({ panel, open }: { panel: CtxPanelResponse | null; open(i: CtxPanelResponse['manifest'][number]): void }) {
+function ManifestTab({ panel, open }: { panel: CtxPanelResponse | null; open(i: CtxPanelResponse['manifest'][number]): void }) {
   const groups = groupManifest(panel?.manifest ?? [])
   return (
     <section className="pane-section">
@@ -100,16 +171,6 @@ function Manifest({ panel, open }: { panel: CtxPanelResponse | null; open(i: Ctx
           </ul>
         </div>
       ))}
-    </section>
-  )
-}
-
-function Preview({ text }: { text: string | null }) {
-  if (!text) return null
-  return (
-    <section className="pane-section">
-      <h3 className="pane-title">Last reply</h3>
-      <p className="cp-preview">{text.length > 400 ? `${text.slice(0, 400)}…` : text}</p>
     </section>
   )
 }

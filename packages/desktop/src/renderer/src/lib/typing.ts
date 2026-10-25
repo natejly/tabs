@@ -1,12 +1,35 @@
-/** Which Bots show the "typing" dots: active Bots whose reply has no streamed text yet. Once text streams in, the growing message replaces the dots. */
-export interface TypingEntry { agentId: string; authorAgentId?: string; sessionId?: string; body: { kind: string; streaming?: boolean; text?: string } }
+export interface TypingEntry { agentId: string; authorAgentId?: string; sessionId?: string; body: { kind: string; streaming?: boolean; text?: string; from?: unknown } }
 
-export function typingBots(active: string[], entries: TypingEntry[], sessionId?: string): string[] {
-  const streaming = new Set<string>()
+/** Last-write-wins per bot: 'streaming' = tokens flowing, 'empty' = stream open but no text, 'done' = reply finished.
+ *  Undefined (key absent) means no assistant_text entry exists in this session yet. */
+type TextState = 'streaming' | 'empty' | 'done'
+
+function textStateMap(entries: TypingEntry[], sessionId?: string): Map<string, TextState> {
+  const state = new Map<string, TextState>()
   for (const e of entries) {
-    if (e.body.kind !== 'assistant_text' || !e.body.streaming || !e.body.text) continue
     if (sessionId && e.sessionId && e.sessionId !== sessionId) continue
-    streaming.add(e.authorAgentId ?? e.agentId)
+    // The owner's new message starts a new turn: earlier finished replies don't count.
+    if (e.body.kind === 'user_message' && !e.body.from) { state.clear(); continue }
+    if (e.body.kind !== 'assistant_text') continue
+    const id = e.authorAgentId ?? e.agentId
+    if (e.body.streaming) {
+      state.set(id, e.body.text ? 'streaming' : 'empty')
+    } else {
+      state.set(id, 'done')
+    }
   }
-  return [...new Set(active)].filter((id) => !streaming.has(id))
+  return state
+}
+
+/** Active bots currently outputting tokens — show typing dots. Clears on stream end, turn completion, or stop. */
+export function typingBots(active: string[], entries: TypingEntry[], sessionId?: string): string[] {
+  const m = textStateMap(entries, sessionId)
+  return [...new Set(active)].filter((id) => m.get(id) === 'streaming')
+}
+
+/** Active bots not yet outputting tokens (thinking, tool calls, waits) — show shimmer status.
+ *  Clears once the reply is complete ('done') so no stale shimmer after turn end, error, or abort. */
+export function statusBots(active: string[], entries: TypingEntry[], sessionId?: string): string[] {
+  const m = textStateMap(entries, sessionId)
+  return [...new Set(active)].filter((id) => { const s = m.get(id); return s === undefined || s === 'empty' })
 }
