@@ -28,6 +28,10 @@ interface Session {
 }
 
 const sessions = new Map<string, Session>()
+/** How the noVNC client is loaded (swapped in tests). */
+export const rfbLoader = { load: async () => (await import('@novnc/novnc/lib/rfb.js')).default as unknown as new (el: HTMLElement, url: string, o: object) => RfbT }
+/** Open sessions, for tests: one per Bot at most. */
+export const openScreens = (): number => [...sessions.values()].filter((s) => s.rfb).length
 
 function session(id: string): Session {
   return sessions.get(id) ?? sessions.set(id, { host: Object.assign(document.createElement('div'), { className: 'screen-host' }), rfb: null, claims: new Set(), attempt: 0, status: 'idle', connecting: false }).get(id)!
@@ -81,8 +85,9 @@ async function connect(id: string): Promise<void> {
   s.connecting = true
   tell(s, 'connecting')
   try {
-    const [{ default: RFB }, c] = await Promise.all([import('@novnc/novnc/lib/rfb.js'), getConnection()])
-    if (!sessions.get(id) || !s.claims.size) return
+    const [RFB, c] = await Promise.all([rfbLoader.load(), getConnection()])
+    // Left, replaced (a newer session), or another connect won the race: never a second socket and canvas for the same Bot.
+    if (sessions.get(id) !== s || !s.claims.size || s.rfb) return
     const r = new RFB(s.host, displayWsUrl(c.url, id), { wsProtocols: [bearerProtocol(c.token)] })
     r.clipViewport = false
     r.showDotCursor = true
@@ -110,6 +115,8 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
 /** Join the Bot's single VNC connection. The returned function leaves it; the last one closes the socket. */
 export function attachScreen(agentId: string, claim: ScreenClaim): () => void {
   const s = session(agentId)
+  // A host left behind by an earlier session (its canvas included) would stack a second screen in this view.
+  for (const old of [...claim.el.querySelectorAll(':scope > .screen-host')]) if (old !== s.host) old.remove()
   s.claims.add(claim)
   claim.onStatus(s.status)
   placeScreen(agentId)
@@ -120,9 +127,11 @@ export function attachScreen(agentId: string, claim: ScreenClaim): () => void {
     else {
       clearTimeout(s.timer)
       clearInterval(s.snap)
-      s.rfb?.disconnect()
-      s.rfb = null
-      sessions.delete(agentId)
+      const r = s.rfb
+      s.rfb = null // first, so its disconnect handler schedules no retry
+      r?.disconnect()
+      s.host.remove()
+      if (sessions.get(agentId) === s) sessions.delete(agentId)
     }
   }
 }
@@ -133,12 +142,11 @@ export function refreshScreen(agentId: string): void { placeScreen(agentId) }
 /** The panel's Retry button. Resets the backoff and opens the same socket again. */
 export function retryScreen(agentId: string): void {
   const s = sessions.get(agentId)
-  if (!s) return
+  if (!s || s.connecting) return // a connect in flight is the retry
   clearTimeout(s.timer)
   s.attempt = 0
   const r = s.rfb
   s.rfb = null // so the disconnect handler does not schedule its own retry
   r?.disconnect()
-  s.connecting = false
   void connect(agentId)
 }
