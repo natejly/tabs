@@ -124,6 +124,7 @@ struct ChatView: View {
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }
+                    Button { state.terminals = ScreenRoute(id: id) } label: { Label("Terminals", systemImage: "terminal") }
                 } else {
                     Button { showCrewSettings = true } label: { Label("Crew settings", systemImage: "gearshape") }
                     if state.crewFloors[id]?.running == true {

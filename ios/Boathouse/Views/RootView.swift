@@ -14,6 +14,11 @@ struct RootView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
             .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
+            .sheet(item: $s.terminals) { route in
+                if let source = terminalSource(route.id) {
+                    TerminalsPanel(agentId: route.id, source: source) { state.terminals = nil }
+                }
+            }
             .sheet(isPresented: $s.showPairing) { PairingView() }
             FloatingWindow(shown: state.talk != nil) {
                 if let t = state.talk {
@@ -35,6 +40,13 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: state.toast)
         .animation(.easeInOut(duration: 0.2), value: state.talk)
+    }
+
+    private func terminalSource(_ id: String) -> TerminalSource? {
+        #if DEBUG
+        if id == "preview" { return PreviewTerminalSource() }
+        #endif
+        return state.api
     }
 }
 
