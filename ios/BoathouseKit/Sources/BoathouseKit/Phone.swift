@@ -197,3 +197,95 @@ public enum ChatParity {
         return false
     }
 }
+
+/// "Sun, Oct 25 · All day", or a same-day range "Sun, Oct 25 · 2:00 PM – 3:00 PM".
+public enum EventWhen {
+    public static func line(start: String, end: String, allDay: Bool, zone: TimeZone = .current) -> String {
+        let dateOnly = start.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil
+        if allDay || dateOnly {
+            guard let d = iso("\(start.prefix(10))T12:00:00Z") else { return start.isEmpty ? "All day" : "\(start) · All day" }
+            return "\(fmt(d, "EEE, MMM d", TimeZone(secondsFromGMT: 0) ?? .gmt)) · All day"
+        }
+        guard let s = iso(start) else { return start }
+        let day = fmt(s, "EEE, MMM d", zone)
+        let clock = fmt(s, "h:mm a", zone)
+        guard let e = iso(end), !end.isEmpty else { return "\(day) · \(clock)" }
+        if fmt(s, "yyyy-MM-dd", zone) == fmt(e, "yyyy-MM-dd", zone) {
+            return "\(day) · \(clock) – \(fmt(e, "h:mm a", zone))"
+        }
+        return "\(day), \(clock) – \(fmt(e, "EEE, MMM d", zone)), \(fmt(e, "h:mm a", zone))"
+    }
+
+    private static func iso(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+
+    private static func fmt(_ d: Date, _ format: String, _ zone: TimeZone) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = zone
+        f.dateFormat = format
+        f.amSymbol = "AM"
+        f.pmSymbol = "PM"
+        return f.string(from: d).replacingOccurrences(of: "\u{202f}", with: " ").replacingOccurrences(of: "\u{00a0}", with: " ")
+    }
+}
+
+public enum ChatCards {
+    public struct Event: Equatable, Sendable {
+        public var title: String
+        public var when: String
+    }
+
+    public static func event(_ data: JSONValue?) -> Event? {
+        guard let title = data?["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+        return Event(title: title, when: EventWhen.line(start: data?["start"]?.stringValue ?? "", end: data?["end"]?.stringValue ?? "", allDay: data?["allDay"]?.boolValue == true))
+    }
+
+    /// A resolved create/update approval whose event card is already in the list.
+    public static func folded(_ a: ApprovalBody, in entries: [Entry]) -> Bool {
+        guard a.status == .approved || a.status == .autoApproved else { return false }
+        let title = eventTitle(a)
+        return entries.contains { e in
+            guard case .widget(let w) = e.body, w.type == "google.event" else { return false }
+            if let id = a.toolUseId, !id.isEmpty, let wid = w.toolUseId, !wid.isEmpty { return wid == id }
+            return title != nil && w.data?["title"]?.stringValue == title
+        }
+    }
+
+    /// Shown only when this person approved. Auto and earlier grants stay quiet.
+    public static func approvedTag(toolUseId: String? = nil, title: String, entries: [Entry]) -> String? {
+        for e in entries {
+            guard case .approval(let a) = e.body else { continue }
+            let linked = toolUseId != nil && !(toolUseId ?? "").isEmpty && a.toolUseId == toolUseId
+            guard linked || eventTitle(a) == title else { continue }
+            if a.status == .approved && (a.decidedBy == nil || a.decidedBy == "user") { return "Approved" }
+        }
+        return nil
+    }
+
+    private static let prompts: Set<String> = ["Create event?", "Update event?"]
+
+    static func eventTitle(_ a: ApprovalBody) -> String? {
+        guard let p = a.presentation, prompts.contains(p.title) else { return nil }
+        let t = p.items?.first?.primary.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? nil : t
+    }
+}
+
+/// `activity` frames: a blank line means the turn is over.
+public enum LiveSync {
+    public struct Activity: Decodable, Equatable, Sendable {
+        public var agentId: String
+        public var line: String?
+    }
+
+    public static func activity(_ line: String?) -> (text: String?, idle: Bool) {
+        let t = line?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty ? (nil, true) : (t, false)
+    }
+}

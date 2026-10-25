@@ -192,7 +192,7 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'marin', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 160 })
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 160 })
   assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 500)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])

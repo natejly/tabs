@@ -58,4 +58,16 @@ final class SSEParserTests: XCTestCase {
     func testBackoffDoublesToFifteen() {
         XCTAssertEqual((0..<6).map { EventStream.backoff(attempt: $0) }, [1, 2, 4, 8, 15, 15])
     }
+
+    func testOrderedTasksWaitForTheOneBefore() async {
+        let q = OrderedTasks()
+        var log: [Int] = []
+        q.add {
+            try? await Task.sleep(nanoseconds: 40_000_000)
+            log.append(1)
+        }
+        q.add { log.append(2) }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(log, [1, 2])
+    }
 }

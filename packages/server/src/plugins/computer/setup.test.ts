@@ -97,11 +97,39 @@ test('image builder: missing -> building -> ready, with progress and the last 40
 
 test('image builder: present image is ready without a build; force rebuilds; Step N/M parses; failure reports the last line', async () => {
   const calls: string[] = []
-  const b = createImageBuilder({ context: () => '/c', exists: () => true, exec: async (bin, args, o) => { calls.push(`${bin} ${args[0]}`); o?.onLine?.('Step 4/12 : RUN x'); return args[0] === 'build' ? res(2, 'x\nno space left') : res(0) } })
+  const b = createImageBuilder({ context: () => '/c', exists: () => true, exec: async (bin, args, o) => { calls.push(`${bin} ${args[0]}`); if (bin === 'docker') return res(1); o?.onLine?.('Step 4/12 : RUN x'); return args[0] === 'build' ? res(2, 'x\nno space left') : res(0) } })
   await b.ensure('container')
   assert.deepEqual(calls, ['container image']); assert.equal(b.get().state, 'ready')
   await b.ensure('container', true)
   assert.equal(b.get().state, 'error'); assert.equal(b.get().error, 'no space left'); assert.equal(b.get().step, 4)
+})
+
+test('image builder (Apple): a failed build imports the image from Docker (save, then image load), progress in the lines', async () => {
+  const calls: string[] = []
+  let loaded = false
+  const b = createImageBuilder({ tag: 't:2', context: () => '/c', exists: () => true, exec: async (bin, args, o) => {
+    const cmd = `${bin} ${args.join(' ')}`.replace(/\S+image\.tar/, 'TAR')
+    calls.push(cmd)
+    if (cmd === 'container image inspect t:2') return res(loaded ? 0 : 1)
+    if (cmd === 'container build -t t:2 /c') return res(100, 'E: Version 155 for chromium was not found')
+    if (cmd === 'docker image inspect t:2') return res(0)
+    if (cmd === 'docker save -o TAR t:2') { o?.onLine?.('saving'); return res(0) }
+    if (cmd === 'container image load --input TAR') { loaded = true; return res(0) }
+    return res(1)
+  } })
+  await b.ensure('container')
+  assert.equal(b.get().state, 'ready')
+  assert.deepEqual(calls.slice(-5), ['container build -t t:2 /c', 'docker image inspect t:2', 'docker save -o TAR t:2', 'container image load --input TAR', 'container image inspect t:2'])
+  assert.ok(b.get().lines.some((l) => /Loading it into Apple containers/.test(l)))
+})
+
+test('image builder (Apple): no Docker image to import leaves the build error; a failed load is an error too', async () => {
+  const none = createImageBuilder({ context: () => '/c', exists: () => true, exec: async (_b, args) => (args[0] === 'build' ? res(1, 'x\nbuild broke') : res(1)) })
+  await none.ensure('container')
+  assert.equal(none.get().state, 'error'); assert.equal(none.get().error, 'build broke')
+  const bad = createImageBuilder({ context: () => '/c', exists: () => true, exec: async (bin, args) => (bin === 'docker' && args[0] === 'image') || (bin === 'docker' && args[0] === 'save') ? res(0) : args[0] === 'build' ? res(1, 'build broke') : res(1, 'load broke') })
+  await bad.ensure('container')
+  assert.equal(bad.get().state, 'error'); assert.equal(bad.get().error, 'build broke')
 })
 
 test('image builder: concurrent callers share one build; a timeout is reported', async () => {

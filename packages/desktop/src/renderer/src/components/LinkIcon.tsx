@@ -37,8 +37,8 @@ function resolve(key: string, href?: string): Promise<string | null> {
   return p
 }
 
-/** 14px mark before an external link. Nothing until the image has loaded, so a miss takes no space. */
-export function LinkIcon({ href }: { href?: string }) {
+/** The resolved icon src for a link (bundled mark or cached favicon), or null while loading or on a miss. */
+export function useLinkIcon(href?: string): string | null {
   const [shown, setShown] = useState<string | null>(() => cached(href))
   useEffect(() => {
     const key = iconKey(href)
@@ -49,6 +49,12 @@ export function LinkIcon({ href }: { href?: string }) {
     void resolve(key, href).then((src) => { if (!dead) setShown(src) })
     return () => { dead = true }
   }, [href])
+  return shown
+}
+
+/** 14px mark before an external link. Nothing until the image has loaded, so a miss takes no space. */
+export function LinkIcon({ href }: { href?: string }) {
+  const shown = useLinkIcon(href)
   if (!shown) return null
   return <img className="link-icon" src={shown} alt="" width={14} height={14} />
 }

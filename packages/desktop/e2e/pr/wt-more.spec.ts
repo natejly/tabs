@@ -19,5 +19,5 @@ test('More menu lists installed plugins, then New bot and New crew', async ({ pa
 
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Name the crew' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
 })
