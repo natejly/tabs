@@ -4,7 +4,7 @@ import { api, getConnection, speakResponse, transcribe, voiceInfo, voiceLive, vo
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
-import { closeAudioClock, createAudioClock, playSpeakStream, setSpeakGain, stopAudioClock } from '../lib/speaker'
+import { closeAudioClock, createAudioClock, playLocalSpeech, playSpeakStream, setSpeakGain, stopAudioClock } from '../lib/speaker'
 import { dictationEngine } from '../lib/voiceRoute'
 import { createBargeIn } from '../lib/talk/bargein'
 import { createEarlyTurn, type EarlySpeak } from '../lib/talk/early'
@@ -70,7 +70,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const startedAt = Date.now()
   // The Bot's newest entry now: only entries after it count as this call's replies (server seq, not clocks).
   const floorSeq = Math.max(0, ...(await api.transcript(agentId, undefined, 5)).entries.map((e) => e.seq))
-  // echoCancellation subtracts page playback (OpenAI) once it settles. Local `say` is outside this graph, so barge-in also ignores the start of each playback.
+  // echoCancellation subtracts page playback (OpenAI and local speech, both played through Web Audio here) once it settles; barge-in also ignores the start of each playback.
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
   let ac: AudioContext
   try { ac = new AudioContext({ sampleRate: rate }) } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e }
@@ -108,7 +108,8 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     say: async (text, signal) => {
       if (!outputOn) return
       const s = await readSettings()
-      if (pickEngine(s, !!info?.transcriber.openaiReady) === 'local') await window.desktop!.voice.say(text)
+      // Local speech plays in this page too, so echo cancellation can subtract it; `say` on the speakers is the fallback.
+      if (pickEngine(s, !!info?.transcriber.openaiReady) === 'local') { if (!(await playLocalSpeech(text, { signal, clock }))) await window.desktop!.voice.say(text) }
       else await playSpeakStream(text, s.openaiVoice, signal, { wpm: s.speechWpm, clock, pending: loadAudio(text, s.openaiVoice, s.speechWpm, signal) })
     },
     stop: () => { if (clock) stopAudioClock(clock); void window.desktop!.voice.stopSaying() },
