@@ -9,7 +9,7 @@ import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { Avatar, Banner, Tip } from '../ui'
+import { Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ModelField, useProviders } from './ModelSelect'
 import { Icon } from './icons'
@@ -114,7 +114,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const mentionItems: Item[] = !mq ? [] : mentionOptions(agents, crews.crews, mq.query, { self: inCrew ? undefined : agentId, crewId: inCrew, memberIds: inCrew ? crews.crews.find((c) => c.id === inCrew)?.memberIds : undefined }).map((o) => ({
     key: `${o.kind}-${o.id}`, left: o.kind === 'everyone' ? '@everyone' : o.name,
     right: o.kind === 'everyone' ? 'everyone in this crew' : o.kind === 'crew' ? 'Crew' : '',
-    lead: o.kind === 'bot' ? <Avatar agent={agents.find((a) => a.id === o.id) ?? { id: o.id, name: o.name }} size="sm" /> : <Icon name={o.kind === 'crew' ? 'folder' : 'usersGroup'} size={16} />,
+    lead: o.kind === 'bot' ? <Avatar agent={agents.find((a) => a.id === o.id) ?? { id: o.id, name: o.name }} size="sm" /> : o.kind === 'crew' ? <CrewAvatar members={(crews.crews.find((c) => c.id === o.id)?.memberIds ?? []).flatMap((id) => agents.find((x) => x.id === id) ?? [])} size={20} /> : <Icon name="usersGroup" size={16} />,
     pick: () => pickMention(o),
   }))
   const items = mq ? mentionItems : slashItems
