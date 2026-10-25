@@ -91,14 +91,16 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   app.post('/pair/complete', async (c) => {
     const login = c.req.header('tailscale-user-login')
     // Tailnet peers (socket address in 100.64.0.0/10) may try a code. The code is still required. LAN and public stay closed.
-    if (!isLoopback(c) && !isTailnet(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale' }, 403)
+    if (!isLoopback(c) && !isTailnet(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale.' }, 403)
     const ip = clientKey(c)
     const p = pairing(ctx)
-    if (!p.allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
+    if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     const b = completeBody.parse(await c.req.json())
-    if (p.complete(b.code) !== 'ok') return c.json({ error: 'Wrong or expired code' }, 400)
+    const done = p.complete(b.code)
+    if (done === 'expired') return c.json({ error: 'That code expired. Show a new code on your Mac.', reason: 'expired' }, 400)
+    if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Show a new code on your Mac.', reason: 'wrong' }, 400)
     const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
-    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt))) return c.json({ error: 'That computer is already paired' }, 409)
+    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt))) return c.json({ error: 'That computer is already paired.' }, 409)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
@@ -124,6 +126,18 @@ function routes(app: Hono, ctx: Ctx): void {
     const p = c.get('principal' as never) as Principal | undefined
     if (p?.kind !== 'device') return c.json({ kind: 'owner' })
     return c.json({ deviceId: p.deviceId, label: rows(ctx).get(p.deviceId)?.label ?? '' })
+  })
+  // A phone forgetting a server: revokes only its own token.
+  app.delete('/api/devices/me', (c) => {
+    const p = c.get('principal' as never) as Principal | undefined
+    if (p?.kind !== 'device') throw new HttpError(400, 'Only a paired device can forget itself')
+    const d = rows(ctx).get(p.deviceId)
+    if (d && !d.revokedAt) {
+      rows(ctx).put({ ...d, revokedAt: Date.now() })
+      ctx.bridge.revokeCredential(p.deviceId)
+      ctx.audit.log('device_revoked', undefined, { deviceId: p.deviceId, self: true })
+    }
+    return c.json({ ok: true })
   })
   app.use('/api/devices/*', ownerOnly) // also matches /api/devices itself
   app.get('/api/devices/phone', (c) => {

@@ -19,6 +19,7 @@ struct RootView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
                 .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
                 .sheet(item: $s.talk) { route in TalkView(agentId: route.id) }
+                .sheet(isPresented: $s.showPairing) { PairingView(asSheet: true) }
             }
             if state.locked && state.phase == .ready { LockView() }
         }
@@ -41,7 +42,7 @@ struct ConnectionBannerView: View {
                 Image(systemName: state.banner == .unpaired ? "link.badge.plus" : "wifi.exclamationmark")
                 Text(m).font(.footnote.weight(.medium))
                 Spacer()
-                if state.banner == .unpaired { Button("Pair again") { state.unpair() }.font(.footnote.weight(.semibold)) }
+                if state.banner == .unpaired { Button("Pair again") { state.showPairing = true }.font(.footnote.weight(.semibold)) }
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             .foregroundStyle(Theme.warn)
