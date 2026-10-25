@@ -86,7 +86,7 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     lastWake.set(id, now)
     const d = sandboxFor(ctx, id).display
     if (!d) throw new HttpError(409, 'This computer has no screen')
-    await d.ensure(id)
+    try { await d.ensure(id) } catch (e) { lastWake.delete(id); throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
     return c.json(await describe(ctx, id))
   })
   const body = z.object({ on: z.boolean(), note: z.string().max(NOTE_MAX).optional() })
