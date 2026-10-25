@@ -7,6 +7,7 @@ import { QUICK_SURE, quickChecksActive, triage } from './decisions.js'
 import { isDestructive } from './destructive.js'
 import { redactSecrets, redactValue } from './redact.js'
 import { auditView } from './toolpipeline.js'
+import { noteVoiceApproval } from './plugins/voice/thread.js'
 import { errMsg, HttpError, uid } from './util.js'
 import type { Target } from './tools/types.js'
 
@@ -244,6 +245,7 @@ export class Approvals {
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
         approvalId, toolName: p.toolName, surface: p.surface, input: p.auditInput ?? p.input, status, ...(p.presentation && !p.auditRedact?.length ? { presentation: p.presentation } : {}), ...extra, // a tool whose audit input is redacted (message bodies) keeps its card out of the audit log too
       })
+      if (status === 'pending') noteVoiceApproval(ctx, t.agent.id, base.title)
       return approvalId
     }
 
