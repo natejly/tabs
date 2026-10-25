@@ -16,7 +16,7 @@ import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/
 import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { PluginPanels } from './PluginSurfaces'
 
@@ -342,7 +342,7 @@ export function Chat({ embedded = false }: { embedded?: boolean }) {
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
             <>
-              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <Icon name="folder" size={22} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={56} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
               {agent && !crew && (
                 <div className="chip-row starters">
                   {startersFor(agent).map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}

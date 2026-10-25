@@ -6,7 +6,7 @@ import { BladePattern } from './BladePattern'
 type Who = { id?: string; name?: string; color?: string; blade?: string }
 
 // Ported from docs/branding/boathouse-icon-abstract.html, option A "Pebble".
-const SHAPE = 'M50,6 C70,6 94,30 94,50 C94,70 70,94 50,94 C30,94 6,70 6,50 C6,30 30,6 50,6 Z'
+const SHAPE = 'M50,6 C85,6 94,15 94,50 C94,85 85,94 50,94 C15,94 6,85 6,50 C6,15 15,6 50,6 Z'
 
 function eyes(st: AgentStatus, ink: string, ring: string, happy = false) {
   const x = 50, y = 46, s = 1.25, d = 7.5 * s, r = 3.6 * s
