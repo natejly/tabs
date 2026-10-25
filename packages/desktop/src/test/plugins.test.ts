@@ -43,18 +43,23 @@ test('groupPage: Claude Code and Cursor are apps; off packages hide unless Tweak
 test('moreEntries: installed plugins, then New bot and New crew', () => {
   const rows = [
     row({ id: 'meetings', name: 'Meetings' }),
+    row({ id: 'memory', name: 'Memory' }),
     row({ id: 'google', kind: 'account', name: 'Google Workspace' }),
     row({ id: 'claude-code', name: 'Claude Code', app: true }),
     row({ id: 'pkg:on', name: 'Acme' }),
     row({ id: 'pkg:off', name: 'Offpack', enabledGlobally: false }),
   ]
   const labels = (q = '', tweaker = false) => moreEntries(rows, q, tweaker).map((e) => e.label)
-  assert.deepEqual(labels(), ['Meetings', 'Acme', 'New bot', 'New crew'])
-  assert.deepEqual(labels('', true), ['Meetings', 'Acme', 'Offpack', 'New bot', 'New crew'])
+  assert.deepEqual(labels(), ['Memory', 'New bot', 'New crew'])
+  assert.deepEqual(labels('', true), ['Memory', 'New bot', 'New crew'])
+  assert.deepEqual(labels('e', true).slice(0, 3), ['Meetings', 'Memory', 'Acme'])
+  assert.ok(labels('off', true).includes('Offpack'))
+  assert.deepEqual(moreEntries(rows, '', false, [{ id: 'voice', label: 'Voice' }]).map((e) => e.id), ['memory', 'new-bot', 'new-crew'])
+  assert.deepEqual(moreEntries(rows, 'voi', false, [{ id: 'voice', label: 'Voice' }]).map((e) => e.id), ['voice'])
   assert.deepEqual(labels('meet'), ['Meetings'])
   assert.deepEqual(labels('new'), ['New bot', 'New crew'])
   assert.deepEqual(moreEntries([]).map((e) => e.id), ['new-bot', 'new-crew'])
-  assert.equal(moreEntries(rows).find((e) => e.pluginId === 'meetings')?.pluginId, 'meetings')
+  assert.equal(moreEntries(rows, 'meet').find((e) => e.pluginId === 'meetings')?.pluginId, 'meetings')
 })
 
 test('summarizeDiff: callouts first (version, MCP URLs, skills, guide), then a file count', () => {

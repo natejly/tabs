@@ -441,8 +441,11 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* command palette */
 .palette-backdrop { align-items: start; padding-top: 14vh; }
 .palette { width: min(560px, 100%); max-height: min(70vh, 480px); display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); box-shadow: var(--shadow-2); overflow: hidden; animation: rise var(--dur-2) var(--ease); }
-.palette-input { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); border-bottom: 1px solid var(--border); color: var(--text-3); }
-.palette-input input, .palette-input input:hover:not(:disabled) { border: 0; background: transparent; box-shadow: none; height: 48px; padding: 0; font-size: var(--fs-3); color: var(--text); }
+.palette-input { display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-4); border-bottom: 1px solid var(--border); color: var(--text-3); box-shadow: inset 0 -2px 0 transparent; transition: color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
+.palette-input:focus-within { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.palette-clear { display: grid; place-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-full); background: transparent; color: var(--text-3); cursor: pointer; }
+.palette-clear:hover { background: var(--surface-hover); color: var(--text); }
+.palette-input input, .palette-input input:hover:not(:disabled) { border: 0; background: transparent; box-shadow: none; height: 52px; padding: 0; flex: 1; min-width: 0; font-size: var(--fs-3); color: var(--text); }
 .palette-list { list-style: none; margin: 0; padding: var(--s-2); overflow-y: auto; }
 .palette-list li { display: flex; align-items: center; gap: var(--s-3); height: 38px; padding: 0 var(--s-3); border-radius: var(--radius-md); cursor: pointer; color: var(--text); transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
 .palette-list li.sel { background: var(--surface-hover); transform: translateX(2px); }
