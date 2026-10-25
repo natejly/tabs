@@ -360,12 +360,12 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     return r.json() as Promise<any>
   }
   const a = await call('POST', '/api/agents', { name: 'Detail Bot' })
-  // Two finished subagent tasks, written straight into the tasks collection (a real subagent would only echo under the fake model).
+  // Two RUNNING subagent tasks (the Subagents tab only exists while one runs), written straight into the tasks collection (a real subagent would only echo under the fake model).
   const long = `# Report heading\n\n${'unbrokenwordwithnospaces'.repeat(40)}\n\n\`\`\`ts\n${Array.from({ length: 40 }, (_, i) => `const veryLongIdentifierNumber${i} = computeSomething(${'argument'.repeat(12)})`).join('\n')}\n\`\`\`\n\n## Second heading\n\nDone.`
   const now = Date.now()
   const rows = [
-    { id: 'task-long', agentId: a.id, kind: 'subagent', title: 'Long report', status: 'done', worker: 'task-long', result: long, startedAt: now - 2000, endedAt: now - 1000 },
-    { id: 'task-short', agentId: a.id, kind: 'subagent', title: 'Short note', status: 'done', worker: 'task-short', result: 'All fine.', startedAt: now - 5000, endedAt: now - 4000 },
+    { id: 'task-long', agentId: a.id, kind: 'subagent', title: 'Long report', status: 'running', worker: 'task-long', result: long, startedAt: now - 2000 },
+    { id: 'task-short', agentId: a.id, kind: 'subagent', title: 'Short note', status: 'running', worker: 'task-short', result: 'All fine.', startedAt: now - 5000 },
   ]
   for (const t of rows) execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO tasks(id, agent_id, data) VALUES('${t.id}', '${a.id}', '${JSON.stringify(t).replace(/'/g, "''")}')`])
   await page.evaluate(() => (window as any).desktop.setDevMode(true))
@@ -375,8 +375,9 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.locator('.pane-body')
   await expect(pane).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Coding' })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
+  // Tabs show only while their work runs: Subagents now (two running tasks), Coding not yet.
+  await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'Subagents' }).click()
   await expect(pane.getByRole('heading', { name: 'Subagents', exact: true })).toBeVisible()
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0)
@@ -424,7 +425,9 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
-    await expect(panel.locator('.code-activity')).toBeVisible()
+    // Live CLI: sessions open as a terminal (xterm), not the old activity feed.
+    await expect(panel.getByTestId('code-term')).toBeVisible()
+    await expect(panel.locator('.code-activity')).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
