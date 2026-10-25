@@ -22,7 +22,7 @@ export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(typ
 export function visibleEntry(e: Entry, dev: boolean): boolean {
   const b = e.body
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration or an unverified done-claim
-  if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the boat shows the wait; the real reply is the bubble
+  if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
   if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
@@ -71,7 +71,7 @@ export function isStockAck(text: string): boolean {
   return parts.length > 0 && parts.every((p) => STOCK_ACK.has(p))
 }
 
-/** Shimmer line under the boat. Blank or stock activity stays blank so the boat shows alone. */
+/** Shimmer status line. Blank or stock activity returns null; callers fall back to "Thinking…". */
 export function presenceLine(busy: boolean, activity?: string): string | null {
   if (!busy) return null
   const line = activity?.trim()
@@ -79,7 +79,7 @@ export function presenceLine(busy: boolean, activity?: string): string | null {
   return line
 }
 
-/** Voice status text. Normal mode drops a stock line; the boat already shows the wait. */
+/** Voice status text. Normal mode drops a stock line; the status line already shows the wait. */
 export function statusLine(text: string, dev: boolean): string | null {
   const t = text.trim()
   if (!t || (!dev && isStockAck(t))) return null

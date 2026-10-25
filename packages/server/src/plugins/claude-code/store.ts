@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { log } from '../../log.js';
 import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
-import { codeEventText, termAppend } from './term.js'
+import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
@@ -63,7 +63,7 @@ export function addEvent(ctx: Ctx, sessionId: string, ev: EventBody): CodeEvent 
   const json = JSON.stringify(full)
   ctx.db.prepare('INSERT INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)').run(sessionId, seq, ctx.vault?.scrubAll?.(json) ?? json)
   if (seq > KEEP) ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=? AND seq<=?').run(sessionId, seq - KEEP)
-  termAppend(ctx, sessionId, codeEventText(full))
+  if (!termIsPty(ctx, sessionId)) termAppend(ctx, sessionId, codeEventText(full))
   codeBus.emit('event', sessionId, full)
   return full
 }

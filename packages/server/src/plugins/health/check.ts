@@ -6,6 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { providerOf } from '../../providers/models.js'
 import { resolveKey } from '../../providers/keys.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
+import { resolveCodexBin } from '../codex/run.js'
 import { accounts, needsGrant, permsOf } from '../google/client.js'
 
 export interface Finding { id: string; title: string; summary: string }
@@ -16,16 +17,20 @@ const which = (bin: string): boolean => {
   try { return !!execFileSync('/usr/bin/which', [bin], { timeout: 2000, encoding: 'utf8' }).trim() } catch { return false }
 }
 
-export const probeBins = (): { cursor: boolean; claude: boolean } => {
+export interface Bins { cursor: boolean; claude: boolean; /** Omitted = not probed, no finding. */ codex?: boolean }
+
+export const probeBins = (): Bins => {
   let claude = false
   try { claude = !!resolveClaudeCli() } catch { claude = false }
-  return { cursor: which('cursor-agent'), claude }
+  let codex = false
+  try { codex = !!resolveCodexBin() } catch { codex = false }
+  return { cursor: which('cursor-agent'), claude, codex }
 }
 
 const googleUsed = (ctx: Ctx): boolean => accounts(ctx).list().length > 0 || ctx.agents.list().some((a) => a.plugins?.includes('google'))
 
 /** What is broken or about to break. Empty when every checked connection is fine. */
-export function collectHealth(ctx: Ctx, bins: { cursor: boolean; claude: boolean }): Finding[] {
+export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const out: Finding[] = []
   if (googleUsed(ctx)) {
     const rows = accounts(ctx).list()
@@ -45,6 +50,8 @@ export function collectHealth(ctx: Ctx, bins: { cursor: boolean; claude: boolean
   }
   if (!bins.cursor) out.push({ id: 'cursor', title: 'Cursor CLI is missing', summary: 'Fix: install cursor-agent and put it on PATH.' })
   if (!bins.claude) out.push({ id: 'claude', title: 'Claude CLI is missing', summary: 'Fix: install the claude CLI, or set its path in Settings.' })
+  // Codex is optional: only a Bot that has the plugin turned on is told it is missing.
+  if (bins.codex === false && ctx.agents.list().some((a) => a.plugins?.includes('codex'))) out.push({ id: 'codex', title: 'Codex CLI is missing', summary: 'Fix: install Codex (brew install --cask codex, or the ChatGPT app), then run codex login.' })
   const model = ctx.settings.get().model
   const provider = providerOf(model || 'anthropic:claude')
   if (!resolveKey(ctx, provider)) out.push({ id: 'model', title: `${provider} API key is missing`, summary: `Fix: add a ${provider} key in Settings. The current model is ${model || provider}.` })
