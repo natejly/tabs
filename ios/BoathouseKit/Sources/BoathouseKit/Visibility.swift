@@ -1,0 +1,88 @@
+import Foundation
+
+/// Simple-mode (Dev mode off) transcript rules; mirrors `visibleEntry(e, false)` in desktop lib/visibility.ts.
+public enum Visibility {
+    /// What a Bot-to-Bot tool call is: `message_bot`, `ask_bot` (or the old `task {agent}`), or neither.
+    public static func botToolKind(name: String, input: JSONValue?) -> String? {
+        if name == "message_bot" { return "message" }
+        if name == "ask_bot" { return "ask" }
+        if name == "task", let a = input?["agent"]?.stringValue, !a.isEmpty { return "ask" }
+        return nil
+    }
+
+    public static func isShown(_ e: Entry) -> Bool {
+        switch e.body {
+        case .toolCall(let t):
+            if t.name == "pass" { return false }
+            if botToolKind(name: t.name, input: t.input) != nil { return t.via == nil }
+            return false
+        case .userMessage(let m):
+            if isCardAnswer(m.text) { return false } // the answer sits on the question card
+            return m.initiator == "user" || m.from != nil // "Routine fired" prompts are noise
+        case .assistantText(let m):
+            if m.streaming != true && m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false } // a dropped narration
+            return !isStockAck(m.text) // the working mark shows the wait; the real reply is the bubble
+        case .widget(let w):
+            return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
+        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
+            return true
+        case .thinking, .plan, .routineEvent, .taskEvent:
+            return false
+        case .unknown:
+            return true // rendered as "Open on your Mac to see this."
+        }
+    }
+
+    private static let stockAcks: Set<String> = ["on it", "on it, checking now", "working on it", "working on it in the main chat", "checking now"]
+
+    /// A whole reply or status line that is only a stock acknowledgement (`isStockAck` in desktop lib/visibility.ts).
+    public static func isStockAck(_ text: String) -> Bool {
+        let parts = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .components(separatedBy: CharacterSet(charactersIn: ".!")).flatMap { $0.components(separatedBy: "…") }
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        return !parts.isEmpty && parts.allSatisfy(stockAcks.contains)
+    }
+
+    /// A tap on an ask/choice card. The card shows the pick; this bubble does not.
+    public static func isCardAnswer(_ text: String) -> Bool {
+        text.hasPrefix("[Answered \"") && text.contains("\"]")
+    }
+
+    /// Shown rows, minus a create/update approval that already has its event card.
+    public static func feed(_ entries: [Entry]) -> [Entry] {
+        entries.filter { e in
+            guard isShown(e) else { return false }
+            if case .approval(let a) = e.body { return !ChatCards.folded(a, in: entries) }
+            return true
+        }
+    }
+
+    /// The status line under a Bot's name while it works; blank for a stock line so the working mark shows alone (`presenceLine`).
+    public static func presenceLine(_ activity: String?) -> String? {
+        let t = activity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty || isStockAck(t) ? nil : t
+    }
+
+    private static let decisionWidgets: Set<String> = [
+        "core.choice", "core.confirm", "google.draft", "google.event", "computer.newfiles", "computer.handoff",
+        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "meetings.card",
+    ]
+    /// Cards the owner approves, edits, or sends (`decisionWidget`).
+    public static func isDecisionWidget(_ type: String) -> Bool {
+        decisionWidgets.contains(type) || type.range(of: "purchase|checkout", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Send failures and a chat that will not load: one plain sentence, except a stopped turn (`surfaceError`).
+    public static func surfaceError(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong. Try again."
+    }
+
+    /// An error as shown: a plain sentence always (`errorView` with dev off).
+    public static func errorText(_ message: String) -> String {
+        let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let technical = raw.hasPrefix("{") || raw.hasPrefix("[") || raw.count > 160
+            || raw.range(of: #"\b(ECONN|ETIMEDOUT|ENOTFOUND|stack|TypeError|HTTP \d{3}|status \d{3})\b"#, options: .regularExpression) != nil
+        if technical { return "Something went wrong. Try again." }
+        return raw.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? "Something went wrong. Try again."
+    }
+}

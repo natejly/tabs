@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DisplayResponse } from '@grokbot/protocol'
-import { bearerProtocol, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, retryDelay, screenView, stepControl, viewOnly, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
+import type { DisplayResponse } from '@boathouse/protocol'
+import { bearerProtocol, botUsingScreen, BOX_RESET_FAIL, BOX_STOP_FAIL, consumeTakeover, controlBar, escapeTarget, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, RESET_CONFIRM, retryDelay, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
 
 const run = (events: ControlEvent[]) => {
   let s: ControlState = INITIAL_CONTROL
@@ -47,7 +47,7 @@ test('ws url: scheme follows http/https, token never in the URL', () => {
 const d = (display: DisplayResponse['display']): DisplayResponse => ({ state: 'running', display, width: 1280, height: 800, control: false })
 test('badge and placeholder per state', () => {
   assert.equal(screenView(null, 'idle').badge.text, 'Starting')
-  assert.deepEqual(screenView(d('asleep'), 'idle'), { badge: { text: 'Asleep', tone: '' }, placeholder: 'Asleep. Click to wake', canWake: true, live: false })
+  assert.deepEqual(screenView(d('asleep'), 'idle'), { badge: { text: 'Stopped', tone: '' }, placeholder: 'Stopped. Click to start', canWake: true, live: false })
   assert.equal(screenView(d('ready'), 'live').badge.text, 'Live')
   assert.equal(screenView(d('ready'), 'live').live, true)
   assert.equal(screenView(d('ready'), 'connecting').badge.text, 'Starting')
@@ -64,8 +64,46 @@ test('marker: coordinates from the approval detail, scaled to percentages of the
   assert.deepEqual(markerPercent([5000, -3]), { left: '100.00%', top: '0.00%' })
 })
 
+test('pace: a thumbnail or a background window is the slow gear; the panel and fullscreen stay full', () => {
+  assert.equal(paceQuality(['thumb'], false), 0)
+  assert.equal(paceQuality(['panel'], true), 0)
+  assert.equal(paceQuality(['thumb', 'panel'], false), 6)
+  assert.equal(paceQuality(['full'], false), 6)
+  assert.equal(winningView(['thumb', 'panel']), 'panel')
+  assert.equal(winningView(['panel', 'full', 'thumb']), 'full')
+})
+
+test('thumbnail shows only while a computer action is running', () => {
+  const call = (status: string) => ({ body: { kind: 'tool_call', name: 'computer', status } })
+  assert.equal(botUsingScreen([call('running')]), true)
+  assert.equal(botUsingScreen([call('done')]), false)
+  assert.equal(botUsingScreen([call('running'), { body: { kind: 'user_message' } }]), false)
+  assert.equal(botUsingScreen([{ body: { kind: 'tool_call', name: 'box_shell', status: 'running' } }]), false)
+})
+
+test('takeover request is consumed once', () => {
+  requestTakeover('bot-1')
+  assert.equal(consumeTakeover('bot-1'), true)
+  assert.equal(consumeTakeover('bot-1'), false)
+})
+
+test('reset says files in the Files list stay', () => {
+  assert.match(RESET_CONFIRM, /Files in the Files list stay/)
+  assert.match(RESET_CONFIRM, /saved site logins/)
+  assert.doesNotMatch(RESET_CONFIRM, /files and installed software will be erased/)
+  assert.match(BOX_STOP_FAIL, /Try again/)
+  assert.match(BOX_RESET_FAIL, /Try again/)
+})
+
 test('controlBar: says who has the screen; hidden when not live', () => {
   assert.deepEqual(controlBar(INITIAL_CONTROL, false, 'Ada'), { text: '', tone: '' })
   assert.deepEqual(controlBar({ on: true, confirmed: true }, true, 'Ada'), { text: "You're in control. Ada is paused.", tone: 'control' })
   assert.deepEqual(controlBar(INITIAL_CONTROL, true, 'Ada'), { text: "Ada is in control. You're watching.", tone: 'watch' })
+})
+
+test('Esc closes fullscreen first, then the pop-out, and ignores other keys', () => {
+  assert.equal(escapeTarget('Escape', true, true), 'full')
+  assert.equal(escapeTarget('Escape', false, true), 'pop')
+  assert.equal(escapeTarget('Escape', false, false), null)
+  assert.equal(escapeTarget('Enter', true, true), null)
 })

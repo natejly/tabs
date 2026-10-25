@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { AttachmentRef, BotFile } from '@grokbot/protocol'
+import type { AttachmentRef, BotFile } from '@boathouse/protocol'
 import { loadConfig } from '../../config.js'
 import { createCtx, type Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
@@ -165,7 +165,7 @@ test('legacy data dir: old rows (no size, blobId or mediaType) list, read, save,
   fs.writeFileSync(stray, 'orphan')
   first.plugins.stop(); first.scheduler.stop(); first.db.close()
 
-  const ctx = createCtx({ claude, cfg: loadConfig({}, root) })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), slotDefaults: { retrieval: 'keyword' } })
   try {
     ctx.loop.batchMs = 0
     await ctx.plugins.get('files')!.migrate!(ctx) // the boot migration moves the old rows to folders

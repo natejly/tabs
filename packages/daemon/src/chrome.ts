@@ -3,7 +3,7 @@ import { createDecipheriv, createHash, pbkdf2Sync } from 'node:crypto'
 import { chmod, copyFile, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@grokbot/protocol'
+import { isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@boathouse/protocol'
 
 /**
  * The only code that touches Chrome's cookie database and the macOS Keychain. Nothing here is written anywhere: the key and every

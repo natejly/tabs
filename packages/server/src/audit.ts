@@ -1,6 +1,7 @@
+import { log } from './log.js';
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AuditEvent } from '@grokbot/protocol'
+import type { AuditEvent } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import { redactSecrets } from './redact.js'
 import { uid } from './util.js'
@@ -37,7 +38,7 @@ export class Audit {
       this.db.prepare('INSERT INTO audit(id,ts,kind,agent_id,data) VALUES(?,?,?,?,?)').run(ev.id, ev.ts, kind, agentId ?? null, JSON.stringify(ev.data))
       if (this.file) fs.appendFileSync(this.file, `${JSON.stringify(ev)}\n`)
     } catch (e) {
-      console.warn('[audit] write failed:', e)
+      log.warn('audit', '[audit] write failed:', { extra: e })
     }
     return ev
   }

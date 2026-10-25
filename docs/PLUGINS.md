@@ -1,12 +1,45 @@
+# Desktop plugin contributions
+
+Anything that is not the chat loop is a plugin. The server plugin lives in `packages/server/src/plugins/<id>`. The desktop side contributes through `createPluginHost()` (`packages/desktop/src/renderer/src/lib/pluginHost.ts`). One host in the renderer, one in the main process. Both follow the server plugin's enabled state (`settings.disabledPlugins`).
+
+While a plugin is enabled, its contributions are registered. Disabling calls each hook's unregister and drops the contribution from the snapshot:
+
+- **screens** — a panel slot (`shell`, `chat`) or a route (`voice` is the `#/voice` overlay window)
+- **settings** — a section on a Settings page (`place`: `general`, `models`)
+- **more** — a row in the More menu (the same list as Settings > Apps). Hidden server plugins, such as voice, add their row here
+- **ipc / shortcuts / windows** — main-process hooks. Each returns a function that removes handlers, global shortcuts, or windows
+
+Voice (`voiceDesktop`) is the first plugin on this host. Its floating widget is the `chat` panel. A later notch pill is a different panel. Enabling the notch does not remove or hide the voice widget.
+
+```ts
+import { createPluginHost } from './pluginHost'
+
+const host = createPluginHost()
+host.add({
+  id: 'voice',
+  screens: [{ id: 'widget', kind: 'panel', slot: 'chat' }],
+  settings: [{ id: 'voice', title: 'Voice', place: 'general' }],
+  more: { id: 'voice', label: 'Voice', to: 'settings:general' },
+  shortcuts() {
+    register()
+    return () => unregister()
+  },
+})
+host.setEnabled('voice', true) // registers
+host.setEnabled('voice', false) // unregisters
+```
+
+The section below is an older packaging proposal. It is not the desktop contribution API.
+
 # Plugins, skills and MCP servers (design, not built yet)
 
 Status: proposal. Today the clone has a fixed built-in toolset and no MCP, plugins or skills.
-Sources: the notes in `personal-agent/docs/` (`findings/mcp.md`), and the always-on agents research
+Sources: `personal-agent/docs/reverse-engineering/` (boathouse findings, claude-desktop `findings/mcp.md`), and the always-on agents research
 (`safety_and_approvals.md`, report §Blueprint).
 
 ## What the originals do
 
-| | Reference | Claude Desktop |
+| | Boathouse | Claude Desktop |
 |---|---|---|
 | Where MCP runs | In the cloud box. The Mac daemon has no MCP executor. Config travels as `mcpConfigJson` on each prompt. | Three planes: the web page as MCP client, local agent servers, and remote servers in a separate `directMcpHost` process. |
 | Local servers | none on the Mac | stdio in a utilityProcess (`disclaim:true`, env limited to HOME/PATH/…) |
@@ -31,7 +64,7 @@ server* is a connection. A *plugin* is a manifest that bundles skills and MCP se
 **Where things run**
 - Remote MCP servers (streamable HTTP): the **server** is the MCP client (`@modelcontextprotocol/sdk`). OAuth
   tokens are encrypted in the server DB and never enter the box or the prompt.
-- Local stdio MCP servers run **inside the Bot's box** (Docker). Running a server on the Mac
+- Local stdio MCP servers run **inside the Bot's box** (Docker), like Boathouse. Running a server on the Mac
   is off and not offered in v1. If it is added later: daemon-spawned, scrubbed env, deny-list paths, `ask`.
 - We don't use Anthropic's hosted MCP connector (`mcp_servers` param). Anthropic would execute those calls
   itself, which skips our per-call approval gate and audit log.
@@ -46,7 +79,7 @@ server* is a connection. A *plugin* is a manifest that bundles skills and MCP se
   box_shell with normal approvals.
 
 **Per-Bot enablement and tool policy**
-- Servers and skills are enabled per Bot (per-Bot scope limits blast radius).
+- Servers and skills are enabled per Bot (Boathouse shares them across Bots; per-Bot scope limits blast radius).
 - Each MCP tool has a policy: `always-allow | needs-approval | blocked`. The default is `needs-approval`;
   the owner may mark read-only tools `always-allow`. The server's own `readOnlyHint` is shown but **not trusted**.
 - New approval surface `mcp`: the card shows server, tool and raw arguments. Auto-review stays

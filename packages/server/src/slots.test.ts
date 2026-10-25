@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SLOT_IDS } from '@grokbot/protocol'
-import type { CapabilitySlot } from '@grokbot/protocol'
+import { SLOT_IDS } from '@boathouse/protocol'
+import type { CapabilitySlot } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import type { PluginManifest, PluginStatus } from './plugins/types.js'
 import { SlotError, type Provision } from './slots.js'
 import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
-import type { SlotId } from '@grokbot/protocol'
+import type { SlotId } from '@boathouse/protocol'
 
 const tool = (name: string) => ({ name, description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' })
 const plug = (id: string, o: Partial<PluginManifest> = {}): PluginManifest => ({ id, name: id, icon: 'x', version: '1', description: id, hot: [], outbound: [], defaultEnabled: false, tools: [tool(`${id}_tool`)], ...o })
 const prov = (slot: SlotId, id: string, o: Partial<Provision> = {}): Provision => ({ slot, id, label: `L-${id}`, impl: {} as never, ...o })
 const notReady = (hint: string): (() => PluginStatus) => () => ({ state: 'needs_connection', hint })
 const mk = (plugins: PluginManifest[], defaults?: Partial<Record<SlotId, string>>) => makeCtx(new FakeClaude([]), undefined, plugins, defaults)
-const ids = (ctx: ReturnType<typeof mk>['ctx'], enabled: string[]) => ctx.plugins.activeFor(ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', ...enabled] })).map((m) => m.id)
+const ids = (ctx: ReturnType<typeof mk>['ctx'], enabled: string[]) => ctx.plugins.activeFor(ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', ...enabled] })).map((m) => m.id).filter((i) => i !== 'botintro' && i !== 'ctxtree')
 
 test('a duplicate (slot, id) across plugins throws naming both; a server slot with platforms throws', () => {
   assert.throws(() => mk([plug('p1', { provides: [prov('search', 'x')] }), plug('p2', { provides: [prov('search', 'x')] })]), /search.*"x".*p1.*p2/)
@@ -46,7 +46,7 @@ test('status: an unknown id is "not installed"; get throws SlotError and never r
 
 test('a consumer with a not-ready default provider is needs_connection with the slot hint and offers no tools', () => {
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] })], { search: 'a' })
-  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search: L-a — no key' })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search (L-a) is not ready: no key. Choose or fix a provider in Settings > Plugins.' })
   const main = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 'cons'] })
   assert.ok(!buildSnapshot(ctx, main).defs.some((d) => d.name === 'cons_tool'))
   cleanup()
@@ -112,7 +112,7 @@ test('GET /api/capabilities lists every slot, including ones with no provider', 
   const s = rows.find((r) => r.id === 'search')!
   assert.deepEqual({ side: s.side, default: s.default, global: s.global, resolved: s.resolved, overrides: s.overrides }, { side: 'server', default: 'a', global: 'a', resolved: 'a', overrides: {} })
   assert.deepEqual(s.providers.filter((p) => p.pluginId !== 'web').map((p) => [p.id, p.state, p.available, p.hint]), [['a', 'enabled', true, undefined], ['b', 'needs_connection', true, 'Brave needs BRAVE_API_KEY']])
-  assert.deepEqual(rows.find((r) => r.id === 'sandbox')!.providers.map((p) => p.id), ['docker', 'fake']) // computer's Docker plus the test harness's hidden fake
+  assert.deepEqual(rows.find((r) => r.id === 'sandbox')!.providers.map((p) => p.id), ['docker', 'apple-container', 'fake']) // computer's Docker and Apple container, plus the test harness's hidden fake
   cleanup()
 })
 
@@ -167,7 +167,7 @@ const slotRow = async (app: ReturnType<typeof createApp>, slot: SlotId, c?: stri
 test('an agent-slot provider is available while a daemon of its platform is paired (online or not); its consumer goes needs_connection, never throws', () => {
   const { ctx, cleanup } = mk([]) // the real `mac` plugin consumes local-exec and provides zsh (darwin)
   const cons = ctx.plugins.get('mac')!
-  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer: Not available on this platform: no computer of that kind is paired. Open the Boathouse desktop app on it" })
+  assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "Owner's computer is not ready: Not available on this platform: no computer of that kind is paired. Open the Boathouse desktop app on it. Choose or fix a provider in Settings > Plugins." })
   assert.deepEqual(ids(ctx, ['mac']), ['core'])
   hello(ctx, 'm1', 'linux')
   assert.equal(ctx.plugins.status(cons).state, 'needs_connection')

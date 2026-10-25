@@ -1,4 +1,5 @@
-import type { InboxAction, InboxItem, InboxPublish } from '@grokbot/protocol'
+import { log } from './log.js';
+import type { InboxAction, InboxItem, InboxPublish } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { redactSecrets } from './redact.js'
@@ -9,11 +10,11 @@ import { HttpError } from './util.js'
  * plugins publish/retract their own items (`ctx.inbox.publish/retract`) and run inline actions in `manifest.inbox.act`.
  */
 /** Text from untrusted sources (email subjects, page titles) lands here: one line, no control or bidi characters, capped. */
-const clean = (s: string, max: number): string => {
+export const clean = (s: string, max: number): string => {
   const t = s.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim()
   return t.length > max ? `${t.slice(0, max - 1)}…` : t
 }
-const HREF = /^chat\/[^?\s/]+(\?entry=[^\s&]+)?$/
+const HREF = /^(chat\/[^?\s/]+(\?entry=[^\s&]+)?|usage)$/
 
 export class Inbox {
   private coll: Coll<InboxItem>
@@ -103,7 +104,7 @@ export class Inbox {
         const keep = new Set(want.map((w) => w.id))
         for (const w of want) this.publish({ ...w, pluginId: m.id })
         for (const i of this.coll.list()) if (i.pluginId === m.id && i.actionable && !keep.has(i.id)) this.retract(i.id)
-      } catch (e) { console.error(`[inbox] ${m.id} reconcile failed: ${e instanceof Error ? e.message : e}`) }
+      } catch (e) { log.error('inbox', `[inbox] ${m.id} reconcile failed: ${e instanceof Error ? e.message : e}`) }
     }
     for (const i of this.coll.list()) if (i.actionable && !plugins.get(i.pluginId)) this.retract(i.id)
   }

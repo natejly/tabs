@@ -1,4 +1,4 @@
-import type { MeetingCardData } from '@grokbot/protocol'
+import type { MeetingCardData } from '@boathouse/protocol'
 import type { FC } from 'react'
 import { useApp } from '../../context'
 import { useRecorder } from '../../components/meetings/hooks'

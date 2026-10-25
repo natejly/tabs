@@ -15,6 +15,7 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
 import { askOwner, coreWidgets, skipCards, widgetRoutes } from './widgets.js'
+import { reactTools } from './react.js'
 
 /** Always on: plan, long-output reader, skills, suggestions. */
 const core: PluginManifest = {
@@ -23,13 +24,13 @@ const core: PluginManifest = {
   icon: 'brain',
   version: '1.0.0',
   description: 'Plan, conversation search, skills and suggestions',
-  tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, ...ctxTools],
-  hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'ctx_search'],
+  tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, ...reactTools, ...ctxTools],
+  hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'react', 'reply_to', 'ctx_search'],
   outbound: [],
   defaultEnabled: true,
   guide: CORE_GUIDE,
   migrate: migrateGuide,
-  // The context index (a Bot's opt-in Tweaker › Context switch) goes last, so it ends the cached system prefix.
+  // The context index (a Bot's opt-in Dev mode › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
   contextInfo: () => ({ label: 'Context index', group: 'index' }),

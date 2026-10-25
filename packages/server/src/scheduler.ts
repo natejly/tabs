@@ -1,5 +1,6 @@
+import { log } from './log.js';
 import { Cron } from 'croner'
-import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@grokbot/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -47,7 +48,7 @@ export class Scheduler {
       if (a.kind !== 'bot') continue
       const p = proactivityOf(a)
       const due = now.getTime() - (a.lastHeartbeatAt ?? 0) >= Math.max(30, p.heartbeat.everyMinutes) * 60_000
-      if (p.heartbeat.enabled && due && inActiveHours(now, tz, p.activeHours) && !ctx.usage.isPaused(a.id)) void ctx.loop.heartbeat(a.id).catch((e) => console.warn('[heartbeat]', e))
+      if (p.heartbeat.enabled && due && inActiveHours(now, tz, p.activeHours) && !ctx.usage.isPaused(a.id)) void ctx.loop.heartbeat(a.id).catch((e) => log.warn('heartbeat', '[heartbeat]', { extra: e }))
       deliverDigest(ctx, a, now)
     }
   }
@@ -170,7 +171,7 @@ export class Scheduler {
     if (this.ctx.settings.get().halted) return
     const at = new Date().toLocaleTimeString('en-GB', { timeZone: r.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     void this.ctx.loop
-      .sendPrompt({ agentId: r.agentId, messageId: uid(), text: r.prompt, initiator: 'routine', why: `Routine "${r.name}" ran at ${at}`, wrapAs: r.name }).catch((e) => console.warn('[routine] failed to queue turn:', e))
+      .sendPrompt({ agentId: r.agentId, messageId: uid(), text: r.prompt, initiator: 'routine', why: `Routine "${r.name}" ran at ${at}`, wrapAs: r.name }).catch((e) => log.warn('routine', '[routine] failed to queue turn:', { extra: e }))
   }
 
   private event(r: Routine, event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'done'): void {

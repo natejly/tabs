@@ -5,49 +5,49 @@ import type { BrowserWindow } from 'electron'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-/** Dev verification hook: GROKBOT_SCREENSHOT=<dir> captures each main view as <dir>/<view>.png. */
+/** Dev verification hook: BOATHOUSE_SCREENSHOT=<dir> captures each main view as <dir>/<view>.png. */
 export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const wc = win.webContents
-  const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ({ system: 'Auto', light: 'Light', dark: 'Dark', cream: 'Cream' })['${t}'])?.click()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'approvals') {
-    await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Tweaker mode
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'approvals') {
+    await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Dev mode
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'gaccounts') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'gaccounts') {
     await gaccountsStep(wc, dir, setTheme) // fast path: Apps > Google (accounts + per-Bot) and a Google card with an account chip, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'composer') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'composer') {
     await composerStep(wc, dir, setTheme) // fast path: the email composer (new draft, reply with quote, approval, held send), both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
-  else if (!['mark', 'botid'].includes(process.env.GROKBOT_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'calendar') await sleep(1500) // mock gallery: needs no server, so do not wait for one
+  else if (!['mark', 'botid'].includes(process.env.BOATHOUSE_SCREENSHOT_ONLY ?? '')) await ready // the mark and botid galleries need no server
   await sleep(2500)
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'liveview') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'liveview') {
     await liveViewStep(wc, dir) // needs a server whose main Bot's screen is awake (see the live view guide)
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'crew') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'crew') {
     await crewStep(wc, dir, setTheme) // fast path: crews, @mentions, Bot-to-Bot cards, concierge, Bench (needs packages/server/scripts/crew-demo.ts)
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'activity') {
-    // Simple chat (shimmering activity line) and Tweaker chat (thinking preview, per-turn + running usage), both themes.
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'activity') {
+    // Simple chat (shimmering activity line) and Dev mode chat (thinking preview, per-turn + running usage), both themes.
     for (const theme of ['light', 'dark']) {
       wc.send('desktop:navigate', 'settings:general')
       await sleep(1000)
       await setTheme(theme)
       await sleep(500)
-      for (const tweaker of [false, true]) {
-        await wc.executeJavaScript(`window.desktop.setAdvancedMode(${tweaker})`)
+      for (const dev of [false, true]) {
+        await wc.executeJavaScript(`window.desktop.setDevMode(${dev})`)
         wc.reload()
         await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
         await sleep(2500)
@@ -60,100 +60,100 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
           writeFileSync(file, (await wc.capturePage()).toPNG())
           console.log(file)
         }
-        await snap(tweaker ? 'chat-tweaker' : 'chat-simple')
-        if (tweaker) {
+        await snap(dev ? 'chat-dev' : 'chat-simple')
+        if (dev) {
           await wc.executeJavaScript(`document.querySelectorAll('.thinking-head')[0]?.click()`)
           await sleep(400)
-          await snap('chat-tweaker-expanded')
+          await snap('chat-dev-expanded')
         }
       }
     }
-    await wc.executeJavaScript('window.desktop.setAdvancedMode(false)')
+    await wc.executeJavaScript('window.desktop.setDevMode(false)')
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'context') {
-    await contextStep(wc, dir, setTheme) // fast path: Tweaker > Context with the Context index switch off and on, both themes
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'context') {
+    await contextStep(wc, dir, setTheme) // fast path: Dev mode > Context with the Context index switch off and on, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'routines') {
-    await routinesStep(wc, dir, setTheme) // fast path: reminder + work-routine messages in simple chat, then the Tweaker-mode meta row
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'routines') {
+    await routinesStep(wc, dir, setTheme) // fast path: reminder + work-routine messages in simple chat, then the Dev-mode meta row
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'deliver') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'deliver') {
     await deliverStep(wc, dir, setTheme) // fast path: the Delivered and new-files cards in chat, and the Library with mixed items, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'files') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'files') {
     await filesStep(wc, dir, setTheme) // fast path: the Bot's files as a folder tree (actions, Trash) and the Library's content search, both themes; seeds files through the API
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'calendar') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'calendar') {
     await calendarStep(wc, dir) // fast path: the #calendar mock gallery (day grid, week grid, create approval with a conflict), both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'mark') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'mark') {
     await markStep(wc, dir) // fast path: #marks gallery, frame strip per theme
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'botid') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'botid') {
     await botidStep(wc, dir) // fast path: #botid gallery (rail of 10 Bots, chat header, mention picker, duplicate dialog), both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'imessage') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'imessage') {
     await imessageStep(wc, dir) // fast path: iMessage widgets + Messages detail from #mock fixtures
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'ctxpanel') {
-    await ctxPanelStep(wc, dir, setTheme) // fast path: the Tweaker Context tab, both themes
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'ctxpanel') {
+    await ctxPanelStep(wc, dir, setTheme) // fast path: the Dev mode Context tab, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'steer') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'steer') {
     await steerStep(wc, dir, setTheme) // fast path: steering (pending card + hint + tooltip, skipped badge, Steering chip), both themes; needs a Bot that proposes host_shell and then keeps thinking (see the stub in the steer PR notes)
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'inbox') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'inbox') {
     await inboxStep(wc, dir) // fast path: the #mock Agent inbox, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'viewers') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'meetings') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'meetings') {
     await meetingsStep(wc, dir) // fast path: the #mock meetings dialog and live page, both themes
     console.log('screenshots done')
     return
   }
-  if (process.env.GROKBOT_SCREENSHOT_ONLY === 'voice') {
+  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'voice') {
     await voiceStep(wc, dir, quick) // fast path: mic idle/recording, in-call pill, Settings > Voice, quick entry
     console.log('screenshots done')
     return
   }
   for (const theme of ['light', 'dark'] as const) {
-    // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
+    // Drive the real Theme picker in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
     await sleep(1200)
     await wc.executeJavaScript(`[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'General')?.click()`)
     await sleep(500)
-    await wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${theme}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+    await setTheme(theme)
     await sleep(500)
     for (const view of ['chat', 'library', 'settings']) {
       wc.send('desktop:navigate', view)
       await sleep(1500)
-      if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }
+      if (view === 'chat') { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1200) }
       wc.invalidate()
       await sleep(400)
       const file = join(dir, `${view}-${theme}.png`)
@@ -171,8 +171,8 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
     wc.send('desktop:navigate', 'chat')
     await sleep(1000)
-    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
-    for (const tab of ['Knowledge', 'Library', 'Computer']) { await click(tab); await sleep(700); await shot(`chat-${tab.toLowerCase()}`) }
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab],.tabs')`))) { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1000) }
+    for (const tab of ['Library', 'Computer']) { await click(tab); await sleep(700); await shot(`chat-${tab.toLowerCase()}`) }
     await wc.executeJavaScript(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, '/'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus() })()`)
     await shot('chat-slash')
     wc.send('desktop:navigate', 'settings')
@@ -190,9 +190,9 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     }
     await wc.executeJavaScript("location.hash = ''")
   }
-  // Tweaker mode: reload with it on, then Apps, chat and every Settings page in light and dark.
-  const wasTweaker = await wc.executeJavaScript('window.desktop.getAdvancedMode()')
-  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  // Dev mode: reload with it on, then Apps, chat and every Settings page in light and dark.
+  const wasDev = await wc.executeJavaScript('window.desktop.getDevMode()')
+  await wc.executeJavaScript('window.desktop.setDevMode(true)')
   wc.reload()
   await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await sleep(2500)
@@ -207,19 +207,19 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     for (const view of ['chat', 'apps', ...['general', 'apps', 'plugins', 'models', 'context', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
       wc.send('desktop:navigate', view)
       await sleep(1500)
-      if (view === 'chat') { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1200) }
+      if (view === 'chat') { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1200) }
       wc.invalidate()
       await sleep(400)
-      const file = join(dir, `tweaker-${view.replace(':', '-')}-${theme}.png`)
+      const file = join(dir, `dev-${view.replace(':', '-')}-${theme}.png`)
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
     }
   }
-  // restore the owner's theme and Tweaker setting
+  // restore the owner's theme and Dev mode setting
   wc.send('desktop:navigate', 'settings:general')
   await sleep(800)
   if (origTheme) await setTheme(origTheme)
-  await wc.executeJavaScript(`window.desktop.setAdvancedMode(${wasTweaker === true})`)
+  await wc.executeJavaScript(`window.desktop.setDevMode(${wasDev === true})`)
   await viewersStep(wc, dir)
   console.log('screenshots done')
 }
@@ -244,7 +244,7 @@ async function liveViewStep(wc: BrowserWindow['webContents'], dir: string): Prom
     wc.send('desktop:navigate', 'chat')
     await sleep(1000)
     await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1000) }
     await click('Computer')
     await shot(`liveview-${theme}`, 6000)
     await wc.executeJavaScript(`document.querySelector('.screen-card input[role=switch]')?.click()`)
@@ -448,9 +448,9 @@ async function voiceStep(wc: BrowserWindow['webContents'], dir: string, quick?: 
   await wc.executeJavaScript("location.hash = ''")
 }
 
-/** Tweaker mode > Settings > Context, the Context index switch off then on, in light and dark. */
+/** Dev mode > Settings > Context, the Context index switch off then on, in light and dark. */
 async function contextStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
-  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  await wc.executeJavaScript('window.desktop.setDevMode(true)')
   wc.reload()
   await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await sleep(2500)
@@ -525,9 +525,9 @@ async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise
   await wc.executeJavaScript("location.hash = ''")
 }
 
-/** Tweaker mode > chat > right pane > Context tab: top of the panel, then the lower sections, in each theme. */
+/** Dev mode > chat > right pane > Context tab: top of the panel, then the lower sections, in each theme. */
 async function ctxPanelStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
-  await wc.executeJavaScript('window.desktop.setAdvancedMode(true)')
+  await wc.executeJavaScript('window.desktop.setDevMode(true)')
   wc.reload()
   await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   await sleep(2500)
@@ -547,7 +547,7 @@ async function ctxPanelStep(wc: BrowserWindow['webContents'], dir: string, setTh
     await sleep(500)
     wc.send('desktop:navigate', 'chat')
     await sleep(1500)
-    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
+    if (!(await wc.executeJavaScript(`!!document.querySelector('[role=tab]')`))) { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1000) }
     await wc.executeJavaScript(`[...document.querySelectorAll('[role=tab]')].find((b) => b.textContent?.trim() === 'Context')?.click()`)
     await sleep(1500)
     await shot(`ctxpanel-top-${theme}.png`)
@@ -577,7 +577,7 @@ async function steerStep(wc: BrowserWindow['webContents'], dir: string, setTheme
   const type = (text: string) => js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus() })()`)
   const enter = async () => { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }) }
   const tip = (on: boolean) => js(`(() => { const b = document.querySelector('.composer-wrap button.send'); b?.dispatchEvent(new MouseEvent('${on ? 'mouseover' : 'mouseout'}', { bubbles: true })) })()`)
-  const themes = (process.env.GROKBOT_STEER_THEMES ?? 'light,dark').split(',')
+  const themes = (process.env.BOATHOUSE_STEER_THEMES ?? 'light,dark').split(',')
   for (const theme of themes) {
     wc.send('desktop:navigate', 'settings:general')
     await sleep(900)
@@ -738,7 +738,7 @@ async function crewStep(wc: BrowserWindow['webContents'], dir: string, setTheme:
     await sleep(500)
     wc.send('desktop:navigate', 'chat')
     await sleep(1200)
-    await click('.rail-mark')
+    await click('.rail [data-main]')
     await shot(`crew-concierge-${theme}`, 1200) // the main chat: "-> Asked Budget" and Budget's own bubble; the rail shows the unread dot on Budget
     await shot(`crew-rail-${theme}`, 200)
     await openBot('Trip', 'Planner'); await shot(`crew-ask-card-${theme}`, 1000)
@@ -766,7 +766,7 @@ async function crewStep(wc: BrowserWindow['webContents'], dir: string, setTheme:
     await click(tile('Pip')); await js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'ask @'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); t.setSelectionRange(5, 5) })()`)
     await shot(`crew-mention-picker-${theme}`, 700)
     wc.send('desktop:navigate', 'settings:crew')
-    await shot(`crew-tweaker-settings-${theme}`, 1200)
+    await shot(`crew-dev-settings-${theme}`, 1200)
   }
 }
 
@@ -782,7 +782,7 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     console.log(file)
   }
   const token = (JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token: string }).token
-  const base = process.env.GROKBOT_SCREENSHOT_SERVER ?? `http://localhost:${process.env.PORT ?? 4000}`
+  const base = process.env.BOATHOUSE_SCREENSHOT_SERVER ?? `http://localhost:${process.env.PORT ?? 4000}`
   const call = async (method: string, path: string, body?: unknown) => (await fetch(base + path, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })).json() as Promise<any>
   const agents = (await call('GET', '/api/agents')) as Array<{ id: string; kind: string; isMain?: boolean }>
   const bot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))!
@@ -811,8 +811,8 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
     await sleep(500)
     wc.send('desktop:navigate', 'chat')
     await sleep(1200)
-    if (!(await js(`!!document.querySelector('[role=tab],.tabs')`))) { await js(`document.querySelector('button[aria-label="Show details"]')?.click()`); await sleep(1000) }
-    await clickText('Knowledge')
+    if (!(await js(`!!document.querySelector('[role=tab],.tabs')`))) { await js(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1000) }
+    await clickText('Library')
     await sleep(900)
     await js(`document.querySelector('.ftree')?.scrollIntoView({ block: 'center' })`)
     await shot(`files-tree-${theme}`)
@@ -828,10 +828,10 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
   }
 }
 
-/** Mock approval cards from the #approvals gallery: light and dark, with and without Tweaker mode's Technical details. */
+/** Mock approval cards from the #approvals gallery: light and dark, with and without Dev mode's Technical details. */
 async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
   const wc = win.webContents
-  for (const hash of ['#approvals-a', '#approvals-b', '#approvals-b-tweaker']) {
+  for (const hash of ['#approvals-a', '#approvals-b', '#approvals-b-dev']) {
     await wc.executeJavaScript(`location.hash = '${hash}'`)
     await sleep(800)
     for (const theme of ['light', 'dark']) {
@@ -850,10 +850,10 @@ async function approvalsStep(win: BrowserWindow, dir: string): Promise<void> {
   await wc.executeJavaScript("location.hash = ''")
 }
 
-/** The chat with a reminder and a work-routine result: simple chat (light, dark), then Tweaker mode (light, dark). Needs a server seeded with those entries. */
+/** The chat with a reminder and a work-routine result: simple chat (light, dark), then Dev mode (light, dark). Needs a server seeded with those entries. */
 async function routinesStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
-  for (const [mode, tweaker] of [['simple', false], ['tweaker', true]] as const) {
-    await wc.executeJavaScript(`window.desktop.setAdvancedMode(${tweaker})`)
+  for (const [mode, dev] of [['simple', false], ['dev', true]] as const) {
+    await wc.executeJavaScript(`window.desktop.setDevMode(${dev})`)
     wc.reload()
     await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
     await sleep(2500)

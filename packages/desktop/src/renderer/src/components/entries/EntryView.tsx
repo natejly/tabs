@@ -1,12 +1,18 @@
-import type { Entry, TurnStats } from '@grokbot/protocol'
-import { useState } from 'react'
+import type { Entry, ManifestItem, TurnStats } from '@boathouse/protocol'
+import { useContext, useState } from 'react'
+import { api } from '../../api'
+import { reportChatError } from '../../lib/bus'
+import { answerText, showsQuote } from '../../lib/replies'
 import { useApp } from '../../context'
+import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
+import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { displayName, fmtSize } from '../../lib/uploads'
-import { costLabel, errorView, formatMs, routineChrome, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { openEventLine } from '../../lib/eventline'
+import { costLabel, decisionWidget, errorView, formatMs, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
-import { Markdown, SaveButton } from '../Markdown'
+import { Markdown } from '../Markdown'
 import { ApprovalCard } from './ApprovalCard'
 import { BotToolCard } from './BotCards'
 import { botToolKind, plain } from '../../lib/exchanges'
@@ -15,6 +21,7 @@ import { MentionText, useMentionNames } from './MentionText'
 import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
+import { CanvasCard } from './CanvasCard'
 import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
@@ -31,7 +38,7 @@ function MsgTag({ tag, at }: { tag: string; at: number }) {
   return <div className="msg-tag">{tag} · {clock(at)}</div>
 }
 
-/** Tweaker mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
+/** Dev mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
 function MetaRow({ meta }: { meta: { text: string; why?: string } }) {
   return <div className="meta-row hint" title={meta.why}>{meta.text}</div>
 }
@@ -68,9 +75,10 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   const { openBeside } = useApp()
   const now = useNow(60_000)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openBeside({ type: 'canvas', id: b.id, title: b.title, version: b.version }, entry.agentId)} />
   return (
     <div className="quiet-card">
-      <span className="quiet-label"><Icon name={b.type === 'canvas' ? 'panel' : 'file'} size={13} /> {b.type === 'canvas' ? 'Canvas' : b.type === 'file' ? 'File' : 'Document'}</span>
+      <span className="quiet-label"><Icon name="file" size={13} /> {b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate">{b.title}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
@@ -79,7 +87,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   )
 }
 
-/** Tweaker-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
+/** Dev-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
 function TurnFooter({ t }: { t: TurnStats }) {
   const model = t.model.slice(t.model.indexOf(':') + 1)
   return (
@@ -88,6 +96,9 @@ function TurnFooter({ t }: { t: TurnStats }) {
       <span>{tokenParts(t).join(' · ')}</span>
       <span>{costLabel(t.usd, t.priced ? 1 : 0, t.priced ? 0 : 1)}</span>
       <span>{formatMs(t.ms)}</span>
+      {t.billing === 'subscription' && <span>ChatGPT plan</span>}
+      {t.billing === 'api_key' && <span>API key</span>}
+      {t.billing === 'local' && <span>On this Mac</span>}
       {t.toolCalls > 0 && <span>{t.toolCalls} tool call{t.toolCalls === 1 ? '' : 's'}</span>}
     </div>
   )
@@ -114,13 +125,33 @@ function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message
   )
 }
 
-export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
-  const { agents, openBeside, advancedMode } = useApp()
+/** Numbered like the server's <excerpts> block, so [n] in the reply lines up. */
+function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }) {
+  const { openBeside } = useApp()
+  const seen = new Set<string>()
+  const list = (items ?? []).filter((i) => i.plugin === 'retrieval' && !seen.has(i.id + i.label) && !!seen.add(i.id + i.label))
+  if (!list.length) return null
+  return (
+    <div className="sources hint">Sources:{' '}
+      {list.map((i, n) => {
+        const t = targetOf(i)
+        return t?.t === 'beside'
+          ? <button key={i.id + i.label} type="button" className="chip" onClick={() => openBeside(t.item, agentId)}>[{n + 1}] {i.label}</button>
+          : <span key={i.id + i.label} className="chip">[{n + 1}] {i.label}</span>
+      })}
+    </div>
+  )
+}
+
+/** `noByline`: the group-chat sender run already shows the name and avatar. */
+export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
+  const { agents, openBeside, devMode, navigate } = useApp()
+  const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
   // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
   const foreign = !!entry.authorAgentId && entry.authorAgentId !== entry.agentId
-  const author = (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
+  const author = !noByline && (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
     <div className="byline"><Avatar agent={author} size="sm" /> <span>{author.name}</span></div>
   ) : null
@@ -138,6 +169,8 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       }
       return (
         <div className="row-user">
+          <div className="msg msg-user">
+          <QuoteLine replyTo={b.replyTo} />
           <div className="bubble user">
             {b.images && b.images.length > 0 && (
               <div className="thumbs">
@@ -157,26 +190,35 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
                 ))}
               </div>
             )}
-            {b.text && <div className="pre-wrap"><MentionText text={b.text} /></div>}
+            {b.text && <div className="pre-wrap"><MentionText text={answerText(b.text)} /></div>}
             {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
+          </div>
+          <ReactionPills entry={entry} reactions={b.reactions} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
           </div>
         </div>
       )
     case 'assistant_text':
       if (!b.text && b.streaming) return null
       return (
-        <div className={`assistant${b.held && routineChrome(b.proactive, advancedMode) ? ' held' : ''}`}>
+        <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
           {byline}
+          {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
+          {b.streaming && stopIds.has(entry.entryId) && (
+            <button type="button" className="btn sm ghost danger turn-stop" aria-label="Stop this reply" title="Stop this reply" onClick={() => void api.interrupt(entry.agentId, b.replyTo).catch((e) => reportChatError(entry.agentId, e))}><Icon name="stop" size={12} /></button>
+          )}
           {b.tag && <MsgTag tag={b.tag} at={entry.createdAt} />}
           {b.proactive?.source === 'routine'
-            ? advancedMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
+            ? devMode && <MetaRow meta={routineMeta(b, 'assistant_text')!} />
             : <>
-                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={b.held} />}
-                {!b.proactive && b.held && <ProactiveBadge source="" why="" held />}
+                {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
+                {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
-          {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
-          {!b.streaming && b.text.length > 200 && <div className="assistant-actions"><SaveButton agentId={entry.authorAgentId ?? entry.agentId} get={() => b.text} format="md" /></div>}
-          {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
+          {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
+          {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
+          <ReactionPills entry={entry} reactions={b.reactions} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={!b.streaming && b.text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
         </div>
       )
     case 'thinking':
@@ -191,10 +233,10 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       )
     case 'routine_report':
       return (
-        <div className={`assistant${b.held && advancedMode ? ' held' : ''}`}>
+        <div className={`assistant${b.held && devMode ? ' held' : ''}`}>
           {byline}
           <MsgTag tag={`⏰ ${b.name}`} at={entry.createdAt} />
-          {advancedMode && <MetaRow meta={routineMeta(b, 'routine_report')!} />}
+          {devMode && <MetaRow meta={routineMeta(b, 'routine_report')!} />}
           <Markdown text={b.text} />
         </div>
       )
@@ -202,7 +244,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
       return (
         <div className={`quiet-card task-${b.event}`}>
-          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : 'Shell task'} {b.event}</span>
+          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
           <strong className="truncate">{b.title}</strong>
           {b.result && <details className="quiet-more"><summary>Result</summary><pre>{b.result}</pre></details>}
         </div>
@@ -218,14 +260,23 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
       )
     case 'artifact':
       return <ArtifactCard entry={entry} body={b} />
+    case 'event_line':
+      return b.open
+        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate)}>{b.text}</button>
+        : <div className="sysline">{b.text}</div>
     case 'notice':
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
     case 'error': {
-      const v = errorView(b, advancedMode)
+      const v = errorView(b, devMode)
+      const again = retryText(entries)
       return (
         <div className="error-entry" role="alert">
           <span className="error-entry-ico"><Icon name="x" size={14} /></span>
-          <span className="grow">{v.text}{v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}</span>
+          <span className="grow">
+            {v.text}
+            {v.retry && again && <button type="button" className="btn sm" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }}>Try again</button>}
+            {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
+          </span>
         </div>
       )
     }
@@ -236,6 +287,9 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
     case 'outbox':
       return <OutboxCard o={b} />
     case 'widget':
+      if (!decisionWidget(b.type)) return <div className="tool-line hint" role="status">{b.fallback || b.type}</div>
       return <WidgetCard entry={{ ...entry, body: b }} />
+    case 'plan':
+      return null
   }
 }

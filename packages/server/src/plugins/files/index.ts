@@ -5,8 +5,9 @@ import type { PluginManifest } from '../types.js'
 import { crewsOf } from '../crew/store.js'
 import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
+import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
-import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, purgeFile, saveFile } from './tools.js'
+import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
 import { diskFiles } from './disk.js'
@@ -23,8 +24,8 @@ const plugin: PluginManifest = {
   icon: 'file',
   version: '1.0.0',
   description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
-  tools: [...fileTools, attachmentTool],
-  hot: ['file_read', 'file_edit', 'attachment_read'],
+  tools: [...fileTools, attachmentTool, shareTool],
+  hot: ['file_read', 'file_edit'], // attachment_read has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: true,
   collections: ['files', 'file_versions', 'attachments'],
@@ -62,7 +63,16 @@ const plugin: PluginManifest = {
   start: (ctx) => {
     const d = diskFiles(ctx)
     // Dropped or shell-written PDFs, Word, Excel and images get their text read like an upload (one at a time).
-    d.adopted = (ref, changes) => { for (const c of changes) if (c.type === 'created') void extractAdopted(ctx, ref, c.id) }
+    d.adopted = (ref, changes) => {
+      for (const c of changes) {
+        if (c.type === 'created') void extractAdopted(ctx, ref, c.id)
+        if (c.type === 'edited') {
+          const f = files(ctx).get(c.id)
+          const last = f && versions(ctx).list(f.id).at(-1)
+          if (f && last?.author === 'owner') noteOwnerEdit(ctx, f) // an edit in the default app, after the watcher lands
+        }
+      }
+    }
     d.reconcileAll() // changes made while the app was closed
     d.sweepTrash()
     expire(ctx)
@@ -70,6 +80,12 @@ const plugin: PluginManifest = {
     const t = setInterval(() => { d.sweepTrash(); expire(ctx) }, 3_600_000)
     t.unref()
     return () => { stopWatch(); clearInterval(t); d.adopted = undefined }
+  },
+  notes: async (ctx, agent, m, has) => {
+    const edit = takeOwnerEdits(ctx, agent.id)
+    const share = has('share_page') && wantsReport(m.text) ? 'If your reply is a report or a plan, call share_page with the full text, then give the owner the file path so they can open it in Files.' : undefined
+    const text = [edit, share].filter(Boolean).join('\n')
+    return text ? { text } : undefined
   },
   viewing: (ctx, agent, r) => {
     const f = r.kind === 'file' ? files(ctx).get(r.id) : undefined

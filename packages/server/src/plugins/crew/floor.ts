@@ -1,4 +1,4 @@
-import type { BotFrom, Crew, CrewFloor, Entry, MentionChip } from '@grokbot/protocol'
+import type { BotFrom, Crew, CrewFloor, Entry, MentionChip } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { Target, ToolDef } from '../../tools/types.js'
@@ -7,7 +7,7 @@ import { mentionedIds } from './mentions.js'
 import { pickSpeakers, type Candidate } from './router.js'
 
 /** The brakes. Enforced here, never by the model. Tests shrink them. */
-export const LIMITS = { botMsgs: 8, perBot: 3, ms: 300_000, parallel: 2, routerUsd: 0.0005 }
+export const LIMITS = { botMsgs: 16, perBot: 6, ms: 300_000, parallel: 2, routerUsd: 0.0005 }
 export const PAUSED_NOTICE = 'Crew paused. Say continue to keep going.'
 export const BUDGET_NOTICE = 'Crew paused (budget). Say continue.'
 
@@ -174,7 +174,7 @@ export class Floor {
       const candidates: Candidate[] = mem.filter((x) => x.id !== m.by && !this.running.has(x.id))
       this.charge(LIMITS.routerUsd)
       if (this.tripped()) return
-      want = await pickSpeakers(this.ctx, this.crew, { candidates, history: this.history() })
+      want = await pickSpeakers(this.ctx, this.crew, { candidates, history: this.history(), atLeastOne: m.by === 'owner' })
       if (this.ac.signal.aborted) return
     }
     const full = this.posted + this.running.size >= LIMITS.botMsgs

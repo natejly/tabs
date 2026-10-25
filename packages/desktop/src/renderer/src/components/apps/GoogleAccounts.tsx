@@ -1,9 +1,9 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
-import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleClientInfo } from '../../api'
+import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleCalendar, type GoogleClientInfo, type GoogleLevel } from '../../api'
 import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
-import { ACCOUNT_COLORS, colorName, colorVar, DEFAULT_HOLD, defaultChoices, googleClientError, HOLD_OPTIONS, toggleAllowed } from '../../lib/googleAccounts'
+import { ACCESS, ACCOUNT_COLORS, botsUsing, colorName, colorVar, DEFAULT_HOLD, defaultChoices, googleClientError, HOLD_OPTIONS, levelLabel, toggleAllowed } from '../../lib/googleAccounts'
 import { ErrorBanner } from '../../pages/common'
 import { Avatar, Field } from '../../ui'
 import { AccountChip, useGoogleAccounts } from '../../widgets/google/accounts'
@@ -11,8 +11,40 @@ import { signIn } from './signIn'
 
 type Save = (fn: () => Promise<unknown>) => Promise<void>
 
-function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconnectOff }: {
-  reconnectOff: boolean; a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(email: string): void; onRemove(): Promise<void>; busy: boolean
+/** Which of the account's calendars Bots read. Defaults to Google's own "selected" flag; a change is an override that saves at once. */
+function CalendarList({ accountId }: { accountId: string }) {
+  const [open, setOpen] = useState(false)
+  const [cals, setCals] = useState<GoogleCalendar[] | null>(null)
+  const [err, setErr] = useState<unknown>(null)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    api.googleCalendars(accountId).then((c) => { if (live) setCals(c) }).catch((e) => { if (live) setErr(e) })
+    return () => { live = false }
+  }, [open, accountId])
+  const toggle = (c: GoogleCalendar, included: boolean) => {
+    setCals((l) => l && l.map((x) => (x.id === c.id ? { ...x, included } : x)))
+    api.setGoogleCalendar(accountId, c.id, included === c.googleSelected ? null : included).catch((e) => { setErr(e); setCals((l) => l && l.map((x) => (x.id === c.id ? c : x))) })
+  }
+  return (
+    <details className="gacct-fields" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Calendars</summary>
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      {cals === null ? <p className="hint">{open ? 'Loading...' : ''}</p> : cals.length === 0 ? <p className="hint">No calendars found.</p> : (
+        <div className="stack">
+          <span className="hint desc">Bots read the checked calendars. Unchecked ones are ignored.</span>
+          {cals.map((c) => (
+            <label key={c.id} className="check"><input type="checkbox" checked={c.included} onChange={(e) => toggle(c, e.target.checked)} /> <span className="acc-dot" style={{ background: c.color ?? 'var(--text-3)' }} aria-hidden="true" /> {c.name}</label>
+          ))}
+        </div>
+      )}
+    </details>
+  )
+}
+
+function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconnectOff, bots, botIds, onBots }: {
+  reconnectOff: boolean; a: GoogleAccount; hold: number; onHold(v: number): void; save: Save; onReconnect(a: GoogleAccount): void; onRemove(): Promise<void>; busy: boolean
+  bots: { id: string; name: string }[]; botIds: string[]; onBots(ids: string[]): void
 }) {
   const [label, setLabel] = useState(a.label ?? '')
   const [confirming, setConfirming] = useState(false)
@@ -37,7 +69,8 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
           <span className="hint">Connected {formatRelative(a.connectedAt, Date.now())}</span>
         </div>
         {a.invalid && <span className="badge warn">Needs sign-in</span>}
-        {a.invalid && <button type="button" className="btn sm primary" disabled={busy || reconnectOff} title={reconnectOff ? 'Add the OAuth client first' : `Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a.email)}>Reconnect</button>}
+        {a.invalid && <button type="button" className="btn sm primary" disabled={busy || reconnectOff} title={reconnectOff ? 'Add the OAuth client first' : `Sign in as ${a.email} again to replace its saved sign-in`} aria-label={`Reconnect ${a.email}`} onClick={() => onReconnect(a)}>Reconnect</button>}
+        {a.needsGrant && !a.invalid && <button type="button" className="btn sm primary" disabled={busy || reconnectOff} title={`Sign in as ${a.email} to grant the access you chose`} onClick={() => onReconnect(a)}>Grant access in Google</button>}
         {confirming
           ? <><button type="button" className="btn sm danger primary" disabled={busy} onClick={remove}>Confirm remove</button><button type="button" className="btn sm" onClick={() => setConfirming(false)}>Cancel</button></>
           : <button type="button" className="btn sm danger" disabled={busy} onClick={remove}>Remove</button>}
@@ -59,7 +92,19 @@ function AccountRow({ a, hold, onHold, save, onReconnect, onRemove, busy, reconn
           {(id) => <><select id={id} value={hold} onChange={(e) => onHold(Number(e.target.value))}>{HOLD_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select><span className="hint">How long a sent email waits so you can undo it. Off sends right after you approve.</span></>}
         </Field>
       </div>
-      {a.invalid && <p className="hint gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
+      <div className="gacct-fields">
+        {ACCESS.map((x) => (
+          <Field key={x.service} label={`${x.label} access`}>
+            {(id) => <select id={id} value={a.perms?.[x.service] ?? 'full'} onChange={(e) => void save(() => api.patchGoogleAccount(a.id, { perms: { [x.service]: e.target.value as GoogleLevel } }))}>{x.levels.map((l) => <option key={l} value={l}>{levelLabel(l)}</option>)}</select>}
+          </Field>
+        ))}
+        <Field label="Bots that may use it">
+          {() => <div className="stack" role="group" aria-label={`Bots that may use ${a.email}`}>{bots.map((b) => <label key={b.id} className="check"><input type="checkbox" checked={botIds.includes(b.id)} onChange={(e) => onBots(e.target.checked ? [...botIds, b.id] : botIds.filter((x) => x !== b.id))} /> {b.name}</label>)}</div>}
+        </Field>
+      </div>
+      <p className="hint desc gacct-fields">Read+draft cannot send; Google's grant still allows sending, Boathouse blocks it. Lowering a level stops Boathouse using it at once, but Google keeps the broader grant until you remove the account or sign in again.</p>
+      {!a.invalid && <CalendarList accountId={a.id} />}
+      {a.invalid && <p className="hint desc gacct-fields">Reconnect opens Google's sign-in for {a.email} and replaces its saved sign-in. Signing in as a different account adds that one instead.</p>}
       {confirming && <p className="hint gacct-fields" role="status">Removing {a.email} revokes Boathouse's access (the token) and deletes its drafts, held and queued emails and Gmail watch position. Press Confirm remove to go ahead.</p>}
     </li>
   )
@@ -116,7 +161,7 @@ function BotRow({ agent, accounts, prefs, onSave }: { agent: { id: string; name:
       <strong style={{ minWidth: 100 }}>{agent.name}</strong>
       <div className="gbot-body" role="group" aria-label={`${agent.name} Google accounts`}>
         <label className="check"><input type="checkbox" checked={prefs.allowed === null} onChange={(e) => set(e.target.checked ? null : ids, prefs.default)} /> All accounts</label>
-        <span className="hint">{prefs.allowed === null ? 'Every account, including ones you add later.' : prefs.allowed.length === 0 ? 'No accounts: this Bot cannot use Google.' : 'Only the checked accounts.'}</span>
+        <span className="hint desc">{prefs.allowed === null ? 'Every account, including ones you add later.' : prefs.allowed.length === 0 ? 'No accounts: this Bot cannot use Google.' : 'Only the checked accounts.'}</span>
         {prefs.allowed !== null && accounts.map((a) => (
           <label key={a.id} className="check"><input type="checkbox" checked={prefs.allowed!.includes(a.id)} onChange={(e) => set(toggleAllowed(ids, prefs.allowed, a.id, e.target.checked), prefs.default)} /> <AccountChip account={a} /></label>
         ))}
@@ -174,7 +219,9 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
             {accounts.map((a) => (
               <AccountRow key={a.id} a={a} busy={busy} hold={holds[a.id] ?? a.holdSeconds ?? DEFAULT_HOLD}
                 save={save} onHold={(v) => { setHolds((h) => ({ ...h, [a.id]: v })); void save(() => api.patchGoogleAccount(a.id, { holdSeconds: v })) }}
-                reconnectOff={!ready} onReconnect={(email) => void act(() => signIn('google', email))}
+                reconnectOff={!ready} onReconnect={(x) => void act(() => signIn('google', x.email, x.id))}
+                bots={bots} botIds={botsUsing(bots.map((b) => b.id), prefs, a.id)}
+                onBots={(ids) => void save(async () => { await api.setGoogleAccountBots(a.id, ids); setPrefs(Object.fromEntries(await Promise.all(bots.map((b) => api.googleBot(b.id).then((p) => [b.id, p] as const))))) })}
                 onRemove={() => act(() => api.removeGoogleAccount(a.id))} />
             ))}
           </ul>
@@ -183,7 +230,7 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
       {accounts && accounts.length > 0 && (
         <section className="sec" aria-label="Per Bot">
           <h2 className="sec-title">Per Bot</h2>
-          <p className="hint">Pick which accounts each Bot may use. With a default account, the Bot uses it when it names none; without one, email send and invite tools need the account named.</p>
+          <p className="hint desc">Pick which accounts each Bot may use. With a default account, the Bot uses it when it names none; without one, email send and invite tools need the account named.</p>
           <ul className="list">
             {bots.map((b) => (
               <BotRow key={b.id} agent={b} accounts={accounts} prefs={prefs[b.id] ?? { allowed: null, default: null }}

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { net } from './plugins/google/client.js'
 import { validateEdits } from './plugins/google/calendar.js'
-import { accounts, sealRefresh } from './plugins/google/client.js'
+import { accounts, FULL_PERMS, LEGACY_SCOPES, sealRefresh } from './plugins/google/client.js'
 import { drafts } from './plugins/google/widgets.js'
 import { HOLD_MS, outbox, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
@@ -48,6 +48,7 @@ async function mk(script: ConstructorParameters<typeof FakeClaude>[0] = []) {
   const post = (p: string, body?: unknown) => app.request(p, { method: 'POST', headers: H, body: JSON.stringify(body ?? {}) })
   const start = (await (await post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:5555/callback' })).json()) as { url: string }
   await post('/api/apps/google/connect', { step: 'finish', code: 'c', state: new URL(start.url).searchParams.get('state') })
+  for (const a of accounts(m.ctx).list()) accounts(m.ctx).put({ ...a, perms: FULL_PERMS, granted: LEGACY_SCOPES }) // a new account is Read; these tests exercise every tool
   const t = { agent: m.ctx.agents.get(main.id)!, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }
   const run = (name: string, input: Record<string, unknown>) => {
     const turn = { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }
@@ -664,5 +665,94 @@ test('invite titles render as plain text: preview data is server built, colours 
   assert.equal(d.events[0].title, '<img src=x onerror=alert(1)>') // data stays text; React renders it as text (no dangerouslySetInnerHTML anywhere in the widgets)
   assert.equal(d.events[0].color, undefined)
   assert.equal('url' in d.events[0], false)
+  s.cleanup()
+})
+
+// ---- all calendars: pagination, overrides, declined, dedupe, chunking, meetings ----
+const RANGE = { from: '2026-10-21', to: '2026-10-22' }
+const GET = (s: Awaited<ReturnType<typeof mk>>, p: string) => s.app.request(p, { headers: H })
+const PUT = (s: Awaited<ReturnType<typeof mk>>, p: string, body: unknown) => s.app.request(p, { method: 'PUT', headers: H, body: JSON.stringify(body) })
+
+test('calendarList follows nextPageToken with maxResults 250', async () => {
+  const s = await mk()
+  handler = (r) => {
+    if (!r.url.pathname.endsWith('/calendarList')) return multi({ 'work@group': [at('b', 'Board', 9)] })(r)
+    return r.url.searchParams.get('pageToken') === 'p2' ? { json: { items: [CALS[1]] } } : { json: { items: [CALS[0]], nextPageToken: 'p2' } }
+  }
+  const out = JSON.parse(await s.run('calendar_events', RANGE))
+  const lists = calls.filter((c) => c.url.pathname.endsWith('/calendarList'))
+  assert.equal(lists.length, 2)
+  assert.equal(lists[0]!.url.searchParams.get('maxResults'), '250')
+  assert.deepEqual(out.map((e: any) => e.title), ['Board'])
+  s.cleanup()
+})
+
+test('per-calendar override: include an unchecked or hidden calendar, exclude a selected one; invalidates the cache', async () => {
+  const s = await mk()
+  handler = multi()
+  const id = accounts(s.ctx).list()[0]!.id
+  const list = async () => (await (await GET(s, `/api/apps/google/accounts/${id}/calendars`)).json()) as any[]
+  assert.deepEqual((await list()).map((c) => [c.id, c.googleSelected, c.included]), [['me@example.com', true, true], ['work@group', true, true], ['holidays', false, false], ['old', false, false]])
+  assert.equal((await PUT(s, `/api/apps/google/accounts/${id}/calendars`, { calendarId: 'holidays', included: true })).status, 200)
+  assert.equal((await PUT(s, `/api/apps/google/accounts/${id}/calendars`, { calendarId: 'old', included: true })).status, 200)
+  assert.equal((await PUT(s, `/api/apps/google/accounts/${id}/calendars`, { calendarId: 'work@group', included: false })).status, 200)
+  assert.equal((await PUT(s, `/api/apps/google/accounts/${id}/calendars`, { calendarId: 'x', included: 'yes' })).status, 400)
+  calls = []
+  await s.run('calendar_events', RANGE)
+  assert.deepEqual(eventCalls().sort(), ['holidays', 'me@example.com', 'old'])
+  await PUT(s, `/api/apps/google/accounts/${id}/calendars`, { calendarId: 'work@group', included: null }) // back to Google's flag
+  calls = []
+  await s.run('calendar_events', RANGE)
+  assert.deepEqual(eventCalls().sort(), ['holidays', 'me@example.com', 'old', 'work@group'])
+  s.cleanup()
+})
+
+test('declined events are dropped, duplicates across calendars show once on the primary, events carry calendar and account', async () => {
+  const s = await mk()
+  const dup = { ...at('a', 'Sync', 10), iCalUID: 'u1' }
+  handler = multi({
+    'me@example.com': [dup, { ...at('d', 'Skipped', 11), attendees: [{ email: 'me@example.com', self: true, responseStatus: 'declined' }] }],
+    'work@group': [{ ...dup, id: 'a2' }, { ...at('k', 'Kept', 12), attendees: [{ email: 'me@example.com', self: true, responseStatus: 'accepted' }] }],
+  })
+  const { rangeEvents, calendars } = await import('./plugins/google/calendar.js')
+  const id = accounts(s.ctx).list()[0]!.id
+  const evs = await rangeEvents(s.ctx, id, '2026-10-21T00:00:00-04:00', '2026-10-22T00:00:00-04:00', 'America/New_York', await calendars(s.ctx, id))
+  assert.deepEqual(evs.map((e) => [e.summary, e.calendarName, e.color, e.account]), [['Sync', 'Me', '#9fe1e7', 'me@example.com'], ['Kept', 'Work cal', '#fa573c', 'me@example.com']])
+  s.cleanup()
+})
+
+test('one calendar failing does not hide the others', async () => {
+  const s = await mk()
+  handler = (r) => (r.url.pathname.includes('/work%40group/') ? { status: 500, json: { error: { message: 'boom' } } } : multi({ 'me@example.com': [at('a', 'Mine', 10)] })(r))
+  const out = JSON.parse(await s.run('calendar_events', RANGE))
+  assert.deepEqual(out.map((e: any) => e.title), ['Mine'])
+  s.cleanup()
+})
+
+test('calendar_freebusy sends at most 50 calendars per request and merges', async () => {
+  const s = await mk()
+  const many = Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, summary: `C${i}`, selected: true, accessRole: 'owner' }))
+  handler = (r) => {
+    if (r.url.pathname.endsWith('/calendarList')) return { json: { items: many } }
+    if (r.url.pathname.endsWith('/freeBusy')) return { json: { calendars: Object.fromEntries(r.body.items.map((x: any) => [x.id, { busy: x.id === 'c55' ? [{ start: '2026-10-21T14:00:00Z', end: '2026-10-21T15:00:00Z' }] : [] }])) } }
+    return undefined
+  }
+  const out = JSON.parse(await s.run('calendar_freebusy', RANGE))
+  assert.deepEqual(calls.filter((c) => c.url.pathname.endsWith('/freeBusy')).map((c) => c.body.items.length), [50, 10])
+  assert.deepEqual(out.busy.map((b: any) => b.calendar), ['C55'])
+  s.cleanup()
+})
+
+test('meetings upcoming finds a meeting on a non-primary calendar once', async () => {
+  const s = await mk()
+  const { env } = await import('./plugins/meetings/store.js')
+  const now = Date.parse('2026-10-21T14:00:00Z'), real = env.now
+  env.now = () => now
+  const ev = { id: 'm1', iCalUID: 'u9', summary: 'Board sync', start: { dateTime: '2026-10-21T14:05:00Z' }, end: { dateTime: '2026-10-21T14:35:00Z' }, attendees: [{ email: 'boss@x.com' }] }
+  handler = multi({ 'work@group': [ev], 'me@example.com': [] })
+  try {
+    const out = (await (await GET(s, '/api/meetings/upcoming')).json()) as any[]
+    assert.deepEqual(out.map((m) => [m.id, m.title, m.attendees]), [['m1', 'Board sync', ['boss@x.com']]])
+  } finally { env.now = real }
   s.cleanup()
 })

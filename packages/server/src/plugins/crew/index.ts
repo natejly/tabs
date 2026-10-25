@@ -1,4 +1,4 @@
-import { CREW_COLORS, MAX_CREW_INSTRUCTIONS, type Crew } from '@grokbot/protocol'
+import { CREW_COLORS, MAX_CREW_INSTRUCTIONS, type Crew } from '@boathouse/protocol'
 import { z } from 'zod'
 import { HttpError, uid } from '../../util.js'
 import { diskFiles } from '../files/disk.js'

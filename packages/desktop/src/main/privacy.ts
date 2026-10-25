@@ -1,4 +1,4 @@
-import { IMSG_PANES, type ImsgPane } from '@grokbot/protocol'
+import { IMSG_PANES, type ImsgPane } from '@boathouse/protocol'
 
 const PANE_URLS: Record<ImsgPane, string> = {
   files: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',

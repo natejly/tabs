@@ -1,25 +1,27 @@
 {
-  "name": "@grokbot/desktop",
+  "name": "@boathouse/desktop",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./out/main/index.cjs",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node scripts/build-canvas-kit.mjs && electron-vite dev",
     "build:sck": "node scripts/build-sck.mjs",
-    "build": "node scripts/build-sck.mjs && electron-vite build",
+    "build": "node scripts/build-notch.mjs && node scripts/build-sck.mjs && node scripts/build-canvas-kit.mjs && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts",
-    "e2e": "electron-vite build && playwright test -c e2e/playwright.config.ts"
+    "e2e": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts",
+    "build:canvas-kit": "node scripts/build-canvas-kit.mjs"
   },
   "devDependencies": {
+    "@boathouse/protocol": "workspace:*",
+    "@boathouse/server": "workspace:*",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.43.15",
     "@electron/fuses": "^1.8.0",
-    "@grokbot/protocol": "workspace:*",
     "@lezer/highlight": "^1.2.5",
     "@novnc/novnc": "1.5.0",
     "@playwright/test": "^1.64.1",
@@ -27,6 +29,7 @@
     "@types/qrcode": "1.5.5",
     "@types/react": "^18",
     "@types/react-dom": "^18",
+    "@types/three": "0.170.0",
     "@vitejs/plugin-react": "^4",
     "electron": "^33",
     "electron-builder": "^25",
@@ -41,6 +44,7 @@
     "rehype-katex": "7.0.1",
     "remark-gfm": "^4",
     "remark-math": "6.0.0",
+    "three": "0.170.0",
     "tsx": "^4",
     "typescript": "^5.6.0",
     "vite": "^5"
@@ -48,6 +52,7 @@
   "description": "Boathouse",
   "author": "natejly",
   "dependencies": {
+    "@xterm/xterm": "^6.0.0",
     "qrcode": "1.5.4"
   }
 }

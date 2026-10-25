@@ -1,5 +1,7 @@
-import type { ModelInfo } from '@grokbot/protocol'
+import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
+import type { PlanSource } from '../plugins/chatgpt/pay.js'
+import { payFor } from '../plugins/chatgpt/pay.js'
 import type { Tokens } from '../usage.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { failure, fnTools, parts, postJson, ProviderError, safeJson, sse, sysText, usageOf, type Caps } from './wire.js'
@@ -9,7 +11,7 @@ const BASE = 'https://api.openai.com/v1'
 const REASONING = /^(o\d|gpt-[56])/
 
 export const openaiCaps = (): Caps => ({
-  promptCache: false, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
+  promptCache: true, toolSearch: false, contextEditing: false, serverWebSearch: true, thinkingSummary: false, strictTools: false, images: true, documents: false,
 })
 
 /** Responses API request. Everything Anthropic-only is dropped (see wire.parts / fnTools); web_search maps to the built-in tool. */
@@ -35,7 +37,7 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     ...(server.some((s) => s.name === 'web_search' && s.type.startsWith('web_search')) ? [{ type: 'web_search' }] : []),
   ]
   return {
-    model, instructions: sysText(req.system), input, store: false,
+    model, instructions: sysText(req.system), input, store: false, prompt_cache_key: 'boathouse',
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
     ...(REASONING.test(model) ? { reasoning: { effort: req.effort } } : {}),
@@ -65,14 +67,23 @@ export function fromResponse(r: any): BetaMessage {
   } as unknown as BetaMessage
 }
 
-export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string }): ClaudeClient {
+const hasImages = (req: TurnRequest): boolean => req.messages.some((m) => typeof m.content !== 'string' && (m.content as { type?: string; content?: { type?: string }[] }[]).some((b) => b.type === 'image' || (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some((x) => x.type === 'image'))))
+
+export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string; plan?: () => PlanSource | undefined }): ClaudeClient {
   const f = o.fetch ?? fetch
   const base = o.base ?? BASE
-  const key = () => o.key() ?? (() => { throw new Error(NO_OPENAI_KEY) })()
+  const authed = async (req: TurnRequest | ReviewRequest, run: (token: string) => Promise<Response>): Promise<Response> => {
+    const modelId = splitModel(req.model).id
+    const paid = await payFor({
+      modelId, images: 'messages' in req && hasImages(req), agentId: req.agentId, plan: o.plan?.(), apiKey: () => o.key(), noKey: NO_OPENAI_KEY, run,
+    })
+    req.paid = { billing: paid.billing, ...(paid.notice ? { notice: paid.notice } : {}) }
+    return paid.value
+  }
   return {
     async stream(req, h) {
-      const body = { ...toResponsesRequest(req, splitModel(req.model).id), stream: true }
-      const res = await postJson('OpenAI', f, `${base}/responses`, key(), body, req.signal)
+      const modelId = splitModel(req.model).id
+      const res = await authed(req, (token) => postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(req, modelId), stream: true }, req.signal))
       let final: any
       for await (const e of sse(res)) {
         if (e.data === '[DONE]') break
@@ -87,10 +98,10 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
       return fromResponse(final)
     },
     async review(req: ReviewRequest) {
-      const res = await postJson('OpenAI', f, `${base}/responses`, key(), {
+      const res = await authed(req, (token) => postJson('OpenAI', f, `${base}/responses`, token, {
         model: splitModel(req.model).id, instructions: req.system, input: req.user, store: false,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
-      })
+      }))
       const m = fromResponse(await res.json())
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')

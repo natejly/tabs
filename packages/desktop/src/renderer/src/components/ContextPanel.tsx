@@ -1,16 +1,16 @@
-import type { Agent, CtxPanelResponse, ContextResponse, ExactRequest, ToolSearchMode } from '@grokbot/protocol'
-import { TOOL_SEARCH_MODES } from '@grokbot/protocol'
+import type { Agent, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
+import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { cachedShare, groupManifest, isOn, slices, switchPatch, targetOf, type ScopeKey } from '../lib/ctxpanel'
+import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, type ScopeKey } from '../lib/ctxpanel'
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
 import { EmptyState, Skeleton, Switch } from '../ui'
 import type { Tab } from './RightPane'
 
-/** Tweaker mode: where this chat's context goes. Counts come from the server; this only draws them. */
+/** Where this chat's context goes. Counts come from the server; this only draws them. */
 export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): void }) {
   const { navigate, openBeside } = useApp()
   const [ctx, setCtx] = useState<ContextResponse | null>(null)
@@ -37,7 +37,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <Meter ctx={ctx} />
+      <ContextMeter ctx={ctx} />
       <Manifest panel={panel} open={open} />
       <Preview text={reply} />
       <ExactRequestView agentId={agent.id} ready={panel?.hasRequest ?? false} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />
@@ -48,39 +48,31 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
 
 const tok = (n: number) => formatTokens(n)
 
-function Meter({ ctx }: { ctx: ContextResponse | null }) {
+/** The window as one slim stacked bar plus a column legend. Unused space stays as track. */
+export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
   if (!ctx) return <section className="pane-section"><h3 className="pane-title">Context window</h3><Skeleton lines={4} /></section>
   if (!ctx.sources) return <section className="pane-section"><h3 className="pane-title">Context window</h3><EmptyState title="The server did not send a breakdown" /></section>
-  const parts = slices(ctx)
-  const cache = cachedShare(ctx.sources)
-  const pct = Math.min(100, Math.round((ctx.estimated! / ctx.window) * 100))
+  const rows = legendRows(ctx.sources)
   return (
     <section className="pane-section">
       <h3 className="pane-title">Context window</h3>
-      <div className="row gap">
-        <strong className="tnum">{tok(ctx.estimated!)}</strong><span className="hint tnum">of {tok(ctx.window)} · {pct}% · {ctx.model}</span>
+      <p className="cm-head tnum"><strong>{pctOf(ctx.used, ctx.window)}</strong><span className="hint">{tok(ctx.used)} / {tok(ctx.window)}</span></p>
+      <div className="cm-bar" role="img" aria-label={`${pctOf(ctx.used, ctx.window)} of the context window used`}>
+        {rows.map((s) => <span key={s.id} className={`g-${s.group}`} style={{ width: `${Math.min(100, (s.tokens / ctx.window) * 100)}%` }} />)}
       </div>
-      <div className="cp-bar" role="img" aria-label={`${pct}% of the context window is used: ${parts.filter((p) => p.group !== 'free').map((p) => `${p.label} ${tok(p.tokens)}`).join(', ')}`}>
-        {parts.map((p) => <span key={p.id} className={`cp-seg g-${p.group}`} style={{ width: `${p.pct}%` }} title={`${p.label}: ${p.tokens.toLocaleString()} tokens`} />)}
-      </div>
-      <ul className="cp-legend">
-        {ctx.sources.filter((s) => s.tokens > 0).map((s) => (
+      <ul className="cm-legend">
+        {rows.map((s) => (
           <li key={s.id}>
             <span className={`cp-dot g-${s.group}`} aria-hidden="true" />
-            <span className="grow truncate" title={s.label}>{s.label}</span>
+            <span className="truncate" title={s.label}>{s.label}</span>
             <span className="tnum">{tok(s.tokens)}</span>
-            <span className={`cp-cache ${s.cachedTokens >= s.tokens ? 'yes' : s.cachedTokens > 0 ? 'part' : ''}`} title={ctx.breakpoints?.includes(s.id) ? 'Cache breakpoint after this block' : undefined}>
-              {s.cachedTokens >= s.tokens ? 'cached' : s.cachedTokens > 0 ? 'partly' : 'new'}{ctx.breakpoints?.includes(s.id) ? ' ⟂' : ''}
-            </span>
+            <span className="tnum hint">{pctOf(s.tokens, ctx.window)}</span>
+            <span className="cm-tag">{s.cachedTokens >= s.tokens ? 'cached' : ''}</span>
           </li>
         ))}
-        <li><span className="cp-dot g-free" aria-hidden="true" /><span className="grow">Free space</span><span className="tnum">{tok(ctx.free ?? 0)}</span><span /></li>
       </ul>
-      <p className="hint tnum">
-        Cached prefix: {tok(cache.cached)} of {tok(cache.total)} ({cache.pct}%).
-        {ctx.lastTurn ? ` Last request read ${tok(ctx.lastTurn.cacheRead)} and wrote ${tok(ctx.lastTurn.cacheWrite)} to the cache; ${tok(ctx.lastTurn.input)} input, ${tok(ctx.lastTurn.output)} output.` : ' No request yet in this chat.'}
-        {ctx.deferredTools ? ` ${ctx.deferredTools} more tools wait behind tool search (not counted).` : ''} Sizes are estimates (about 4 characters a token); ⟂ marks a cache breakpoint.
-      </p>
+      <p className="hint">{ctx.model}</p>
+      {ctx.compaction && <p className="hint tnum">Summarized {ctx.compaction.turns} turns: {tok(ctx.compaction.before)} {'->'} {tok(ctx.compaction.after)}</p>}
     </section>
   )
 }
@@ -202,8 +194,6 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
           </select>
         </li>
       </ul>
-      {/* Compaction is automatic (Anthropic server-side); there is no manual trigger to offer. */}
-      <p className="hint">Old tool results are cleared and long chats are compacted automatically; there is nothing to compact by hand.</p>
     </section>
   )
 }

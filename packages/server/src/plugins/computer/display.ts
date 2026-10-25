@@ -1,17 +1,22 @@
+import { log } from '../../log.js';
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { z } from 'zod'
-import type { DisplayResponse } from '@grokbot/protocol'
+import type { DisplayResponse } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
-import { ALLOWED_ORIGINS, makeAuthed } from '../../http.js'
-import { errMsg, HttpError } from '../../util.js'
-import { controlFor } from './control.js'
+import { makeAuthenticate } from '../../auth.js'
+import { ALLOWED_ORIGINS } from '../../http.js'
+import { errMsg, HttpError, uid } from '../../util.js'
+import type { Principal } from '@boathouse/protocol'
+import { controlFor, NOTE_MAX } from './control.js'
 import { SCREEN } from './docker-display.js'
+import { browserFor } from './browser.js'
+import { probes } from './tool.js'
 import { RfbClientFilter } from './rfb-filter.js'
-import { overridden, sandboxFor, type DisplayStream } from './sandbox.js'
+import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
 
 export const MAX_VIEWERS = 2
 export const WS_IDLE_MS = 10 * 60_000
@@ -19,6 +24,9 @@ export const WS_MAX_BYTES = 8 * 1024 * 1024
 export const WAKE_GAP_MS = 5_000
 export const SHOT_GAP_MS = 1_000
 export const BUILD_HINT = 'pnpm box:build'
+export const FRAME_FAST_MS = 400
+export const FRAME_SLOW_MS = 2_000
+const FRAME_CAP = 30
 const WS_PATH = /^\/api\/agents\/([^/]+)\/display\/ws$/
 const SERVER_HELLO = 'RFB 003.008\n'
 
@@ -33,21 +41,37 @@ export const closeViewers = (agentId: string, why = 'closed'): void => {
   for (const w of [...(viewers.get(agentId) ?? [])]) w.close(1001, why)
 }
 
+/** One JPEG part of the multipart frame stream. */
+export function frameChunk(jpeg: Buffer): Buffer {
+  return Buffer.concat([Buffer.from(`--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`), jpeg, Buffer.from('\r\n')])
+}
+
+/** The screen belongs to the owner and their paired devices. */
+function ownerOrDevice(c: { get(k: string): unknown }): void {
+  const who = c.get('principal') as Principal | undefined
+  if (!who || (who.kind !== 'owner' && who.kind !== 'device')) throw new HttpError(403, 'Only the owner can do that')
+}
+
 const botOr404 = (ctx: Ctx, id: string) => {
   const a = ctx.agents.get(id)
   if (!a || a.kind !== 'bot') throw new HttpError(404, 'No such Bot')
   return a
 }
 
+const offlineHint = (ctx: Ctx, id: string): string =>
+  ctx.slots.chosen('sandbox', ctx.agents.get(id)) === 'apple-container'
+    ? 'Apple containers are not available. Install the container CLI and refresh.'
+    : 'Docker is not available. Start Docker and refresh.'
+
 async function describe(ctx: Ctx, id: string): Promise<DisplayResponse> {
-  // A provider that needs setup (no Docker) has no box to ask: answer with the hint instead of a 503 from the slot.
+  // A provider that needs setup (no Docker, or no `container` CLI) has no box to ask: answer with the hint instead of a 503 from the slot.
   const agent = ctx.agents.get(id)
-  if (!overridden(ctx) && ctx.slots.status('sandbox', agent ? { agent } : {}).state !== 'ready') return { state: 'unavailable', display: 'unavailable', width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id), imageHint: 'Docker is not available. Start Docker and refresh.' }
+  if (!overridden(ctx) && ctx.slots.status('sandbox', agent ? { agent } : {}).state !== 'ready') return { state: 'unavailable', display: 'unavailable', width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id), imageHint: offlineHint(ctx, id) }
   const sb = sandboxFor(ctx, id)
   const [state, display] = await Promise.all([sb.state(id), sb.display ? sb.display.status(id) : Promise.resolve('unavailable' as const)])
   return {
     state, display, width: SCREEN.width, height: SCREEN.height, control: controlFor(ctx).active(id),
-    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? 'Docker is not available. Start Docker and refresh.' : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
+    ...(display === 'unavailable' ? { imageHint: state === 'unavailable' ? offlineHint(ctx, id) : `Build the display image: ${BUILD_HINT}, then reset this Bot's computer.` } : {}),
   }
 }
 
@@ -63,20 +87,94 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     lastWake.set(id, now)
     const d = sandboxFor(ctx, id).display
     if (!d) throw new HttpError(409, 'This computer has no screen')
-    await d.ensure(id)
+    try { await d.ensure(id) } catch (e) { lastWake.delete(id); throw e instanceof HttpError ? e : new HttpError(503, errMsg(e)) }
+    void browserFor(ctx, id).ensure(id).catch(() => {}) // a woken screen is an empty desktop until Chromium runs
     return c.json(await describe(ctx, id))
   })
-  const body = z.object({ on: z.boolean() })
+  const body = z.object({ on: z.boolean(), note: z.string().max(NOTE_MAX).optional() })
   app.post('/api/agents/:id/display/control', async (c) => {
+    ownerOrDevice(c)
     const id = botOr404(ctx, c.req.param('id')).id
-    const { on } = body.parse(await c.req.json())
+    const { on, note } = body.parse(await c.req.json())
     const ctl = controlFor(ctx)
+    const text = !on && note?.trim() ? note.trim() : undefined
+    let handed = false
     if (on) {
       if ((await describe(ctx, id)).display !== 'ready') throw new HttpError(409, 'The screen is not on')
       ctl.start(id)
-    } else ctl.stop(id)
-    ctx.audit.log('display_control', id, { agentId: id, on })
+    } else {
+      const waiter = ctl.awaitingHandback(id)
+      handed = ctl.stop(id, text)
+      // No paused request_handoff to receive the note: the Bot's turn has ended, so the note would only sit in context until the owner
+      // wrote again. Start a turn with it as the owner's next instruction (queued behind a running turn).
+      if (handed && text && !waiter) await ctx.loop.sendPrompt({ agentId: id, messageId: uid(), text: `[Handed the screen back] ${text}`, initiator: 'user', queue: true })
+    }
+    ctx.audit.log('display_control', id, { agentId: id, on, reason: on ? 'takeover' : 'handback', ...(text && handed ? { noteChars: text.length } : {}) })
     return c.json({ control: ctl.active(id) })
+  })
+  const inputBody = z.object({
+    type: z.enum(['click', 'type', 'key', 'scroll']),
+    x: z.number().int().optional(),
+    y: z.number().int().optional(),
+    text: z.string().max(2000).optional(),
+    keys: z.string().max(40).optional(),
+    dir: z.enum(['up', 'down', 'left', 'right']).optional(),
+    amount: z.number().int().min(1).max(50).optional(),
+  })
+  app.post('/api/agents/:id/display/input', async (c) => {
+    ownerOrDevice(c)
+    const id = botOr404(ctx, c.req.param('id')).id
+    const b = inputBody.parse(await c.req.json())
+    const ctl = controlFor(ctx)
+    if (!ctl.active(id)) throw new HttpError(409, 'Take control before typing or tapping')
+    const d = sandboxFor(ctx, id).display
+    if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
+    // The phone must not inject keystrokes into a password field. The check is here, not only on the Bot's tool.
+    if ((b.type === 'type' || b.type === 'key') && await probes.password(ctx, id)) {
+      throw new HttpError(409, 'A password field is focused. Type it on your Mac.')
+    }
+    let action: DisplayAction
+    if (b.type === 'click' || b.type === 'scroll') {
+      if (b.x === undefined || b.y === undefined) throw new HttpError(400, b.type === 'scroll' ? 'A scroll needs x and y' : 'A tap needs x and y')
+      if (b.x < 0 || b.y < 0 || b.x >= d.size.width || b.y >= d.size.height) throw new HttpError(400, 'That tap is off the screen')
+      if (b.type === 'scroll') {
+        if (!b.dir) throw new HttpError(400, 'A scroll needs a direction')
+        action = { type: 'scroll', x: b.x, y: b.y, dir: b.dir, amount: b.amount ?? 3 }
+      } else action = { type: 'click', x: b.x, y: b.y }
+    } else if (b.type === 'type') {
+      if (!b.text) throw new HttpError(400, 'Nothing to type')
+      action = { type: 'type', text: b.text }
+    } else {
+      if (!b.keys) throw new HttpError(400, 'Name a key')
+      action = { type: 'key', keys: b.keys }
+    }
+    await d.input(id, action)
+    // What the owner typed is never stored: the audit row keeps a length, not the characters.
+    ctx.audit.log('display_input', id, { agentId: id, type: b.type, ...(b.text ? { textLen: b.text.length } : {}), ...(b.keys ? { textLen: b.keys.length } : {}) })
+    return c.json({ ok: true })
+  })
+  app.get('/api/agents/:id/display/frames', async (c) => {
+    ownerOrDevice(c)
+    const id = botOr404(ctx, c.req.param('id')).id
+    const d = sandboxFor(ctx, id).display
+    if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
+    const n = Math.min(FRAME_CAP, Math.max(1, Number(c.req.query('n')) || 1))
+    const gap = c.req.query('pace') === 'slow' ? FRAME_SLOW_MS : FRAME_FAST_MS
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          for (let i = 0; i < n; i++) {
+            const s = await d.screenshot(id, { maxWidth: gap === FRAME_SLOW_MS ? 480 : 800 })
+            controller.enqueue(new Uint8Array(frameChunk(Buffer.from(s.jpegBase64, 'base64'))))
+            if (i + 1 < n) await new Promise<void>((r) => { timer = setTimeout(r, gap) })
+          }
+        } catch { /* the viewer went away, or the screen did */ }
+        finally { clearTimeout(timer); try { controller.close() } catch { /* already closed */ } }
+      },
+      cancel() { clearTimeout(timer) },
+    })
+    return new Response(stream, { headers: { 'content-type': 'multipart/x-mixed-replace; boundary=frame', 'cache-control': 'no-store' } })
   })
   app.get('/api/agents/:id/display/screenshot', async (c) => {
     const id = botOr404(ctx, c.req.param('id')).id
@@ -101,7 +199,7 @@ export function displayUpgrades(ctx: Ctx) {
       // Tokens in a URL land in logs: refuse them on this path outright, even next to a valid header.
       if ((req.url ?? '').includes('?') && new URL(req.url!, 'http://x').searchParams.has('token')) return refuse(400, 'Bad Request')
       const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
-      if (!makeAuthed(ensureToken(ctx.cfg.dataRoot))(given)) {
+      if (!makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)) {
         ctx.audit.log('auth_failure', undefined, { scope: 'owner', path })
         return refuse(401, 'Unauthorized')
       }
@@ -149,13 +247,13 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
   const fromClient = (data: Buffer) => {
     bump()
     const r = filter.push(data)
-    if (r.close) return (console.warn(`[display] ${id}: closing viewer: ${r.close}`), ws.close(1008, 'protocol'))
+    if (r.close) return (log.warn('display', `[display] ${id}: closing viewer: ${r.close}`), ws.close(1008, 'protocol'))
     for (const b of r.forward) stream!.send(b)
-    // Only the owner's input in control mode counts as activity for the box's idle stop; a viewer left open must not keep it awake.
+    // Only the owner's input in control mode counts as activity (the Bot is paused while the owner drives).
     if (control.active(id) && Date.now() - lastTouch > limits.touchGapMs) { lastTouch = Date.now(); void sb.exec(id, ':').catch(() => {}) }
   }
   ws.on('message', (data, isBinary) => {
-    if (!isBinary) return (console.warn(`[display] ${id}: text frame refused`), ws.close(1003, 'binary only'))
+    if (!isBinary) return (log.warn('display', `[display] ${id}: text frame refused`), ws.close(1003, 'binary only'))
     const b = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
     if (stream) return fromClient(b)
     // Before the screen is up only the handshake can arrive: a client that keeps talking is not waiting politely.
@@ -178,7 +276,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
       if (!greeted) {
         hello = Buffer.concat([hello, b])
         if (hello.length < 12) return
-        if (hello.subarray(0, 12).toString('latin1') !== SERVER_HELLO) return (console.warn(`[display] ${id}: unexpected server greeting`), ws.close(1011, 'unexpected server'))
+        if (hello.subarray(0, 12).toString('latin1') !== SERVER_HELLO) return (log.warn('display', `[display] ${id}: unexpected server greeting`), ws.close(1011, 'unexpected server'))
         greeted = true
         b = hello
       }
@@ -187,7 +285,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
     stream.onClose(() => ws.close(1001, 'screen closed'))
     for (const b of queue.splice(0)) fromClient(b)
   } catch (e) {
-    console.error(`[display] ${id}: ${errMsg(e)}`)
+    log.error('display', `[display] ${id}: ${errMsg(e)}`)
     ws.close(1011, 'screen error')
   }
 }

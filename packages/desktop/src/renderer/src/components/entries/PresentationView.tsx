@@ -1,4 +1,4 @@
-import type { Agent, Presentation } from '@grokbot/protocol'
+import type { Agent, Presentation } from '@boathouse/protocol'
 import { useState } from 'react'
 import { diffKind, iconFor, isBlockField, isDetailsField } from '../../lib/presentation'
 import { Icon } from '../icons'
@@ -55,7 +55,7 @@ export function PresentationView({ p, agents = [] }: { p: Presentation; agents?:
         <ul className="pres-items">
           {shown.map((it, i) => (
             <li key={i} className="pres-item">
-              <span className="pres-icon">{(() => { const bot = it.bot ? agents.find((a) => a.id === it.bot) : undefined; return bot ? <Avatar agent={bot} size={22} badge={false} /> : <Icon name={iconFor(it.icon)} size={14} /> })()}</span>
+              <span className="pres-icon">{(() => { const bot = it.bot ? agents.find((a) => a.id === it.bot) : undefined; return bot ? <Avatar agent={bot} size={22} /> : <Icon name={iconFor(it.icon)} size={14} /> })()}</span>
               <span className="pres-text">
                 <span className="pres-primary"><Link href={it.href}>{it.primary}</Link></span>
                 {it.secondary && <span className="pres-secondary">{it.secondary}</span>}
@@ -78,7 +78,7 @@ export function PresentationView({ p, agents = [] }: { p: Presentation; agents?:
   )
 }
 
-/** Raw tool detail: only in Tweaker mode, collapsed. */
+/** Raw tool detail: only in Dev mode, collapsed. */
 export function TechnicalDetails({ detail }: { detail: string }) {
   return (
     <details className="pres-details pres-tech">

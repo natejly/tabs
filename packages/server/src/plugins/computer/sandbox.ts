@@ -2,7 +2,7 @@
  * The ONE place the computer plugin reaches the Bot's sandbox: the `sandbox` capability slot (docs/superpowers/specs/2026-10-22-capability-slots-design.md).
  * The Docker provider (index.ts) gives its sandbox a `display` and a `pipe`; a provider without them simply has no screen.
  */
-import type { Agent } from '@grokbot/protocol'
+import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Sandbox } from '../../slots.js'
 

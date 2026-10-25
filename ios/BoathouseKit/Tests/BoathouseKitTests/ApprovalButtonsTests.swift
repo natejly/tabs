@@ -1,0 +1,47 @@
+import XCTest
+@testable import BoathouseKit
+
+final class ApprovalButtonsTests: XCTestCase {
+    private func approval(_ status: ApprovalStatus = .pending, strength: String? = nil, unattended: Bool? = nil, expiresAt: Double? = nil,
+                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil) -> ApprovalBody {
+        ApprovalBody(approvalId: "p", toolUseId: "t", surface: surface, title: "Run", summary: "ls", detail: nil, presentation: nil, status: status,
+                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil)
+    }
+
+    func testPendingNormal() {
+        XCTAssertEqual(ApprovalRules.ui(approval(), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
+        XCTAssertEqual(ApprovalRules.ui(approval(strength: "normal"), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
+    }
+    func testUnattendedAddsRule() {
+        XCTAssertEqual(ApprovalRules.ui(approval(unattended: true, expiresAt: 1000), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow, .makeRule])
+    }
+    func testTouchIdHasNoButtonsAndANote() {
+        let ui = ApprovalRules.ui(approval(strength: "touchid"), nowMs: 0)
+        XCTAssertEqual(ui.buttons, [])
+        XCTAssertEqual(ui.note, "Needs your Mac")
+    }
+    func testExpired() {
+        XCTAssertEqual(ApprovalRules.ui(approval(.expired), nowMs: 0).buttons, [.makeRule])
+        // a pending unattended card past its deadline reads as expired
+        let late = ApprovalRules.ui(approval(unattended: true, expiresAt: 500), nowMs: 600)
+        XCTAssertEqual(late.status, .expired)
+        XCTAssertEqual(late.buttons, [.makeRule])
+    }
+    func testDecidedHasNoButtons() {
+        for s: ApprovalStatus in [.approved, .denied, .autoApproved, .autoBlocked, .skipped, .other] {
+            XCTAssertEqual(ApprovalRules.ui(approval(s), nowMs: 0).buttons, [], "\(s)")
+        }
+    }
+    func testNoAlwaysForOutboundOrVault() {
+        XCTAssertEqual(ApprovalRules.ui(approval(surface: "outbound"), nowMs: 0).buttons, [.approve, .deny])
+        let v = ApprovalBody.Vault(secret: "s", request: nil)
+        XCTAssertEqual(ApprovalRules.ui(approval(vault: v), nowMs: 0).buttons, [.approve, .deny])
+        let req = ApprovalBody.Vault(secret: "s", request: .init(kind: "k", note: nil, tools: nil, sites: nil))
+        XCTAssertEqual(ApprovalRules.ui(approval(vault: req), nowMs: 0).buttons, [])
+    }
+    func testCountdownAndBadge() {
+        XCTAssertEqual(ApprovalRules.countdown(ms: 65_000), "1:05")
+        XCTAssertEqual(ApprovalRules.countdown(ms: -5), "0:00")
+        XCTAssertEqual(ApprovalRules.badge(approval(.approved), status: .approved), "Approved by you")
+    }
+}

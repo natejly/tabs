@@ -1,6 +1,6 @@
 # Hardening + proactivity + UI pass (v2)
 
-Sources: the notes in `personal-agent/docs/` and the always-on agents
+Sources: `personal-agent/docs/reverse-engineering/boathouse/` (OVERVIEW + findings) and the always-on agents
 research (`personal-agent/docs/research/always-on-agents/report.md` and `notes/`). This doc extends `docs/SPEC.md`; where they
 conflict, this doc wins. Tag each item in code comments/tests with its id (e.g. `// H3`) only where it helps.
 
@@ -97,7 +97,7 @@ a control. Every limit below is enforced in code, outside the model.
   host tools fail fast when no machine is online. `Machine` gains `online: boolean`.
 - **H9 Box hardening.** `docker run` adds `--security-opt no-new-privileges --pids-limit 512 --cap-drop
   NET_RAW --cap-drop SYS_ADMIN` (keep apt working), no host mounts, no env passthrough, label
-  `grokbot.clone=1`. Idle sleep: stop the container after 15 min with no box tool use (`docker stop`, state
+  `boathouse.clone=1`. Idle sleep: stop the container after 15 min with no box tool use (`docker stop`, state
   `stopped`; next tool call starts it). Box state shows "asleep".
 - **H10 Untrusted payload wrapping.** Routine prompts are delivered as
   `<routine-fire-payload name="...">…</routine-fire-payload>` with a fixed preface that its contents are data;
@@ -108,17 +108,17 @@ a control. Every limit below is enforced in code, outside the model.
 ## D — Daemon hardening
 
 - **D1 Hard deny list** (cannot be overridden by settings, approvals or auto-review):
-  - Paths (read/ls/upload, resolved after symlinks): the data root `~/.grokbot-clone` (so the agent can't
-    change its own permission), `~/.grokbot`, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gcloud`,
+  - Paths (read/ls/upload, resolved after symlinks): the data root `~/.boathouse` (so the agent can't
+    change its own permission), `~/.boathouse` (or `~/.grokbot-clone` if that folder still holds data), `~/.grokbot` (another app), `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.config/gcloud`,
     `~/Library/Keychains`, browser profile stores (`~/Library/Application Support/Google/Chrome`,
     `.../BraveSoftware`, `.../Firefox`, `~/Library/Safari`, `~/Library/Cookies`), `~/Library/Messages`,
     `~/.claude/.credentials*`, any `.env` file → refused "Boathouse never touches that location".
   - Shell: refuse commands that reference any of those paths literally, or match: `security
     (find|dump|export)-`, `dump-keychain`, `csrutil`, `diskutil (erase|zero|secureErase)`, `mkfs`, `dd .*of=/dev/`,
-    `rm -rf (/|~|\$HOME)(\s|$)`, `launchctl (load|bootstrap|unload|bootout)`, `defaults write .*grokbot`,
+    `rm -rf (/|~|\$HOME)(\s|$)`, `launchctl (load|bootstrap|unload|bootout)`, `defaults write .*(grokbot|boathouse)`,
     `osascript .*(System Events|keystroke)`, `sudo `. (This is a tripwire, not a sandbox — say so in a comment.)
 - **D2 Env scrubbing.** The daemon strips from its own env, and from every shell it spawns, variables matching
-  `/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i` plus `GROKBOT_UC_CREDENTIAL`; shells get `GROKBOT_AGENT=1`.
+  `/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH)/i` plus `BOATHOUSE_UC_CREDENTIAL`; shells get `BOATHOUSE_AGENT=1`.
 - **D3 Local audit log** `local-exec-audit.jsonl` (0600): every frame received, the permission decision and
   reason, exit code, bytes. Independent of the server.
 - **D4 Local kill.** If `local-settings.json`/`settings.json` has `halted: true` (written by the desktop kill
@@ -139,10 +139,10 @@ a control. Every limit below is enforced in code, outside the model.
 - **U4 Prod CSP** in the renderer HTML: `default-src 'self'; connect-src 'self' http://127.0.0.1:4000
   http://localhost:4000; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src 'none'` except
   the Library HTML preview iframe uses `srcdoc` with `sandbox=""`.
-- **U5 Screenshot hook for verification**: if `GROKBOT_SCREENSHOT=<dir>` is set, after the renderer loads,
+- **U5 Screenshot hook for verification**: if `BOATHOUSE_SCREENSHOT=<dir>` is set, after the renderer loads,
   capture `webContents.capturePage()` for each main view (chat with the main Bot, Settings, Activity, Usage)
   by sending a renderer navigation IPC, write PNGs to that dir, then continue normally. Dev only.
-- **U6 UI design pass** (no new deps). Direction: calm, dense, Grok-like dark UI with a refined light theme.
+- **U6 UI design pass** (no new deps). Direction: calm, dense, Boathouse-like dark UI with a refined light theme.
   - Type scale (13/14/15/18/22), 4 px spacing grid, one accent (tokens), hairline borders, soft surfaces,
     `prefers-reduced-motion` respected, focus rings, ≥ 4.5:1 contrast.
   - Sidebar: Bot avatars (emoji on colored circle) with live status rings (idle/thinking/working/waiting),

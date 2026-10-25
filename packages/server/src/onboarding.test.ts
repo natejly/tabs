@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from './http.js'
 import { mem, OWNER } from './plugins/optmem/optmem.js'
+import { accounts, FULL_PERMS, scopesFor } from './plugins/google/client.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const mk = () => {
   const m = makeCtx(new FakeClaude([]))
   const app = createApp(m.ctx, 'tok')
   const h = { authorization: 'Bearer tok' }
-  const get = async () => (await app.request('/api/onboarding', { headers: h })).json() as Promise<{ show: boolean; done: boolean }>
+  const get = async () => (await app.request('/api/onboarding', { headers: h })).json() as Promise<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null }>
   const complete = async () => (await app.request('/api/onboarding/complete', { method: 'POST', headers: h })).json() as Promise<{ done: boolean; at: number }>
   return { ...m, get, complete }
 }
@@ -26,7 +27,7 @@ test('Transcript.count is per agent', () => {
 test('a fresh install shows onboarding and the main Bot has no seeded entry', async () => {
   const { ctx, get, cleanup } = mk()
   assert.equal(ctx.tx.count(ctx.agents.ensureMain().id), 0)
-  assert.deepEqual(await get(), { show: true, done: false })
+  assert.deepEqual(await get(), { show: true, done: false, step: 'gmail', paused: false, entryId: null, phoneDone: false })
   cleanup()
 })
 
@@ -49,7 +50,7 @@ test('each condition alone hides it; a room does not count as a Bot', async () =
   d.cleanup()
   const e = mk()
   await e.complete()
-  assert.deepEqual(await e.get(), { show: false, done: true })
+  assert.deepEqual(await e.get(), { show: false, done: true, step: 'done', paused: false, entryId: null, phoneDone: false })
   e.cleanup()
 })
 
@@ -116,6 +117,92 @@ test('done survives a restart on the same data dir', async () => {
   const { loadConfig } = await import('./config.js')
   const ctx2 = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, a.root) })
   assert.equal((await (await createApp(ctx2, 'tok').request('/api/onboarding', { headers: { authorization: 'Bearer tok' } })).json() as { done: boolean }).done, true)
+  ctx2.plugins.stop(); ctx2.scheduler.stop(); ctx2.db.close()
+  const fs = await import('node:fs'); fs.rmSync(a.root, { recursive: true, force: true })
+})
+
+const journey = () => {
+  const m = mk()
+  const app = createApp(m.ctx, 'tok')
+  const h = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+  const start = async (resume = false) => {
+    const r = await app.request('/api/onboarding/start', { method: 'POST', headers: h, body: JSON.stringify({ resume }) })
+    assert.equal(r.status, 200, await r.clone().text())
+    return await r.json() as { done: boolean; entryId: string; step: string; paused: boolean }
+  }
+  const act = async (id: string, action: string, input?: object) => {
+    const r = await app.request(`/api/widgets/${id}/action`, { method: 'POST', headers: h, body: JSON.stringify({ action, input }) })
+    const text = await r.text()
+    assert.equal(r.status, 200, text)
+    return JSON.parse(text).entry as { body: { data: { step?: string; check?: string; detail?: string; paused?: boolean; tasks?: string[]; title?: string }; state: string; note?: string } }
+  }
+  return { ...m, start, act }
+}
+
+test('setup: check fails, skip, pause, resume, defaults, tasks stay in scope, finish once', async () => {
+  const { ctx, start, act, cleanup } = journey()
+  try {
+    const a = await start()
+    assert.equal((await start()).entryId, a.entryId)
+    let e = await act(a.entryId, 'check')
+    assert.equal(e.body.data.check, 'fail')
+    assert.match(e.body.data.detail ?? '', /Not connected/)
+    e = await act(a.entryId, 'check')
+    assert.equal(e.body.data.check, 'fail')
+    e = await act(a.entryId, 'skip')
+    assert.equal(e.body.data.step, 'calendar')
+    e = await act(a.entryId, 'pause')
+    assert.equal(e.body.data.title, 'Setup paused')
+    const resumed = await start(true)
+    assert.equal(resumed.paused, false)
+    assert.equal(resumed.step, 'calendar')
+    e = await act(a.entryId, 'skip')
+    assert.equal(e.body.data.step, 'cursor')
+    for (const step of ['claude', 'model', 'defaults']) {
+      e = await act(a.entryId, 'skip')
+      assert.equal(e.body.data.step, step)
+    }
+    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' }, budget: { ...ctx.settings.get().budget, ntfy: false } })
+    e = await act(a.entryId, 'confirm')
+    assert.equal(ctx.settings.get().approvalModes.outbound, 'needs-approval')
+    assert.equal(ctx.settings.get().approvalModes.host_shell, 'needs-approval')
+    assert.equal(ctx.settings.get().budget.ntfy, true)
+    assert.equal(e.body.data.step, 'templates')
+    e = await act(a.entryId, 'skip')
+    assert.equal(e.body.data.step, 'phone')
+    e = await act(a.entryId, 'skip')
+    assert.ok((e.body.data.tasks ?? []).every((t) => !/email|calendar|bug/i.test(t)))
+    assert.equal(e.body.data.tasks?.length, 3)
+    e = await act(a.entryId, 'finish')
+    assert.equal(e.body.state, 'done')
+    assert.equal(e.body.note, 'Setup complete')
+    assert.equal((await start()).done, true)
+    assert.equal(ctx.tx.count(ctx.agents.ensureMain().id), 1)
+  } finally { cleanup() }
+})
+
+test('a passing Gmail check turns Google on for the main Bot', async () => {
+  const { ctx, start, act, cleanup } = journey()
+  try {
+    accounts(ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, perms: FULL_PERMS, granted: scopesFor(FULL_PERMS) })
+    const main = ctx.agents.ensureMain()
+    assert.equal(main.plugins!.includes('google'), false)
+    const e = await act((await start()).entryId, 'check')
+    assert.equal(e.body.data.check, 'pass')
+    assert.equal(ctx.agents.get(main.id)!.plugins!.includes('google'), true)
+  } finally { cleanup() }
+})
+
+test('a skipped step is still the current step after a restart', async () => {
+  const a = journey()
+  const id = (await a.start()).entryId
+  assert.equal((await a.act(id, 'skip')).body.data.step, 'calendar')
+  a.ctx.db.close()
+  const { createCtx } = await import('./ctx.js')
+  const { loadConfig } = await import('./config.js')
+  const ctx2 = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, a.root) })
+  const body = await (await createApp(ctx2, 'tok').request('/api/onboarding', { headers: { authorization: 'Bearer tok' } })).json() as { step: string; done: boolean; paused: boolean }
+  assert.deepEqual(body, { ...body, step: 'calendar', done: false, paused: false })
   ctx2.plugins.stop(); ctx2.scheduler.stop(); ctx2.db.close()
   const fs = await import('node:fs'); fs.rmSync(a.root, { recursive: true, force: true })
 })

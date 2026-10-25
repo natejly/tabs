@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FC, type KeyboardEvent } from 'react'
 import { Chip, Meta, Row, type ReviewProps } from '../kit'
-import { clockLabel, conflicts, dayEvents, DAY_MIN, instantOf, localOf, STEP, toLocal, wall, type GEvent } from './calgrid'
+import { clockLabel, conflicts, dayEvents, DAY_MIN, eventLine, instantOf, localOf, shortList, STEP, toLocal, wall, type GEvent } from './calgrid'
 import { AccountChip } from './accounts'
 import { ComposeReview } from './composeReview'
 import { CalGrid, type Proposed } from './calview'
@@ -23,7 +23,8 @@ const minutesOf = (l: string): number => Number(l.slice(11, 13)) * 60 + Number(l
 const diff = (a: string, b: string, tz: string): number => Math.round((instantOf(b, tz) - instantOf(a, tz)) / MS)
 const shift = (l: string, min: number, tz: string): string => localOf(instantOf(l, tz) + min * MS, tz)
 
-export const EventReview: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
+/** The full editor: fields, schedule grid, attendees. */
+export const EventEditor: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
   const p = d?.proposed
   const tz = zoneOf(d?.tz)
   const init = useMemo(() => {
@@ -125,6 +126,27 @@ export const EventReview: FC<ReviewProps> = ({ data: d, pending, onEdits }) => {
         </label>
         <label className="check cr-meet"><input type="checkbox" checked={f.meet} disabled={!editable || locked.meet} onChange={(e) => set({ meet: e.target.checked })} /><span>Google Meet link</span></label>
       </div>
+    </div>
+  )
+}
+
+/** Compact by default: title, one time line, one muted line. The full editor opens on Edit (and stays open). */
+export const EventReview: FC<ReviewProps> = (props) => {
+  const [editing, setEditing] = useState(false)
+  const { data: d, pending } = props
+  const p = d?.proposed
+  if (editing) return <EventEditor {...props} />
+  if (!p) return null
+  const allDay = !!p.allDay
+  const tz = zoneOf(d?.tz)
+  const when = eventLine(allDay ? String(p.start).slice(0, 10) : local(String(p.start), tz), allDay ? String(p.end).slice(0, 10) : local(String(p.end), tz), allDay)
+  const at = (Array.isArray(p.attendees) ? p.attendees : []).map(String)
+  const more = [p.location ? String(p.location) : '', shortList(at)].filter(Boolean).join(' \u00b7 ')
+  return (
+    <div className="cr-lite">
+      <Row className="wg-head"><strong className="wg-title">{String(p.title || '(no title)')}</strong><span className="wg-slot" data-slot="account"><AccountChip account={d?.account} /></span>{pending && <button type="button" className="btn ghost sm" onClick={() => setEditing(true)}>Edit</button>}</Row>
+      <div className="cr-when">{when}</div>
+      {more && <Meta>{more}</Meta>}
     </div>
   )
 }

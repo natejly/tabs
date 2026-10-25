@@ -44,7 +44,7 @@ async function seed(url: string, token: string, theme: string) {
 }
 
 /** Throwaway server (fake provider) + real Electron app, one pair per worker (= per project). */
-type WorkerFx = { env: { url: string; token: string; app: ElectronApplication; throwaway: string; errors: string[] } }
+type WorkerFx = { env: { url: string; token: string; app: ElectronApplication; throwaway: string; errors: string[]; root: string; fakeScript: string } }
 type TestFx = { page: Page; boot: () => Promise<void> }
 
 export const test = base.extend<TestFx & Env, WorkerFx & Env>({
@@ -59,7 +59,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
     const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
       cwd: serverDir, stdio: 'ignore',
-      env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_FAKE_PROVIDER: '1', GROKBOT_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
+      env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
     })
     let app: ElectronApplication | undefined
     try {
@@ -72,16 +72,22 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       const { throwaway } = await seed(url, token, theme)
       app = await electron.launch({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
-        env: { ...process.env, PORT: String(port), GROKBOT_DATA_ROOT: join(root, 'data'), GROKBOT_NO_DAEMON: '1' },
+        env: {
+          ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1',
+          BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
+        },
       })
       await app.firstWindow()
-      await app.evaluate(({ BrowserWindow }, [w, h]) => {
+      await app.evaluate(({ BrowserWindow, app: electronApp }, [w, h, quiet]) => {
         const win = BrowserWindow.getAllWindows()[0]!
         win.setMinimumSize(300, 300)
         win.setContentSize(w!, h!)
-        win.show()
-      }, [size.width, size.height])
-      await use({ url, token, app, throwaway, errors: [] })
+        if (quiet) {
+          electronApp.setActivationPolicy?.('accessory')
+          win.showInactive()
+        } else win.show()
+      }, [size.width, size.height, process.env.BOATHOUSE_NO_FOCUS ? 1 : 0])
+      await use({ url, token, app, throwaway, errors: [], root, fakeScript })
     } finally {
       await app?.close().catch(() => {})
       server.kill()

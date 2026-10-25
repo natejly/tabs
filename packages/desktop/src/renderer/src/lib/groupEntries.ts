@@ -1,4 +1,4 @@
-import type { Agent, AgentStatus, Entry, EntryBody } from '@grokbot/protocol'
+import type { Agent, AgentStatus, Entry, EntryBody } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 
 /** An ask_bot card entry carrying the tool calls that ran inside it (their `via` is its toolUseId). */
@@ -6,6 +6,7 @@ export type WithNested = Entry & { nested?: Entry[] }
 export type RenderItem =
   | { type: 'entry'; entry: WithNested }
   | { type: 'tools'; entries: Entry[]; summary: string; note?: string }
+  | { type: 'subagent'; taskId: string; title: string; entries: Entry[] }
 
 type ToolBody = Extract<EntryBody, { kind: 'tool_call' }>
 const isTool = (e: Entry): e is Entry & { body: ToolBody } => e.body.kind === 'tool_call'
@@ -35,6 +36,10 @@ export function toolLabel(name: string, input: unknown): string {
     case 'box_read_file': case 'host_read_file': return `Read ${str(input, 'path')}`.trim()
     case 'box_list_directory': case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`
     case 'box_write_file': case 'host_write_file': return `Wrote ${str(input, 'path')}`.trim()
+    case 'host_session_start': return `Started terminal session ${str(input, 'name')}`
+    case 'host_session_send': return `Typed into terminal session ${str(input, 'name')}`
+    case 'host_session_read': return `Read terminal session ${str(input, 'name')}`
+    case 'host_session_stop': return `Stopped terminal session ${str(input, 'name')}`
     case 'web_search': return `Searched the web for ${trunc(str(input, 'query'))}`.trim()
     case 'web_fetch': return `Fetched ${trunc(str(input, 'url'), 80)}`.trim()
     case 'memory_note': return 'Saved a memory'
@@ -88,13 +93,29 @@ export function summarizeTools(tools: Entry[]): string {
 /** Bot-to-Bot cards (message_bot / ask_bot) render on their own, never inside a "Ran 3 commands" group. */
 const isBotCard = (e: Entry): boolean => e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) !== null
 
+const subKey = (e: Entry): string =>
+  e.sessionId.startsWith('sub:') ? e.sessionId.slice(4)
+  : e.body.kind === 'task_event' && e.body.taskKind === 'subagent' ? e.body.taskId
+  : ''
+
 /**
  * Folds a tool_call run into one group. assistant_text/thinking between tool calls fold in too;
  * trailing ones (the final answer, even streaming) stay normal entries after the group.
  * Calls made inside an ask_bot nest under its card.
+ * A subagent transcript (`sub:<taskId>`) stays out of the owner chat unless `dev`, then folds under the spawn.
  */
-export function groupEntries(entries: Entry[]): RenderItem[] {
-  const asks = new Set(entries.flatMap((e) => (e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) === 'ask' ? [e.body.toolUseId] : [])))
+export function groupEntries(entries: Entry[], dev = false): RenderItem[] {
+  const buckets = new Map<string, Entry[]>()
+  const main: Entry[] = []
+  for (const e of entries) {
+    const key = subKey(e)
+    if (key) {
+      if (dev) (buckets.get(key) ?? buckets.set(key, []).get(key)!).push(e)
+      continue
+    }
+    main.push(e)
+  }
+  const asks = new Set(main.flatMap((e) => (e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) === 'ask' ? [e.body.toolUseId] : [])))
   const nested = new Map<string, Entry[]>()
   for (const e of entries) if (e.body.kind === 'tool_call' && e.body.via && asks.has(e.body.via)) nested.set(e.body.via, [...(nested.get(e.body.via) ?? []), e])
   const out: RenderItem[] = []
@@ -105,12 +126,23 @@ export function groupEntries(entries: Entry[]): RenderItem[] {
       const last = run.filter((e) => e.body.kind === 'assistant_text').pop()
       const note = last && last.body.kind === 'assistant_text' && last.body.text ? trunc(last.body.text, 80) : undefined
       out.push({ type: 'tools', entries: run, summary: summarizeTools(run), ...(note ? { note } : {}) })
+      if (dev) {
+        for (const e of run) {
+          const id = e.body.kind === 'tool_call' ? e.body.taskId : undefined
+          const ents = id ? buckets.get(id) : undefined
+          if (!id || !ents) continue
+          const ev = ents.find((x) => x.body.kind === 'task_event')
+          const title = ev?.body.kind === 'task_event' ? ev.body.title : 'Subagent'
+          out.push({ type: 'subagent', taskId: id, title, entries: ents })
+          buckets.delete(id)
+        }
+      }
     }
     for (const entry of held) out.push({ type: 'entry', entry })
     run = []
     held = []
   }
-  for (const entry of entries) {
+  for (const entry of main) {
     const b = entry.body
     if (b.kind === 'tool_call' && b.via && asks.has(b.via)) continue
     if (isBotCard(entry)) {

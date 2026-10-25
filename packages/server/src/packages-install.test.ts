@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, test } from 'node:test'
-import type { AppRow, StageResponse } from '@grokbot/protocol'
+import type { AppRow, StageResponse } from '@boathouse/protocol'
 import { recover } from './ctx.js'
 import { goodFolder, makeZip, zipOf } from './fixtures/pkg/zip.js'
 import { createApp } from './http.js'
@@ -105,7 +105,7 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   // per-Bot enable is refused while off in Settings
   let r = await t.call('PUT', `/api/apps/${ID}/agents/${t.main.id}`, { enabled: true })
   assert.equal(r.status, 400)
-  assert.match(((await r.json()) as { error: string }).error, /off in Settings/)
+  assert.match(((await r.json()) as { error: string }).error, /off for the whole app/)
   assert.equal((await t.call('PUT', `/api/plugins/${encodeURIComponent(ID)}/enabled`, { enabled: true })).status, 200)
   assert.equal((await t.call('PUT', `/api/apps/${ID}/agents/${t.main.id}`, { enabled: true })).status, 200)
   // fan-out: the package, its MCP plugin and its skill
@@ -120,7 +120,7 @@ test('global switch: on makes it usable, off removes guide and skills from the p
   const row = (await t.json<AppRow[]>('GET', '/api/apps')).find((x) => x.id === ID)!
   assert.equal(row.enabledGlobally, false)
   assert.equal(row.state, 'needs_connection')
-  assert.equal(row.hint, 'Off in Settings')
+  assert.equal(row.hint, 'Turned off in Settings > Plugins.')
   // back on, then per-Bot off reverses the fan-out
   await t.call('PUT', `/api/plugins/${encodeURIComponent(ID)}/enabled`, { enabled: true })
   assert.match(await system(t), /prefer the summarize-papers skill/)

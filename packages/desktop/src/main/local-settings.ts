@@ -1,7 +1,9 @@
-import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type VoiceSettings } from '@grokbot/protocol'
+import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings } from '@boathouse/protocol'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
+import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
+import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateVoicePatch, voiceWithDefaults } from './voice'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
@@ -28,10 +30,12 @@ export const getLocalToolPermission = (): PermissionLevel => {
   return isPermission(p) ? p : 'ask'
 }
 
-export const getAdvancedMode = (): boolean => read().advancedMode === true
+/** `advancedMode` is the pre-rename key: read as a fallback, dropped on the next write. */
+export const getDevMode = (): boolean => { const s = read(); return (s.devMode ?? s.advancedMode) === true }
 
-export function setAdvancedMode(advancedMode: boolean): void {
-  write({ ...read(), advancedMode })
+export function setDevMode(devMode: boolean): void {
+  const { advancedMode: _legacy, ...rest } = read()
+  write({ ...rest, devMode })
 }
 
 export const getHalted = (): boolean => read().halted === true
@@ -66,7 +70,38 @@ export function setVoice(patch: unknown, applyShortcut: (accel: string) => { ok:
     const r = applyShortcut(v.patch.shortcut)
     if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
   }
-  const settings = { ...getVoice(), ...v.patch }
-  write({ ...read(), voice: settings })
+  // Persist only what was explicitly chosen, so a changed default still reaches users who never picked that key.
+  const stored = read().voice
+  write({ ...read(), voice: { ...(stored && typeof stored === 'object' ? stored : {}), ...v.patch } })
+  return { ok: true, settings: { ...getVoice() } }
+}
+
+export const getOverlay = (): OverlaySettings => overlayWithDefaults(read().overlay)
+
+/** Like setVoice: apply each changed shortcut, persist only if all registered (earlier ones are rolled back on a later failure). */
+export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, accel: string) => { ok: boolean; error?: string }): { ok: true; settings: OverlaySettings } | { ok: false; error: string } {
+  const v = validateOverlayPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const cur = getOverlay()
+  const done: OverlayShortcutKey[] = []
+  for (const [k, accel] of Object.entries(v.patch) as [OverlayShortcutKey | 'hideFromShare', string | boolean][]) {
+    if (k === 'hideFromShare' || typeof accel !== 'string' || accel === cur[k]) continue
+    const r = apply(k, accel)
+    if (!r.ok) {
+      done.forEach((d) => apply(d, cur[d]))
+      return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+    }
+    done.push(k)
+  }
+  const settings = { ...cur, ...v.patch }
+  write({ ...read(), overlay: settings })
   return { ok: true, settings }
+}
+
+export const getNotch = (): NotchPrefs => notchPrefs((read() as { notch?: unknown }).notch)
+
+export function setNotch(patch: unknown): NotchPrefs {
+  const settings = notchPrefs({ ...getNotch(), ...(patch && typeof patch === 'object' ? patch : {}) })
+  write({ ...read(), notch: settings })
+  return settings
 }

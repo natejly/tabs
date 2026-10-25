@@ -1,4 +1,5 @@
-import type { BotFile, LibraryDocument } from '@grokbot/protocol'
+import { log } from '../../log.js';
+import type { BotFile, LibraryDocument } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { canvases, writeVersion } from '../canvas/tools.js'
 import { files, freePath, writeFile } from '../files/tools.js'
@@ -32,7 +33,7 @@ export function migrateDocuments(ctx: Ctx): void {
       for (const o of os) ctx.tx.update(o.entryId, { kind: 'artifact', ...made } as never)
       docs.del(d.id) // last: until here the legacy document is still the source of truth
     } catch (e) {
-      console.error(`[docs] could not migrate document ${d.id}, left as it was: ${(e as Error).message}`) // one bad document (too large, say) must not block the rest
+      log.error('docs', `[docs] could not migrate document ${d.id}, left as it was: ${(e as Error).message}`) // one bad document (too large, say) must not block the rest
     }
   }
 }
@@ -50,7 +51,7 @@ const docs: PluginManifest = {
   defaultEnabled: true,
   collections: ['documents'],
   migrate: migrateDocuments,
-  guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, html a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit. Files you make in your computer reach the owner with deliver.`,
+  guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, tsx a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit. Files you make in your computer reach the owner with deliver.`,
   opened: (ctx, _a, tool, i) => (tool === 'document_read' ? [opened('docs', 'doc', String(i.id), ctx.store<LibraryDocument>('documents').get(String(i.id))?.title ?? String(i.id))] : []),
   /** Documents migration could not move (it logs and leaves them): still the owner's, so still listed. */
   library: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({

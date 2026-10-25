@@ -196,6 +196,33 @@ test('shared wake budget is 24 lines', async () => {
   })
 })
 
+test('supersede: old line stays in the log, hidden from wake, recall and list; its summary is dropped', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    const at = 1_700_000_000_000
+    mem(ctx).append(a, 'lives in Berlin', undefined, at)
+    mem(ctx).append(a, 'lives in Lisbon')
+    const row = ctx.db.prepare('SELECT valid_from, created_at, text FROM mem_log WHERE agent_id=? AND idx=0').get(a) as { valid_from: number; created_at: number; text: string }
+    assert.equal(row.valid_from, at)
+    assert.equal(row.created_at, at)
+    await nap(ctx, a)
+    assert.equal(mem(ctx).node(a, 0, 2), 'sum 0-1')
+    assert.equal(mem(ctx).supersede(a, `${a}:0`, 1), 0)
+    assert.equal(mem(ctx).supersede(a, `${a}:0`, 1), undefined) // once
+    assert.equal(mem(ctx).supersede(a, 'other:0', 1), undefined)
+    const old = ctx.db.prepare('SELECT text, dead, superseded_by FROM mem_log WHERE agent_id=? AND idx=0').get(a) as { text: string; dead: number; superseded_by: number }
+    assert.deepEqual(old, { text: 'lives in Berlin', dead: 0, superseded_by: 1 })
+    assert.equal(mem(ctx).node(a, 0, 2), undefined)
+    assert.doesNotMatch(mem(ctx).wake(a, false), /Berlin/)
+    assert.match(mem(ctx).wake(a, false), /Lisbon/)
+    assert.equal(mem(ctx).recall(a, 'Berlin'), 'No match.')
+    assert.match(mem(ctx).recall(a, 'Lisbon'), /Lisbon/)
+    assert.deepEqual(mem(ctx).list(a).map((l) => l.text), ['lives in Lisbon'])
+    const zoom = await call(ctx, a, 'memory_zoom', { range: '0-1' })
+    assert.match(zoom, /^#1 .*lives in Lisbon$/)
+    assert.doesNotMatch(zoom, /Berlin/)
+  })
+})
+
 test('migration: profile text becomes shared lines once (lines, then sentences, <=280 bytes)', async () => {
   await withCtx([], async ({ ctx }) => {
     const long = Array.from({ length: 12 }, (_, i) => `Sentence number ${i} is here.`).join(' ')

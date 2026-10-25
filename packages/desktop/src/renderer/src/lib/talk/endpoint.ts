@@ -15,7 +15,9 @@ export interface HoldInput {
 }
 
 export const MIN_HOLD_MS = 300
-export const QUIET_MS = 250
+/** First quiet that starts a speculative transcript. Not the end of the turn. */
+export const QUIET_MS = 80
+const SHORT_WORDS = 12
 
 // Words a sentence cannot end on: the speaker is mid-thought.
 const OPEN = new Set(['and', 'but', 'so', 'because', 'or', 'if', 'the', 'a', 'an', 'to', 'of', 'with', 'that', 'which', 'then', 'when', 'for', 'in', 'on', 'at', 'my', 'your', 'is', 'are', 'um', 'uh', 'like', 'also', 'plus', 'about'])
@@ -30,6 +32,16 @@ export function completeness(text?: string): Completeness {
   return last && OPEN.has(last) ? 'open' : 'neutral'
 }
 
+const wordsOf = (text?: string) => (text?.trim() ? text.trim().split(/\s+/).length : 0)
+
+/** A phrase we can answer early. Trailing-off lines and long unfinished ones wait. */
+export function canSpeculate(text?: string): boolean {
+  const c = completeness(text)
+  if (c !== 'complete' && c !== 'neutral') return false
+  const n = wordsOf(text)
+  return n >= 2 && n <= SHORT_WORDS
+}
+
 export function holdFor(o: HoldInput): number {
   const min = o.minMs ?? MIN_HOLD_MS
   const max = Math.max(min, o.maxMs)
@@ -38,8 +50,23 @@ export function holdFor(o: HoldInput): number {
   switch (completeness(o.text)) {
     case 'complete': ms = min; break
     case 'open': ms = max; break
-    default: ms = mid
+    default: {
+      const n = wordsOf(o.text)
+      ms = n >= 2 && n <= SHORT_WORDS ? min : mid
+      break
+    }
   }
   if (o.tailDrop && ms > min) ms -= 100
   return Math.min(max, Math.max(min, ms))
+}
+
+/**
+ * End of speech to first audio. A finished phrase starts the model when the speculative transcript returns;
+ * playback still waits for the hold, and an open line does not start early.
+ */
+export function firstAudioMs(o: { text?: string; maxMs: number; sttMs: number; ttftMs: number; ttsMs: number; tailDrop?: boolean }): number {
+  const hold = holdFor({ text: o.text, maxMs: o.maxMs, tailDrop: o.tailDrop })
+  const sttReady = QUIET_MS + o.sttMs
+  const start = canSpeculate(o.text) ? Math.min(hold, sttReady) : Math.max(hold, sttReady)
+  return Math.max(hold, start + o.ttftMs + o.ttsMs)
 }

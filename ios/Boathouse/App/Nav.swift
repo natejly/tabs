@@ -1,0 +1,54 @@
+import SwiftUI
+import UIKit
+
+/// Everything the sidebar can open. To add a screen: add a case, a row in SidebarView's "More" section, and a branch in `DestinationView`.
+enum NavDestination: Hashable {
+    case chat(String)          // Bot id
+    case crew(String)          // Crew id
+    case botEditor(String)     // Bot id
+    case files(String)         // Bot id
+    case inbox, library, apps
+    case settings              // the server's Settings pages (general, plugins), not the app sheet
+}
+
+struct DestinationView: View {
+    let dest: NavDestination
+    var body: some View {
+        switch dest {
+        case .chat(let id): ChatView(id: id)
+        case .crew(let id): CrewView(id: id)
+        case .botEditor(let id): BotEditorView(id: id)
+        case .files(let id): FilesView(agentId: id)
+        case .inbox: InboxView()
+        case .library: LibraryView()
+        case .apps: AppsView()
+        case .settings: SettingsPagesView()
+        }
+    }
+}
+
+struct PlaceholderView: View {
+    let title: String
+    var note: String?
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "hammer").font(.largeTitle).foregroundStyle(Theme.text3)
+            Text(title).font(.headline)
+            Text("Coming soon on the phone. Open Boathouse on your Mac for now.").font(.footnote).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.bg)
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The custom chat header hides the system nav bar; keep the edge-swipe back gesture working.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
+}

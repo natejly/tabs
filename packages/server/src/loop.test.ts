@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
@@ -22,14 +22,15 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     await ctx.loop.idle(main.id)
 
     const entries = ctx.tx.page(main.id)
-    assert.deepEqual(kinds(entries), ['user_message', 'assistant_text', 'tool_call', 'assistant_text'])
+    assert.deepEqual(kinds(entries), ['user_message', 'assistant_text', 'tool_call', 'event_line', 'assistant_text'])
     assert.equal(entries[0].entryId, 'm1')
-    const [, a1, tool, a2] = entries.map((e) => e.body)
-    assert.deepEqual(a1, { kind: 'assistant_text', text: 'Sure, saving that.', streaming: false })
+    const bodies = entries.map((e) => e.body)
+    const a1 = bodies[1], tool = bodies[2], a2 = bodies[4]
+    assert.deepEqual(a1, { kind: 'assistant_text', text: 'Sure, saving that.', streaming: false, replyTo: 'm1' })
     assert.equal(tool.kind === 'tool_call' && tool.name, 'memory_note')
     assert.equal(tool.kind === 'tool_call' && tool.status, 'done')
     assert.equal(tool.kind === 'tool_call' && tool.toolUseId, 'tu_1')
-    assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false })
+    assert.deepEqual(a2, { kind: 'assistant_text', text: 'Saved! Green it is.', streaming: false, replyTo: 'm1' })
 
     const mems = mem(ctx).list(main.id)
     assert.equal(mems.length, 1)
@@ -51,7 +52,7 @@ test('loop: memory_note tool round trip produces the expected entries and histor
 
     // idempotent per messageId
     assert.equal((await send(ctx, main.id, 'm1', 'again')).mode, 'queued')
-    assert.equal(ctx.tx.page(main.id).length, 4)
+    assert.equal(ctx.tx.page(main.id).length, 5)
   } finally {
     cleanup()
   }
@@ -75,7 +76,7 @@ test('loop: gated box_shell is auto-reviewed, executed, and denied calls come ba
     await ctx.loop.idle(main.id)
     assert.deepEqual(box.commands, ['uname -a'])
     let es = ctx.tx.page(main.id)
-    assert.deepEqual(kinds(es), ['user_message', 'assistant_text', 'tool_call', 'approval', 'assistant_text'])
+    assert.deepEqual(kinds(es), ['user_message', 'tool_call', 'approval', 'assistant_text'])
     const appr = es.find((e) => e.body.kind === 'approval')!.body
     assert.equal(appr.kind === 'approval' && appr.status, 'auto_approved')
     const tool = es.find((e) => e.body.kind === 'tool_call')!.body
@@ -189,12 +190,12 @@ test('loop: thinking text reaches the transcript; redacted/empty keeps a bare en
   }
 })
 
-test('delegation: after two inline tool rounds, work tools are refused and bookkeeping tools still run', async () => {
+test('no inline tool budget: work tools keep running past two rounds', async () => {
   const claude = new FakeClaude([
     [toolUse('a', 'box_shell', { command: 'echo 1' })],
     [toolUse('b', 'box_shell', { command: 'echo 2' })],
-    [toolUse('c', 'box_shell', { command: 'echo 3' }), toolUse('d', 'memory_note', { text: 'kept' })],
-    [text('delegating')],
+    [toolUse('c', 'box_shell', { command: 'echo 3' })],
+    [text('done')],
   ])
   const box = new FakeBox()
   const { ctx, cleanup } = makeCtx(claude, box)
@@ -202,15 +203,8 @@ test('delegation: after two inline tool rounds, work tools are refused and bookk
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
-    assert.deepEqual(box.commands, ['echo 1', 'echo 2'])
-    const calls = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'tool_call' ? [e.body] : []))
-    const c = calls.find((x) => x.toolUseId === 'c')!
-    assert.equal(c.status, 'error')
-    assert.match(c.output ?? '', /inline tool budget/)
-    assert.equal(calls.find((x) => x.toolUseId === 'd')!.status, 'done')
-    const last = ctx.tx.page(main.id).filter((e) => e.body.kind === 'assistant_text').at(-1)!.body
-    assert.equal(last.kind === 'assistant_text' && last.text, 'delegating')
-    assert.equal((ctx.db.prepare("SELECT 1 FROM audit WHERE kind='inline_budget'").all() as unknown[]).length, 1)
+    assert.deepEqual(box.commands, ['echo 1', 'echo 2', 'echo 3'])
+    assert.equal((ctx.db.prepare("SELECT 1 FROM audit WHERE kind='inline_budget'").all() as unknown[]).length, 0)
   } finally {
     cleanup()
   }
@@ -265,6 +259,25 @@ test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers)
   } finally {
     cleanup()
   }
+})
+
+test('loop: a spoken turn carries the prose instruction; a typed turn does not', async () => {
+  const claude = new FakeClaude([[text('Hi!')], [text('Ok.')], [text('Sure.')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const last = (i: number) => JSON.stringify(claude.calls[i].messages.at(-1))
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'p1', text: 'hey how are you', voice: { model: 'same' } })
+    await ctx.loop.idle(main.id)
+    await send(ctx, main.id, 'p2', 'what time is it')
+    await ctx.loop.idle(main.id)
+    await send(ctx, main.id, 'p3', 'read that out loud')
+    await ctx.loop.idle(main.id)
+    assert.match(last(0), /This is a voice conversation/)
+    assert.equal(last(0).includes(VOICE_PROSE_INSTRUCTION), true)
+    assert.equal(last(1).includes(VOICE_PROSE_INSTRUCTION), false)
+    assert.equal(last(2).includes(VOICE_PROSE_INSTRUCTION), true)
+  } finally { cleanup() }
 })
 
 test('delegation: a Bot without the agents plugin is not budgeted', async () => {

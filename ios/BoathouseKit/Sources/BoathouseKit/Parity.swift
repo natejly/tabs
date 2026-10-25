@@ -1,0 +1,328 @@
+import Foundation
+
+// Desktop-parity (Dev mode off) models, request bodies and view logic that the SwiftUI views share and the tests cover.
+
+// MARK: - Settings pages
+
+/// The Settings pages the phone shows: `visibleSettingsPages(false)` in lib/nav.ts (Dev mode off) minus Appearance (the phone follows the system), Apps accounts and Devices.
+public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
+    case general, plugins
+    public var id: String { rawValue }
+    public var title: String {
+        switch self { case .general: return "General"; case .plugins: return "Plugins" }
+    }
+    /// ADVANCED_PAGES from the desktop: reachable only with Dev mode on, which the phone never has.
+    public static let devPages = ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers"]
+    /// PLAIN_HIDDEN in lib/nav.ts: pages that disappear with Dev mode off.
+    public static let plainHidden = ["memory", "computer", "usage", "activity", "routines"]
+    /// Everything that must never appear: the Dev mode pages, the plain-hidden pages, voice, and the Devices page.
+    public static let neverShown = devPages + plainHidden + ["voice", "devices"]
+}
+
+// MARK: - Bot editor (general + proactivity)
+
+public enum BotColors {
+    /// BLADE_COLORS in packages/protocol/src/botid.ts.
+    public static let all: [(name: String, hex: String)] = [
+        ("Teal", "#2BB3A3"), ("Coral", "#F07B6B"), ("Lilac", "#9B8CF2"), ("Sage", "#7FB685"),
+        ("Sky", "#5DA9E9"), ("Butter", "#F2C14E"), ("Rose", "#E58FB5"), ("Tangerine", "#F39A4B"),
+    ]
+}
+
+/// Editable copy of a Bot's non-Dev-mode fields; `patch(against:)` builds the PATCH /api/agents/:id body with only what changed.
+public struct BotEditorForm: Equatable, Sendable {
+    public static let intervals = [30, 60, 120, 240, 480, 720, 1440]
+    public static let minInterval = 30
+    public static let roleMax = 32
+
+    public var name: String
+    public var role: String          // shown only when the owner wrote it; empty means "auto"
+    public var instructions: String
+    public var color: String
+    public var heartbeatOn: Bool
+    public var heartbeatMinutes: Int
+    public var activeHoursOn: Bool
+    public var activeStart: String
+    public var activeEnd: String
+    public var digestOn: Bool
+    public var digestTime: String
+
+    public init(_ a: Agent) {
+        name = a.name; instructions = a.instructions ?? ""; color = a.color ?? BotColors.all[0].hex
+        role = a.roleBy == "owner" ? (a.role ?? "") : ""
+        let p = a.proactivity
+        heartbeatOn = p?.heartbeat.enabled ?? false
+        heartbeatMinutes = p?.heartbeat.everyMinutes ?? 120
+        activeHoursOn = p == nil ? true : p?.activeHours != nil
+        activeStart = p?.activeHours?.start ?? "09:00"; activeEnd = p?.activeHours?.end ?? "21:00"
+        digestOn = p == nil ? true : p?.digestTime != nil
+        digestTime = p?.digestTime ?? "08:30"
+    }
+
+    public var proactivity: Proactivity {
+        Proactivity(heartbeat: .init(enabled: heartbeatOn, everyMinutes: heartbeatMinutes),
+                    activeHours: activeHoursOn ? .init(start: activeStart, end: activeEnd) : nil,
+                    digestTime: digestOn ? digestTime : nil)
+    }
+
+    /// Heartbeat intervals to offer: the standard ones plus the Bot's current value if it is custom.
+    public var intervalChoices: [Int] { Self.intervals.contains(heartbeatMinutes) ? Self.intervals : (Self.intervals + [heartbeatMinutes]).sorted() }
+
+    /// lib/format.ts `intervalLabel`.
+    public static func intervalLabel(_ m: Int) -> String {
+        if m <= 1 { return "Every minute" }
+        if m < 60 { return "Every \(m) minutes" }
+        if m % 1440 == 0 { return m == 1440 ? "Every day" : "Every \(m / 1440) days" }
+        if m % 60 == 0 { return m == 60 ? "Every hour" : "Every \(m / 60) hours" }
+        return "Every \(m) minutes"
+    }
+
+    public var error: String? {
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return "Give the Bot a name." }
+        if heartbeatMinutes < Self.minInterval { return "Heartbeat must be at least \(Self.minInterval) minutes." }
+        return nil
+    }
+
+    public func patch(against a: Agent) -> AgentPatch {
+        var p = AgentPatch()
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if n != a.name { p.name = n }
+        if instructions != (a.instructions ?? "") { p.instructions = instructions }
+        if color.lowercased() != (a.color ?? "").lowercased() { p.color = color }
+        let owned = a.roleBy == "owner" ? (a.role ?? "") : ""
+        let r = String(role.trimmingCharacters(in: .whitespaces).prefix(Self.roleMax))
+        if r != owned {
+            if r.isEmpty { p.role = ""; p.roleBy = "auto" } else { p.role = r; p.roleBy = "owner" }
+        }
+        if a.proactivity.map({ $0 != proactivity }) ?? true { p.proactivity = proactivity }
+        return p
+    }
+}
+
+// MARK: - Crew
+
+public enum CrewColors {
+    /// CREW_COLORS in the protocol.
+    public static let all = ["blue", "green", "amber", "red", "violet", "gray"]
+    public static func label(_ c: String) -> String { c.prefix(1).uppercased() + c.dropFirst() }
+    public static let maxInstructions = 8000
+}
+
+/// PATCH /api/crews/:id body; only set fields are sent.
+public struct CrewPatch: Codable, Equatable, Sendable {
+    public var name: String?
+    public var color: String?
+    public var instructions: String?
+    public var memberIds: [String]?
+    public init(name: String? = nil, color: String? = nil, instructions: String? = nil, memberIds: [String]? = nil) {
+        self.name = name; self.color = color; self.instructions = instructions; self.memberIds = memberIds
+    }
+}
+
+/// One-line status for a Bot-to-Bot exchange (lib/exchanges.ts `exchangeStatus`, without the live-Bot lookup).
+public func exchangeStatusLabel(_ x: BotExchange, targetName: String) -> String {
+    let ask = x.kind == "ask"
+    let note = { (s: String) in x.note.map { "\(s): \($0)" } ?? s }
+    switch x.status {
+    case "delivered", "thinking": return ask || x.status == "thinking" ? "\(targetName) is thinking…" : "Delivered"
+    case "replied": return ask ? "Answered" : "Replied"
+    case "passed": return "\(targetName) had nothing to add"
+    case "failed": return note("Failed")
+    case "blocked": return note("Blocked")
+    case "muted": return note("Muted")
+    default: return x.status.capitalized
+    }
+}
+
+// MARK: - Inbox
+
+public enum InboxModel {
+    /// Same split as lib/inbox.ts `splitSections`: Needs you, Results, Files.
+    public static func sections(_ items: [InboxItem], agentId: String? = nil, showArchived: Bool = false) -> [(title: String, items: [InboxItem])] {
+        let list = items.filter { (showArchived || !$0.archived) && (agentId == nil || $0.agentId == agentId) }
+        let needs: Set<String> = ["approval", "question", "held"]
+        return [
+            ("Needs you", list.filter { needs.contains($0.kind) }),
+            ("Results", list.filter { $0.kind == "result" || $0.kind == "info" }),
+            ("Files", list.filter { $0.kind == "file" }),
+        ].filter { !$0.1.isEmpty }.map { (title: $0.0, items: $0.1) }
+    }
+
+    /// `chat/<agentId>?entry=<entryId>`
+    public static func chatTarget(_ href: String?) -> (agentId: String, entryId: String?)? {
+        guard let h = href, h.hasPrefix("chat/") else { return nil }
+        let rest = h.dropFirst(5)
+        let parts = rest.components(separatedBy: "?entry=")
+        guard let id = parts.first, !id.isEmpty else { return nil }
+        return (id, parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil)
+    }
+}
+
+// MARK: - Routines
+
+public enum RoutineText {
+    private static let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+    private static func time12(_ h: Int, _ m: Int) -> String {
+        let hh = h % 12 == 0 ? 12 : h % 12
+        return "\(hh):\(String(format: "%02d", m)) \(h < 12 ? "AM" : "PM")"
+    }
+
+    /// Minimal cron to English (lib/routines.ts `humanCron`); nil for shapes it does not know.
+    public static func humanCron(_ cron: String) -> String? {
+        let p = cron.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard p.count == 5 else { return nil }
+        let (m, h, dom, mon, dow) = (p[0], p[1], p[2], p[3], p[4])
+        if m.hasPrefix("*/"), let n = Int(m.dropFirst(2)), h == "*", dom == "*", mon == "*", dow == "*" { return "Every \(n) minutes" }
+        guard let mi = Int(m), dom == "*", mon == "*" else { return nil }
+        if h == "*", dow == "*" { return mi == 0 ? "Every hour" : "Hourly at :\(String(format: "%02d", mi))" }
+        guard let hi = Int(h) else { return nil }
+        let t = time12(hi, mi)
+        if dow == "*" { return "Daily at \(t)" }
+        if dow == "1-5" { return "Weekdays at \(t)" }
+        if let d = Int(dow), (0...6).contains(d) { return "\(days[d])s at \(t)" }
+        return nil
+    }
+
+    /// The short chip: "Weekdays at 9:00 AM", "Once", "Webhook", or the event name.
+    public static func trigger(_ r: Routine) -> String {
+        switch r.trigger?["kind"]?.stringValue {
+        case "cron": return humanCron(r.trigger?["cron"]?.stringValue ?? r.cron ?? "") ?? "Custom schedule"
+        case "once": return "Once"
+        case "webhook": return "Webhook"
+        case "event": return r.trigger?["event"]?.stringValue ?? "On event"
+        default: return r.cron.flatMap(humanCron) ?? "Scheduled"
+        }
+    }
+
+    /// Active, Paused or Done.
+    public static func stateLabel(_ r: Routine) -> String {
+        switch r.state { case "active": return "Active"; case "done": return "Done"; default: return "Paused" }
+    }
+    public static func canTogglePause(_ r: Routine) -> Bool { r.state != "done" }
+    public static func isActive(_ r: Routine) -> Bool { r.state == "active" }
+}
+
+// MARK: - Audit
+
+public enum AuditText {
+    /// One-line summary of an audit row (lib/audit.ts `summarizeAudit`, trimmed).
+    public static func summary(_ e: AuditEvent) -> String {
+        let d = e.data
+        func s(_ v: JSONValue?, _ k: String) -> String? { v?[k]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+        func clip(_ t: String) -> String { let c = t.split(whereSeparator: \.isWhitespace).joined(separator: " "); return c.count > 140 ? String(c.prefix(139)) + "…" : c }
+        switch e.kind {
+        case "tool_call":
+            let i = d?["input"]
+            let detail = s(i, "command") ?? s(i, "path") ?? s(i, "query") ?? s(i, "url") ?? s(i, "text")
+            return clip([s(d, "tool") ?? "tool", detail, s(d, "status").map { "(\($0))" }].compactMap { $0 }.joined(separator: " "))
+        case "settings_change":
+            if case .object(let o)? = d?["changes"], !o.isEmpty { return "Changed " + o.keys.sorted().joined(separator: ", ") }
+            return "Settings changed"
+        case "kill_switch": return s(d, "action") == "resume" ? "Resumed" : "Stopped all agents"
+        case "approval_decided": return clip("\(s(d, "surface") ?? "approval") \(s(d, "status") ?? "")")
+        case "heartbeat": return "Heartbeat: \(s(d, "result") ?? "ran")"
+        case "budget_refusal": return clip(s(d, "message") ?? "Daily spend limit reached")
+        default:
+            if let f = ["reason", "message", "error", "why", "name", "tool", "command", "path", "rule"].lazy.compactMap({ s(d, $0) }).first { return clip(f) }
+            if case .object(let o)? = d { return o.keys.sorted().joined(separator: ", ") }
+            return ""
+        }
+    }
+}
+
+// MARK: - Apps and plugins
+
+public struct AppRow: Codable, Equatable, Sendable, Identifiable {
+    public struct Account: Codable, Equatable, Sendable { public var label: String }
+    public var id: String
+    public var name: String
+    public var description: String?
+    public var kind: String?
+    public var state: String?
+    public var account: Account?
+    public var usedBy: [String]?
+    public var version: String?
+    public var alwaysOn: Bool?
+    public var enabledGlobally: Bool?
+    public var app: Bool?
+    /// Present on installed packages (`GET /api/plugins/manage`); only its presence matters.
+    public var package: JSONValue?
+
+    /// Settings > Apps without Dev mode: built-in plugins always show, installed packages only while on (`groupPage`).
+    public var plainPlugin: Bool {
+        if package != nil || id.hasPrefix("pkg:") { return enabledGlobally ?? true }
+        return kind == "builtin" && app != true
+    }
+
+    /// lib/apps.ts `pillOf`.
+    public var pill: String {
+        if enabledGlobally == false { return "Off in Settings" }
+        switch state {
+        case "error": return "Error"
+        case "needs_connection": return kind == "builtin" ? "Needs setup" : "Needs sign-in"
+        case "needs_review": return "Review changes"
+        default: return (usedBy?.isEmpty == false || alwaysOn == true) ? "Connected" : "Off"
+        }
+    }
+}
+
+public struct SkillRow: Codable, Equatable, Sendable, Identifiable {
+    public var name: String
+    public var description: String?
+    public var status: String?
+    public var id: String { name }
+}
+
+// MARK: - Settings writes and usage
+
+public enum SettingsModel {
+    /// The server wants the whole Settings object back on PUT; merge the changed keys into what GET returned.
+    public static func merged(_ current: JSONValue, _ changes: [String: JSONValue]) -> JSONValue {
+        var o: [String: JSONValue] = [:]
+        if case .object(let c) = current { o = c }
+        for (k, v) in changes { o[k] = v }
+        return .object(o)
+    }
+}
+
+public enum Fmt {
+    public static func usd(_ v: Double) -> String { v < 0.01 && v > 0 ? "<$0.01" : String(format: "$%.2f", v) }
+    public static func relative(ms: Double, now: Date = Date()) -> String {
+        let f = RelativeDateTimeFormatter(); f.unitsStyle = .short
+        return f.localizedString(for: Date(timeIntervalSince1970: ms / 1000), relativeTo: now)
+    }
+    /// Per-day total spend, oldest first.
+    public static func byDay(_ rows: [UsageRow]) -> [(day: String, usd: Double)] {
+        Dictionary(grouping: rows, by: \.day).map { (day: $0.key, usd: $0.value.reduce(0) { $0 + $1.usd }) }.sorted { $0.day < $1.day }
+    }
+}
+
+// MARK: - Extra API calls for the parity views
+
+extension BoathouseAPI {
+    public func updateCrew(_ id: String, _ patch: CrewPatch) async throws -> Crew { try await call("PATCH", "/api/crews/\(id)", body: patch) }
+    public func crewFloor(_ id: String) async throws -> CrewFloor { try await call("GET", "/api/crews/\(id)/floor") }
+    /// GET /api/exchanges?crewId=&agentId=&limit= -> newest first.
+    public func exchanges(crewId: String? = nil, agentId: String? = nil, limit: Int = 200) async throws -> [BotExchange] {
+        struct R: Decodable { var exchanges: [BotExchange] }
+        let r: R = try await call("GET", "/api/exchanges", query: ["crewId": crewId, "agentId": agentId, "limit": String(limit)])
+        return r.exchanges
+    }
+    public func inboxRead(_ id: String, read: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/read", body: ["read": read]) }
+    public func inboxArchive(_ id: String, archived: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/archive", body: ["archived": archived]) }
+    public func inboxDelete(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/inbox/\(id)") }
+    /// PATCH /api/routines/:id {paused}: pause or resume one routine (not the kill switch).
+    public func setRoutinePaused(_ id: String, paused: Bool) async throws -> Routine { try await call("PATCH", "/api/routines/\(id)", body: ["paused": paused]) }
+    public func apps() async throws -> [AppRow] { try await call("GET", "/api/apps") }
+    public func skills() async throws -> [SkillRow] { try await call("GET", "/api/skills") }
+    public func managedPlugins() async throws -> [AppRow] { try await call("GET", "/api/plugins/manage") }
+    public func setPluginEnabled(_ id: String, enabled: Bool) async throws {
+        let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: Empty = try await call("PUT", "/api/plugins/\(enc)/enabled", body: ["enabled": enabled])
+    }
+    /// GET the whole Settings, merge `changes`, PUT it back (what the desktop's patchSettings does).
+    public func patchSettings(_ changes: [String: JSONValue]) async throws -> JSONValue {
+        try await call("PUT", "/api/settings", body: SettingsModel.merged(try await settings(), changes))
+    }
+}

@@ -1,0 +1,13 @@
+{
+  "seq": 9,
+  "updatedSeq": 9,
+  "entryId": "e-document",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "document",
+    "documentId": "d-1",
+    "title": "Trip plan"
+  },
+  "createdAt": 1760000000008
+}

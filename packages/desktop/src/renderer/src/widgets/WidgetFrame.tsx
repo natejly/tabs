@@ -1,4 +1,4 @@
-import type { WidgetState } from '@grokbot/protocol'
+import type { WidgetState } from '@boathouse/protocol'
 import { useMemo, useRef, useState, type FC } from 'react'
 import { Icon } from '../components/icons'
 import { createActor, type WidgetProps } from './kit'
@@ -31,7 +31,7 @@ export function WidgetFrame({ entry, renderers, post, now = Date.now() }: {
   const old = now - entry.createdAt > DAY
   return (
     <div className={`wg ${b.state}`} role="group" aria-label={label} aria-busy={busy}>
-      <fieldset className="wg-body" disabled={busy || b.state !== 'active'}>
+      <fieldset className="wg-body" disabled={busy || (b.state !== 'active' && !(Render as { alwaysEnabled?: boolean }).alwaysEnabled)}>
         <Render data={b.data} state={b.state} note={b.note} createdAt={entry.createdAt} act={act} />
       </fieldset>
       {b.state === 'done' && b.note && <div className="wg-foot done"><Icon name="check" size={13} /> {b.note}</div>}

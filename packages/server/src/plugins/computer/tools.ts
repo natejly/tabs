@@ -1,10 +1,23 @@
 import { presentShell } from './present.js'
 import { isDestructive } from '../../destructive.js'
+import { backgroundLaunch, parsePid, shellJobKind } from '../../jobs.js'
 import { cap, errMsg } from '../../util.js'
 import { optNum, S, str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
 
 const fmt = (output: string, exitCode: number | null) => `${output.trim() ? output : '(no output)'}\n[exit code: ${exitCode ?? 'unknown'}]`
+
+/** `show`: run `command` with its output also tee'd into an xterm ('Bot shell') on the screen. The command travels base64-encoded (no quoting bugs); the exit code is bash's own (pipefail). */
+export function showWrap(command: string): string {
+  const b64 = Buffer.from(command).toString('base64')
+  return [
+    'LOG=/tmp/box-shell.log',
+    `pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup xterm -T 'Bot shell' -fa Monospace -fs 10 -bg '#1e1e1e' -fg '#dddddd' -e tail -n 200 -F "$LOG" >/dev/null 2>&1 &)`,
+    `C=$(printf %s '${b64}' | base64 -d)`,
+    'printf \'\\n$ %s\\n\' "$(printf %s "$C" | head -n1)" >>"$LOG"',
+    'set -o pipefail; bash -c "$C" 2>&1 | tee -a "$LOG"',
+  ].join('\n')
+}
 
 const OWNER_HAS_IT = 'The owner is controlling the screen right now, so your computer is paused. Stop and wait; try again in a moment.'
 
@@ -12,11 +25,12 @@ export const boxTools: ToolDef[] = [
   {
     name: 'box_shell',
     description:
-      "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes.",
+      "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes. To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false.",
     properties: {
       command: S('Bash command to run (executed with bash -lc)'),
       timeoutSec: { type: 'number', description: 'Timeout in seconds (default 120)' },
       background: { type: 'boolean', description: 'Run as an async task and return immediately' },
+      show: { type: 'boolean', description: 'Also show this command and its output live in the Terminal window on your screen, so the owner can watch. Foreground only.' },
     },
     required: ['command'],
     surface: 'box_shell',
@@ -32,15 +46,23 @@ export const boxTools: ToolDef[] = [
       if (controlFor(c.ctx).blocksBot(c.t.agent.id)) return OWNER_HAS_IT
       if (i.background === true) {
         if (c.vaultAllows) throw new Error('Saved secrets cannot be used in a background command; run it in the foreground')
-        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, 'shell', command.slice(0, 80))
+        const { task, signal } = c.ctx.tasks.start(c.t.tAgentId, shellJobKind(command), command.slice(0, 80), undefined, { sessionId: c.t.tSessionId, where: 'box', boxAgentId: c.t.agent.id })
+        const launched = backgroundLaunch(task.id, command, timeoutSec ?? 3600)
         const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
         box
-          .exec(c.t.agent.id, command, { timeoutSec: timeoutSec ?? 3600, signal })
-          .then((r) => c.ctx.tasks.finish(task.id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000)))
-          .catch((e) => c.ctx.tasks.finish(task.id, 'failed', errMsg(e)))
+          .exec(c.t.agent.id, launched.cmd, { timeoutSec: Math.min(timeoutSec ?? 30, 60), signal })
+          .then((r) => {
+            const pid = parsePid(r.output)
+            if (!pid) {
+              c.ctx.tasks.finish(task.id, r.exitCode === 0 ? 'done' : 'failed', cap(fmt(r.output, r.exitCode), 20_000))
+              return
+            }
+            c.ctx.tasks.attach(task.id, { pid, logPath: launched.log, where: 'box', boxAgentId: c.t.agent.id, watchPid: true })
+          })
+          .catch((e) => c.ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), !signal.aborted))
         return `Started background task ${task.id}. You will get a message when it finishes.`
       }
-      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, command, { timeoutSec, signal: c.signal, onChunk: c.tail })
+      const r = await c.ctx.slots.get('sandbox', { agent: c.t.agent }).exec(c.t.agent.id, i.show === true ? showWrap(command) : command, { timeoutSec, signal: c.signal, onChunk: c.tail })
       return fmt(r.output, r.exitCode)
     },
   },

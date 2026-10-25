@@ -1,4 +1,4 @@
-import type { Agent, ContextOverride, ContextResponse, ContextSource } from '@grokbot/protocol'
+import type { Agent, ContextKind, ContextOverride, ContextResponse, ContextSource } from '@boathouse/protocol'
 import type { Msg } from './claude.js'
 import { loadedTools } from './toolsearch.js'
 import { agentForTurn } from './turnhooks.js'
@@ -35,27 +35,33 @@ const blocksOf = (m: Msg): Exclude<Msg['content'], string> => (typeof m.content 
 const isAttachment = (b: { type: string }) => b.type === 'image' || b.type === 'document'
 const textOf = (m: Msg): string => blocksOf(m).flatMap((b) => (b.type === 'text' ? [(b as { text: string }).text] : [])).join('\n')
 
-/** Split a chat's messages into history, attachments and the latest owner message (token estimates). */
-export function messageTokens(msgs: Msg[]): { history: number; attachments: number; latest: number } {
+const kindOf = (g: ContextSource['group']): ContextKind =>
+  g === 'tools' ? 'tools' : g === 'memory' ? 'memory' : g === 'files' || g === 'index' || g === 'attachments' ? 'files' : g === 'system' || g === 'plugin' ? 'system' : 'chat'
+
+/** Split a chat's messages into history, tool results, attachments and the latest owner message (token estimates). `skip` drops indexes a plugin's sources already represent. */
+export function messageTokens(msgs: Msg[], skip: (i: number) => boolean = () => false): { history: number; attachments: number; latest: number; results: number } {
   let li = -1
-  msgs.forEach((m, i) => { if (m.role === 'user' && textOf(m).trim() && !blocksOf(m).some((b) => b.type === 'tool_result')) li = i })
-  let attachments = 0, history = 0, latest = 0
+  msgs.forEach((m, i) => { if (!skip(i) && m.role === 'user' && textOf(m).trim() && !blocksOf(m).some((b) => b.type === 'tool_result')) li = i })
+  let attachments = 0, history = 0, latest = 0, results = 0
   msgs.forEach((m, i) => {
+    if (skip(i)) return
     const rest: unknown[] = []
     for (const b of blocksOf(m)) {
       if (isAttachment(b)) attachments += b.type === 'image' ? IMAGE_TOKENS : Math.min(DOC_CAP, est(JSON.stringify(b)))
       else rest.push(b)
     }
     const n = est(JSON.stringify(rest))
-    if (i === li) latest += n
+    if (m.role === 'user' && blocksOf(m).some((b) => b.type === 'tool_result')) results += n
+    else if (i === li) latest += n
     else history += n
   })
-  return { history, attachments, latest }
+  return { history, attachments, latest, results }
 }
 
 /** Context bar data: real size of the session's last request, plus chars/4 estimates of what the prompt is made of. */
 export async function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): Promise<ContextResponse> {
   const agent = preview ? { ...base, context: preview } : agentForTurn(ctx, base, base.currentSessionId) // preview: not saved; else this chat's overrides
+  if (preview) (agent as Agent & Record<symbol, true>)[Symbol.for('boathouse.contextPreview')] = true // OptMem: live wake, not the session pin
   const last = ctx.usage.last(agent.currentSessionId)
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
@@ -74,20 +80,28 @@ export async function contextReport(ctx: Ctx, base: Agent, preview?: ContextOver
   const loaded = new Set(snap.local ? loadedTools(ctx, agent.currentSessionId) : [])
   const live = snap.params.filter((p) => !(p as { defer_loading?: boolean }).defer_loading)
   const isLoaded = (p: unknown) => loaded.has((p as { name?: string }).name ?? '')
-  const msgs = messageTokens(ctx.msgs.load(agent.currentSessionId))
+  const extras = ctx.plugins.list().flatMap((p) => {
+    try { const x = p.contextSources?.(ctx, agent, agent.currentSessionId); return x ? [x] : [] } catch { return [] }
+  })
+  const skip = (i: number) => extras.some((e) => e.cover?.(i))
+  const msgs = messageTokens(ctx.msgs.load(agent.currentSessionId), skip)
   const segs: Seg[] = [
-    { id: 'tools:hot', label: 'Tools (always loaded)', group: 'tools', tokens: est(JSON.stringify(live.filter((p) => !isLoaded(p)))) },
-    ...(loaded.size ? [{ id: 'tools:loaded', label: 'Tools (loaded by search)', group: 'tools' as const, tokens: est(JSON.stringify(live.filter(isLoaded))) }] : []),
-    { id: 'system', label: 'System persona', group: 'system', tokens: persona },
-    ...(await withoutSummaries(() => contextParts(ctx, agent, snap))).map((p, i): Seg => ({ id: `ctx:${p.plugin}:${i}`, label: p.label, group: p.group, tokens: est(p.text), plugin: p.plugin })),
-    { id: 'history', label: 'Conversation', group: 'conversation', tokens: msgs.history },
-    ...(msgs.attachments ? [{ id: 'attachments', label: 'Attachments', group: 'attachments' as const, tokens: msgs.attachments }] : []),
-    { id: 'latest', label: 'Latest message', group: 'message', tokens: msgs.latest },
+    { id: 'tools:hot', label: 'Tools (always loaded)', group: 'tools', kind: 'tools', tokens: est(JSON.stringify(live.filter((p) => !isLoaded(p)))) },
+    ...(loaded.size ? [{ id: 'tools:loaded', label: 'Tools (loaded by search)', group: 'tools' as const, kind: 'tools' as const, tokens: est(JSON.stringify(live.filter(isLoaded))) }] : []),
+    { id: 'system', label: 'System persona', group: 'system', kind: 'system', tokens: persona },
+    ...(await withoutSummaries(() => contextParts(ctx, agent, snap))).map((p, i): Seg => ({ id: `ctx:${p.plugin}:${i}`, label: p.label, group: p.group, kind: kindOf(p.group), tokens: est(p.text), plugin: p.plugin })),
+    ...extras.flatMap((e) => e.sources),
+    { id: 'history', label: 'Conversation', group: 'conversation', kind: 'chat', tokens: msgs.history },
+    ...(msgs.results ? [{ id: 'results', label: 'Tool results', group: 'conversation' as const, kind: 'results' as const, tokens: msgs.results }] : []),
+    ...(msgs.attachments ? [{ id: 'attachments', label: 'Attachments', group: 'attachments' as const, kind: 'files' as const, tokens: msgs.attachments }] : []),
+    { id: 'latest', label: 'Latest message', group: 'message', kind: 'chat', tokens: msgs.latest },
   ]
   const { sources, estimated } = layout(segs, last?.cacheRead ?? 0, used)
+  const prior = extras.map((e) => e.compaction).filter((c) => c).at(-1)
   const window = contextWindow(model)
   return {
-    sources, estimated, free: Math.max(0, window - estimated),
+    sources, estimated, free: Math.max(0, window - used),
+    ...(prior ? { compaction: { ...prior, sources: layout(prior.sources, 0, 0).sources } } : {}),
     breakpoints: [live.length ? 'tools:hot' : '', 'system'].filter(Boolean),
     ...(last ? { lastTurn: { input: last.input ?? 0, output: last.output ?? 0, cacheRead: last.cacheRead, cacheWrite: last.cacheWrite ?? 0 } } : {}),
     deferredTools: snap.deferred,

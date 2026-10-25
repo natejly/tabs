@@ -6,7 +6,23 @@ import { serve } from '@hono/node-server'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import type { Entry } from '@boathouse/protocol'
+import { net } from '../notify/push.js'
 import { Pairing } from './pairing.js'
+import { phoneClick, pingReason } from './rules.js'
+
+test('phone ping: https /open when the serve origin is https, else the app link; new kinds still ping', () => {
+  assert.equal(phoneClick('https://mac.tailnet.ts.net', 'a1', 'e1'), 'https://mac.tailnet.ts.net/open?agent=a1&entry=e1')
+  assert.equal(phoneClick('https://mac.tailnet.ts.net/serve', 'a1', 'e1'), 'https://mac.tailnet.ts.net/open?agent=a1&entry=e1')
+  assert.equal(phoneClick('http://home.ts.net', 'a1', 'e1'), 'boathouse://chat/a1?entry=e1')
+  assert.equal(phoneClick(undefined, 'a1', 'e1'), 'boathouse://chat/a1?entry=e1')
+  const e = (body: Entry['body']): Entry => ({ seq: 1, updatedSeq: 1, entryId: 'e', agentId: 'a', sessionId: 's', createdAt: 1, body })
+  assert.equal(pingReason(e({ kind: 'routine_report', routineId: 'r', name: 'N', text: 'hi' })), 'report')
+  assert.equal(pingReason(e({ kind: 'routine_report', routineId: 'r', name: 'N', text: 'hi', held: true })), null)
+  assert.equal(pingReason(e({ kind: 'task_event', taskId: 't', taskKind: 'build', title: 'x', event: 'finished' })), 'task')
+  assert.equal(pingReason(e({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' })), null)
+  assert.equal(pingReason(e({ kind: 'widget', pluginId: 'computer', type: 'computer.delivered', data: {}, fallback: 'Delivered', state: 'done' })), 'handoff')
+})
 
 test('pairing: single use, expiry, 3 wrong guesses burn the code, per-IP limit', () => {
   let t = 1000
@@ -112,7 +128,7 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
     assert.equal((await pair()).status, 200)
     const again = await pair()
     assert.equal(again.status, 409)
-    assert.deepEqual(await again.json(), { error: 'That computer is already paired' })
+    assert.deepEqual(await again.json(), { error: 'That computer is already paired.' })
     assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).filter((d) => d.id === 'm-dup').length, 1)
 
     // never take over the home daemon
@@ -135,4 +151,204 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
     ;(server as unknown as Server).closeAllConnections()
     cleanup()
   }
+})
+
+test('devices: ios pairs, /me is open to a device token only for itself, phone topic is stable, ping rules, /open', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  ctx.plugins.start() // recover() does this at boot
+  const real = net.fetch
+  const calls: { url: string; init: RequestInit }[] = []
+  net.fetch = async (url, init) => (calls.push({ url: String(url), init: init ?? {} }), new Response('ok'))
+  const approval = (id: string, status: 'pending' | 'approved' = 'pending'): Entry => ({ seq: 1, updatedSeq: 1, entryId: id, agentId: 'a1', sessionId: 's', createdAt: 1, body: { kind: 'approval', approvalId: 'x', toolUseId: 't', surface: 'host_shell', title: 'Secret bot title', summary: 'Secret summary', detail: '', status } })
+  const text = (id: string, over: object): Entry => ({ seq: 1, updatedSeq: 1, entryId: id, agentId: 'a1', sessionId: 's', createdAt: 1, body: { kind: 'assistant_text', text: 'private words', streaming: false, proactive: { source: 'routine', why: 'w' }, ...over } })
+  const pub = (e: Entry) => ctx.hub.publish('entry', e)
+  try {
+    // no ios device yet: no ping, and the topic route is owner-only
+    pub(approval('e0'))
+    assert.equal(calls.length, 0)
+    const dev = { authorization: 'Bearer nope' }
+    assert.equal((await fetch(base + '/api/devices/phone', { headers: dev })).status, 401)
+
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const ok = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'My iPhone', platform: 'ios' }) })
+    assert.equal(ok.status, 200)
+    const { deviceId, deviceToken } = (await ok.json()) as { deviceId: string; deviceToken: string }
+    const d = { authorization: `Bearer ${deviceToken}` }
+    assert.deepEqual(await (await fetch(base + '/api/devices/me', { headers: d })).json(), { deviceId, label: 'My iPhone' })
+    assert.deepEqual(await (await fetch(base + '/api/devices/me', { headers: owner })).json(), { kind: 'owner' })
+    assert.equal((await fetch(base + '/api/devices/me')).status, 401)
+    assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).find((x) => x.id === deviceId)?.kind, 'phone')
+    for (const p of ['/api/devices', '/api/devices/phone']) assert.equal((await fetch(base + p, { headers: d })).status, 403, p)
+
+    const ph = (await (await fetch(base + '/api/devices/phone', { headers: owner })).json()) as { topic: string; ntfyUrl: string }
+    assert.match(ph.topic, /^[a-z2-7]{52}$/)
+    assert.equal(ph.ntfyUrl, `ntfy://ntfy.sh/${ph.topic}`)
+    assert.equal(((await (await fetch(base + '/api/devices/phone', { headers: owner })).json()) as { topic: string }).topic, ph.topic)
+
+    // approval: urgent, exact payload, deep link; dedupe per entry; decided approvals stay quiet
+    pub(approval('e1'))
+    pub(approval('e1'))
+    pub(approval('e2', 'approved'))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.length, 1)
+    const h = calls[0]!.init.headers as Record<string, string>
+    assert.equal(calls[0]!.url, `https://ntfy.sh/${ph.topic}`)
+    assert.deepEqual([h.Title, calls[0]!.init.body, h.Priority, h.Click], ['Boathouse', 'Check Boathouse', '4', 'boathouse://chat/a1?entry=e1'])
+
+    // finished jobs ping once; routine chatter, streaming, and held text stay quiet; spend-limit errors ping
+    pub(text('t1', { streaming: true }))
+    pub(text('t1', { held: true }))
+    pub(text('t2', { proactive: undefined }))
+    pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
+    pub(text('t1', { proactive: { source: 'task', why: 'w' } }))
+    pub({ ...approval('x'), entryId: 'er', body: { kind: 'error', message: 'Daily spend limit reached' } })
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.length, 3)
+    assert.ok(calls.slice(1).every((c) => (c.init.headers as Record<string, string>).Priority === undefined && c.init.body === 'Check Boathouse'))
+    assert.ok(!calls.some((c) => JSON.stringify(c).match(/Secret|private|bot/i)))
+
+    // 20 an hour for everything but approvals
+    for (let i = 0; i < 25; i++) pub(text(`m${i}`, { proactive: { source: 'task', why: 'w' } }))
+    pub(approval('e3'))
+    await new Promise((r) => setTimeout(r, 20))
+    // once the Mac has an https serve address, the click is the /open page; the words stay the generic ping
+    await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'https://mac.tailnet.ts.net' }) })
+    pub(approval('e9'))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal((calls.at(-1)!.init.headers as Record<string, string>).Click, 'https://mac.tailnet.ts.net/open?agent=a1&entry=e9')
+    assert.equal(calls.at(-1)!.init.body, 'Check Boathouse')
+
+    assert.equal(calls.length, 4 + 18 + 1)
+
+    // revoked phone: silent again
+    await fetch(base + `/api/devices/${deviceId}`, { method: 'DELETE', headers: owner })
+    pub(approval('e4'))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(calls.length, 23)
+
+    // /open: public, redirects to the app link, rejects odd ids
+    const o = await fetch(base + '/open?agent=a1&entry=e-1_x')
+    assert.equal(o.status, 200)
+    const html = await o.text()
+    assert.ok(html.includes('url=boathouse://chat/a1?entry=e-1_x') && html.includes('Open Boathouse'))
+    for (const q of ['agent=a1&entry=<script>', 'agent=a/b', 'entry=e1', 'agent=' + 'a'.repeat(65)]) assert.equal((await fetch(base + '/open?' + q)).status, 400, q)
+  } finally {
+    net.fetch = real
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
+
+test('devices: pairing attempts are rate limited per forwarded client, not per proxy socket', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  try {
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const wrong = code === '000000' ? '111111' : '000000'
+    const attempt = (ip: string) =>
+      fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip, 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code: wrong, label: 'x', platform: 'darwin' }) })
+    for (let i = 0; i < 10; i++) assert.equal((await attempt('9.9.9.9')).status, 400)
+    assert.equal((await attempt('9.9.9.9')).status, 429)
+    assert.equal((await attempt('8.8.8.8')).status, 400)
+    assert.ok(!JSON.stringify(ctx.db.prepare('SELECT data FROM audit').all()).includes(`"${code}"`))
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
+
+test('pairing: expired and wrong codes get distinct reasons; a phone can revoke itself', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  const owner = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+  const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home' }) })).json()) as { code: string }
+  const complete = (code: string) => app.request('/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Phone', platform: 'ios' }) })
+  const realNow = Date.now
+  let skew = 0
+  Date.now = () => realNow() + skew // installed before the first start so Pairing captures it
+  try {
+    const { code } = await start()
+    const bad = code === '000000' ? '111111' : '000000'
+    const wrong = await complete(bad)
+    assert.equal(wrong.status, 400)
+    assert.equal(((await wrong.json()) as { reason: string }).reason, 'wrong')
+    skew = 6 * 60_000
+    const late = await complete(code)
+    skew = 0
+    assert.equal(late.status, 400)
+    assert.equal(((await late.json()) as { reason: string }).reason, 'expired')
+
+    const ok = await complete((await start()).code)
+    const { deviceToken } = (await ok.json()) as { deviceToken: string }
+    const dev = { authorization: `Bearer ${deviceToken}` }
+    assert.equal((await app.request('/api/devices/me', { method: 'DELETE', headers: owner })).status, 400)
+    assert.equal((await app.request('/api/devices/me', { method: 'DELETE', headers: dev })).status, 200)
+    assert.equal((await app.request('/api/devices/me', { headers: dev })).status, 401)
+    assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='device_revoked' AND data LIKE '%\"self\":true%'").get())
+  } finally { Date.now = realNow; cleanup() }
+})
+
+test('pairing: a tailnet socket still needs the code; other ranges stay closed', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  const owner = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+  try {
+    const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home' }) })).json()) as { code: string }
+    const complete = (code: string, addr: string, extra: Record<string, string> = {}) =>
+      app.request('/pair/complete', {
+        method: 'POST', headers: { 'content-type': 'application/json', ...extra },
+        body: JSON.stringify({ code, label: 'Phone', platform: 'ios' }),
+      }, { incoming: { socket: { remoteAddress: addr } } })
+    const { code } = await start()
+    for (const addr of ['100.63.255.255', '100.128.0.0', '192.168.1.9', '10.1.1.1'])
+      assert.equal((await complete(code, addr)).status, 403, addr)
+    assert.equal((await complete(code, '10.1.1.1', { 'x-forwarded-for': '100.64.0.1' })).status, 403)
+    const bad = code === '000000' ? '111111' : '000000'
+    assert.equal((await complete(bad, '100.64.0.1')).status, 400)
+    assert.equal((await complete(code, '::ffff:100.64.0.1')).status, 200)
+    assert.equal((await complete((await start()).code, '100.64.0.0')).status, 200)
+    assert.equal((await complete((await start()).code, '100.127.255.255')).status, 200)
+  } finally { cleanup() }
+})
+
+test('bind: only 100.64.0.0/10 is saved; clear removes it', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  const owner = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+  const row = () => ctx.store<{ id: string; host?: string }>('device_settings').get('extraBindHost')
+  const put = (host: unknown) => app.request('/api/bind', { method: 'PUT', headers: owner, body: JSON.stringify({ host }) })
+  try {
+    assert.equal((await app.request('/api/bind')).status, 401)
+    for (const host of ['10.0.0.1', '100.63.255.255', '100.128.0.0', '::ffff:100.64.0.1', '100.064.0.1'])
+      assert.equal((await put(host)).status, 400, String(host))
+    assert.equal(row(), undefined)
+    const ok = await put('100.64.0.1')
+    assert.equal(ok.status, 200)
+    const body = await ok.json() as { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
+    assert.equal(body.tailnetIp, '100.64.0.1')
+    assert.equal(body.restartRequired, true)
+    assert.ok(body.hosts.includes('127.0.0.1'))
+    assert.equal(row()?.host, '100.64.0.1')
+    assert.equal((await put('100.128.0.0')).status, 400)
+    assert.equal(row()?.host, '100.64.0.1')
+    assert.equal((await put('100.127.255.255')).status, 200)
+    assert.equal((await put('100.64.0.0')).status, 200)
+    const cleared = await put(null)
+    assert.equal(cleared.status, 200)
+    const after = await cleared.json() as { tailnetIp?: string; restartRequired?: boolean }
+    assert.equal(after.tailnetIp, undefined)
+    assert.equal(after.restartRequired, undefined)
+    assert.equal(row(), undefined)
+  } finally { cleanup() }
 })

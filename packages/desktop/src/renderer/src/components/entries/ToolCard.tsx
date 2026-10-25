@@ -1,4 +1,4 @@
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 import { useState } from 'react'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
@@ -29,7 +29,16 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'box_list_directory': return { label: "List (Bot's computer)", preview: str(i.path), mono: true }
     case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
     case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
+    case 'host_session_start': return { label: 'Terminal session (your computer)', preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
+    case 'host_session_send': return { label: 'Terminal session (your computer)', preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
+    case 'host_session_read': return { label: 'Terminal session (your computer)', preview: str(i.name), mono: true }
+    case 'host_session_stop': return { label: 'Terminal session (your computer)', preview: `stop ${str(i.name)}`, mono: true }
     case 'host_list_directory': return { label: 'List (your computer)', preview: str(i.path), mono: true }
+    case 'Bash': return { label: 'Command', preview: `$ ${str(i.command)}`, mono: true }
+    case 'Read': case 'Write': case 'Edit': case 'MultiEdit': case 'NotebookEdit': return { label: t.name, preview: str(i.file_path), mono: true }
+    case 'Grep': case 'Glob': return { label: t.name, preview: str(i.pattern), mono: true }
+    case 'WebFetch': return { label: 'Web fetch', preview: str(i.url), mono: true }
+    case 'Task': return { label: 'Subagent', preview: str(i.description), mono: false }
     case 'computer': return { label: "Bot's screen", preview: describeComputer(i), mono: false }
     case 'web_search': return { label: 'Web search', preview: str(i.query), mono: false }
     case 'web_fetch': return { label: 'Web fetch', preview: str(i.url), mono: true }

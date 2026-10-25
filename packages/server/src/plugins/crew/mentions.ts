@@ -1,4 +1,4 @@
-import type { MentionChip } from '@grokbot/protocol'
+import type { MentionChip } from '@boathouse/protocol'
 
 export interface Named { id: string; name: string }
 

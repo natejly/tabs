@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Thumb } from '@grokbot/protocol'
+import type { Thumb } from '@boathouse/protocol'
 import { buildSnapshot } from '../../snapshot.js'
-import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { ToolCtx, TurnState } from '../../tools/types.js'
 import { toolSurface } from '../../tools/types.js'
 import { auditView } from '../../toolpipeline.js'
 import { controlFor, HANDBACK_GRACE_MS } from './control.js'
 import computer from './index.js'
 import { useSandbox, type DisplayAction, type Sandbox } from './sandbox.js'
-import { MAX_ACTIONS_PER_TURN, timing, toDisplayAction } from './tool.js'
+import { classifyControl } from './password.js'
+import { rememberElements } from './pagemap.js'
+import { MAX_ACTIONS_PER_TURN, probes, timing, toDisplayAction } from './tool.js'
 
 const tool = computer.tools.find((t) => t.name === 'computer')!
 timing.settleMs = 0
@@ -203,6 +205,78 @@ test('run: the owner taking control while the screen is still starting stops the
   } finally { s.cleanup() }
 })
 
+test('password field: while the owner holds the screen a type is refused and nothing is sent', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  const orig = probes.password
+  probes.password = async () => true
+  try {
+    controlFor(s.ctx).start(s.agent.id)
+    assert.match(await tool.run({ action: 'type', text: 'hunter2' }, s.c), /password field/)
+    assert.equal(f.inputs.length, 0)
+    assert.ok(!JSON.stringify(s.ctx.audit.list()).includes('hunter2'))
+  } finally { probes.password = orig; s.cleanup() }
+})
+
+test('screenshot overlapping a takeover is not attached', async () => {
+  let entered = false
+  let release!: (v: { jpegBase64: string; width: number; height: number }) => void
+  const f = fake({ screenshot: () => { entered = true; return new Promise((r) => { release = r }) } })
+  const s = setup(f.sb)
+  try {
+    const p = tool.run({ action: 'screenshot' }, s.c)
+    await waitFor(() => entered)
+    controlFor(s.ctx).start(s.agent.id)
+    release({ jpegBase64: 'QUJD', width: 8, height: 8 })
+    assert.match(await p, /owner is controlling/)
+    assert.equal(s.attached.length, 0)
+  } finally { s.cleanup() }
+})
+
+test('click_element and type_element click the page-map center, and that point is still classified', async () => {
+  const f = fake()
+  const s = setup(f.sb)
+  rememberElements(s.agent.id, [{ n: 2, bbox: [10, 20, 30, 40] }])
+  const orig = probes.targetKind
+  let seen: unknown
+  probes.targetKind = async (_c, _id, input) => { seen = input.coordinate; return 'payment' }
+  const prep = { ctx: s.ctx, t: s.c.t, turn: s.turn, signal: s.c.signal }
+  try {
+    const click = await tool.prepare!({ action: 'click_element', element: 2 }, prep)
+    assert.deepEqual(click.coordinate, [25, 40])
+    assert.equal(click._sensitive, 'payment')
+    assert.deepEqual(seen, [25, 40])
+    const typed = await tool.prepare!({ action: 'type_element', element: 2, text: 'hi' }, prep)
+    assert.deepEqual(typed.coordinate, [25, 40])
+    assert.equal(typed._sensitive, 'payment')
+    assert.match(await tool.run({ action: 'click_element', element: 2 }, s.c), /Click element \[2\]/)
+    assert.deepEqual(f.inputs[0], { type: 'click', x: 25, y: 40 })
+    rememberElements(s.agent.id, [{ n: 2, bbox: [10, 20, 30, 40] }])
+    await tool.run({ action: 'type_element', element: 2, text: 'hi' }, s.c)
+    assert.deepEqual(f.inputs.slice(1), [{ type: 'click', x: 25, y: 40 }, { type: 'type', text: 'hi' }])
+    await assert.rejects(tool.run({ action: 'click_element', element: 9 }, s.c), /No element \[9\]/)
+  } finally { probes.targetKind = orig; s.cleanup() }
+})
+
+test('login, payment and send clicks stay an approval even under always-allow', async () => {
+  assert.equal(classifyControl('Sign in'), 'login')
+  assert.equal(classifyControl('Pay now'), 'payment')
+  assert.equal(classifyControl('Send'), 'send')
+  assert.equal(classifyControl('Next'), undefined)
+  assert.equal(tool.destructive?.({ action: 'left_click' }), false)
+  for (const kind of ['login', 'payment', 'send'] as const) assert.equal(tool.destructive?.({ action: 'left_click', _sensitive: kind }), true, kind)
+  const f = fake()
+  const s = setup(f.sb)
+  const orig = probes.targetKind
+  probes.targetKind = async () => 'payment'
+  try {
+    const prepared = await tool.prepare!({ action: 'left_click', coordinate: [10, 20] }, { ctx: s.ctx, t: s.c.t, turn: s.turn, signal: s.c.signal })
+    assert.equal(prepared._sensitive, 'payment')
+    assert.equal(tool.destructive?.(prepared), true)
+    assert.equal(toolSurface(tool, { action: 'left_click' }), 'computer')
+  } finally { probes.targetKind = orig; s.cleanup() }
+})
+
 test('box_shell: refused while the owner controls the screen and during the handback grace, then runs again', async () => {
   const s = setup(fake().sb)
   const shell = computer.tools.find((t) => t.name === 'box_shell')!
@@ -218,4 +292,42 @@ test('box_shell: refused while the owner controls the screen and during the hand
     now += HANDBACK_GRACE_MS + 1
     assert.match(await shell.run({ command: 'ls' }, s.c), /exit code: 0/)
   } finally { s.cleanup() }
+})
+
+// Step feedback: a stubbed screen whose window title is what the "browser" shows.
+function titled(titles: string[]) {
+  let n = 0
+  const f = fake()
+  ;(f.sb as unknown as { exec: unknown }).exec = async () => ({ output: `XTerm\n${titles[Math.min(n++, titles.length - 1)]}`, exitCode: 0 })
+  return f
+}
+
+test('feedback: every acting action returns a fresh screenshot and what changed since the last look', async () => {
+  const f = titled(['Home', 'Checkout'])
+  const s = setup(f.sb)
+  await tool.run({ action: 'screenshot' }, s.c)
+  const r = await tool.run({ action: 'left_click', coordinate: [5, 5], expect: 'the checkout page opens' }, s.c) as string
+  assert.match(r, /fresh screenshot is attached/)
+  assert.match(r, /What changed:\nTitle: "Home" → "Checkout"/)
+  assert.match(r, /You expected: "the checkout page opens"/)
+  assert.equal(s.attached.length, 2)
+})
+
+test('feedback: done is refused without on-screen evidence and accepted with it', async () => {
+  const s = setup(titled(['Order placed - Shop']).sb)
+  const no = await tool.run({ action: 'done', evidence: 'Thank you for your order' }, s.c) as string
+  assert.match(no, /^Not done:/)
+  assert.match(await tool.run({ action: 'done', evidence: '' }, s.c) as string, /^Not done:/)
+  assert.match(await tool.run({ action: 'done', evidence: 'Order placed' }, s.c) as string, /^Confirmed/)
+})
+
+test('feedback: repeating an action that changes nothing is flagged as a stall, then capped', async () => {
+  const s = setup(titled(['Same']).sb)
+  await tool.run({ action: 'screenshot' }, s.c)
+  const a = { action: 'left_click', coordinate: [9, 9] }
+  assert.doesNotMatch(await tool.run(a, s.c) as string, /STALLED/)
+  assert.match(await tool.run(a, s.c) as string, /STALLED: the same action ran 2 times/)
+  await tool.run(a, s.c)
+  assert.match(await tool.run(a, s.c) as string, /Retry limit reached/)
+  assert.doesNotMatch(await tool.run({ action: 'key', text: 'ctrl+l' }, s.c) as string, /STALLED/)
 })

@@ -1,14 +1,27 @@
-import type { Meeting, UpcomingMeeting } from '@grokbot/protocol'
+import { log } from '../../log.js';
+import type { Meeting, MeetingSegment, MeetingSpeaker, UpcomingMeeting } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
+import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
-import { accounts, creds, g } from '../google/client.js'
+import { calendars, rangeEvents, visible } from '../google/calendar.js'
+import { accounts, creds } from '../google/client.js'
 import { deleteFile } from '../files/tools.js'
+import { askMeetings } from './ask.js'
+import { assist, clearAssist } from './assist.js'
+import { stampSegs } from '../../overlayLatency.js'
+import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
+import { expandNotes } from './expand.js'
+import { clearHints, delHints, hints, maybeHint } from './hints.js'
 import { mergeSegments } from './merge.js'
+import { classifierStatus, isQuestion } from './qcheck.js'
+import { meetingPrefs, setMeetingPrefs } from './prefs.js'
+import { getRetrieval } from '../../retrieval.js'
 import { captureSetup, getTranscriber, transcriberHint } from './slots.js'
-import { env, meetings, pub, segments, segsOf, syncCard, type Rec } from './store.js'
-import { summarize } from './summarize.js'
+import { env, meetings, pub, segBus, segments, segsOf, speakers, syncCard, type Rec } from './store.js'
+import { unindexMeeting } from './rag.js'
+import { cancelNotesFile, queueMeeting, scheduleNotesFile, summarize } from './summarize.js'
 
 export const STALE_MS = 180_000
 const MAX_CHUNK = 5 * 1024 * 1024
@@ -59,7 +72,7 @@ export function finish(ctx: Ctx, id: string, wait = true): Promise<void> {
       await Promise.race([Promise.allSettled(pending), new Promise((r) => (t = setTimeout(r, env.endWaitMs)))]).finally(() => clearTimeout(t))
     }
     await summarize(ctx, id)
-  })().catch((e) => console.error('[meetings] summary job failed:', errMsg(e))).finally(() => jobs.delete(id))
+  })().catch((e) => log.error('meetings', '[meetings] summary job failed:', { extra: errMsg(e) })).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id); clearAssist(id) })
   jobs.set(id, job)
   return job
 }
@@ -84,15 +97,15 @@ export function pickUpcoming(items: Ev[], now: number): UpcomingMeeting[] {
 async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
   if (!creds(ctx)) return []
   const now = env.now()
-  const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in Google account's main calendar
+  const found = await Promise.all(accounts(ctx).list().filter((a) => !a.invalid).map(async (a) => { // every signed-in account, every calendar it shows
     try {
-      const r = await g(ctx, 'https://www.googleapis.com/calendar/v3/calendars/primary/events', { query: { timeMin: new Date(now).toISOString(), timeMax: new Date(now + 600_000).toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: 10 } }, a.id)
-      return (r.items ?? []) as Ev[]
+      return await rangeEvents(ctx, a.id, new Date(now).toISOString(), new Date(now + 600_000).toISOString(), 'UTC', visible(await calendars(ctx, a.id)), 10)
     } catch {
       return []
     }
   }))
-  return pickUpcoming(found.flat(), now)
+  const seen = new Set<string>() // one meeting on two accounts shows once
+  return pickUpcoming(found.flat().filter((e) => { const k = `${e.iCalUID ?? e.id}|${e.start?.dateTime}`; return !seen.has(k) && !!seen.add(k) }), now)
 }
 
 export function meetingRoutes(app: Hono, ctx: Ctx): void {
@@ -121,6 +134,23 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     return c.json(pub(m))
   })
 
+  // Before the /:id routes so "speakers" is never read as a meeting id.
+  app.put('/api/meetings/speakers/:id', async (c) => {
+    const { name } = z.object({ name: z.string().trim().min(1).max(60) }).parse(await c.req.json().catch(() => ({})))
+    const row = speakers(ctx).get(c.req.param('id'))
+    if (!row) throw new HttpError(404, 'No such speaker')
+    const { print: _p, ...out } = speakers(ctx).put({ ...row, name, updatedAt: env.now() })
+    return c.json(out)
+  })
+
+  app.get('/api/meetings/prefs', (c) => c.json(meetingPrefs(ctx)))
+  app.get('/api/meetings/classifier', (c) => c.json(classifierStatus()))
+  app.put('/api/meetings/prefs', async (c) => c.json(setMeetingPrefs(ctx, await c.req.json().catch(() => null))))
+  app.post('/api/meetings/ask', async (c) => {
+    const b = z.object({ q: z.string().trim().min(1).max(1000), meetingIds: z.array(z.string().max(100)).max(50).optional(), agentId: z.string().max(100).optional() }).parse(await c.req.json().catch(() => ({})))
+    return c.json(await askMeetings(ctx, b))
+  })
+
   app.get('/api/meetings', (c) => c.json(meetings(ctx).list().map(pub).sort((a: Meeting, b: Meeting) => b.startedAt - a.startedAt)))
   app.get('/api/meetings/:id', (c) => c.json({ ...pub(get(ctx, c.req.param('id'))), pending: inflight.get(c.req.param('id'))?.size ?? 0 }))
   app.delete('/api/meetings/:id', (c) => {
@@ -130,16 +160,28 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     for (const s of segsOf(ctx, m.id)) segments(ctx).del(s.id)
     if (m.fileId) deleteFile(ctx, m.fileId)
     meetings(ctx).del(m.id)
+    unindexMeeting(ctx, m.id)
     hits.delete(m.id)
+    clearSpeakers(m.id)
+    clearHints(m.id)
+    clearAssist(m.id)
+    delHints(ctx, m.id)
     inflight.delete(m.id)
     return c.json({ ok: true })
   })
 
   app.put('/api/meetings/:id/notes', async (c) => {
-    const m = get(ctx, c.req.param('id'))
+    const id = c.req.param('id')
+    get(ctx, id)
     const { text } = z.object({ text: z.string() }).parse(await c.req.json().catch(() => ({})))
     if (Buffer.byteLength(text) > 200_000) return c.json({ error: 'Notes are too long; max 200 KB' }, 413)
-    return c.json(pub(meetings(ctx).put({ ...m, notes: text })))
+    const saved = await queueMeeting(id, () => {
+      const m = get(ctx, id)
+      const next = meetings(ctx).put({ ...m, notes: text })
+      if (next.state === 'recording' || next.state === 'processing') scheduleNotesFile(ctx, id)
+      return next
+    })
+    return c.json(pub(saved))
   })
 
   app.post('/api/meetings/:id/chunks', async (c) => {
@@ -161,13 +203,22 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     if (!bytes) return c.json({ error: TOO_BIG }, 413)
     const tail = segsOf(ctx, m.id).filter((s) => s.track === track && s.seq < seq).sort((a, b) => a.seq - b.seq).map((s) => s.text).join(' ').slice(-200)
     meetings(ctx).put({ ...(meetings(ctx).get(m.id) ?? m), lastChunkAt: now })
-    const run = t.transcribe({ bytes, mime: type }, { prompt: `${m.title}. ${tail}`.trim() })
+    const received = Date.now(), speechEnd = /^\d{13}$/.test(c.req.query('end') ?? '') ? Number(c.req.query('end')) : undefined, fast = c.req.query('fast') === '1' // a fast cut (pause) takes the warm server, without speaker turns
+    const run = t.transcribe({ bytes, mime: type }, { prompt: `${m.title}. ${tail}`.trim(), fast })
     const set = inflight.get(m.id) ?? inflight.set(m.id, new Set()).get(m.id)!
     set.add(run)
     try {
-      const text = (await run).text.trim()
+      const res = await run, text = res.text.trim(), transcribed = Date.now()
       if (!meetings(ctx).get(m.id)) throw new HttpError(404, 'No such meeting') // deleted while this chunk was being transcribed: keep nothing
-      if (text) segments(ctx).put({ id: `${m.id}:${track}:${seq}`, meetingId: m.id, track, seq, t0, text })
+      for (const o of segsOf(ctx, m.id)) if (o.track === track && o.seq === seq) segments(ctx).del(o.id) // a retried chunk replaces its earlier rows
+      const stored: MeetingSegment[] = []
+      if (track === 'them' && res.turns?.length && res.wav && diarizeOn(ctx)) {
+        diarizeChunk(ctx, m, { turns: res.turns, wav: res.wav }, t0).forEach((d, i) => stored.push(segments(ctx).put({ id: `${m.id}:them:${seq}:${i}`, meetingId: m.id, track, seq, ...d })))
+      } else if (text) stored.push(segments(ctx).put({ id: `${m.id}:${track}:${seq}`, meetingId: m.id, track, seq, t0, text }))
+      stampSegs(stored.map((s) => s.id), { ...(speechEnd ? { speechEnd } : {}), received, transcribed: transcribed - received, stored: Date.now(), ...(res.engine ? { engine: res.engine } : {}) })
+      if (stored.length) segBus.emit(m.id)
+      const before = segsOf(ctx, m.id).filter((s) => s.track === track && s.seq < seq).sort((a, b) => b.seq - a.seq)[0]
+      stored.forEach((s, i) => void maybeHint(ctx, m, s, stored[i - 1] ?? before)) // fire and forget: never delays or fails the chunk
       return c.json({ text })
     } catch (e) {
       if (e instanceof HttpError) throw e
@@ -177,6 +228,52 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     }
   })
 
+  app.get('/api/meetings/:id/speakers', (c) => {
+    const ids = new Set(segsOf(ctx, get(ctx, c.req.param('id')).id).flatMap((s) => s.speaker ?? []))
+    return c.json(speakers(ctx).list().filter((p) => ids.has(p.id)).map(({ print: _p, ...p }) => p) as Omit<MeetingSpeaker, 'print'>[])
+  })
+
+  app.post('/api/meetings/:id/expand', async (c) => c.json({ markdown: await expandNotes(ctx, get(ctx, c.req.param('id')).id) }))
+
+  app.get('/api/meetings/:id/hints', (c) => {
+    const after = Number(c.req.query('after') ?? -1) || -1, id = get(ctx, c.req.param('id')).id
+    return c.json(hints(ctx).list().filter((h) => h.meetingId === id && h.createdAt > after).sort((a, b) => a.createdAt - b.createdAt))
+  })
+  app.post('/api/meetings/:id/assist', async (c) => {
+    const b = z.object({ kind: z.enum(['question', 'say', 'screen']), q: z.string().trim().max(1000).optional(), image: z.object({ mediaType: z.enum(['image/jpeg', 'image/png']), data: z.string().max(4_000_000) }).optional(), segId: z.string().max(200).optional() })
+      .refine((v) => v.kind !== 'question' || v.q, { message: 'q is required for a question' }).refine((v) => v.kind !== 'screen' || v.image, { message: 'image is required for screen' })
+      .parse(await c.req.json().catch(() => ({})))
+    const m = get(ctx, c.req.param('id'))
+    if (m.state !== 'recording') throw new HttpError(409, 'This meeting is not recording')
+    return streamSSE(c, async (stream) => {
+      const ac = new AbortController()
+      stream.onAbort(() => ac.abort())
+      await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
+    })
+  })
+  // Local only (nothing leaves the Mac, whatever questionCheck says). Falls back to the regex detector while the embedder is cold or broken.
+  app.post('/api/meetings/:id/classify', async (c) => {
+    const { text } = z.object({ text: z.string().trim().min(1).max(1000) }).parse(await c.req.json().catch(() => ({})))
+    get(ctx, c.req.param('id'))
+    return c.json({ question: await isQuestion(text, { signal: c.req.raw.signal }) })
+  })
+  app.post('/api/meetings/:id/lookup', async (c) => {
+    const { q } = z.object({ q: z.string().trim().min(1).max(500) }).parse(await c.req.json().catch(() => ({})))
+    return c.json({ hits: await getRetrieval(ctx).search(q, { agentId: get(ctx, c.req.param('id')).agentId, limit: 5 }) })
+  })
+
+  // Pushes the merged list on connect and whenever a segment is stored; the overlay falls back to polling if this drops.
+  app.get('/api/meetings/:id/segments/stream', (c) => {
+    const id = get(ctx, c.req.param('id')).id
+    return streamSSE(c, async (stream) => {
+      let open = true
+      const send = () => void stream.writeSSE({ data: JSON.stringify(mergeSegments(segsOf(ctx, id))) }).catch(() => {})
+      segBus.on(id, send)
+      stream.onAbort(() => { open = false; segBus.off(id, send) })
+      send()
+      while (open) { await stream.sleep(15_000); if (open) await stream.writeSSE({ event: 'ping', data: '' }).catch(() => {}) }
+    })
+  })
   // ponytail: `after` is accepted and ignored; transcripts are small, so the whole merged list is returned.
   app.get('/api/meetings/:id/segments', (c) => c.json(mergeSegments(segsOf(ctx, get(ctx, c.req.param('id')).id))))
 
@@ -187,8 +284,13 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     void finish(ctx, id, wait)
     return m
   }
-  app.post('/api/meetings/:id/end', (c) => {
-    const m = get(ctx, c.req.param('id'))
+  app.post('/api/meetings/:id/end', async (c) => {
+    const id = c.req.param('id')
+    const b = z.object({ text: z.string().optional() }).parse(await c.req.json().catch(() => ({})))
+    if (b.text !== undefined && Buffer.byteLength(b.text) > 200_000) return c.json({ error: 'Notes are too long; max 200 KB' }, 413)
+    let m = get(ctx, id)
+    if (b.text !== undefined) m = await queueMeeting(id, () => meetings(ctx).put({ ...get(ctx, id), notes: b.text! }))
+    cancelNotesFile(id)
     return c.json({ ...pub(m.state === 'recording' ? start(m.id, true) : m), pending: inflight.get(m.id)?.size ?? 0 })
   })
   app.post('/api/meetings/:id/summarize', (c) => {

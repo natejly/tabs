@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { PackageDiff, PackageOrigin, StageResponse } from '@grokbot/protocol'
+import type { PackageDiff, PackageOrigin, StageResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { hashFiles } from '../../skills.js'
 import { HttpError } from '../../util.js'
@@ -23,6 +23,7 @@ export interface Installed {
   members: { plugins: string[]; skills: string[] }
   files: { path: string; sha256: string }[]
   icon: string
+  homepage?: string
   description: string
   guide?: string
 }
@@ -118,7 +119,7 @@ export function cancel(ctx: Ctx, token: string): void {
 
 // ---- install ----
 export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
-  id: pluginId(row.id), name: row.name, icon: row.icon, version: row.version, description: row.description.slice(0, 100),
+  id: pluginId(row.id), name: row.name, icon: row.icon, ...(row.homepage ? { homepage: row.homepage } : {}), version: row.version, description: row.description.slice(0, 100),
   tools: [], hot: [], outbound: [], suggestable: true, defaultEnabled: false,
   ...(row.guide ? { guide: row.guide } : {}),
   status: () => (intact(ctx, row) ? { state: 'ready' } : { state: 'needs_review' }),
@@ -177,7 +178,7 @@ export async function install(ctx: Ctx, token: string, echoed: unknown): Promise
     id: m.id, name: m.name, version: m.version, sha256: v.sha256, origin: s.origin, installedAt: now(),
     members: { plugins, skills: skillNames },
     files: [...v.files].map(([p, d]) => ({ path: p, sha256: sha(d) })).sort((a, b) => (a.path < b.path ? -1 : 1)),
-    icon: m.icon, description: m.description, ...(m.guide ? { guide: v.files.get(m.guide)!.toString('utf8') } : {}),
+    icon: m.icon, ...(m.homepage ? { homepage: m.homepage } : {}), description: m.description, ...(m.guide ? { guide: v.files.get(m.guide)!.toString('utf8') } : {}),
   }
   installed(ctx).put(row)
   ctx.plugins.register(manifestOf(ctx, row))

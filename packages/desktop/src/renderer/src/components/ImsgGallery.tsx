@@ -1,4 +1,4 @@
-import type { AppRow } from '@grokbot/protocol'
+import type { AppRow } from '@boathouse/protocol'
 import { OutboxCard } from './entries/OutboxCard'
 import { MessagesView } from './apps/MessagesView'
 import { mockImsgMessages, mockImsgThreads } from '../lib/mock'

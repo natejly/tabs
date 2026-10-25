@@ -1,9 +1,37 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, paneWasOpenAfterReveal, restorePaneTab, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
 
 const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
 const ids = (s: PanelState) => s.tabs.map((t) => t.id)
+
+test('side panel stays shut until opened, then shows code, a file, or live activity', () => {
+  const file = it('notes', 1, 'file')
+  const code = it('sess', 1, 'code')
+  assert.equal(sideView(false, [], null), null)
+  assert.equal(sideView(false, [file], tabKey(file)), null)
+  assert.equal(sideView(true, [], null), 'live')
+  assert.equal(sideView(true, [file], tabKey(file)), 'file')
+  assert.equal(sideView(true, [code, file], tabKey(code)), 'code')
+  assert.equal(sideView(true, [code, file], tabKey(file)), 'file')
+})
+
+test('closing a file that covered the Bot panel returns to that tab, not the live tool view', () => {
+  assert.equal(restorePaneTab(true, 'Library'), 'Library')
+  assert.equal(restorePaneTab(true, null), 'Library')
+  assert.equal(restorePaneTab(false, 'Library'), null)
+})
+
+test('side viewer opens when a tab is added or replaced, not on the first snapshot or a close', () => {
+  const none = { n: 0, active: null }
+  const one = { n: 1, active: 'meeting:m' }
+  const notes = { n: 1, active: 'file:notes' }
+  assert.equal(sideReveal(none, one, true), false)
+  assert.equal(sideReveal(none, one, false), true)
+  assert.equal(sideReveal(one, notes, false), true)
+  assert.equal(sideReveal(one, { n: 0, active: null }, false), false)
+  assert.equal(sideReveal(one, one, false), false)
+})
 
 test('artifact on empty state opens and activates', () => {
   const s = r(panelInit, { t: 'artifact', item: it('a', 1) })
@@ -80,4 +108,20 @@ test('seen records the version the owner is looking at and survives live updates
   s = r(r(s, { t: 'seen', id: 'a', version: 1 }), { t: 'updated', id: 'a', version: 2 })
   assert.deepEqual([s.tabs[0]!.version, s.tabs[0]!.seen], [2, 1])
   assert.equal(r(s, { t: 'seen', id: 'a' }).tabs[0]!.seen, undefined)
+})
+
+test('the Bot panel being open is remembered across Bot edits while a viewer shows', () => {
+  assert.equal(paneWasOpenAfterReveal(true, false, false), true)
+  assert.equal(paneWasOpenAfterReveal(false, true, true), true)
+  assert.equal(paneWasOpenAfterReveal(false, false, false), false)
+  assert.equal(paneWasOpenAfterReveal(false, true, false), false)
+  assert.equal(restorePaneTab(paneWasOpenAfterReveal(false, true, true), 'Details'), 'Details')
+})
+
+test('live view opening over the Bot panel, then a canvas, still restores the panel tab on close', () => {
+  // pane open → show-side flips pane closed + side open (recorded as paneBeforeSide) → canvas tab reveal
+  const was = paneWasOpenAfterReveal(false, true, true)
+  assert.equal(restorePaneTab(was, 'Details'), 'Details')
+  // a live view the owner opened with the pane already closed never restores a pane
+  assert.equal(restorePaneTab(paneWasOpenAfterReveal(false, true, false), 'Details'), null)
 })

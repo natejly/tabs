@@ -1,25 +1,31 @@
-import type { AgentStatus } from '@grokbot/protocol'
+import type { AgentStatus } from '@boathouse/protocol'
 import { Pebble } from './components/Pebble'
-import { badgeOf, RoleBadge } from './components/RoleBadge'
 import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
+import { avatarAnim, blinkTiming, prefersReducedMotion, useSpeaking, useTalkLevel } from './lib/avatarMotion'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: thinking leans, working drives, waiting holds with a ripple. */
-export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip' }) => (
-  <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
-    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
-      <g className="bhm-body">
-        <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
-        <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
-      </g>
-    </svg>
-  </span>
-)
+/** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: idle blinks, thinking bobs, working drives, waiting holds with a ripple, talking pulses. */
+export function BoathouseMark({ size = 30, status = 'idle', motion, talking }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip'; talking?: boolean }) {
+  const blink = useRef(blinkTiming())
+  const el = useRef<HTMLSpanElement>(null)
+  const anim = motion ? 'none' : avatarAnim(status, { talking, reduced: prefersReducedMotion() })
+  useTalkLevel(el, anim === 'talk')
+  return (
+    <span ref={el} className="bhm" data-status={status} data-motion={motion} data-anim={anim} style={{ width: size, height: size, '--bd': blink.current.delay, '--bp': blink.current.period } as CSSProperties}>
+      <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
+        <g className="bhm-body">
+          <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
+          <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
+        </g>
+      </svg>
+    </span>
+  )
+}
 
 const WAVE = 'M-40 8 q10 -5 20 0' + ' t20 0'.repeat(11)
 
@@ -34,17 +40,24 @@ export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
   </span>
 )
 
-/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. Bots with a role badge (auto or chosen) get it in the corner at 24px and up. */
-export function Avatar({ agent, size = 'sm', badge = true }: {
-  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string } & Parameters<typeof badgeOf>[0]
+/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
+export function Avatar({ agent, size = 'sm' }: {
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string }
   size?: keyof typeof AVATAR_PX | number
-  badge?: boolean
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  const face = agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
-  const id = badge && px >= 24 && !agent.isMain ? badgeOf(agent) : null
-  if (!id) return face
-  return <span className="av-wrap">{face}<span className="av-badge"><RoleBadge id={id} size={Math.min(22, Math.max(14, Math.round(px * .42)))} /></span></span>
+  const talking = useSpeaking(agent.id)
+  return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} talking={talking} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} talking={talking} />
+}
+
+/** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */
+export function CrewAvatar({ members, size = 32 }: { members: Parameters<typeof Avatar>[0]['agent'][]; size?: number }) {
+  const n = Math.min(members.length, 9), cols = n > 4 ? 3 : 2, pad = size * 0.14, gap = size * 0.06, cell = (size - 2 * pad - (cols - 1) * gap) / cols
+  return (
+    <span className="crew-ava" style={{ width: size, height: size, borderRadius: size * 0.24, padding: pad, gap, gridTemplateColumns: `repeat(${cols}, ${cell}px)`, gridAutoRows: `${cell}px` }} aria-hidden="true">
+      {n ? members.slice(0, 9).map((m, i) => <Avatar key={m.id ?? i} agent={m} size={cell} />) : <Icon name="folder" size={size * 0.5} />}
+    </span>
+  )
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
@@ -306,7 +319,7 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
   )
 }
 
-export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; checked?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
 /** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
 export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
 
@@ -359,8 +372,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
           )}
         </div>
       ) : (
-        <button key={it.label} role="menuitem" className="ctx-item" onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
-          {it.icon && <Icon name={it.icon} size={16} />}{it.label}
+        <button key={it.label} role="menuitem" className={`ctx-item${it.danger ? ' danger' : ''}`} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+          {it.icon && <Icon name={it.icon} size={16} />}{it.label}{it.checked && <><span className="spacer" /><Icon name="check" size={13} /></>}
         </button>
       ))}
     </div>, document.body)

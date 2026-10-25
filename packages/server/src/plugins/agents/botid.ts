@@ -1,8 +1,9 @@
 // Bot identity (look + role) and the "new Bot from a description" helpers. All feature logic lives here; core only stores the fields.
-import { BLADE_PATTERNS, clampRole, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@grokbot/protocol'
+import { BLADE_PATTERNS, clampRole, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
 
 const RETRY_MS = 600_000, MAX_PARALLEL = 4, SOURCE = 'botid'
@@ -60,7 +61,7 @@ function refine(ctx: Ctx, a: Agent): void {
   const job = (async () => {
     try {
       const user = clean(ctx, `Name: ${a.name}\nApps: ${plugNames(ctx, a).join(', ') || 'none'}\nInstructions:\n${a.instructions.slice(0, 4000)}`)
-      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: ROLE_SYSTEM, user, schema: ROLE_SCHEMA, agentId: a.id, source: SOURCE })) as { role?: unknown }
+      const r = (await ctx.claude.review({ model: ctx.settings.lowModel(a), system: ROLE_SYSTEM, user, schema: ROLE_SCHEMA, agentId: a.id, source: SOURCE })) as { role?: unknown }
       const role = typeof r?.role === 'string' ? clampRole(plain(ctx, r.role)) : ''
       if (!role) throw new Error('no role in reply')
       const cur = ctx.agents.get(a.id)
@@ -69,7 +70,7 @@ function refine(ctx: Ctx, a: Agent): void {
       if (cur.role !== role) ctx.agents.update(a.id, { role })
     } catch (e) {
       fails(ctx).set(`${key}:${fp}`, now + RETRY_MS)
-      if (!/closed|not open/i.test(errMsg(e))) console.error(`[botid] role failed: ${errMsg(e)}`)
+      if (!/closed|not open/i.test(errMsg(e))) log.error('botid', `[botid] role failed: ${errMsg(e)}`)
     }
   })().finally(() => jobs(ctx).delete(key))
   jobs(ctx).set(key, job)
@@ -88,7 +89,7 @@ export function migrateIdentity(ctx: Ctx): void {
 export function watchIdentity(ctx: Ctx): () => void {
   return ctx.hub.subscribe((ch, payload) => {
     if (ch !== 'agent') return
-    try { ensureIdentity(ctx, (payload as Agent).id) } catch (e) { console.error(`[botid] ${errMsg(e)}`) }
+    try { ensureIdentity(ctx, (payload as Agent).id) } catch (e) { log.error('botid', `[botid] ${errMsg(e)}`) }
   })
 }
 
@@ -109,13 +110,13 @@ export function botidRoutes(app: Hono, ctx: Ctx): void {
     let overlap = top && top.score >= STRICT_OVERLAP ? top : undefined
     try {
       const user = clean(ctx, `Description:\n${description}\n\nTaken names: ${taken.join(', ') || 'none'}\n\nCandidate Bots:\n${cands.map((x) => `- id ${x.id} | ${x.bot.name} | ${x.bot.role ?? ''}`).join('\n') || 'none'}`)
-      const r = (await ctx.claude.review({ model: ctx.settings.get().reviewerModel, system: SUGGEST_SYSTEM, user, schema: SUGGEST_SCHEMA, agentId: ctx.agents.ensureMain().id, source: SOURCE })) as { name?: unknown; role?: unknown; overlapAgentId?: unknown }
+      const r = (await ctx.claude.review({ model: ctx.settings.lowModel(), system: SUGGEST_SYSTEM, user, schema: SUGGEST_SCHEMA, agentId: ctx.agents.ensureMain().id, source: SOURCE })) as { name?: unknown; role?: unknown; overlapAgentId?: unknown }
       const n = typeof r?.name === 'string' ? plain(ctx, r.name).replace(/\s+/g, ' ').trim().slice(0, 20) : '', ro = typeof r?.role === 'string' ? clampRole(plain(ctx, r.role)) : ''
       if (n && !taken.some((t) => t.toLowerCase() === n.toLowerCase())) name = n
       if (ro) role = ro
       overlap = typeof r?.overlapAgentId === 'string' ? cands.find((x) => x.id === r.overlapAgentId) : undefined
     } catch (e) {
-      if (!/closed|not open/i.test(errMsg(e))) console.error(`[botid] suggest fell back: ${errMsg(e)}`)
+      if (!/closed|not open/i.test(errMsg(e))) log.error('botid', `[botid] suggest fell back: ${errMsg(e)}`)
     }
     return c.json({ name, role, ...look, ...(overlap ? { overlap: { agentId: overlap.id, name: overlap.bot.name, role: overlap.bot.role ?? '', score: overlap.score } } : {}) })
   })

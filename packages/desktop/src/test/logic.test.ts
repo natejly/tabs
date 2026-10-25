@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Agent, AuditEvent, Entry, EntryBody, UsageRow } from '@grokbot/protocol'
+import type { Agent, AuditEvent, Entry, EntryBody, UsageRow } from '@boathouse/protocol'
 import { maxUpdatedSeq, mergeEntries } from '../renderer/src/lib/entries'
 import { backoffMs, buildEventsUrl, decodeFrame } from '../renderer/src/lib/sse'
 import { validateNewRule, validateRules } from '../renderer/src/lib/rules'
@@ -145,6 +145,24 @@ test('groupEntries folds progress text between tools, not the final answer', () 
   assert.equal((items[3] as { entry: Entry }).entry.seq, 7)
   const s = groupEntries([tool(1, 'box_shell', { command: 'ls' }), say(2, 'wr', true)])
   assert.deepEqual(s.map((i) => i.type), ['tools', 'entry'])
+})
+
+test('subagent transcript is hidden unless dev, then folded under the spawn', () => {
+  const spawn = ent(2, { kind: 'tool_call', toolUseId: 'k', name: 'task', taskId: 'abc', input: { description: 'onsite dates' }, status: 'done', startedAt: 2 })
+  const child: Entry = { ...ent(3, { kind: 'assistant_text', text: 'March 3', streaming: false }), sessionId: 'sub:abc' }
+  const ev = ent(4, { kind: 'task_event', taskId: 'abc', taskKind: 'subagent', title: 'onsite dates', event: 'finished', result: 'March 3' })
+  const reply = text(5)
+  const hidden = groupEntries([text(1), spawn, child, ev, reply])
+  assert.deepEqual(hidden.map((i) => i.type), ['entry', 'tools', 'entry'])
+  const shown = groupEntries([text(1), spawn, child, ev, reply], true)
+  assert.deepEqual(shown.map((i) => i.type), ['entry', 'tools', 'subagent', 'entry'])
+  const fold = shown[2]
+  assert.equal(fold.type, 'subagent')
+  if (fold.type === 'subagent') {
+    assert.equal(fold.title, 'onsite dates')
+    assert.equal(fold.entries.length, 2)
+  }
+  assert.equal(shown.at(-1)?.type, 'entry')
 })
 
 test('summarizeTools', () => {

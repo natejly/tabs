@@ -1,4 +1,4 @@
-import type { ImsgMsg, ImsgThread } from '@grokbot/protocol'
+import type { ImsgMsg, ImsgThread } from '@boathouse/protocol'
 import type { WidgetType } from '../types.js'
 
 // ---- small validators (same strictness as google/widgets.ts: clamp strings, cap lists, no actions) ----

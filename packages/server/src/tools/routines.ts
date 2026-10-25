@@ -1,7 +1,8 @@
-import type { RoutineTrigger } from '@grokbot/protocol'
+import type { RoutineTrigger } from '@boathouse/protocol'
 import { presentRoutineCreate, presentRoutineDelete, presentRoutineUpdate } from '../plugins/routines/present.js'
 import { triggerSchema } from '../plugins/routines/triggers.js'
-import { S, str, type ToolDef } from './types.js'
+import { eventLine, quoted } from '../eventline.js'
+import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 const TZ = S('IANA timezone, e.g. America/New_York (defaults to the owner setting)')
 const TRIGGER = {
@@ -20,6 +21,7 @@ const trig = (v: unknown): RoutineTrigger | undefined => (v === undefined ? unde
 const when = (r: { trigger: RoutineTrigger; state: string; nextRunAt: number | null }) =>
   r.state !== 'active' ? r.state : r.nextRunAt ? `next ${new Date(r.nextRunAt).toISOString()}` : 'on event'
 const label = (t: RoutineTrigger) => (t.kind === 'cron' ? t.cron : t.kind === 'once' ? `once ${new Date(t.at).toISOString()}` : t.kind === 'plugin' ? `${t.pluginId}.${t.event}${t.key ? `[${t.key}]` : ''}` : 'webhook')
+const sid = (c: ToolCtx) => c.t.tSessionId || c.t.agent.currentSessionId
 
 export const routineTools: ToolDef[] = [
   {
@@ -41,6 +43,7 @@ export const routineTools: ToolDef[] = [
         name: str(i.name, 'name'), prompt: reminder ? 'Reminder' : str(i.prompt, 'prompt'), reminder, reminderUntrusted: reminder && c.turn.tainted ? true : undefined, cron: typeof i.cron === 'string' ? i.cron : undefined,
         trigger: trig(i.trigger), until: i.until === true, timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
       })
+      eventLine(c.ctx, c.t.tAgentId, sid(c), `${r.until ? 'Started watch' : 'New routine'} ${quoted(r.name)}`, { kind: 'routine', id: r.id })
       return `Created routine ${r.id}. ${r.nextRunAt ? `Next run: ${new Date(r.nextRunAt).toISOString()}` : 'It runs when its trigger fires.'}`
     },
   },
@@ -58,6 +61,8 @@ export const routineTools: ToolDef[] = [
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
       if (!mine || mine.agentId !== c.t.tAgentId) throw new Error('No such routine')
+      const wasUntil = !!mine.until
+      const was = mine.state
       const reminder = typeof i.reminder === 'string' ? i.reminder.trim().slice(0, 500) || undefined : undefined
       const r = c.ctx.scheduler.update(mine.id, {
         name: typeof i.name === 'string' ? i.name : undefined,
@@ -68,6 +73,8 @@ export const routineTools: ToolDef[] = [
         paused: typeof i.paused === 'boolean' ? i.paused : undefined,
         trigger: trig(i.trigger), until: typeof i.until === 'boolean' ? i.until : undefined,
       })
+      const verb = r.state !== was && typeof i.paused === 'boolean' ? (i.paused ? 'Paused routine' : 'Resumed routine') : i.until === true && !wasUntil ? 'Started watch' : 'Updated routine'
+      eventLine(c.ctx, c.t.tAgentId, sid(c), `${verb} ${quoted(r.name)}`, { kind: 'routine', id: r.id })
       return `Updated routine ${r.id}. ${r.nextRunAt ? `Next run: ${new Date(r.nextRunAt).toISOString()}` : r.state === 'active' ? 'It runs when its trigger fires.' : `State: ${r.state}`}`
     },
   },
@@ -83,6 +90,7 @@ export const routineTools: ToolDef[] = [
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
       if (!mine || mine.agentId !== c.t.tAgentId) throw new Error('No such routine')
       c.ctx.scheduler.remove(mine.id)
+      eventLine(c.ctx, c.t.tAgentId, sid(c), `Deleted routine ${quoted(mine.name)}`)
       return 'Deleted'
     },
   },

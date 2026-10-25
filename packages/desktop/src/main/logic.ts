@@ -1,5 +1,5 @@
 // Pure helpers (no electron imports) so they can be unit-tested.
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 
 export function statusLabel(s: { halted: boolean; pending: number }): string {
   if (s.halted) return 'Stopped'
@@ -31,16 +31,33 @@ export function parseSse(buf: string): { frames: SseFrame[]; rest: string } {
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
-/** What (if anything) to notify for an entry. `key` dedupes (entryId + status). */
+const needsUser = (message: string): boolean => /fail|limit/i.test(message)
+
+/** What (if anything) to notify for an entry. Approvals, failures, and finished background jobs. `key` dedupes. */
 export function notificationFor(entry: Entry, agentName: string): { title: string; body: string; key: string } | null {
   const b = entry.body
   if (b.kind === 'approval' && b.status === 'pending')
     return { title: `${agentName} needs approval`, body: clip(b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending` }
-  if (b.kind === 'assistant_text' && b.proactive && !b.held && !b.streaming)
+  if (b.kind === 'task_event' && b.event === 'failed')
+    return { title: `${agentName}: ${b.title} failed`, body: clip(b.result ?? b.title, 140), key: `${entry.entryId}:failed` }
+  if (b.kind === 'task_event' && b.event === 'finished' && b.taskKind === 'subagent')
+    return { title: `${agentName}: ${b.title} finished`, body: clip(b.result ?? 'Finished', 140), key: `${entry.entryId}:finished` }
+  if (b.kind === 'assistant_text' && b.proactive?.source === 'task' && !b.held && !b.streaming)
     return { title: agentName, body: clip(b.text, 140), key: `${entry.entryId}:text` }
-  if (b.kind === 'error' && b.message.startsWith('Daily spend limit'))
+  if (b.kind === 'error' && needsUser(b.message))
     return { title: agentName, body: clip(b.message, 140), key: `${entry.entryId}:error` }
   return null
+}
+
+export interface DeskNote { agentId: string; agentName: string; title: string; body: string }
+
+/** One notification per chat. Several notes for the same Bot become a single grouped one. */
+export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string }[] {
+  const groups = new Map<string, DeskNote[]>()
+  for (const n of notes) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
+  return [...groups].map(([agentId, g]) => g.length === 1
+    ? { agentId, title: g[0]!.title, body: g[0]!.body }
+    : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180) })
 }
 
 /** Daemon respawn delay: 2 s doubling to 60 s. */

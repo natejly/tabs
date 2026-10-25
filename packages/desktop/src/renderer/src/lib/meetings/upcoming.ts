@@ -1,4 +1,4 @@
-import type { UpcomingMeeting } from '@grokbot/protocol'
+import type { UpcomingMeeting } from '@boathouse/protocol'
 
 export const WINDOW_MS = 10 * 60_000
 export const POLL_MS = 60_000

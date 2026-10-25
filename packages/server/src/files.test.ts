@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BotFile, BotFileVersion } from '@grokbot/protocol'
+import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import { recover, type Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import { caps, diskFiles } from './plugins/files/disk.js'
+import { ragPlugin } from './ragtest.js'
 caps.files = 50 // these tests exercise the cap; the real one is 500
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
@@ -152,8 +153,80 @@ test('cleanup: onAgentDelete and purgeSource', () => withCtx(async ({ ctx, a }) 
 test('migration adds files to existing Bots once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'coding', 'ownerprofile'])
   ctx.agents.update(a, { plugins: ['core'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core'])
 }))
+
+test('file_search: a paraphrase finds the file by meaning; exact: true and a missing provider use the literal scan', async () => {
+  const calls: { q: string; owners: string[] }[] = []
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [ragPlugin(calls)], { retrieval: 'test' })
+  try {
+    const a = ctx.agents.ensureMain().id
+    const id = await mk(ctx, a, 'We want to buy a car next spring\nsecond line', 'plans.md')
+    const rag = ctx.slots.get('retrieval')
+    rag.upsert({ id: `file:${id}`, owner: a, kind: 'file', ref: id, title: 'plans.md', text: 'We want to buy a car next spring\nsecond line', updatedAt: 1 })
+    rag.upsert({ id: 'file:gone', owner: a, kind: 'file', ref: 'gone', title: 'gone.md', text: 'purchase an automobile', updatedAt: 1 })
+    await rag.idle()
+    const out = await call(ctx, a, 'file_search', { q: 'purchase an automobile' })
+    assert.match(out, new RegExp(`^\\[1\\] plans\\.md:1: We want to buy a car.*\\(id ${id}\\)$`))
+    assert.doesNotMatch(out, /gone/) // not on disk any more
+    const n = calls.length
+    assert.equal(await call(ctx, a, 'file_search', { q: 'purchase an automobile', exact: true }), 'No matches.')
+    assert.equal(calls.length, n)
+    assert.match(await call(ctx, a, 'file_search', { q: 'second line', exact: true }), /plans\.md:2: second line/)
+  } finally { cleanup() }
+})
+
+test('owner save: the next turn reads the new text, the cached summary is dropped, and a note says the owner edited it', () => withCtx(async ({ ctx, a }) => {
+  const { saveFile } = await import('./plugins/files/tools.js')
+  const { kvGet, kvSet } = await import('./db.js')
+  const id = await mk(ctx, a, 'old line', 'plan.md')
+  kvSet(ctx.db, `ctxsum:${a}:file:${id}`, JSON.stringify({ h: 'stale', s: 'OLD SUMMARY', o: 'later' }))
+  const next = saveFile(ctx, diskFiles(ctx).get(id)!, 1, 'Brand new line\nrest')
+  assert.ok(next)
+  assert.equal(kvGet(ctx.db, `ctxsum:${a}:file:${id}`), undefined)
+  assert.match(await sys(ctx, a), /Brand new line/)
+  const notes = ctx.plugins.get('files')!.notes!
+  const n = await notes(ctx, ctx.agents.get(a)!, { text: 'what changed' }, () => true)
+  assert.match(n?.text ?? '', /The owner edited plan\.md \(now v2\)/)
+  assert.equal(await notes(ctx, ctx.agents.get(a)!, { text: 'again' }, () => false), undefined)
+  ctx.agents.update(a, { context: { contextIndex: true } })
+  kvSet(ctx.db, `ctxsum:${a}:file:${id}`, JSON.stringify({ h: 'stale', s: 'OLD SUMMARY', o: 'later' }))
+  saveFile(ctx, diskFiles(ctx).get(id)!, 2, 'Second edit line')
+  const indexed = await sys(ctx, a)
+  assert.doesNotMatch(indexed, /OLD SUMMARY/)
+  assert.match(indexed, /Second edit line/)
+}))
+
+test('transfer: a file moves from a Bot into a crew folder and back', () => withCtx(async ({ ctx, a }) => {
+  const { createCrew } = await import('./plugins/crew/store.js')
+  const { transferFile } = await import('./plugins/files/tools.js')
+  const crew = createCrew(ctx, { name: 'Plan', memberIds: [a] })
+  const id = await mk(ctx, a, 'hello', 'plan.md')
+  const app = createApp(ctx, 'tok')
+  const res = await app.request('/api/files/transfer', { method: 'POST', headers: H, body: JSON.stringify({ id, agentId: crew.id, ownerKind: 'crew', to: 'shared' }) })
+  assert.equal(res.status, 200)
+  const now = diskFiles(ctx).get(id)!
+  assert.equal(now.agentId, crew.id)
+  assert.equal(now.ownerKind, 'crew')
+  assert.equal(now.path, 'shared/plan.md')
+  assert.equal(now.text, 'hello')
+  const missing = await app.request('/api/files/transfer', { method: 'POST', headers: H, body: JSON.stringify({ id, agentId: 'no-such', to: '' }) })
+  assert.equal(missing.status, 404)
+  const back = transferFile(ctx, id, { id: a, shared: false }, 'notes')
+  assert.equal(back.agentId, a)
+  assert.equal(back.ownerKind, undefined)
+  assert.equal(back.path, 'notes/plan.md')
+  assert.equal(back.text, 'hello')
+}))
+
+test('file_search: without a retrieval provider the literal search still works', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'none' })
+  const a = ctx.agents.ensureMain().id
+  try {
+    await mk(ctx, a, 'hello world', 'h.md')
+    assert.match(await call(ctx, a, 'file_search', { q: 'WORLD' }), /h\.md:1: hello world/)
+  } finally { cleanup() }
+})

@@ -1,4 +1,4 @@
-import type { EntryBody } from '@grokbot/protocol'
+import type { EntryBody } from '@boathouse/protocol'
 
 export const REVEAL_MS = 10_000
 export const KIND_LABELS = { password: 'Password', api_key: 'API key', card: 'Card', other: 'Other' } as const
@@ -24,6 +24,10 @@ export const approvalOf = (a: Extract<EntryBody, { kind: 'approval' }>) => ({
   canAlways: !a.vault && a.strength !== 'touchid' && a.surface !== 'outbound',
   request: a.vault?.request,
 })
+
+/** Clear a secret typed into an approval only after Save succeeds. */
+export const keptSecret = (ok: boolean, value: string): string => (ok ? '' : value)
+export const SECRET_SAVE_FAILED = "Couldn't save that. Try again."
 
 /** Badge text for the list row. */
 export const askBadge = (s: Pick<SecretRow, 'kind' | 'touchid' | 'useWithoutAsking'>): 'touchid' | 'free' | 'ask' =>

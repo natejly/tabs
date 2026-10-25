@@ -1,10 +1,11 @@
 import crypto from 'node:crypto'
 import { z } from 'zod'
-import type { Agent, Routine, RoutineResult, RoutineTrigger } from '@grokbot/protocol'
+import type { Agent, Routine, RoutineResult, RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
 import { proactiveExtras } from '../../heartbeat.js'
 import { open, seal } from '../../secrets.js'
+import { worthReporting } from '../proactive/decide.js'
 import { routineReportTool } from '../../tools/routines.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
@@ -283,6 +284,7 @@ export class Triggers {
     const rt = c.routine
     const r = rt && (ctx.scheduler.get(rt.id) as Stored | undefined)
     if (!rt || !r || r.agentId !== c.t.agent.id) throw new Error('routine_report only works inside a triggered routine run')
+    if (!i.done && !worthReporting(i.message)) return 'No change worth telling the owner, so this was not sent. Reply NO_REPLY.'
     const agent = c.t.agent
     const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
     const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: i.message, ...(i.done ? { done: true } : {}), ...extras })
@@ -293,7 +295,7 @@ export class Triggers {
     if (i.notify) {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'
       else {
-        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message, click: `grokbot-clone://inbox/${item.id}` })
+        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message, click: `boathouse://inbox/${item.id}` })
         if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'

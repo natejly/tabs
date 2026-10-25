@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import type { ChromeCookie, ChromeGrant, ChromeImportResult, RequestFrame, ResponseFrame } from '@grokbot/protocol'
+import type { ChromeCookie, ChromeGrant, ChromeImportResult, RequestFrame, ResponseFrame } from '@boathouse/protocol'
 import { BridgeTimeoutError } from '../../bridge.js'
 import { createApp } from '../../http.js'
 import type { Browser, CdpClient } from '../../slots.js'

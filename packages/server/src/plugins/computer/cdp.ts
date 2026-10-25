@@ -1,6 +1,6 @@
 import type { DisplayStream } from './sandbox.js'
 
-export interface CdpClient { send(method: string, params?: object): Promise<unknown>; close(): void }
+export interface CdpClient { send(method: string, params?: object, sessionId?: string): Promise<unknown>; close(): void }
 
 /**
  * CDP over the box's browser socket (see `box-cdp-broker` in the display image): NUL-terminated JSON frames, the same framing as Chromium's
@@ -28,13 +28,15 @@ export function openCdp(pipe: DisplayStream, o: { timeoutMs?: number } = {}): Pr
   })
   pipe.onClose(() => failAll(new Error('Browser connection closed')))
   return Promise.resolve({
-    send: (method, params = {}) =>
+    send: (method, params = {}, sessionId?: string) =>
       new Promise((ok, no) => {
         if (closed) return no(new Error('Browser connection closed'))
         const id = ++next
         const t = setTimeout(() => (pending.delete(id), no(new Error(`${method} timed out`))), timeoutMs)
         pending.set(id, { ok, no, t })
-        pipe.send(Buffer.from(`${JSON.stringify({ id, method, params })}\0`))
+        const msg: { id: number; method: string; params: object; sessionId?: string } = { id, method, params }
+        if (sessionId) msg.sessionId = sessionId
+        pipe.send(Buffer.from(`${JSON.stringify(msg)}\0`))
       }),
     close: () => { failAll(new Error('Browser connection closed')); pipe.close() },
   })

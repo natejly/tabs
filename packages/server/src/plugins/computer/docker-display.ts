@@ -1,6 +1,8 @@
 /** The screen of a Docker box: the commands baked into the display image (`box-display`, `scrot`, `xdotool`, `socat`). The Docker half of the sandbox adapter. */
-import { spawn as nodeSpawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { spawnCli } from './backend.js'
 import type { DisplayAction, DisplayStream, Sandbox, SandboxDisplay } from '../../slots.js'
+import { recordError } from '../../errors.js'
 import { DEFAULT_BOX_IMAGE, resolveImage, type DockerFn } from './docker.js'
 
 export const SCREEN = { width: 1280, height: 800 }
@@ -11,8 +13,9 @@ const WHEEL = { up: '4', down: '5', left: '6', right: '7' } as const
 export const MAX_TYPE_CHARS = 2000
 const START_BACKSTOP_MS = 150_000
 const INPUT_BACKSTOP_MS = 90_000
+const CLEAR_LOCK = 'pgrep -r R,S,D -u chrome -x Xvfb >/dev/null || rm -f /tmp/.X1-lock /tmp/.X11-unix/X1; exec box-display'
 
-type Spawn = (cmd: string, args: string[]) => ReturnType<typeof nodeSpawn>
+type Spawn = (cmd: string, args: string[]) => ChildProcess
 
 const int = (v: unknown, lo: number, hi: number, what: string): string => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new Error(`${what} must be a whole number from ${lo} to ${hi}`)
@@ -44,9 +47,10 @@ export function xdotoolArgs(a: DisplayAction): string[] {
   }
 }
 
-export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
+export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** CLI that execs socat. Docker when omitted. */ bin?: string; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
   const { box, run, name } = o
-  const spawn: Spawn = o.spawn ?? ((c, a) => nodeSpawn(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
+  const bin = o.bin ?? 'docker'
+  const spawn: Spawn = o.spawn ?? ((c, a) => spawnCli(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
   const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
   const streams = new Map<string, Set<DisplayStream>>()
   const noDisplay = new Set<string>()
@@ -58,17 +62,27 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     // On an isolated box the screen and browser belong to the `chrome` user (the Bot's shell must not own them); the root exec below only reads and types.
     const asChrome = (await box.isolated?.(id)) ? ['-u', 'chrome'] : []
     // The script waits up to 60 s per stage; the host-side kill is only a backstop for a hung `docker exec`.
-    const r = await run(['exec', ...asChrome, name(id), 'box-display'], { killAfterMs: START_BACKSTOP_MS })
-    if (r.code === 0) return (noDisplay.delete(id), 'ready')
+    // Images in the wild: PID 1 never reaps and /tmp survives a stop, so a stale X lock (naming a PID alive in the fresh VM) must go before box-display runs. A live Xvfb keeps its lock.
+    const go = () => run(['exec', ...asChrome, name(id), 'sh', '-c', CLEAR_LOCK], { killAfterMs: START_BACKSTOP_MS })
+    let r = await go()
+    if (r.code !== 0 && r.code !== null && r.code !== 127) r = await go() // once: the script's x11vnc start can race its own exec
+    if (r.code === 0) {
+      noDisplay.delete(id)
+      // The dock's Terminal runs as `box` (never `chrome`, which owns the browser profile); a listener there opens it when the dock asks. Best effort: no terminal is not fatal.
+      if (asChrome.length) await run(['exec', '-u', 'box', name(id), 'box-term-listen'], { killAfterMs: 10_000 }).catch(() => undefined)
+      return 'ready'
+    }
     if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return (noDisplay.add(id), 'unavailable')
-    throw new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)
+    const err = new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)
+    recordError(err, { source: 'exec', scope: 'display', botId: id })
+    throw err
   }
 
   /** A raw byte pipe inside the box (one `docker exec socat` per pipe): to 127.0.0.1:<port>, or `'cdp'`, the browser's unix socket (only `chrome` can open it). Not wrapped in busy(): a watching window must not keep an idle box awake. */
   async function openPipe(id: string, target: number | 'cdp'): Promise<DisplayStream> {
     const child = target === 'cdp'
-      ? spawn('docker', ['exec', '-i', '-u', 'chrome', name(id), 'socat', '-', 'UNIX-CONNECT:/home/chrome/run/cdp.sock'])
-      : spawn('docker', ['exec', '-i', name(id), 'socat', '-', `TCP:127.0.0.1:${int(target, 1, 65535, 'port')}`])
+      ? spawn(bin, ['exec', '-i', '-u', 'chrome', name(id), 'socat', '-', 'UNIX-CONNECT:/home/chrome/run/cdp.sock'])
+      : spawn(bin, ['exec', '-i', name(id), 'socat', '-', `TCP:127.0.0.1:${int(target, 1, 65535, 'port')}`])
     let closed = false
     const closeCbs: (() => void)[] = []
     const set = streams.get(id) ?? streams.set(id, new Set()).get(id)!
@@ -82,7 +96,7 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     set.add(stream)
     child.stdin?.on('error', () => {})
     child.on('close', fin)
-    child.on('error', fin)
+    child.on('error', (e) => { recordError(e, { source: 'exec', scope: target === 'cdp' ? 'cdp' : 'display', botId: id }); fin() })
     return stream
   }
 
@@ -112,14 +126,14 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
       await awake(id)
       const r = await run(['exec', name(id), ...ENV, 'sh', '-c', 'scrot -o /root/s.png && convert /root/s.png -resize "${1}x" -quality 70 jpg:- | base64 -w0', 'sh', String(w)], { killAfterMs: INPUT_BACKSTOP_MS })
       const b64 = r.stdout.trim()
-      if (r.code !== 0 || !b64) throw new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
+      if (r.code !== 0 || !b64) { const err = new Error(`Screenshot failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
       return { jpegBase64: b64, width: w, height: Math.round((SCREEN.height * w) / SCREEN.width) }
     },
     async input(id, a) {
       const args = xdotoolArgs(a)
       await awake(id)
       const r = await run(['exec', name(id), ...ENV, 'xdotool', ...args], { killAfterMs: INPUT_BACKSTOP_MS })
-      if (r.code !== 0) throw new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`)
+      if (r.code !== 0) { const err = new Error(`Input failed: ${r.stderr.trim() || `exit code ${r.code}`}`); recordError(err, { source: 'exec', scope: 'display', botId: id }); throw err }
     },
     openPipe,
     async view(id) {

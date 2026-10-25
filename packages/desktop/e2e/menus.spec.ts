@@ -1,11 +1,16 @@
 import { test, expect, inside, boxOf, viewport, expectInside } from './fixtures'
 import type { Page, Locator } from '@playwright/test'
 
-/** Jump to a view through the palette (same path a user takes). */
+/** Settings, Routines and Activity are sidebar pages. Everything else is a palette command. */
 async function go(page: Page, label: string) {
+  if (label === 'Settings' || label === 'Routines' || label === 'Activity') {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    if (label !== 'Settings') await page.locator('.set-nav').getByRole('tab', { name: label, exact: true }).click()
+    return
+  }
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(label)
-  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: label, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)
 }
 
@@ -24,6 +29,7 @@ async function sweepSelects(page: Page, scope: Locator = page.locator('body')) {
     const vals = await s.evaluate((e) => [...(e as HTMLSelectElement).options].filter((o) => !o.disabled).map((o) => o.value))
     const orig = await s.inputValue()
     if (vals.length < 2) continue
+    if (name === 'Autonomy' && orig === 'mixed') continue // Mixed is only listed while the surfaces disagree; picking one removes it
     const last = vals[vals.length - 1]!
     await s.selectOption(last)
     await expect(s, `select "${name}" took its last option`).toHaveValue(last) // saves are async: the value settles after the round trip
@@ -108,7 +114,7 @@ test.describe('right-click menus', () => {
 
 test.describe('select-like controls', () => {
   test('Settings: every native select on every page is inside the window and takes its last option', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
@@ -125,6 +131,9 @@ test.describe('select-like controls', () => {
   })
 
   test('timezone combobox: whole list reachable, last option pickable', async ({ page }) => {
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
+    await page.reload()
+    await page.locator('.rail').waitFor()
     await go(page, 'Settings')
     const combo = page.locator('.settings-body input[role=combobox]').first()
     await combo.scrollIntoViewIfNeeded()
@@ -146,7 +155,7 @@ test.describe('select-like controls', () => {
   })
 
   test('model pickers: Settings, Bot editor and Library selects', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
@@ -155,13 +164,13 @@ test.describe('select-like controls', () => {
     await expect(model).toBeVisible()
     expect(await model.locator('option').count()).toBeGreaterThan(30)
     await sweepSelects(page, page.locator('.settings-body'))
-    await go(page, 'New Bot')
+    await go(page, 'New bot')
     const modal = page.locator('.modal')
     await expect(modal).toBeVisible()
     await expectInside(modal, page, 'Bot editor inside the window')
     await sweepSelects(page, modal)
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Library' }).click()
+    await page.getByRole('button', { name: 'Files', exact: true }).click()
     await sweepSelects(page)
   })
 
@@ -189,8 +198,8 @@ test.describe('select-like controls', () => {
     }
   })
 
-  test('context popover (composer footer, Tweaker mode) stays inside the window', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+  test('context popover (composer footer, Dev mode) stays inside the window', async ({ page }) => {
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.locator('.rail-bot').first().click()
@@ -207,10 +216,10 @@ test.describe('select-like controls', () => {
 
 test.describe('dialogs', () => {
   test('Bot editor and crew settings fit the window with their footer buttons reachable', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true)) // Tweaker mode adds the longest form
+    await page.evaluate(() => (window as any).desktop.setDevMode(true)) // Dev mode adds the longest form
     await page.reload()
     await page.locator('.rail').waitFor()
-    await go(page, 'New Bot')
+    await go(page, 'New bot')
     const modal = page.locator('.modal')
     await expectInside(modal, page, 'Bot editor inside the window')
     const foot = modal.locator('.modal-foot .btn').last()

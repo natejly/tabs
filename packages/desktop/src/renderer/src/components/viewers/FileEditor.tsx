@@ -1,4 +1,4 @@
-import type { BotFile } from '@grokbot/protocol'
+import type { BotFile } from '@boathouse/protocol'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
@@ -8,13 +8,8 @@ import { tags as t } from '@lezer/highlight'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { autosave, decideRemote, lineDiff, resolveConflict } from '../../lib/editing'
-import { Segmented } from '../../ui'
-import { Markdown } from '../Markdown'
-import { Splitter, usePane } from '../Splitter'
-
-const PREV_MAX = () => Math.max(80, Math.round(window.innerHeight * 0.4))
-
-type View = 'source' | 'preview' | 'split'
+import { toLine, toPreview, type Anchor } from '../../lib/scrollSync'
+import { FileBody } from './FileBody'
 
 // Everything draws from the app's CSS tokens, so light and dark follow the theme with no second palette.
 const theme = EditorView.theme({
@@ -48,11 +43,12 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
 }) {
   const isMd = file.kind === 'md'
   const [text, setText] = useState(file.text)
-  const [view, setView] = useState<View>('source')
-  const [status, setStatus] = useState<{ k: 'saved'; v: number } | { k: 'saving' } | { k: 'error'; msg: string }>({ k: 'saved', v: file.version })
+  const [status, setStatus] = useState<{ k: 'saved'; v: number } | { k: 'dirty' } | { k: 'saving' } | { k: 'error'; msg: string }>({ k: 'saved', v: file.version })
   const [theirs, setTheirs] = useState<BotFile | null>(null)
   const host = useRef<HTMLDivElement>(null)
   const cm = useRef<EditorView | null>(null)
+  const prev = useRef<HTMLDivElement>(null)
+  const echo = useRef<'src' | 'prev' | null>(null) // the pane whose next scroll event is our own doing
   const base = useRef(file.version)
   const typedAt = useRef(0)
   const textRef = useRef(file.text)
@@ -86,6 +82,50 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
     setText(body)
     if (v && v.state.doc.toString() !== body) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: body } })
   }
+  // Split-view sync (markdown): rendered top-level blocks carry data-line; interpolate between them, in both directions.
+  const anchors = (): Anchor[] => {
+    const p = prev.current, v = cm.current
+    if (!p || !v) return []
+    const base = p.getBoundingClientRect().top - p.scrollTop
+    const a: Anchor[] = [...p.querySelectorAll<HTMLElement>('.md > [data-line]')].map((e) => ({ line: Number(e.dataset.line), top: e.getBoundingClientRect().top - base }))
+    return [{ line: 1, top: 0 }, ...a.filter((x) => x.line > 1), { line: v.state.doc.lines + 1, top: p.scrollHeight }]
+  }
+  const setScroll = (el: HTMLElement, y: number, who: 'src' | 'prev') => {
+    const before = el.scrollTop
+    el.scrollTop = y
+    if (el.scrollTop === before) return
+    echo.current = who
+    requestAnimationFrame(() => { echo.current = null }) // scroll events fire before the next frame's rAF
+  }
+  const srcLine = (v: EditorView) => {
+    const b = v.lineBlockAtHeight(Math.max(0, v.scrollDOM.scrollTop - v.documentPadding.top))
+    return v.state.doc.lineAt(b.from).number + Math.min(1, Math.max(0, (v.scrollDOM.scrollTop - v.documentPadding.top - b.top) / b.height))
+  }
+  const onSrcScroll = () => {
+    const v = cm.current, p = prev.current
+    if (!isMd || !v || !p) return
+    if (echo.current === 'src') return
+    setScroll(p, toPreview(anchors(), srcLine(v)), 'prev')
+  }
+  const onPrevScroll = () => {
+    const v = cm.current, p = prev.current
+    if (!isMd || !v || !p) return
+    if (echo.current === 'prev') return
+    const l = toLine(anchors(), p.scrollTop), n = Math.min(v.state.doc.lines, Math.floor(l))
+    const b = v.lineBlockAt(v.state.doc.line(n).from)
+    setScroll(v.scrollDOM, b.top + (l - n) * b.height + v.documentPadding.top, 'src')
+  }
+  const keepCaret = () => {
+    const v = cm.current, p = prev.current
+    if (!isMd || !v || !p) return
+    const y = toPreview(anchors(), v.state.doc.lineAt(v.state.selection.main.head).number)
+    if (y < p.scrollTop || y > p.scrollTop + p.clientHeight - 48) setScroll(p, y - p.clientHeight / 3, 'prev')
+  }
+  useEffect(keepCaret, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onSrcScrollRef = useRef(onSrcScroll)
+  onSrcScrollRef.current = onSrcScroll
+  const keepCaretRef = useRef(keepCaret)
+  keepCaretRef.current = keepCaret
   const warned = useRef(false)
   // Leaving flushes first. If that save fails (or the Bot's version is in the way) stay put once, so typed text is not lost silently.
   const exit = async () => {
@@ -107,6 +147,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
         ...defaultKeymap, ...historyKeymap,
       ]),
       EditorView.updateListener.of((u) => {
+        if (u.selectionSet && !u.docChanged) keepCaretRef.current()
         if (!u.docChanged) return
         const body = u.state.doc.toString()
         if (body === textRef.current) return // programmatic replace
@@ -115,13 +156,16 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
         setText(body)
         warned.current = false
         saver.change(body)
-        setStatus({ k: 'saving' })
+        setStatus({ k: 'dirty' })
       }),
     ]
     const v = new EditorView({ state: EditorState.create({ doc: textRef.current, extensions: ext }), parent: host.current! })
     cm.current = v
     v.focus()
-    return () => { void saver.flush(); v.destroy(); cm.current = null }
+    v.scrollDOM.addEventListener('scroll', () => onSrcScrollRef.current())
+    const onLeave = (e: BeforeUnloadEvent) => { if (saver.dirty) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', onLeave)
+    return () => { window.removeEventListener('beforeunload', onLeave); void saver.flush(); v.destroy(); cm.current = null }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -145,15 +189,12 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
   }
 
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
-  const show = isMd ? view : 'source'
-  const prevH = usePane('boathouse.editorPreviewHeight', 160, 80, PREV_MAX)
   return (
     <div className="file-editor">
       <div className="editor-bar row gap">
-        {isMd && <Segmented<View> label="Editor view" value={view} onChange={setView} options={[{ value: 'source', label: 'Source' }, { value: 'preview', label: 'Preview' }, { value: 'split', label: 'Split' }]} />}
         <span className="grow" />
-        <span className="hint tnum" role="status" aria-live="polite">
-          {status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
+        <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
+          {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
         </span>
         <button type="button" className="btn sm" onClick={() => void exit()}>Done</button>
       </div>
@@ -162,7 +203,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
           <div className="row gap">
             <strong className="grow">The Bot changed this file. Review its version</strong>
             <button type="button" className="btn sm" onClick={() => choose('mine')}>Keep mine</button>
-            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Take theirs</button>
+            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Take the bot's</button>
           </div>
           <pre className="diff-pre editor-diff" aria-label="Their version compared with yours">
             {diff.map((l, i) => <span key={i} className={`diff d-${l.op}`}>{l.op === 'add' ? '+ ' : l.op === 'del' ? '- ' : '  '}{l.text}{'\n'}</span>)}
@@ -170,15 +211,9 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
           <span className="hint">- is the Bot's version, + is yours.</span>
         </div>
       )}
-      <div className={`editor-panes ${show}`}>
-        <div className="editor-src" ref={host} hidden={show === 'preview'} />
-        {show === 'preview' && <div className="editor-prev viewer-doc" aria-label="Preview"><Markdown text={text} /></div>}
-        {show === 'split' && (
-          <div className="editor-prev-wrap" style={{ height: prevH.size }}>
-            <Splitter pane={prevH} edge="top" label="Resize preview" />
-            <div className="editor-prev viewer-doc" aria-label="Preview"><Markdown text={text} /></div>
-          </div>
-        )}
+      <div className="editor-panes split">
+        <div className="editor-src" ref={host} />
+        <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} /></div>
       </div>
     </div>
   )

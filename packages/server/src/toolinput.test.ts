@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ToolInputEvent } from '@grokbot/protocol'
+import type { ToolInputEvent } from '@boathouse/protocol'
 import { BlockStreams } from './loop.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'

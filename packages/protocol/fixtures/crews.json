@@ -1,0 +1,32 @@
+{
+  "crews": [
+    {
+      "id": "crew-1",
+      "name": "Trip",
+      "color": "green",
+      "collapsed": false,
+      "memberIds": [
+        "a-1",
+        "a-2"
+      ],
+      "instructions": "Plan the trip together.",
+      "threadSessionId": "sess-crew",
+      "createdAt": 1759000000000
+    }
+  ],
+  "layout": {
+    "order": [
+      "crew-1",
+      "a-3"
+    ],
+    "pins": [
+      "a-1"
+    ],
+    "members": {
+      "crew-1": [
+        "a-1",
+        "a-2"
+      ]
+    }
+  }
+}

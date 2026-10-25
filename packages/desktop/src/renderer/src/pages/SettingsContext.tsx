@@ -1,14 +1,15 @@
-import { CONTEXT_PRESETS, TOOL_SEARCH_MODES, type ContextPresetId, type ContextResponse, type ResolvedContext, type Settings, type ToolSearchMode } from '@grokbot/protocol'
+import { CONTEXT_PRESETS, TOOL_SEARCH_MODES, type ContextPresetId, type ContextResponse, type ResolvedContext, type Settings, type ToolSearchMode } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
 import { Field, Segmented, Switch } from '../ui'
+import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
 
 /** The global values as one object (the server keeps three of them under `loop`). */
 export const resolvedGlobal = (s: Settings): ResolvedContext => ({ ...s.context, toolSearch: s.loop.toolSearch, spillChars: s.loop.spillChars, compaction: s.loop.compaction })
-const toPatch = (s: Settings, v: ResolvedContext): Partial<Settings> => {
+export const toPatch = (s: Settings, v: ResolvedContext): Partial<Settings> => {
   const { toolSearch, spillChars, compaction, ...context } = v
   return { context, loop: { ...s.loop, toolSearch, spillChars, compaction } }
 }
@@ -22,12 +23,12 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
         <span className="item-title">Preset</span>
         <div className="row gap">
           <Segmented<ContextPresetId | 'custom'>
-            label="Context preset" value={preset} onChange={(p) => p !== 'custom' && onChange({ ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex })}
+            label="Context preset" value={preset} onChange={(p) => p !== 'custom' && onChange({ ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex, retrieveExcerpts: value.retrieveExcerpts })}
             options={(Object.keys(PRESET_LABELS) as ContextPresetId[]).map((p) => ({ value: p, label: PRESET_LABELS[p] }))}
           />
           {preset === 'custom' && <span className="badge">Custom</span>}
         </div>
-        <span className="hint">Lean keeps prompts small and cheap. Balanced is the built-in behaviour. Generous remembers more and costs more per turn.</span>
+        <span className="hint">Lean costs less and Generous remembers more.</span>
       </div>
       {FIELDS.map((f) => (
         <Field key={f.key} label={f.label}>
@@ -47,24 +48,19 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
             <select id={id} value={value.toolSearch} onChange={(e) => onChange({ ...value, toolSearch: e.target.value as ToolSearchMode })}>
               {TOOL_SEARCH_MODES.map((m) => <option key={m} value={m}>{TOOL_SEARCH_LABELS[m]}</option>)}
             </select>
-            <span className="hint">With many tools, only the common ones are sent and the Bot searches for the rest. Automatic picks the right kind for the model.</span>
+            <span className="hint">With many tools, the Bot looks up the rest instead of sending them all.</span>
           </>
         )}
       </Field>
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">Compaction</span>
-          <span className="hint">Anthropic only. Summarise a very long conversation instead of failing.</span>
-        </div>
+      <SettingRow label="Compaction" desc="A very long chat is shortened instead of failing.">
         <Switch checked={value.compaction} label="Compaction" onChange={(v) => onChange({ ...value, compaction: v })} />
-      </div>
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">Context index</span>
-          <span className="hint">Files, canvases, documents, skills, past conversations and stored tool outputs become a short index (one line each, about 2k tokens at most) instead of being pasted in. The Bot opens what it needs. Memory and persona stay in the prompt.</span>
-        </div>
+      </SettingRow>
+      <SettingRow label="Context index" desc="Files and notes stay out of the prompt until the Bot opens them.">
         <Switch checked={value.contextIndex} label="Context index" onChange={(v) => onChange({ ...value, contextIndex: v })} />
-      </div>
+      </SettingRow>
+      <SettingRow label="Quote relevant passages" desc="Matching notes are added to the message, with sources.">
+        <Switch checked={value.retrieveExcerpts} label="Quote relevant file passages" onChange={(v) => onChange({ ...value, retrieveExcerpts: v })} />
+      </SettingRow>
     </>
   )
 }
@@ -95,12 +91,12 @@ export function ContextPreview({ agentId, value }: { agentId: string; value: Res
           </div>
         </div>
       ))}
-      <span className="hint">Before the conversation itself, in estimated tokens. Spill size, clearing and compaction act later, as a conversation grows.</span>
+      <span className="hint">Estimated tokens before the conversation itself.</span>
     </div>
   )
 }
 
-/** Tweaker › Context: how much memory, files and tools go into every prompt, with a live size preview. */
+/** Dev mode › Context: how much memory, files and tools go into every prompt, with a live size preview. */
 export function ContextPage({ save }: { save: Save }) {
   const { settings, agents, refreshAgents } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
@@ -110,8 +106,13 @@ export function ContextPage({ save }: { save: Save }) {
   const reset = (id: string) => api.updateAgent(id, { context: {} }).then(refreshAgents).catch((e) => setErr(errText(e)))
   return (
     <Sec title="Context">
-      <p className="hint">How much goes into every prompt. Bots can override these in their own settings.</p>
+      <SettingRow label="Conversation tree" desc="Older messages fold into summaries the Bot writes.">
+        <Switch checked={settings.loop.ctxtree} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
+      </SettingRow>
       <ContextFields value={global} onChange={(v) => save(toPatch(settings, v))} />
+      <SettingRow label="Rerank search results" desc="Reorders the top hits with a local model when one is configured.">
+        <Switch checked={settings.rerank === true} label="Rerank search results" onChange={(v) => save({ rerank: v })} />
+      </SettingRow>
       {bots.length > 0 && (
         <>
           <Field label="Preview for">{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>

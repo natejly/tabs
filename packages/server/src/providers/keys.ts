@@ -1,20 +1,22 @@
-import type { ModelInfo, ProviderId, ProviderInfo } from '@grokbot/protocol'
-import { PROVIDER_IDS } from '@grokbot/protocol'
+import type { ModelInfo, ProviderId, ProviderInfo } from '@boathouse/protocol'
+import { PROVIDER_IDS } from '@boathouse/protocol'
 import { apiKey } from '../config.js'
 import type { Ctx } from '../ctx.js'
 import { rememberSecret } from '../redact.js'
 import { open, seal } from '../secrets.js'
 import { HttpError } from '../util.js'
+import { endpointOf, listedLocal, saveEndpoint } from '../plugins/local/index.js'
 import { listFireworks } from './fireworks.js'
 import { describeModel } from './models.js'
 import { listOpenAI } from './openai.js'
 import { failure, ProviderError } from './wire.js'
 
-export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks' }
+export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local' }
 const ENV: Record<ProviderId, () => string | undefined> = {
   anthropic: () => apiKey(),
   openai: () => process.env.OPENAI_API_KEY || undefined,
   fireworks: () => process.env.FIREWORKS_API_KEY || undefined,
+  local: () => undefined,
 }
 interface Rec { id: ProviderId; enc: string; last4: string }
 const recs = (ctx: Ctx) => ctx.store<Rec>('provider_keys')
@@ -41,7 +43,9 @@ export async function listAnthropic(key: string, f: typeof fetch = fetch): Promi
   const j = (await res.json()) as { data?: { id: string }[] }
   return (j.data ?? []).flatMap((m) => describeModel('anthropic', m.id) ?? [])
 }
-const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = { anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks }
+const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = {
+  anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks, local: async () => [],
+}
 
 /** Plain-language reason a key check failed. */
 export function keyProblem(p: ProviderId, e: unknown): string {
@@ -57,21 +61,34 @@ const OK_MS = 10 * 60_000
 const ERR_MS = 30_000
 const cache = new Map<string, { at: number; key: string; models?: ModelInfo[]; error?: string }>()
 const cacheKey = (ctx: Ctx, p: ProviderId) => `${ctx.cfg.dataRoot}:${p}`
+/** Filled by the ChatGPT plugin when it loads. Empty until then. */
+let planModels: (ctx: Ctx) => Promise<ModelInfo[]> = async () => []
+export const setPlanModels = (fn: (ctx: Ctx) => Promise<ModelInfo[]>): void => { planModels = fn }
 
 /** Validate + list; models cached per provider for 10 minutes (failures for 30 seconds) and dropped when the key changes. */
 import { fakeModels } from './fake.js'
 
 export async function providerInfo(ctx: Ctx, p: ProviderId, f?: typeof fetch): Promise<ProviderInfo> {
+  if (p === 'local') {
+    const models = (await listedLocal(ctx).catch(() => [])).map((m) => ({ ...m, pays: 'local' as const }))
+    return { id: 'local', name: 'Local', connected: models.length > 0, source: null, models }
+  }
   const k = resolveKey(ctx, p)
   const base = { id: p, name: NAMES[p] }
-  if (!k) return { ...base, connected: false, source: null, models: [] }
+  if (!k) {
+    const plan = p === 'openai' ? await planModels(ctx).catch(() => []) : []
+    return { ...base, connected: false, source: null, models: plan }
+  }
   const ck = cacheKey(ctx, p)
   let c = cache.get(ck)
   if (!c || c.key !== k.key || Date.now() - c.at > (c.error ? ERR_MS : OK_MS)) {
-    try { c = { at: Date.now(), key: k.key, models: process.env.GROKBOT_FAKE_PROVIDER === '1' ? fakeModels(p) : await LIST[p](k.key, f) } } catch (e) { c = { at: Date.now(), key: k.key, error: keyProblem(p, e) } }
+    try { c = { at: Date.now(), key: k.key, models: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeModels(p) : await LIST[p](k.key, f) } } catch (e) { c = { at: Date.now(), key: k.key, error: keyProblem(p, e) } }
     cache.set(ck, c)
   }
-  return { ...base, connected: !c.error, source: k.source, last4: k.last4, ...(c.error ? { error: c.error } : {}), models: c.models ?? [] }
+  const plan = p === 'openai' ? await planModels(ctx).catch(() => []) : []
+  const ids = new Set(plan.map((m) => m.id))
+  const models = [...plan, ...(c.models ?? []).filter((m) => !ids.has(m.id)).map((m) => ({ ...m, pays: 'key' as const }))]
+  return { ...base, connected: !c.error, source: k.source, last4: k.last4, ...(c.error ? { error: c.error } : {}), models }
 }
 export const allProviders = (ctx: Ctx, f?: typeof fetch): Promise<ProviderInfo[]> => Promise.all(PROVIDER_IDS.map((p) => providerInfo(ctx, p, f)))
 /** Model ids last listed for a provider, or undefined when nothing is cached. */
@@ -80,6 +97,7 @@ export const forgetModels = (ctx: Ctx, p: ProviderId): boolean => cache.delete(c
 
 /** PUT: check the key against the provider first; only a working key is stored. */
 export async function connect(ctx: Ctx, p: ProviderId, key: string, f?: typeof fetch): Promise<ProviderInfo> {
+  if (p === 'local') { saveEndpoint(ctx, endpointOf(ctx), key); forgetModels(ctx, p); return providerInfo(ctx, p, f) }
   try { await LIST[p](key, f) } catch (e) { throw new HttpError(400, keyProblem(p, e)) }
   storeKey(ctx, p, key)
   forgetModels(ctx, p)

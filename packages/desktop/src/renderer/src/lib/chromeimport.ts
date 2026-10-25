@@ -1,4 +1,4 @@
-import type { ChromeGrant, ChromeImportResult, ChromeOrigin } from '@grokbot/protocol'
+import type { ChromeGrant, ChromeImportResult, ChromeOrigin } from '@boathouse/protocol'
 import { formatRelative } from './format'
 
 /** The pure side of the "Import from Chrome" flow: what the pickers list, what the preview says, and the fixed copy. */
@@ -48,6 +48,11 @@ export function resultLines(r: ChromeImportResult): string[] {
   const done = Object.entries(r.imported).map(([s, n]) => `${s}: ${n} cookie${n === 1 ? '' : 's'} copied`)
   const skipped = Object.entries(r.skipped).filter(([, n]) => n > 0).map(([s, n]) => `${s}: ${n} could not be read and was left out`)
   return [...done, ...skipped]
+}
+
+/** Sites a Re-import should refresh. A removal already in progress is left alone. */
+export function reimportSites(grants: { site: string; status: string }[]): string[] {
+  return grants.filter((g) => g.status !== 'revoking').map((g) => g.site)
 }
 
 export const confirmRevoke = (site: string): string => `Remove ${site} logins from the Bot's computer?`

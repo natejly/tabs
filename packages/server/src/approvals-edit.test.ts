@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'

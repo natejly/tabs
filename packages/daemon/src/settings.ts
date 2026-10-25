@@ -1,10 +1,11 @@
+import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { LocalSettings, PermissionLevel } from '@grokbot/protocol'
+import type { LocalSettings, PermissionLevel } from '@boathouse/protocol'
 
 export function dataRoot(): string {
-  return process.env.GROKBOT_DATA_ROOT || join(homedir(), '.grokbot-clone')
+  return resolveDataRoot()
 }
 
 const lvl = (v: unknown): PermissionLevel | undefined => (v === 'ask' || v === 'always' || v === 'never' ? v : undefined)

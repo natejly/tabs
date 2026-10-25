@@ -1,29 +1,89 @@
-import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
+import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
-  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report',
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'event_line',
 ])
 
-/** The one visibility rule for the transcript: Tweaker mode off = simple chat, on = everything. */
-export function visibleEntry(e: Entry, tweaker: boolean): boolean {
+/** Read and search tools: one collapsed line in the chat, never a card. */
+const READ_TOOL = /^(web_search|web_fetch|memory_recall|memory_zoom|conversation_search|canvas_read|canvas_list|file_read|file_list|routine_list|host_session_read)$|_(read_file|list_directory)$|^(Read|Grep|Glob|WebFetch)$/
+export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
+
+/** Cards the owner approves, edits, or sends. Everything else is a line. */
+const DECISION_WIDGET = new Set([
+  'core.choice', 'core.confirm', 'google.draft', 'google.event',
+  'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'meetings.card',
+])
+export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
+
+/** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
+export function visibleEntry(e: Entry, dev: boolean): boolean {
   const b = e.body
+  if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration or an unverified done-claim
+  if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the boat shows the wait; the real reply is the bubble
+  if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
-  if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || tweaker // Bot-to-Bot cards are part of the chat in every mode
-  if (tweaker) return true
-  if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, plan, routine/task events
+  if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
+  if (b.kind === 'tool_call') return dev // reads, searches, and other tool lines stay in Dev mode
+  if (b.kind === 'widget' && b.type === 'claude-code.session') return false // the Coding tab lists it; the side panel opens it
+  if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
+  if (!dev && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
+  if (dev) return true
+  if (!SIMPLE.has(b.kind)) return false // thinking, tool calls, routine/task events
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
 }
 
-/** Error as shown: a plain sentence always; the raw message and code only in Tweaker mode. */
-export function errorView(b: Extract<EntryBody, { kind: 'error' }>, tweaker: boolean): { text: string; detail?: string } {
+export const PLAIN_ERROR = 'Something went wrong. Try again.'
+
+const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\b(ECONN|ETIMEDOUT|ENOTFOUND|stack|TypeError|HTTP \d{3}|status \d{3})\b/.test(raw)
+
+/** Error as shown: a plain sentence always; the raw message and code only in Dev mode. */
+export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean): { text: string; detail?: string; retry: boolean } {
   const raw = b.message.trim()
-  const plain = /^[{[]/.test(raw) || raw.length > 160 || /\b(ECONN|ETIMEDOUT|ENOTFOUND|stack|TypeError|HTTP \d{3}|status \d{3})\b/.test(raw)
-    ? 'Something went wrong. Try again, or turn on Tweaker mode in Settings for details.'
-    : raw.split('\n')[0]!
-  return tweaker ? { text: plain, detail: b.code ? `${raw}\n(${b.code})` : raw } : { text: plain }
+  const generic = technicalError(raw)
+  const text = generic ? PLAIN_ERROR : raw.split('\n')[0]!
+  return dev ? { text, detail: b.code ? `${raw}\n(${b.code})` : raw, retry: false } : { text, retry: generic }
+}
+
+/** What a normal-mode banner shows. Dev mode keeps the raw message. */
+export function shownError(raw: string, dev: boolean): string {
+  return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
+}
+
+/** The owner's last message, for a Try again button. */
+export function retryText(entries: { body: EntryBody }[]): string | null {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const b = entries[i]!.body
+    if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) return b.text
+  }
+  return null
+}
+
+const STOCK_ACK = new Set([
+  'on it', 'on it, checking now', 'working on it', 'working on it in the main chat', 'checking now',
+])
+
+/** A whole reply or status line that is only a stock acknowledgement. */
+export function isStockAck(text: string): boolean {
+  const parts = text.replace(/\s+/g, ' ').trim().split(/(?<=[.!])\s+/).map((s) => s.replace(/[.!…]+$/u, '').trim().toLowerCase()).filter(Boolean)
+  return parts.length > 0 && parts.every((p) => STOCK_ACK.has(p))
+}
+
+/** Shimmer line under the boat. Blank or stock activity stays blank so the boat shows alone. */
+export function presenceLine(busy: boolean, activity?: string): string | null {
+  if (!busy) return null
+  const line = activity?.trim()
+  if (!line || isStockAck(line)) return null
+  return line
+}
+
+/** Voice status text. Normal mode drops a stock line; the boat already shows the wait. */
+export function statusLine(text: string, dev: boolean): string | null {
+  const t = text.trim()
+  if (!t || (!dev && isStockAck(t))) return null
+  return t
 }
 
 export const formatMs = (ms: number): string => (ms < 1000 ? `${Math.round(ms)} ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`)
@@ -81,10 +141,10 @@ export function thinkingView(summary: string, streaming: boolean): ThinkingView 
 }
 
 type Proactive = { source: string; why: string } | undefined
-/** Routine plumbing (Routine badge, Held, Watch finished) is Tweaker-mode only; simple chat shows a plain Bot message with a small tag. */
-export const routineChrome = (p: Proactive, tweaker: boolean): boolean => tweaker || (!!p && p.source !== 'routine')
+/** Routine plumbing (Routine badge, Held, Watch finished) is Dev-mode only; simple chat shows a plain Bot message with a small tag. */
+export const routineChrome = (p: Proactive, dev: boolean): boolean => dev || (!!p && p.source !== 'routine')
 
-/** The one small Tweaker-mode meta row under a routine message, e.g. "Routine · Held · Watch finished". Null when the message is not routine output. */
+/** The one small Dev-mode meta row under a routine message, e.g. "Routine · Held · Watch finished". Null when the message is not routine output. */
 export function routineMeta(b: { proactive?: Proactive; held?: boolean; done?: boolean; tag?: string }, kind: 'assistant_text' | 'routine_report'): { text: string; why?: string } | null {
   if (kind === 'assistant_text' && b.proactive?.source !== 'routine') return null
   const parts = ['Routine', ...(b.held ? ['Held'] : []), ...(b.done ? ['Watch finished'] : [])]

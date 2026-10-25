@@ -20,7 +20,7 @@ const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).app
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = async (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
-  return buildSystem(ctx, a, buildSnapshot(ctx, a))
+  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected)/.test(b.text)) // the connection list is its own block, tested in v3.test.ts
 }
 
 test('collections create a usable store; undeclared throws', () => {
@@ -48,10 +48,10 @@ test('routes answer behind auth', async () => {
 })
 
 test('a route outside /api is still behind auth', async () => {
-  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/open', (c) => c.text('x')) }))
+  const { ctx, cleanup } = mk(fake({ routes: (app) => void app.get('/fake-outside', (c) => c.text('x')) }))
   const app = createApp(ctx, 'tok')
-  assert.equal((await app.request('/open')).status, 401)
-  assert.equal((await app.request('/open', { headers: { authorization: 'Bearer tok' } })).status, 200)
+  assert.equal((await app.request('/fake-outside')).status, 401)
+  assert.equal((await app.request('/fake-outside', { headers: { authorization: 'Bearer tok' } })).status, 200)
   cleanup()
 })
 
@@ -134,7 +134,7 @@ test('bot delete calls onAgentDelete', async () => {
 test('purgeSource calls each plugin purgeSource', async () => {
   const { ctx, cleanup } = mk(fake({ purgeSource: (_c, src) => (src === 'web' ? 3 : 0) }))
   const r = await ctx.plugins.purgeSource('web')
-  assert.deepEqual(r.plugins, { memory: 0, optmem: 0, docs: 0, canvas: 0, genui: 0, files: 0, fake: 3 })
+  assert.deepEqual(r.plugins, { memory: 0, optmem: 0, retrieval: 0, docs: 0, canvas: 0, genui: 0, files: 0, fake: 3 })
   cleanup()
 })
 
@@ -204,7 +204,7 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   assert.ok((all[1] as { cache_control?: unknown }).cache_control)
   assert.equal(all[2]!.text, 'Your memory, oldest first (1 memories). "#a-b" lines are summaries of that range.\n#0 1970-01-01 Owner is a vegetarian')
   assert.match(all[1]!.text, /^Your name is /)
-  assert.match(all[1]!.text, /Canvases: live html pages/)
+  assert.match(all[1]!.text, /Canvases: live React pages/)
   const head = all[0]!.text + all[1]!.text
   for (const l of MEM_LINES) assert.equal(count(head, l), 1)
   assert.equal(count(head, DOC_LINE), 1)
@@ -229,10 +229,10 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
 test('retired profile plugin id is stripped from Bots once; rooms untouched', async () => {
   const { ctx, cleanup } = mk()
   const a = ctx.agents.ensureMain().id
-  new Coll<import('@grokbot/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
+  new Coll<import('@boathouse/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'coding', 'ownerprofile'])
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'coding', 'ownerprofile'])
   cleanup()
 })

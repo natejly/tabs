@@ -1,4 +1,4 @@
-import type { Entry } from '@grokbot/protocol'
+import type { Entry } from '@boathouse/protocol'
 import type { TalkEvent } from './machine'
 
 export interface ReplyFeed {
@@ -6,6 +6,8 @@ export interface ReplyFeed {
   delta: string
   /** The assistant entry finished streaming: flush the chunker. */
   final: boolean
+  /** The entry was wiped (a fast-model draft handed to the Bot's own model). Stop speaking it. */
+  retract?: boolean
   events: TalkEvent[]
 }
 
@@ -25,6 +27,10 @@ export function createReplyAdapter(agentId: string, floorSeq: number) {
       if (b.kind === 'assistant_text') {
         if (b.proactive || b.held) return out
         const prev = spoken.get(e.entryId) ?? 0
+        if (!b.text.trim() && prev > 0) {
+          spoken.set(e.entryId, 0)
+          return { delta: '', final: false, retract: true, events: out.events }
+        }
         const from = b.text.length < prev ? 0 : prev
         out.delta = b.text.slice(from)
         out.final = !b.streaming

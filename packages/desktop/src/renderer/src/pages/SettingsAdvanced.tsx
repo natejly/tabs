@@ -1,31 +1,21 @@
-import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo, UsageResponse } from '@grokbot/protocol'
+import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
-import { ModelSelect, useProviders } from '../components/ModelSelect'
+import { ModelPicker } from '../components/ModelPicker'
+import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
-import { budgetBar, formatUsd } from '../lib/format'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
+import { SettingRow } from './settingRow'
+import { shownError } from '../lib/visibility'
 import { Sec, type Save } from './common'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-function Bar({ spent, limit, label }: { spent: number; limit: number; label: string }) {
-  const b = budgetBar(spent, limit)
-  return (
-    <div className="stack">
-      <div className="row gap"><span className="grow">{label}</span><span className={`tnum ${b.level === 'ok' ? 'muted' : ''}`}>{b.label}</span></div>
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label={`${label}: ${b.label}`}>
-        <div className={`progress-bar ${b.level}`} style={{ width: `${b.pct}%` }} />
-      </div>
-    </div>
-  )
-}
-
-/** Default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
+/** Provider keys, default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
 export function ModelsPage({ save }: { save: Save }) {
-  const { settings, agents, refreshAgents } = useApp()
-  const { list } = useProviders()
+  const { settings, agents, refreshAgents, devMode } = useApp()
+  const { list, reload } = useProviders()
   const [err, setErr] = useState<string | null>(null)
   const bots = agents.filter((a) => a.kind === 'bot')
   const setBot = (a: Agent, model: string) => {
@@ -33,41 +23,44 @@ export function ModelsPage({ save }: { save: Save }) {
     api.updateAgent(a.id, { model }).then(refreshAgents).catch((e) => setErr(errText(e)))
   }
   const pick = (label: string, hint: string, key: 'model' | 'reviewerModel') => (
-    <Field label={label}>
-      {(id) => (
-        <>
-          {list ? <ModelSelect id={id} list={list} value={settings[key]} onChange={(v) => save({ [key]: v })} /> : <Skeleton lines={1} />}
-          <span className="hint">{hint}</span>
-        </>
-      )}
-    </Field>
+    <SettingRow label={label} desc={hint}>
+      {(id) => (list ? <ModelSelect id={id} list={list} value={settings[key]} label={label} onChange={(v) => save({ [key]: v })} /> : <Skeleton lines={1} />)}
+    </SettingRow>
   )
   return (
     <Sec title="Models">
-      {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key under Providers.</Banner>}
+      <div className="stack gap">
+        <span className="item-title">Providers</span>
+        <p className="hint">API keys are stored encrypted and are not shown again.</p>
+        <ChatGptPlan />
+        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+        {devMode && <LocalBackends reload={reload} />}
+      </div>
+      {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {pick('Default model', 'Used by every Bot that has no override below.', 'model')}
-      {pick('Reviewer model', 'Checks risky actions before they run. If its provider has no key, those actions wait for you.', 'reviewerModel')}
-      <Field label="Live activity line">
-        {(id) => (
-          <>
-            <label className="check"><Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} /> Show what a Bot is doing while it works</label>
-            <span className="hint">Simple chat only (Tweaker mode shows the Bot's thinking instead and makes no extra calls). A small fast model writes the line from tool names and the Bot's reasoning; without one, plain labels are used.</span>
-            {settings.activity.enabled && (list
-              ? <ModelSelect id={id} list={list} value={settings.activity.model} none="Automatic (fastest model of the Bot's provider)" label="Activity line model" onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
-              : <Skeleton lines={1} />)}
-          </>
-        )}
-      </Field>
-      <Field label="Effort">
+      {pick('Default model', 'Used by every Bot that has no model of its own.', 'model')}
+      <SettingRow label="Reviewer model" desc="A second model checks risky actions before they run.">
+        {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      </SettingRow>
+      <SettingRow label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
+        <Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
+      </SettingRow>
+      {devMode && settings.activity.enabled && (
+        <SettingRow label="Activity line model" desc="Which model writes that line.">
+          {(id) => (list
+            ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
+            : <Skeleton lines={1} />)}
+        </SettingRow>
+      )}
+      <SettingRow label="Effort" desc="Higher effort costs more and thinks longer.">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
             {EFFORTS.map((x) => <option key={x} value={x}>{cap(x)}</option>)}
           </select>
         )}
-      </Field>
-      <div className="stack gap">
-        <span className="item-title">Per-Bot model</span>
+      </SettingRow>
+      {devMode && <details>
+        <summary className="item-title">Per-Bot model ({bots.length})</summary>
         {bots.length === 0 ? <EmptyState title="No Bots" /> : (
           <table className="table">
             <thead><tr><th>Bot</th><th>Model</th></tr></thead>
@@ -85,22 +78,92 @@ export function ModelsPage({ save }: { save: Save }) {
             </tbody>
           </table>
         )}
-      </div>
+      </details>}
     </Sec>
+  )
+}
+
+const USAGE_URL = 'https://chatgpt.com/settings/usage'
+
+/** ChatGPT subscription. The token is not an API key. Remaining usage is shown only when the API provides it. */
+function ChatGptPlan() {
+  const { settings, patchSettings, devMode } = useApp()
+  const [row, setRow] = useState<{ status: string; sharing: boolean; email?: string; usage: number | null; usageNote: string; manageUrl: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const load = useCallback(() => api.chatgpt().then(setRow).catch(() => setRow(null)), [])
+  useEffect(() => { void load() }, [load])
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setNote(null)
+    try { await fn(); await load() } catch (e) { setNote(shownError(errText(e), devMode)) } finally { setBusy(false) }
+  }
+  const on = row?.status === 'connected' && row.sharing
+  const again = row?.status === 'reauth_required'
+  return (
+    <div className="card" role="group" aria-label="ChatGPT plan">
+      <div className="row gap">
+        <strong className="grow">ChatGPT plan</strong>
+        {on ? <span className="badge ok">Connected</span> : <span className="badge">{again ? 'Needs sign-in' : 'Not connected'}</span>}
+      </div>
+      {on && <p className="hint">Using ChatGPT plan{row?.email ? ` · ${row.email}` : ''}</p>}
+      {on && row?.usage == null && <p className="hint">{row.usageNote}</p>}
+      {on && typeof row?.usage === 'number' && <p className="hint">{row.usage} left this week</p>}
+      {on && <a href={row?.manageUrl || USAGE_URL} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(row?.manageUrl || USAGE_URL).catch(() => {}) }}>Manage usage</a>}
+      {again && <p className="hint">Sign in again to keep using your plan.</p>}
+      <div className="row gap">
+        {!on && <button className="btn sm primary" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.connectApp('chatgpt', { step: 'start' }))}>Sign in with ChatGPT</button>}
+        {on && <button className="btn sm ghost danger" disabled={busy} onClick={() => void run(() => api.disconnectApp('chatgpt'))}>Sign out</button>}
+      </div>
+      <SettingRow label="Plan fallback" desc="When the ChatGPT plan runs out, use the API key.">
+        <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback === true} onChange={(v) => void patchSettings({ planFallback: v })} />
+      </SettingRow>
+      {note && <div className="error-text" role="alert">{note}</div>}
+    </div>
+  )
+}
+
+function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
+  const [rows, setRows] = useState<{ id: string; label: string; installed: boolean; running: boolean }[] | null>(null)
+  const [active, setActive] = useState('')
+  const [url, setUrl] = useState('')
+  const [key, setKey] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const load = useCallback(() => {
+    api.localRuntimes().then((r) => { setRows(r.runtimes); setActive(r.active); setUrl(r.endpoint); setErr(null); return reload() }).catch((e) => setErr(errText(e)))
+  }, [reload])
+  useEffect(() => { load() }, [load])
+  const pick = (id: string) => {
+    setActive(id)
+    api.setCapability('local-runtime', id).then(() => load()).catch((e) => setErr(errText(e)))
+  }
+  const saveUrl = () => {
+    api.saveLocalEndpoint(url.trim(), key.trim() || undefined).then(() => { setKey(''); return load() }).catch((e) => setErr(errText(e)))
+  }
+  const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
+  return (
+    <Field label="Local backend">
+      {(id) => (
+        <>
+          <select id={id} aria-label="Local backend" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
+            {!rows && <option value="">Checking…</option>}
+            {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
+          </select>
+          <span className="hint">The running server is used for local models.</span>
+          {active === 'openai-compat' && (
+            <div className="row gap">
+              <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input aria-label="Server key" type="password" autoComplete="off" placeholder="Key, if it asks" value={key} onChange={(e) => setKey(e.target.value)} />
+              <button className="btn sm" onClick={saveUrl}>Save</button>
+            </div>
+          )}
+          {err && <div className="error-text" role="alert">{err}</div>}
+        </>
+      )}
+    </Field>
   )
 }
 
 /** One card per provider. Keys live encrypted on the server; the app only ever sees the last 4 characters. */
-export function ProvidersPage() {
-  const { list, reload } = useProviders()
-  return (
-    <Sec title="Providers">
-      <p className="hint">API keys are encrypted on the server and never shown again once saved.</p>
-      {!list ? <Skeleton lines={3} /> : list.map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
-    </Sec>
-  )
-}
-
 function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknown> }) {
   const [editing, setEditing] = useState(!p.last4 && !p.connected)
   const [key, setKey] = useState('')
@@ -114,11 +177,12 @@ function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknow
     const fresh = (await api.providers()).find((x) => x.id === p.id)
     if (!fresh?.connected) throw new Error(fresh?.error ?? 'Not connected')
   }, 'Connection OK')
+  const title = p.id === 'openai' ? 'OpenAI (API key)' : p.name
   const pill = p.connected ? <span className="badge ok">Connected</span> : p.error ? <span className="badge bad">Not working</span> : <span className="badge">Not connected</span>
   return (
-    <div className="card" role="group" aria-label={p.name}>
+    <div className="card" role="group" aria-label={title}>
       <div className="row gap">
-        <strong className="grow">{p.name}</strong>
+        <strong className="grow">{title}</strong>
         {pill}
       </div>
       <div className="hint">
@@ -139,19 +203,22 @@ function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknow
           {p.source === 'settings' && <button className="btn sm ghost danger" disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')}>Remove</button>}
         </div>
       )}
-      {p.source === 'env' && !editing && <span className="hint">This key comes from the server's environment; saving a key here overrides it.</span>}
+      {p.source === 'env' && !editing && <span className="hint">This key comes from the server environment, and a saved key overrides it.</span>}
       {note && <div className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</div>}
     </div>
   )
 }
 
-/** Daily spend caps (the only caps the server enforces), usage against them, and the per-turn round limits. */
+const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'The main Bot answers everything itself.' },
+  { id: 'suggest', label: 'Suggest only', hint: 'The main Bot proposes a Bot or crew for your request and asks you to confirm.' },
+  { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
+]
+
+/** Per-turn round limits and the crew cost brakes. Daily spend caps live in Usage. */
 export function LimitsPage({ save }: { save: Save }) {
-  const { settings, agents } = useApp()
-  const [use, setUse] = useState<UsageResponse | null>(null)
-  useEffect(() => { api.usage(1).then(setUse).catch(() => setUse(null)) }, [settings.budget])
-  const bots = agents.filter((a) => a.kind === 'bot')
-  const b = settings.budget, l = settings.loop
+  const { settings } = useApp()
+  const l = settings.loop, c = settings.crew
   const num = (label: string, hint: string, value: number, min: number, max: number, int: boolean, commit: (n: number) => void, unit = '') => (
     <Field label={label}>
       {(id) => (
@@ -164,37 +231,11 @@ export function LimitsPage({ save }: { save: Save }) {
   )
   return (
     <Sec title="Limits">
-      <div className="stack gap">
-        <span className="item-title">Today</span>
-        {use ? (
-          <>
-            <Bar label="All Bots" spent={use.today.total} limit={b.dailyUsdTotal} />
-            {bots.map((a) => <Bar key={a.id} label={a.name} spent={use.today.perBot[a.id] ?? 0} limit={b.dailyUsdPerBot} />)}
-          </>
-        ) : <Skeleton lines={2} />}
-        <span className="hint">Spend is estimated from token prices. Models without a known price count as $0, so they never count toward a cap.</span>
-      </div>
-      {num('Daily cap, all Bots', 'USD per day across every Bot. 0 means no cap.', b.dailyUsdTotal, 0, 100_000, false, (n) => save({ budget: { ...b, dailyUsdTotal: n } }), '$')}
-      {num('Daily cap, each Bot', 'USD per day for each Bot individually. 0 means no cap. The server has no monthly or per-Bot custom caps.', b.dailyUsdPerBot, 0, 100_000, false, (n) => save({ budget: { ...b, dailyUsdPerBot: n } }), '$')}
       {num('Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
       {num('Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
       {num('Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}
-    </Sec>
-  )
-}
-
-const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
-  { id: 'off', label: 'Off', hint: 'The main Bot answers everything itself.' },
-  { id: 'suggest', label: 'Suggest only', hint: 'The main Bot proposes a Bot or crew for your request and asks you to confirm.' },
-  { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
-]
-
-/** Tweaker › Crew: the cost cap for a crew thread and how the main Bot routes. */
-export function CrewPage({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const c = settings.crew
-  return (
-    <Sec title="Crew">
+      {num('Job stall', 'Wake the Bot when a background job\'s log has not grown for this long.', l.jobStallMin, 1, 240, true, (n) => save({ loop: { ...l, jobStallMin: n } }), 'min')}
+      <span className="item-title">Crew</span>
       <Field label="Cost cap per owner message">
         {(id) => (
           <>
@@ -214,15 +255,12 @@ export function CrewPage({ save }: { save: Save }) {
         )}
       </Field>
       <Field label="Bot-started chats, per crew, per hour">
-        {(id) => <UsdSelect id={id} value={c.botHourlyUsd} presets={[0.25, 0.5, 1, 2, 5]} onPick={(n) => save({ crew: { ...c, botHourlyUsd: n } })} hint="When a Bot writes into a quiet crew, the crew may spend this much an hour on such chats before it pauses and says so. Your own messages keep the per-message cap above." />}
+        {(id) => <UsdSelect id={id} value={c.botHourlyUsd} presets={[0.25, 0.5, 1, 2, 5]} onPick={(n) => save({ crew: { ...c, botHourlyUsd: n } })} hint="How much a quiet crew may spend in an hour on chats a Bot starts." />}
       </Field>
       <Field label="Bot-to-Bot chats, all crews, per hour">
         {(id) => <UsdSelect id={id} value={c.botGlobalHourlyUsd} presets={[1, 3, 5, 10, 20]} onPick={(n) => save({ crew: { ...c, botGlobalHourlyUsd: n } })} hint="The same limit across every crew together." />}
       </Field>
-      <div className="stack gap">
-        <span className="item-title">Brakes</span>
-        <span className="hint">These are fixed, so a crew can never run away: at most 8 Bot messages per message from you, 3 per Bot, and 5 minutes of crew chatter. They apply whether or not Tweaker mode is on; Tweaker mode only shows this page.</span>
-      </div>
+      <span className="hint">Fixed brakes: at most 16 Bot messages per message from you, 6 per Bot, and 5 minutes of crew chatter.</span>
     </Sec>
   )
 }
@@ -258,7 +296,7 @@ function NumberInput({ id, value, min, max, int, unit, onCommit }: { id: string;
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
-  stopped: { text: 'Asleep', badge: '' },
+  stopped: { text: 'Stopped', badge: '' },
   absent: { text: 'Not created yet', badge: '' },
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }

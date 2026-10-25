@@ -1,7 +1,9 @@
+import { log } from './log.js';
 import Anthropic from '@anthropic-ai/sdk'
-import type { Effort, Initiator, Settings } from '@grokbot/protocol'
+import type { BillingSource, Effort, Initiator, Settings } from '@boathouse/protocol'
+import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
-import { tokensOf, type Tokens, type Usage } from './usage.js'
+import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
 export type Msg = Anthropic.Beta.Messages.BetaMessageParam
@@ -19,17 +21,21 @@ export interface TurnRequest {
   /** For usage + budget accounting (H1). Omitted = unattributed. */
   agentId?: string
   source?: Initiator | 'prewarm'
+  /** Subagent model call (loop log only). */
+  child?: boolean
   /** L6: `none` on the last allowed round so the model must answer in text. */
   toolChoice?: 'none'
   /** L8: thinking display (default summarized). */
   thinkingDisplay?: 'summarized' | 'omitted'
-  /** L4: beta context editing / compaction, each default on; the client also drops one if the API rejects it. */
+  /** Context editing defaults on. Compaction is sent only when true: a plugin that folds history passes false, and true only as an emergency. */
   contextEditing?: boolean
   compaction?: boolean
   /** Context-editing thresholds (default `CLEAR_TOOL_USES`). */
   clear?: { trigger: number; keep: number; atLeast: number }
   /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
   streamTools?: string[]
+  /** Set by the provider client: which connection paid, and a chat notice if it switched. */
+  paid?: { billing: BillingSource; notice?: string }
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -48,6 +54,8 @@ export interface ReviewRequest {
   source?: string
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
+  /** Set by the provider client: which connection paid, and a chat notice if it switched. */
+  paid?: { billing: BillingSource; notice?: string }
 }
 
 /** Everything the server needs from Claude. Tests inject a fake. */
@@ -105,7 +113,7 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
   })
 }
 
-export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Tweaker mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
+export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Dev mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
@@ -127,7 +135,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
   async function stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage> {
     for (;;) {
       const useEdit = contextEditOn && req.contextEditing !== false
-      const useCompact = compactOn && req.compaction !== false
+      const useCompact = compactOn && req.compaction === true
       const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
       const edits = [...(useEdit ? [clearEdit(req.clear)] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
       try {
@@ -162,36 +170,36 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           }
         }
         const fin = await s.finalMessage()
-        if (process.env.GROKBOT_DEBUG_API) console.log('[claude] betas', betas.join(','), 'usage', JSON.stringify(fin.usage))
+        if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
           if (fallbackOn && /fallback/.test(m)) {
             fallbackOn = false
-            console.warn('[claude] server-side fallback beta rejected (400); continuing without it')
+            log.warn('claude', '[claude] server-side fallback beta rejected (400); continuing without it')
             continue
           }
           if (strictOn && /strict|additionalproperties|tools\.\d+/.test(m)) {
             strictOn = false
-            console.warn(`[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
+            log.warn('claude', `[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
             continue
           }
           if (searchOn && /defer_loading|tool_search|tool search/.test(m)) {
             searchOn = false
-            console.warn('[claude] tool search / defer_loading rejected (400); continuing without it')
+            log.warn('claude', '[claude] tool search / defer_loading rejected (400); continuing without it')
             continue
           }
           // A 400 may name just one of the two context features; if it only says "context_management", drop editing first, then compaction.
           const names = { edit: /clear_tool_uses|clear_at_least|exclude_tools|context-management-2025/.test(m), compact: /compact/.test(m), generic: /context_management|context management/.test(m) }
           if (contextEditOn && (names.edit || (names.generic && !names.compact))) {
             contextEditOn = false
-            console.warn('[claude] context editing beta rejected (400); continuing without it')
+            log.warn('claude', '[claude] context editing beta rejected (400); continuing without it')
             continue
           }
           if (compactOn && (names.compact || names.generic)) {
             compactOn = false
-            console.warn('[claude] compaction beta rejected (400); continuing without it')
+            log.warn('claude', '[claude] compaction beta rejected (400); continuing without it')
             continue
           }
         }
@@ -214,10 +222,10 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
     return JSON.parse(text.text)
   }
 
-  /** Same model/thinking/effort/tools as real traffic, explicit cache breakpoint on the last system block (not top-level). */
+  /** Same model/thinking/effort/tools as real traffic. The persona and tool breakpoints are already on the request; do not stamp the volatile tail. */
   async function prewarm(req: TurnRequest): Promise<BetaMessage> {
-    const system = req.system.map((b, i) => (i === req.system.length - 1 ? { ...b, cache_control: { type: 'ephemeral' as const } } : b))
-    const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(compactOn ? [COMPACT_BETA] : [])]
+    const system = req.system
+    const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(compactOn && req.compaction === true ? [COMPACT_BETA] : [])]
     return client.beta.messages.create(
       {
         model: req.model,
@@ -240,42 +248,77 @@ export interface Guards {
   usage: Usage
   settings(): Settings
   /** A call was refused for budget: pause that Bot's routines/heartbeat. */
-  onBudgetRefusal(scope: 'total' | 'bot', agentId: string | undefined, message: string): void
+  onBudgetRefusal(scope: 'total' | 'bot' | 'provider' | 'feature', agentId: string | undefined, message: string): void
   audit(kind: string, agentId: string | undefined, data: Record<string, unknown>): void
+  trace?(row: Record<string, unknown>): void
 }
 
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
-  const before = (agentId: string | undefined, source: string): void => {
+  const before = (agentId: string | undefined, source: string, model?: string): void => {
     if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
-    const over = g.usage.check(agentId)
+    const over = g.usage.check(agentId, { source, model })
     if (!over) return
     if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new Error(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
-    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope })
-    g.usage.pause(over.scope === 'total' ? '' : agentId!)
-    g.onBudgetRefusal(over.scope, agentId, over.message)
+    g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
+    if (over.scope === 'total' || over.scope === 'bot') {
+      g.usage.pause(over.scope === 'total' ? '' : agentId!)
+      g.onBudgetRefusal(over.scope, agentId, over.message)
+    }
     throw new Error(over.message)
   }
-  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage) =>
-    g.usage.record({ agentId, source, model, tokens: tokensOf(m) })
+  const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
+  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number, billing?: BillingSource) => {
+    const tokens = tokensOf(m)
+    const paid = billing ?? billingOf(model)
+    g.usage.record({ agentId, source, model, tokens, billing: paid })
+    g.trace?.({
+      type: 'model', model, agentId, source, latencyMs, child, billing: paid,
+      ...(ttftMs !== undefined ? { ttftMs } : {}),
+      cacheHit: tokens.cacheRead > 0, costUsd: paid === 'subscription' ? 0 : estimateUsd(model, tokens),
+      input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
+    })
+  }
   return {
     async stream(req, h) {
       const source = req.source ?? 'user'
-      before(req.agentId, source)
-      const m = await inner.stream(req, h)
-      record(req.agentId, source, req.model, m)
+      before(req.agentId, source, req.model)
+      const t0 = Date.now()
+      let ttftMs: number | undefined
+      const mark = () => { if (ttftMs === undefined) ttftMs = Date.now() - t0 }
+      const m = await inner.stream(req, {
+        start(k) { mark(); h.start(k) },
+        delta(k, t) { mark(); h.delta(k, t) },
+        toolInput(id, name, j) { mark(); h.toolInput?.(id, name, j) },
+      })
+      const latencyMs = Date.now() - t0
+      // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
+      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid))
       return m
     },
     async review(req) {
       const source = req.source ?? 'reviewer'
-      before(req.agentId, source)
-      return inner.review({ ...req, onUsage: (tokens) => g.usage.record({ agentId: req.agentId, source, model: req.model, tokens }) })
+      before(req.agentId, source, req.model)
+      const t0 = Date.now()
+      let tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
+      const sent: ReviewRequest = { ...req }
+      sent.onUsage = (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t, billing: billingOf(req.model, sent.paid) }) }
+      const out = await inner.review(sent)
+      const latencyMs = Date.now() - t0
+      const billing = billingOf(req.model, sent.paid)
+      g.trace?.({
+        type: 'model', model: req.model, agentId: req.agentId, source, latencyMs, ttftMs: latencyMs, child: false, billing,
+        input: tokens.input, output: tokens.output, cacheRead: tokens.cacheRead, cacheWrite: tokens.cacheWrite,
+        cacheHit: tokens.cacheRead > 0, costUsd: billing === 'subscription' ? 0 : estimateUsd(req.model, tokens),
+      })
+      return out
     },
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
-        before(req.agentId, 'prewarm')
+        before(req.agentId, 'prewarm', req.model)
+        const t0 = Date.now()
         const m = await inner.prewarm!(req)
-        record(req.agentId, 'prewarm', req.model, m)
+        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0, false, undefined, billingOf(req.model, req.paid))
         return m
       },
     }),
@@ -291,6 +334,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 401) return { message: 'The Claude API key was rejected', code: 'auth' }
     return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
   }
+  if (e instanceof PlanStop) return { message: e.message, code: e.code }
   if (e instanceof ProviderError) {
     if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }

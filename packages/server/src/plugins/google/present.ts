@@ -1,4 +1,4 @@
-import type { Agent, Presentation } from '@grokbot/protocol'
+import type { Agent, Presentation } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { lookupTimeout } from '../../present.js'
 import type { ToolDef } from '../../tools/types.js'

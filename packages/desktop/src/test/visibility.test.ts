@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Entry, EntryBody, TurnStats } from '@grokbot/protocol'
-import { errorView, recentTurns, routineChrome, routineMeta, visibleEntry } from '../renderer/src/lib/visibility'
+import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
+import { decisionWidget, errorView, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
 const turn = (usd: number): TurnStats => ({ model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, priced: true, ms: 5, toolCalls: 0 })
 
-test('simple chat hides thinking, tools and routine noise; Tweaker shows all', () => {
+test('simple chat hides thinking, tools and routine noise; Dev mode shows all', () => {
   const hidden: EntryBody[] = [
     { kind: 'thinking', summary: 'x', streaming: false },
     { kind: 'tool_call', toolUseId: 't', name: 'box_shell', input: {}, status: 'done', startedAt: 1 },
@@ -21,14 +21,54 @@ test('simple chat hides thinking, tools and routine noise; Tweaker shows all', (
     { kind: 'error', message: 'boom' },
     { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: {}, fallback: 'f', state: 'active' },
     { kind: 'routine_report', routineId: 'r', name: 'Watch', text: 'Package arrived', done: true },
+    { kind: 'event_line', text: 'New routine “Morning digest”', open: { kind: 'routine', id: 'r' } },
   ]
   for (const b of hidden) { assert.equal(visibleEntry(e(b), false), false, b.kind); assert.equal(visibleEntry(e(b), true), true, b.kind) }
+  const plan = e({ kind: 'plan', todos: [{ content: 'Ship', status: 'pending' }] })
+  assert.equal(visibleEntry(plan, false), false)
+  assert.equal(visibleEntry(plan, true), false)
+  const todo = e({ kind: 'tool_call', toolUseId: 't', name: 'todo_write', input: {}, status: 'done', startedAt: 1 })
+  assert.equal(visibleEntry(todo, true), false)
   for (const b of shown) assert.equal(visibleEntry(e(b), false), true, b.kind)
+  const search = e({ kind: 'tool_call', toolUseId: 't', name: 'web_search', input: { query: 'tide' }, status: 'done', startedAt: 1 })
+  assert.equal(visibleEntry(search, false), false)
+  assert.equal(visibleEntry(search, true), true)
+  const mail = e({ kind: 'widget', pluginId: 'google', type: 'google.email', data: {}, fallback: 'Checking email', state: 'active' })
+  assert.equal(visibleEntry(mail, false), false)
+  assert.equal(visibleEntry(mail, true), true)
+  assert.equal(isReadTool('web_search'), true)
+  assert.equal(isReadTool('box_shell'), false)
+  assert.equal(decisionWidget('botintro.summary'), true)
+  assert.equal(decisionWidget('onboarding.setup'), true)
+  assert.equal(decisionWidget('google.draft'), true)
+  assert.equal(decisionWidget('google.email'), false)
+  assert.equal(decisionWidget('shop.purchase'), true)
+  assert.equal(decisionWidget('claude-code.pick_repo'), true)
+  assert.equal(decisionWidget('claude-code.session'), false)
+  assert.equal(decisionWidget('computer.handoff'), true)
+  const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })
+  assert.equal(visibleEntry(session, false), false)
+  assert.equal(visibleEntry(session, true), false)
+  const partial = e({ kind: 'assistant_text', text: 'Hel', streaming: true })
+  assert.equal(visibleEntry(partial, false), false)
+  assert.equal(visibleEntry(partial, true), true)
+  for (const text of ['Working on it', 'On it.', 'Checking now', 'Working on it in the main chat']) {
+    assert.equal(visibleEntry(e({ kind: 'assistant_text', text, streaming: false }), false), false, text)
+    assert.equal(visibleEntry(e({ kind: 'assistant_text', text, streaming: false }), true), true, text)
+  }
+  assert.equal(visibleEntry(e({ kind: 'assistant_text', text: 'On it. The tide is at 4.', streaming: false }), false), true)
+  assert.equal(isStockAck('Working on it.'), true)
+  assert.equal(isStockAck('Reading a file'), false)
+  assert.equal(presenceLine(true, 'Working on it'), null)
+  assert.equal(presenceLine(true, 'Reading a file'), 'Reading a file')
+  assert.equal(statusLine('Working on it in the main chat', false), null)
+  assert.equal(statusLine('Working on it in the main chat', true), 'Working on it in the main chat')
 })
 
-test('errors are plain in simple mode, raw in Tweaker mode', () => {
+test('errors are plain in simple mode, raw in Dev mode', () => {
   const raw = '{"type":"error","error":{"message":"overloaded"}}'
-  assert.match(errorView({ kind: 'error', message: raw }, false).text, /Something went wrong/)
+  assert.equal(errorView({ kind: 'error', message: raw }, false).text, 'Something went wrong. Try again.')
+  assert.equal(errorView({ kind: 'error', message: raw }, false).retry, true)
   assert.equal(errorView({ kind: 'error', message: raw }, false).detail, undefined)
   assert.equal(errorView({ kind: 'error', message: raw, code: 'x' }, true).detail, `${raw}\n(x)`)
   assert.equal(errorView({ kind: 'error', message: 'Stopped: the Bot repeated the same action' }, false).text, 'Stopped: the Bot repeated the same action')
@@ -45,7 +85,7 @@ test('recentTurns keeps the last stamped reply of each turn, newest first', () =
   assert.deepEqual(recentTurns(es).map((t) => t.turn.usd), [3, 2])
 })
 
-test('routine chrome (Routine badge, Held, Watch finished) is Tweaker-only, as one meta row', () => {
+test('routine chrome (Routine badge, Held, Watch finished) is Dev-only, as one meta row', () => {
   const pro = { source: 'routine', why: 'Reminder "x"' }
   assert.equal(routineChrome(pro, false), false)
   assert.equal(routineChrome(pro, true), true)

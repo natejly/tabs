@@ -1,21 +1,25 @@
-# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag grokbot-box-display:2).
+# The Bot's computer with a screen. Opt-in: build once with `pnpm box:build` (tag boathouse-box-display:2).
 # Superset of the default box (node 20, npm, git, curl, python3, build tools) so existing Bots keep working after a reset.
 FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28bac7d1c01c9ba5
 
-# xvfb: virtual X display. openbox: tiny window manager. chromium: the Bot's browser. x11vnc: RFB server (loopback only, no password:
+# apt packages are deliberately NOT version-pinned: Debian stable drops the old version from the archive on any point or security update, so a pin breaks
+# the build (chromium=155... did). The base image digest above is the reproducibility anchor. xvfb: virtual X display. openbox: tiny window manager. chromium: the Bot's browser. x11vnc: RFB server (loopback only, no password:
 # nothing reaches it except through the Boathouse server). xdotool/scrot/imagemagick: input, screenshots, JPEG resize. socat: byte pipe
-# for the server's `docker exec`. fonts: pages render text and emoji.
+# for the server's `docker exec`. x11-xserver-utils: xsetroot (desktop colour). tint2: the dock (launchers). xterm: the Terminal. fonts: pages render text and emoji.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    xvfb=2:21.1.7-3+deb12u13 \
-    openbox=3.6.1-10 \
-    chromium=155.0.8059.79-1~deb12u1 \
-    x11vnc=0.9.16-9 \
-    xdotool=1:3.20160805.1-5 \
-    scrot=1.8.1-1 \
-    imagemagick=8:6.9.11.60+dfsg-1.6+deb12u13 \
-    socat=1.7.4.4-2 \
-    fonts-noto-core=20201225-1 \
-    fonts-noto-color-emoji=2.042-0+deb12u1 \
+    xvfb \
+    openbox \
+    chromium \
+    x11vnc \
+    x11-xserver-utils \
+    tint2 \
+    xterm \
+    xdotool \
+    scrot \
+    imagemagick \
+    socat \
+    fonts-noto-core \
+    fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
 
@@ -27,5 +31,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN useradd -m -u 1100 -s /bin/bash box && useradd -m -u 1101 -s /usr/sbin/nologin chrome \
  && chmod 700 /home/box /home/chrome && install -d -o chrome -g chrome -m 700 /home/chrome/run /home/chrome/log \
  && passwd -l root >/dev/null && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
-COPY box-display box-display-stop box-browser box-cdp-broker box-provision /usr/local/bin/
-RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision
+# DISPLAY=:1 so GUI programs from box_shell land on the visible screen. /usr/local/bin/chromium (before /usr/bin in PATH) shows a window instead of headless.
+ENV DISPLAY=:1
+COPY box-display box-display-stop box-browser box-cdp-broker box-provision box-term box-term-listen /usr/local/bin/
+COPY chromium-wrapper /usr/local/bin/chromium
+# Browser libraries in the Bot's shell use that headed wrapper too.
+COPY box-env.sh /etc/profile.d/box-env.sh
+COPY tint2rc /etc/xdg/tint2/tint2rc
+COPY browser.desktop terminal.desktop /usr/local/share/boathouse/
+RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision /usr/local/bin/box-term /usr/local/bin/box-term-listen /usr/local/bin/chromium && chmod 644 /etc/profile.d/box-env.sh

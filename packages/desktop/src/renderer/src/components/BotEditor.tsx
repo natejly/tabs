@@ -1,10 +1,12 @@
-import { BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackRole, pickLook, ROLE_MAX, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@grokbot/protocol'
-import type { CapabilitySlot, Device } from '@grokbot/protocol'
+import { BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackRole, pickLook, ROLE_MAX, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
 import { agentBoxLabel } from '../lib/devices'
 import { roleFields } from '../lib/botIdForm'
+import { BOT_TEMPLATES, type BotTemplate } from '../lib/templates'
+import { TOOL_CHOICES, applyToolChoices, recommendTools } from '../lib/recommendTools'
 import { BladeSwatch } from './BotId'
 import { Icon } from './icons'
 import { OverlapDialog } from './OverlapDialog'
@@ -19,7 +21,7 @@ import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/Settings
 const INTERVALS = [30, 60, 120, 240, 480, 720, 1440]
 const MIN_INTERVAL = 30
 
-/** Tweaker mode: per-Bot engine overrides, saved as soon as they change (the server validates). */
+/** Dev mode: per-Bot engine overrides, saved as soon as they change (the server validates). */
 function BotEngines({ agentId, current, onSaved }: { agentId: string; current: Record<string, string>; onSaved(): Promise<void> | void }) {
   const [slots, setSlots] = useState<CapabilitySlot[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -50,7 +52,7 @@ function BotEngines({ agentId, current, onSaved }: { agentId: string; current: R
   )
 }
 
-/** Tweaker mode: which device this Bot's tools run on; empty = the Settings default. */
+/** Dev mode: which device this Bot's tools run on; empty = the Settings default. */
 function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: string | null | undefined; onSaved(): Promise<void> | void }) {
   const { settings } = useApp()
   const [devices, setDevices] = useState<Device[]>([])
@@ -72,7 +74,7 @@ function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: 
 }
 
 export function BotEditor() {
-  const { editor, setEditor, agents, advancedMode, refreshAgents, select, removeAgent, settings } = useApp()
+  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
   const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
@@ -80,6 +82,7 @@ export function BotEditor() {
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
+  const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
   const [ahOn, setAhOn] = useState(initialPro.activeHours !== null)
   const [ahStart, setAhStart] = useState(initialPro.activeHours?.start ?? DEFAULT_PROACTIVITY.activeHours!.start)
@@ -90,6 +93,9 @@ export function BotEditor() {
   const [ctxOn, setCtxOn] = useState(Object.keys(existing?.context ?? {}).length > 0)
   const [ctxVal, setCtxVal] = useState<ResolvedContext>({ ...global, ...existing?.context })
   const [busy, setBusy] = useState(false)
+  // New Bots: recommended tools, pre-checked for review. Recomputed from the text until the user touches one.
+  const [tools, setTools] = useState<string[] | null>(null)
+  const [tplTools, setTplTools] = useState<string[]>([])
   const [err, setErr] = useState<string | null>(null)
   // Identity: look, role line, badge. New Bots start from the least-used look.
   const [step, setStep] = useState<'describe' | 'form'>(!existing && editor ? 'describe' : 'form')
@@ -106,10 +112,23 @@ export function BotEditor() {
 
   if (!editor) return null
   const close = () => setEditor(null)
+  // A template fills the form so its tools can be reviewed before the Bot is created.
+  const useTemplate = (t: BotTemplate) => {
+    setErr(null)
+    setName(t.input.name ?? '')
+    setInstructions(t.input.instructions ?? '')
+    if (t.input.color) setColor(t.input.color)
+    if (t.input.badge && t.input.badge !== 'auto') setBadge(t.input.badge)
+    setTplTools(t.input.plugins ?? [])
+    setTools(null)
+    setStep('form')
+  }
+  const shownTools = tools ?? recommendTools(`${name}\n${instructions}`, tplTools)
+  const toggleTool = (id: string, on: boolean) => setTools(on ? [...new Set([...shownTools, id])] : shownTools.filter((x) => x !== id))
   const intervals = INTERVALS.includes(hbMin) ? INTERVALS : [...INTERVALS, hbMin].sort((a, b) => a - b)
 
   const pro: Proactivity = {
-    heartbeat: { enabled: hbOn, everyMinutes: hbMin },
+    heartbeat: { enabled: hbOn, everyMinutes: hbMin, ...(hbGate ? { decisionsGate: true } : {}) },
     activeHours: ahOn ? { start: ahStart, end: ahEnd } : null,
     digestTime: dgOn ? dgTime : null,
   }
@@ -139,9 +158,11 @@ export function BotEditor() {
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(advancedMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
         saved = await api.createAgent({ ...input, ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
+        const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
+        if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
           try { await api.updateAgent(saved.id, { proactivity: pro }) } catch (e3) { setErr(`Bot created, but proactivity was not saved: ${errText(e3)}`) }
         }
@@ -229,10 +250,16 @@ export function BotEditor() {
         </>
       }>
         <form id="bot-describe" className="stack gap-3" onSubmit={(e) => void describe(e)}>
+          <div className="row wrap gap-3">
+            {BOT_TEMPLATES.map((t) => (
+              <button key={t.id} type="button" className="chip" disabled={busy} title={t.description} onClick={() => useTemplate(t)}>{t.label}</button>
+            ))}
+          </div>
           <Field label="What is this Bot for?">
             {(id) => <textarea id={id} rows={4} autoFocus value={desc} placeholder="Keep my inbox tidy and draft replies" onChange={(e) => setDesc(e.target.value)} />}
           </Field>
-          <span className="hint">Boathouse suggests a name, role and look, and checks whether a Bot already does this.</span>
+          <span className="hint">Start from a template, or describe the job. Boathouse suggests a name, role and look, and checks whether a Bot already does this.</span>
+          {err && <div className="error-text" role="alert">{err}</div>}
         </form>
       </Modal>
     )
@@ -254,7 +281,7 @@ export function BotEditor() {
     >
       <form id="bot-editor" className="stack gap-4" onSubmit={submit}>
         <div className="tabs" role="tablist">
-          {(['general', 'proactivity', ...(advancedMode && existing ? (['context'] as const) : [])] as const).map((t) => (
+          {(['general', 'proactivity', ...(devMode && existing ? (['context'] as const) : [])] as const).map((t) => (
             <button key={t} type="button" role="tab" className="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
               {t === 'general' ? 'General' : t === 'proactivity' ? 'Proactivity' : 'Context'}
             </button>
@@ -278,6 +305,14 @@ export function BotEditor() {
             <Field label="Instructions">
               {(id) => <textarea id={id} rows={6} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}
             </Field>
+            {!existing && (
+              <fieldset className="tool-picks" aria-label="Tools">
+                <legend className="hint">Tools</legend>
+                {TOOL_CHOICES.map((c) => (
+                  <label key={c.id} className="check"><input type="checkbox" checked={shownTools.includes(c.id)} onChange={(e) => toggleTool(c.id, e.target.checked)} />{c.label}</label>
+                ))}
+              </fieldset>
+            )}
             <fieldset>
               <legend>Color</legend>
               <div className="ob-swatches" role="radiogroup" aria-label="Color">
@@ -301,9 +336,9 @@ export function BotEditor() {
                 {BADGES.map((b) => <button key={b.id} type="button" role="radio" aria-checked={badge === b.id} className={badge === b.id ? 'on' : ''} onClick={() => setBadge(b.id)}><Icon name={BADGE_ICON[b.id]} size={14} />{b.label}</button>)}
               </div>
             </fieldset>
-            {advancedMode && <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>}
-            {advancedMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
-            {advancedMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
+            <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
+            {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
+            {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
           </>
         )}
 
@@ -321,6 +356,15 @@ export function BotEditor() {
                   </select>
                 )}
               </Field>
+            )}
+            {hbOn && (
+              <div className="pro-row">
+                <div className="grow">
+                  <div className="item-title">Skip quiet checks with OpenAI</div>
+                  <span className="hint">Sends the heartbeat summary text to OpenAI to skip turns when nothing needs you. Needs an OpenAI key.</span>
+                </div>
+                <Switch checked={hbGate} onChange={setHbGate} label="Skip quiet checks with OpenAI" />
+              </div>
             )}
             <div className="pro-row">
               <div className="grow item-title">Active hours</div>

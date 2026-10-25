@@ -1,30 +1,38 @@
-import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@grokbot/protocol'
+import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'
 import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
-import { emit } from '../lib/bus'
-import { chipState, dropFiles, retrying } from '../lib/drop'
+import { emit, on } from '../lib/bus'
+import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
+import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { Avatar, Banner, Tip } from '../ui'
+import { Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
-import { useProviders } from './ModelSelect'
+import { ModelField, useProviders } from './ModelSelect'
 import { Icon } from './icons'
+import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
-import { meetingsOn } from '../lib/meetings/prefs'
+import { runCodeCommand } from '../lib/code/command'
+import { showHelp } from '../lib/helpme'
+import { composerButtons, retryPayload, surfaceError } from '../lib/chatSend'
+import { useVoiceSettings } from '../lib/voiceApi'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
+import { useTalk } from './TalkProvider'
 
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
-type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[] }
+type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean }
 const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', csv: 'sheet', image: 'file', text: 'file' }
 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane }: {
+export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending }: {
   agentId: string
   /** The crew whose thread this is (@everyone is offered there). */
   crewId?: string
@@ -36,10 +44,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   /** An approval card is waiting on the owner: a reply skips it. */
   waiting: boolean
   halted: boolean
+  /** Fires as the send leaves the composer, before the server answers. */
+  onPending?: (pending: boolean) => void
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, advancedMode, setEditor, openBeside, settings } = useApp()
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page } = useApp()
+  const pluginsOn = useDesktopPlugins().enabled
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
   const warm = () => { if (!isCrew) api.prewarm(agentId) }
@@ -62,21 +73,45 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [caret, setCaret] = useState(0)
   const pendingCaret = useRef<number | null>(null)
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
+  const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
+  useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); area.current?.focus() } }), [agentId])
+  useEffect(() => on('prefill', (t) => { if (typeof t === 'string') { setText(t); area.current?.focus() } }), [])
+  useEffect(() => on('quote-text', (d) => {
+    const r = d as { agentId: string; text: string }
+    if (r.agentId !== agentId) return
+    const q = `${r.text.trim().split('\n').map((l) => `> ${l}`).join('\n')}\n\n`
+    const next = (area.current?.value ?? '').replace(/\s+$/, '')
+    const t = next ? `${next}\n\n${q}` : q
+    pendingCaret.current = t.length; setText(t); area.current?.focus()
+  }), [agentId])
+  useEffect(() => on('dictate-insert', (d) => {
+    const r = d as { agentId: string; text: string }
+    const el = area.current
+    if (r.agentId !== agentId || !el) return
+    const cur = el.value, a = el.selectionStart ?? cur.length, b = el.selectionEnd ?? cur.length
+    const pre = cur.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + r.text
+    pendingCaret.current = pre.length + ins.length; setText(pre + ins + cur.slice(b)); el.focus()
+  }), [agentId])
+  useEffect(() => setReply(null), [agentId])
 
-  useEffect(() => { area.current?.focus() }, [agentId])
+  // Split-screen: only the focused tile grabs focus on mount and takes window-level file drops.
+  const tile = useTile()
+  const active = useRef(true)
+  active.current = !tile || tile.focused
+  useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
   useEffect(() => { setIdx(0); setClosed(false) }, [text])
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const matches = typing ? matchCommands(text.slice(1), advancedMode) : []
+  const matches = typing ? matchCommands(text.slice(1), devMode) : []
   const parsed = parseCommand(text)
-  const cmd = parsed ? findCommand(parsed.name, advancedMode) : undefined
+  const cmd = parsed ? findCommand(parsed.name, devMode) : undefined
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
   const allModels = (providers ?? []).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
-  const modelArg = advancedMode ? /^\/model\s+(\S*)$/i.exec(text) : null
+  const modelArg = devMode ? /^\/model\s+(\S*)$/i.exec(text) : null
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   const slashItems: Item[] = modelArg
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
@@ -87,7 +122,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const mentionItems: Item[] = !mq ? [] : mentionOptions(agents, crews.crews, mq.query, { self: inCrew ? undefined : agentId, crewId: inCrew, memberIds: inCrew ? crews.crews.find((c) => c.id === inCrew)?.memberIds : undefined }).map((o) => ({
     key: `${o.kind}-${o.id}`, left: o.kind === 'everyone' ? '@everyone' : o.name,
     right: o.kind === 'everyone' ? 'everyone in this crew' : o.kind === 'crew' ? 'Crew' : '',
-    lead: o.kind === 'bot' ? <Avatar agent={agents.find((a) => a.id === o.id) ?? { id: o.id, name: o.name }} size="sm" /> : <Icon name={o.kind === 'crew' ? 'folder' : 'usersGroup'} size={16} />,
+    lead: o.kind === 'bot' ? <Avatar agent={agents.find((a) => a.id === o.id) ?? { id: o.id, name: o.name }} size="sm" /> : o.kind === 'crew' ? <CrewAvatar members={(crews.crews.find((c) => c.id === o.id)?.memberIds ?? []).flatMap((id) => agents.find((x) => x.id === id) ?? [])} size={20} /> : <Icon name="usersGroup" size={16} />,
     pick: () => pickMention(o),
   }))
   const items = mq ? mentionItems : slashItems
@@ -107,7 +142,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     try {
       await c.run(args, {
         newChat: onNewChat, stop: () => api.interrupt(agentId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Boathouse guide' }, agentId),
-        meeting: (a) => meetingsOn(settings) ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Plugins'),
+        meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Apps'),
+        code: (a) => runCodeCommand(a, agentId, setToast),
         toggleTalk: () => emit('talk:toggle', agentId),
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
@@ -162,11 +198,31 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
   const add = useRef(addFiles)
   add.current = addFiles
+  const attachLibrary = async (id: string) => {
+    const f = await api.file(id)
+    const body = f.blobId ? new Blob([await api.bytes(`/api/files/${id}/blob`)]) : new Blob([f.text], { type: 'text/plain' })
+    await add.current([new File([body], f.name, { type: body.type || 'application/octet-stream' })])
+  }
+  const attachRef = useRef(attachLibrary)
+  attachRef.current = attachLibrary
   useEffect(() => {
-    const has = (e: DragEvent) => !!dropFiles(e)
-    const over = (e: DragEvent) => { if (has(e)) { e.preventDefault(); setDragging(true) } }
+    const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .chat-area')
+    const has = (e: DragEvent) => active.current && !!dropFiles(e)
+    const over = (e: DragEvent) => {
+      if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
+      if (has(e)) { e.preventDefault(); setDragging(true) }
+    }
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
-    const drop = (e: DragEvent) => { const fs = dropFiles(e); setDragging(false); if (fs) { e.preventDefault(); void add.current(fs) } }
+    const drop = (e: DragEvent) => {
+      setDragging(false)
+      if (active.current && hasLibraryDrag(e) && inChat(e)) {
+        const drag = unpackDrag(e.dataTransfer?.getData(FILE_MIME) ?? '')
+        if (drag) { e.preventDefault(); void attachRef.current(drag.id).catch((err) => setAttachErr(errText(err))) }
+        return
+      }
+      const fs = active.current ? dropFiles(e) : null
+      if (fs) { e.preventDefault(); void add.current(fs) }
+    }
     window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
   }, [])
@@ -176,12 +232,17 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     else dropped.current.add(d.key)
   }
 
-  const submit = async (payload: Payload, queue = false) => {
+  const voiceOn = pluginsOn.includes('voice')
+  const talk = useTalk()
+  const [vs] = useVoiceSettings()
+  const push = vs?.handsFree === 'ptt'
+  const voiceFor = (t: string) => spokenVoice('typed', t)
+  const submit = async (payload: Payload) => {
     setSending(true)
     setError(null)
-    last.current = { ...payload, queue }
+    last.current = payload
     try {
-      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, queue)
+      await api.sendPrompt(agentId, payload.text, payload.images, payload.docs.map((d) => d.ref!.id), viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
       last.current = null
     } catch (e) {
       setError(errText(e))
@@ -190,7 +251,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       setImages((cur) => (cur.length ? cur : payload.images))
       setDocs((cur) => (cur.length ? cur : payload.docs))
       setChips((cur) => (cur.length ? cur : payload.mentions))
-    } finally { setSending(false) }
+    } finally { onPending?.(false); setSending(false) }
   }
 
   const ready = docs.filter((d) => d.ref)
@@ -201,22 +262,29 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
     if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
-    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips) }
+    if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
+    onPending?.(true)
+    markTurn(agentId, 'typed', t)
+    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue }
+    setReply(null)
     setText('')
     setChips([])
     setImages([])
     setDocs([])
     setAttachErr(null)
-    void submit(payload, queue)
+    void submit(payload)
   }
   const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
     if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')
   }
   const stop = () => api.interrupt(agentId).catch((e) => setError(errText(e)))
 
+  const hands = handsFreeButton(talk.active && talk.agentId === agentId)
+  const recording = usePttRecording()
+  const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
-  const showStop = busy && !hasContent
-  const stoppedMsg = error && /stopped/i.test(error)
+  const actions = composerButtons(busy, hasContent)
+  const stoppedMsg = error && /^stopped\b/i.test(error.trim())
 
   return (
     <div className="composer-wrap">
@@ -224,18 +292,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         <Banner
           kind={stoppedMsg ? 'warn' : 'error'}
           onDismiss={() => setError(null)}
-          onRetry={!stoppedMsg && last.current ? () => {
-            const p = last.current!
-            setText((cur) => (cur === p.text ? '' : cur))
-            setImages((cur) => (cur === p.images || cur.length === p.images.length ? [] : cur))
-            setDocs([])
-            void submit(p, p.queue)
-          } : undefined}
+          onRetry={!stoppedMsg && last.current ? () => { void submit(retryPayload(last.current!)) } : undefined}
         >
-          {error}
+          {surfaceError(error, devMode)}
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
+      {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>Listening</span></div>}
+      {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Boathouse</div>}
       {popup && (
         <ul id={listId} className="slash-pop" role="listbox" aria-label={mq ? 'Mention a Bot or crew' : 'Commands'}>
           {items.map((it, i) => (
@@ -254,6 +318,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         className={`composer${dragging ? ' dragging' : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
+        {reply && (
+          <div className="reply-chip" role="status">
+            <span className="hint">Replying to</span>
+            <span className="truncate">{reply.quote}</span>
+            <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><Icon name="x" size={10} /></button>
+          </div>
+        )}
         {(images.length > 0 || docs.length > 0) && (
           <div className="attachments">
             {docs.map((d) => (
@@ -283,8 +354,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           <Tip label="Attach files" side="top"><button type="button" className="btn ghost icon" aria-label="Attach files" disabled={halted} onClick={() => fileInput.current?.click()}>
             <Icon name="plus" />
           </button></Tip>
-          <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
-            onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
           <textarea
             ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
             placeholder={halted ? 'Stopped' : isCrew ? `Message the crew… type @ to tag a Bot` : `Message ${agentName}…`}
@@ -301,15 +370,33 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(e.altKey) }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(devMode && e.altKey) }
             }}
           />
-          {showStop ? (
+          <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
+            onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+          {devMode && !isCrew && (
+            <span className="composer-model">
+              <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
+            </span>
+          )}
+          {voiceOn && !isCrew && (
+            <Tip label={push ? 'Hold the mic or the fn key to talk.' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
+              onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
+              onPointerUp={() => { if (push) talk.hold(false) }}
+              onPointerLeave={() => { if (push) talk.hold(false) }}
+              onClick={() => { if (push) return; emit('talk:toggle', agentId) }}>
+              <Icon name="mic" />
+              {hands.live && <span className="boat-live" aria-hidden="true" />}
+            </button></Tip>
+          )}
+          {actions.stop && (
             <Tip label="Stop (⌘.)" side="top"><button type="button" className="btn danger primary icon send" onClick={stop} aria-label="Stop">
               <Icon name="stop" size={14} />
             </button></Tip>
-          ) : (
-            <Tip label={busy ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
+          )}
+          {actions.send && (
+            <Tip label={busy && devMode ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
@@ -317,7 +404,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </div>
       </form>
       {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
-      {advancedMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+      {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )
 }

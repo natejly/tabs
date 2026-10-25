@@ -1,7 +1,8 @@
+import { log } from '../../log.js';
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BotFile, BotFileVersion } from '@grokbot/protocol'
+import type { BotFile, BotFileVersion } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
@@ -15,7 +16,7 @@ import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, i
 export const MAX_TEXT = 1_048_576, KEEP_VERSIONS = 50, TRASH_DAYS = 30
 /** The source marker for a file nobody could attribute (written while a turn ran for too long). It counts as untrusted like any other source. */
 export const UNKNOWN_SOURCE = 'unknown-source'
-/** About as long as a box stays up after its last command (BOX_IDLE_MS). */
+/** How long a file written by an untrusted turn stays tainted. */
 export const TAINT_WINDOW_MS = 15 * 60_000
 /** Files per Bot or crew. An object so a test can lower it. */
 export const caps = { files: 500 }
@@ -92,7 +93,7 @@ class Owner {
       cur = path.join(cur, s)
       const st = fs.lstatSync(cur, { throwIfNoEntry: false })
       if (!st) break
-      if (st.isSymbolicLink() || (i === 0 && !st.isDirectory())) { console.warn(`[files] removed "${path.relative(this.files, cur)}": a link or file where a folder belongs`); fs.rmSync(cur, { force: true }); break }
+      if (st.isSymbolicLink() || (i === 0 && !st.isDirectory())) { log.warn('files', `[files] removed "${path.relative(this.files, cur)}": a link or file where a folder belongs`); fs.rmSync(cur, { force: true }); break }
     }
     return path.join(this.files, top, ...segs)
   }
@@ -537,7 +538,7 @@ export class FileStore {
         if (d.isDirectory()) walk(abs, r, depth + 1)
         else if (d.isFile()) { // fifos, sockets and devices are not files (isFile is false for them); two names that fold together keep the first
           const k = foldKey(r)
-          if (disk.has(k)) { console.warn(`[files] "${r}" differs from "${disk.get(k)!.rel}" only in case or accents: not adopted`); continue }
+          if (disk.has(k)) { log.warn('files', `[files] "${r}" differs from "${disk.get(k)!.rel}" only in case or accents: not adopted`); continue }
           try { disk.set(k, { rel: r, abs, st: fs.lstatSync(abs) }) } catch { /* vanished */ }
         }
       }
@@ -574,7 +575,7 @@ export class FileStore {
         out.push({ type: 'moved', id: g.id, path: g.path })
         continue
       }
-      if (o.entries.size >= caps.files) { console.warn(`[files] ${o.ref.id}: more than ${caps.files} files, "${d.rel}" is not adopted`); continue }
+      if (o.entries.size >= caps.files) { log.warn('files', `[files] ${o.ref.id}: more than ${caps.files} files, "${d.rel}" is not adopted`); continue }
       const name = baseName(d.rel)
       const e: Entry = {
         id: crypto.randomUUID(), path: d.rel, kind: text === undefined ? 'other' : textKindOf(name) ?? 'txt', version: 1, createdAt: now, updatedAt: now,
@@ -646,7 +647,7 @@ export class FileStore {
         const unattributed = busy(this.ctx, ow)
         ow.since = 0
         const by: By = unattributed ? { author: 'bot', source: UNKNOWN_SOURCE } : ow.tainted && now < ow.tainted.until ? { author: 'bot', source: ow.tainted.source } : {}
-        try { this.reconcile(ow.ref, by) } catch (e) { console.warn('[files] watch reconcile failed:', (e as Error).message) }
+        try { this.reconcile(ow.ref, by) } catch (e) { log.warn('files', '[files] watch reconcile failed:', { extra: (e as Error).message }) }
       }, held ? 1000 : Math.max(0, Math.min(debounce, ow.since + maxWait - now)))
       ow.timer.unref()
     }

@@ -1,4 +1,4 @@
-import type { MeetingSetup } from '@grokbot/protocol'
+import type { MeetingSetup } from '@boathouse/protocol'
 import { useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
@@ -79,21 +79,10 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
         <Field label="Title">{(id) => <input id={id} value={title} placeholder="Untitled meeting" onChange={(e) => setTitle(e.target.value)} />}</Field>
         <Field label="System audio (what others say)">
           {(id) => (
-            <>
-              <select id={id} value={pick} onChange={(e) => setPick(e.target.value as Pick)}>
-                <option value="auto">Auto ({auto?.label ?? 'Microphone only'})</option>
-                {rows.map((x) => <option key={x.id} value={x.id} disabled={!x.available}>{x.label}{x.available ? '' : ` (${x.reason})`}</option>)}
-              </select>
-              <ul className="mt-rows" aria-label="System audio sources">
-                {rows.map((x) => (
-                  <li key={x.id} className={x.available ? '' : 'off'}>
-                    <span className={`dot ${x.available ? 'ok' : ''}`} aria-hidden="true" />
-                    <span>{x.label}</span>
-                    {!x.available && <span className="hint">{x.reason}</span>}
-                  </li>
-                ))}
-              </ul>
-            </>
+            <select id={id} value={pick} onChange={(e) => setPick(e.target.value as Pick)}>
+              <option value="auto">Auto ({auto?.label ?? 'Microphone only'})</option>
+              {rows.map((x) => <option key={x.id} value={x.id} disabled={!x.available}>{x.label}{x.available ? '' : ` (${x.reason})`}</option>)}
+            </select>
           )}
         </Field>
         <Field label="Microphone">

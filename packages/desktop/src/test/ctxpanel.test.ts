@@ -1,24 +1,48 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cachedShare, groupManifest, isOn, slices, switchPatch, targetOf } from '../renderer/src/lib/ctxpanel'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import type { ContextResponse } from '@boathouse/protocol'
+import { ContextMeter } from '../renderer/src/components/ContextPanel'
+import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf } from '../renderer/src/lib/ctxpanel'
 
-const src = (id: string, tokens: number, cachedTokens = 0) => ({ id, label: id, group: 'plugin' as const, tokens, cachedTokens })
+const src = (id: string, tokens: number, cachedTokens = 0) => ({ id, label: id, group: 'plugin' as const, kind: 'system' as const, tokens, cachedTokens })
 
-test('slices: sources then free space; shares are of the window', () => {
-  const s = slices({ sources: [src('a', 100), src('zero', 0), src('b', 300)], window: 1000, free: 600 })
-  assert.deepEqual(s.map((x) => x.id), ['a', 'b', 'free'])
-  assert.deepEqual(s.map((x) => x.pct), [10, 30, 60])
+test('meter: header, bar widths follow the window share, legend tags cached rows', () => {
+  const ctx: ContextResponse = {
+    model: 'claude-sonnet-4-5', window: 200_000, used: 80_000, cachedPct: 0, breakdown: [], lastTurnAt: null, free: 120_000,
+    sources: [
+      { id: 'system', label: 'System persona', group: 'system', kind: 'system', tokens: 10_000, cachedTokens: 10_000 },
+      { id: 'history', label: 'Conversation', group: 'conversation', kind: 'chat', tokens: 20_000, cachedTokens: 5_000 },
+    ],
+    compaction: { turns: 4, before: 120_000, after: 8_000, sources: [] },
+  }
+  const html = renderToStaticMarkup(createElement(ContextMeter, { ctx }))
+  assert.match(html, /<strong>40%<\/strong>/)
+  assert.match(html, /80k \/ 200k/)
+  assert.match(html, /class="g-system" style="width:5%"/)
+  assert.match(html, /class="g-conversation" style="width:10%"/)
+  assert.equal(html.split('>cached<').length - 1, 1)
+  assert.match(html, /Summarized 4 turns: 120k -&gt; 8k/)
 })
-test('cachedShare', () => {
-  assert.deepEqual(cachedShare([src('a', 100, 100), src('b', 100, 50)]), { cached: 150, total: 200, pct: 75 })
-  assert.equal(cachedShare(undefined).pct, 0)
+test('pctOf: small shares keep one decimal', () => {
+  assert.equal(pctOf(10_000, 1_000_000), '1%')
+  assert.equal(pctOf(4_000, 1_000_000), '0.4%')
+  assert.equal(pctOf(80_000, 200_000), '40%')
+  assert.equal(pctOf(5, 0), '0%')
+})
+test('legendRows: memory and tools collapse to one row each, others stay per source', () => {
+  const k = (id: string, kind: 'memory' | 'tools' | 'files', tokens: number, cachedTokens = 0) => ({ ...src(id, tokens, cachedTokens), kind })
+  const rows = legendRows([k('m1', 'memory', 10, 10), k('f1', 'files', 5), k('m2', 'memory', 20, 5), k('t1', 'tools', 7), k('t2', 'tools', 3), k('z', 'files', 0)])
+  assert.deepEqual(rows.map((r) => [r.id, r.label, r.tokens, r.cachedTokens]), [['m1', 'Memories', 30, 15], ['f1', 'f1', 5, 0], ['t1', 'Tools', 10, 0]])
+  assert.deepEqual(rows[0]!.ids, ['m1', 'm2'])
 })
 test('targetOf: files and canvases open beside, memory goes to Details, searches go nowhere', () => {
   const it = (kind: string) => ({ kind, id: '1', label: 'L', how: 'opened' as const })
   assert.deepEqual(targetOf(it('canvas')), { t: 'beside', item: { type: 'canvas', id: '1', title: 'L' } })
   assert.equal(targetOf(it('file'))!.t, 'beside')
   assert.deepEqual(targetOf(it('memory')), { t: 'tab', tab: 'Details' })
-  assert.deepEqual(targetOf(it('tool')), { t: 'go', to: 'settings:plugins' })
+  assert.deepEqual(targetOf(it('tool')), { t: 'go', to: 'settings:apps' })
   assert.equal(targetOf(it('search')), null)
 })
 test('groupManifest: injected first, empty groups dropped', () => {

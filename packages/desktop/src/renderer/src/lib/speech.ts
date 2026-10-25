@@ -1,23 +1,9 @@
-import type { Initiator } from '@grokbot/protocol'
+import { toSpeakable, type Initiator, type VoiceEngineChoice } from '@boathouse/protocol'
 
 export const MAX_SPOKEN = 1200
 
 export function cleanForSpeech(md: string): string {
-  let s = md
-    .replace(/```[\s\S]*?(```|$)/g, ' code omitted. ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/https?:\/\/\S+/g, 'link')
-    .replace(/^\s*\|.*$/gm, ' ')
-    .replace(/^\s*#{1,6}\s+/gm, '')
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/(\*\*|__|~~)/g, '')
-    .replace(/[*_]/g, (m, i: number, str: string) => (/\w/.test(str[i - 1] ?? '') && /\w/.test(str[i + 1] ?? '') && m === '_' ? m : ''))
-    .replace(/[\p{Extended_Pictographic}‍️]/gu, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  let s = toSpeakable(md)
   if (s.length > MAX_SPOKEN) {
     const head = s.slice(0, MAX_SPOKEN)
     const m = [...head.matchAll(/[.!?](?=\s|$)/g)].pop()
@@ -27,8 +13,18 @@ export function cleanForSpeech(md: string): string {
   return s
 }
 
-export const pickEngine = (settings: { engine: 'local' | 'openai' }, hasKey: boolean): 'local' | 'openai' =>
-  settings.engine === 'openai' && hasKey ? 'openai' : 'local'
+/** A saved `engine: 'local'` (a Mac voice) is a manual pick. `engine: 'openai'` with no `tts` is the old default, so it follows the key. */
+export function ttsChoice(s: { engine: 'local' | 'openai'; tts?: VoiceEngineChoice }): VoiceEngineChoice {
+  if (s.tts) return s.tts
+  return s.engine === 'local' ? 'local' : 'auto'
+}
+
+/** What to play. A pinned OpenAI engine with no key uses the Mac voice for this utterance; the saved choice stays OpenAI. */
+export function pickEngine(s: { engine: 'local' | 'openai'; tts?: VoiceEngineChoice }, hasKey: boolean): 'local' | 'openai' {
+  const choice = ttsChoice(s)
+  const resolved = choice === 'auto' ? (hasKey ? 'openai' : 'local') : choice
+  return resolved === 'openai' && !hasKey ? 'local' : resolved
+}
 
 export interface OwnSend { agentId: string; at: number }
 /**

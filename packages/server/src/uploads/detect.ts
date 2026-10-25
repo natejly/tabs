@@ -1,4 +1,4 @@
-import type { BotFile, UploadKind } from '@grokbot/protocol'
+import type { BotFile, UploadKind } from '@boathouse/protocol'
 import { MB, UNSUPPORTED, ZIP_MAX_ENTRIES, ZIP_MAX_RATIO, ZIP_RATIO_FLOOR } from './limits.js'
 
 export interface Detected { kind: UploadKind; fileKind: BotFile['kind']; mediaType: string; ext: string }

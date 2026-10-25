@@ -2,7 +2,7 @@ import type { ToolDef } from '../../tools/types.js'
 import type { Ctx } from '../../ctx.js'
 import type { PluginManifest } from '../types.js'
 import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './accounts.js'
-import { accounts, creds, choice, NEED_CREDS, nextColor, remember, saveAccount, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
+import { accounts, creds, choice, FULL_PERMS, LEGACY_SCOPES, LEVEL_NAME, NEED_CREDS, nextColor, permsOf, remember, saveAccount, SERVICE_NAME, SERVICES, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
 import { backfillCreated, libraryItems } from './created.js'
@@ -28,6 +28,7 @@ const google: PluginManifest = {
   id: 'google',
   name: 'Google Workspace',
   icon: 'mail',
+  homepage: 'https://google.com',
   version: '1.0.0',
   description: 'Gmail, Calendar, Tasks, Drive, Docs and Sheets',
   tools: googleTools.map((t) => (presenters[t.name] ? { ...t, present: (ctx, i, o) => presenters[t.name](ctx, i, o, acct(ctx, o.agent.id, i.account)) } as ToolDef : t)), // `review` (calendar grid, email composer) stays on the tool: the card renders it, present() gives its title and the text elsewhere
@@ -36,16 +37,17 @@ const google: PluginManifest = {
   untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
-  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client'],
+  collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],
   library: libraryItems,
   widgets: googleWidgets,
   triggers: gmailTriggers,
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
   inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
+  connectVia: (ctx) => (creds(ctx) ? { kind: 'oauth' } : { kind: 'open', target: 'app', label: 'Add Google credentials' }),
   status: (ctx) => {
     if (!creds(ctx)) return { state: 'needs_connection', hint: NEED_CREDS }
-    return accounts(ctx).list().some((a) => !a.invalid) ? { state: 'ready' } : { state: 'needs_connection' }
+    return accounts(ctx).list().some((a) => !a.invalid) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Sign in with a Google account.' }
   },
   account: (ctx) => {
     const rows = accounts(ctx).list()
@@ -57,10 +59,11 @@ const google: PluginManifest = {
     const { default: def } = prefsOf(ctx, agent.id)
     const rows = allowedFor(ctx, agent.id).filter((a) => !a.invalid)
     if (!rows.length) return undefined
-    return `Google accounts you may use (pass one as \`account\`):\n${rows.map((a) => `- ${choice(a)}${a.id === def ? ' [default]' : ''}`).join('\n')}`
+    return `Google accounts you may use (pass one as \`account\`):\n${rows.map((a) => `- ${choice(a)}${a.id === def ? ' [default]' : ''} (${SERVICES.map((v) => `${SERVICE_NAME[v]}: ${LEVEL_NAME[permsOf(a)[v]].toLowerCase()}`).join(', ')})`).join('\n')}`
   },
   migrate(ctx) {
-    for (const a of accounts(ctx).list()) if (!a.color) accounts(ctx).put({ ...a, color: nextColor(ctx) }) // the legacy 'main' row keeps its id; `sub` is learned on its next token refresh
+    // the legacy 'main' row keeps its id (`sub` is learned on its next token refresh); a row from before permissions keeps the access it had
+    for (const a of accounts(ctx).list()) if (!a.color || !a.perms || !a.granted) accounts(ctx).put({ ...a, color: a.color || nextColor(ctx), perms: a.perms ?? FULL_PERMS, granted: a.granted ?? LEGACY_SCOPES })
     backfillCreated(ctx)
   },
   async connect(ctx, input) {
@@ -76,7 +79,7 @@ const google: PluginManifest = {
     const info = (await r.json().catch(() => ({}))) as { email?: string; sub?: string }
     const email = info.email
     if (!r.ok || !email) throw new Error('Could not read the Google account address')
-    const row = saveAccount(ctx, { sub: info.sub, email, refresh: t.refresh_token })
+    const row = saveAccount(ctx, { sub: info.sub, email, refresh: t.refresh_token, granted: t.scope?.split(' ').filter(Boolean) })
     remember(ctx, row.id, t.access_token, t.expires_in ?? 3600)
     ctx.audit.log('google_connected', undefined, { email })
     return { step: 'done', email }

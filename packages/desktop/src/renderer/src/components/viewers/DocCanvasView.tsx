@@ -1,22 +1,50 @@
-import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@grokbot/protocol'
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { canvasUrl } from '../../lib/canvasUrl'
+import { useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
+import { markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
 import { Skeleton, useNow } from '../../ui'
 import { Markdown } from '../Markdown'
+import { FileBody } from './FileBody'
 import { FileEditor } from './FileEditor'
+
+/** File header: version, Edit, History, Close. No kind tag, reload, or copy. */
+export function FileToolbar({ title, version, editing, history, onEdit, onHistory, onClose, actions }: {
+  title: string
+  version?: number
+  editing: boolean
+  history: boolean
+  onEdit(): void
+  onHistory(): void
+  onClose?: () => void
+  actions?: ReactNode
+}) {
+  return (
+    <header className="viewer-head">
+      <strong className="truncate grow" title={title}>{title}</strong>
+      {version !== undefined && <span className="badge tnum">v{version}</span>}
+      <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={onEdit} disabled={editing}>Edit</button>
+      <button type="button" className="btn sm ghost" aria-pressed={history} onClick={onHistory}>History</button>
+      {actions}
+      {onClose && <button type="button" className="btn sm ghost" onClick={onClose}>Close</button>}
+    </header>
+  )
+}
 
 type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
-export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onClose?: () => void; actions?: ReactNode }) {
+const who = (a: string) => (a === 'owner' ? 'You' : a === 'agent' || a === 'bot' ? 'The Bot' : a)
+
+export function DocCanvasView({ item, onClose, actions, startEditing = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const { panelDispatch, selectedId } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
@@ -25,8 +53,10 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
   const [nonce, setNonce] = useState(0)
   const [copied, setCopied] = useState(false)
   const now = useNow(60_000)
+  const frame = useRef<HTMLIFrameElement>(null)
   const isCanvas = item.type === 'canvas'
   const isFile = item.type === 'file'
+  useCanvasHost(frame, item.id, isCanvas)
 
   // Refetch when the tab's version changes (live update) so the frame URL, source and header stay coherent.
   const load = useCallback(() => {
@@ -35,7 +65,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
     return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isCanvas, isFile, item.id])
   useEffect(() => { void load() }, [load, item.version])
-  useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setEditing(false) }, [item.id])
+  useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setEditing(startEditing) }, [item.id, startEditing])
   useEffect(() => {
     if (mode === 'history' && (isCanvas || isFile)) (isFile ? api.fileVersions : api.canvasVersions)(item.id).then(setVersions).catch((e) => setErr(errText(e)))
   }, [mode, isCanvas, isFile, item.id, canvas?.version, file?.version])
@@ -49,9 +79,10 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
 
   const save = () => {
     if (html === undefined) return
+    const ext = canvas?.format === 'tsx' ? 'tsx' : 'html'
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
-    a.download = `${title.replace(/[^\w.-]+/g, '_') || 'canvas'}.html`
+    a.href = URL.createObjectURL(new Blob([html], { type: ext === 'tsx' ? 'text/plain' : 'text/html' }))
+    a.download = `${title.replace(/[^\w.-]+/g, '_') || 'canvas'}.${ext}`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
@@ -63,22 +94,27 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
     try { await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view') } catch (e) { setErr(errText(e)) }
   }
 
+  const fileBar = (
+    <FileToolbar title={title} version={curVersion} editing={editing} history={mode === 'history'} actions={actions} onClose={onClose}
+      onEdit={() => { setEditing(true); setMode('view') }} onHistory={() => toggle('history')} />
+  )
   return (
     <div className="viewer">
+      {isFile ? fileBar : (
       <header className="viewer-head">
         <strong className="truncate grow" title={title}>{title}</strong>
-        <span className="badge">{isCanvas ? 'Canvas' : isFile ? 'File' : 'Doc'}</span>
+        <span className="badge">{isCanvas ? 'Canvas' : 'Doc'}</span>
         {curVersion !== undefined && <span className="badge tnum">v{curVersion}</span>}
         <button className="btn sm ghost" onClick={() => { setNonce((n) => n + 1); void load() }}>Reload</button>
-        {isFile && file && <button className="btn sm ghost" aria-pressed={editing} onClick={() => { setEditing(true); setMode('view') }} disabled={editing}>Edit</button>}
-        {(isCanvas || isFile) && <button className="btn sm ghost" aria-pressed={mode === 'history'} onClick={() => toggle('history')}>History</button>}
-        {text !== undefined && !isFile && <button className="btn sm ghost" aria-pressed={mode === 'source'} onClick={() => toggle('source')}>View source</button>}
+        {isCanvas && <button className="btn sm ghost" aria-pressed={mode === 'history'} onClick={() => toggle('history')}>History</button>}
+        {text !== undefined && <button className="btn sm ghost" aria-pressed={mode === 'source'} onClick={() => toggle('source')}>View source</button>}
         {isCanvas
-          ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .html</button>
+          ? <button className="btn sm ghost" disabled={html === undefined} onClick={save}>Save .{canvas?.format === 'tsx' ? 'tsx' : 'html'}</button>
           : <button className="btn sm ghost" disabled={text === undefined} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>}
         {actions}
         {onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}
       </header>
+      )}
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       <div className="viewer-body">
         {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : editing && file && mode === 'view' ? (
@@ -89,7 +125,7 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
               {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => (
                 <li key={v.version} className="row gap">
                   <span className="tnum">v{v.version}</span>
-                  <span className="hint grow truncate">{v.author} · {formatRelative(v.createdAt, now)}</span>
+                  <span className="hint grow truncate">{who(v.author)} · {formatRelative(v.createdAt, now)}</span>
                   {v.version === curVersion
                     ? <span className="hint">Current</span>
                     : <button className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}
@@ -98,9 +134,9 @@ export function DocCanvasView({ item, onClose, actions }: { item: PanelItem; onC
             </ul>
           )
           : isCanvas ? (canvas
-            ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
+            ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
             : !err && <Skeleton lines={6} />)
-          : isFile ? (file ? (file.kind === 'md' ? <div className="viewer-doc"><Markdown text={file.text} /></div> : <pre className="viewer-source">{file.text}</pre>) : !err && <Skeleton lines={6} />)
+          : isFile ? (file ? <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
           : doc ? (doc.format === 'html'
             ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
             : <div className="viewer-doc"><Markdown text={doc.content} /></div>)
