@@ -24,6 +24,8 @@ import { wavBlob } from '../lib/talk/wav'
 import { useEvents } from '../useEvents'
 import { statusLine } from '../lib/visibility'
 import { useApp } from '../context'
+import { clearSession, registerSession } from '../lib/dock'
+import { formatElapsed } from '../lib/talk/pill'
 import { showHelp } from '../lib/helpme'
 
 const SAMPLE_RATE = 16000
@@ -324,7 +326,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   const level = useRef(0)
   const heldRef = useRef(false)
   const [muted, setMuted] = useState(false)
-  const { view, page, devMode } = useApp()
+  const { view, page, devMode, agents, select } = useApp()
   const dev = useRef(devMode)
   dev.current = devMode
   const place = useRef({ view, page })
@@ -371,8 +373,7 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
 
   useEffect(() => { if (!live) end('disabled') }, [live, end])
   const startedAt = call?.startedAt ?? 0
-  // The mic never outlives the window: closing it to the tray, or unmounting the provider, ends the call at once.
-  useEffect(() => window.desktop?.onWindowHidden?.(() => callRef.current?.close('window')), [])
+  // The call survives focus loss, hiding to the tray and switching Bots; only the owner (or unmounting the app-level provider) ends it.
   useEffect(() => () => callRef.current?.close('unmount'), [])
   useEffect(() => on('talk:toggle', (d) => { if (liveRef.current && typeof d === 'string') toggle(d) }), [toggle])
   useEffect(() => {
@@ -381,10 +382,32 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
   }, [call, hold])
   useEffect(() => {
     if (!call) return
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') end('esc') }
+    // Escape that already closed a dialog, menu or field is not a hang-up.
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if ((e.target as Element | null)?.closest?.('input,textarea,select,[contenteditable],[role=dialog],[role=menu],[role=listbox]') || document.querySelector('dialog[open],[aria-modal=true],[role=menu]')) return
+      end('esc')
+    }
     window.addEventListener('keydown', esc)
     return () => window.removeEventListener('keydown', esc)
   }, [call, end])
+
+  // The dock icon is the way back to a call while another chat is open.
+  const name = agents.find((a) => a.id === call?.agentId)?.name ?? 'Bot'
+  useEffect(() => {
+    if (!call) return
+    const id = 'talk'
+    registerSession({
+      id, plugin: 'voice', icon: 'mic', label: `Talking with ${name}`, tone: 'live',
+      status: (now) => formatElapsed(now - call.startedAt),
+      controls: [
+        { id: 'open', label: 'Open chat', icon: 'chat', run: () => select(call.agentId) },
+        { id: 'mute', label: muted ? 'Unmute' : 'Mute', icon: 'mic', pressed: muted, run: () => mute(!muted) },
+        { id: 'end', label: 'End call', icon: 'x', danger: true, run: () => end('owner') },
+      ],
+    })
+    return () => clearSession(id)
+  }, [call, name, muted, mute, end, select])
 
   const value = useMemo<TalkCtx>(() => ({ active: !!call, agentId: call?.agentId ?? null, startedAt, level, start, end, toggle, muted, mute, hold }), [call, startedAt, muted, mute, hold, start, end, toggle])
   return (
