@@ -464,10 +464,13 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var role: String?
     public var roleBy: String?
     public var createdAt: Double?
+    /// Look: blade pattern (the color is `color`) and the corner role badge override ("none" hides it).
+    public var blade: String?
+    public var badge: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
-        case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt
+        case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -493,6 +496,8 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         role = try c.decodeIfPresent(String.self, forKey: .role)
         roleBy = try c.decodeIfPresent(String.self, forKey: .roleBy)
         createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt)
+        blade = try? c.decodeIfPresent(String.self, forKey: .blade)
+        badge = try? c.decodeIfPresent(String.self, forKey: .badge)
     }
 }
 

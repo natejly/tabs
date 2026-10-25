@@ -58,7 +58,7 @@ struct LockView: View {
         ZStack {
             Theme.bg.ignoresSafeArea()
             VStack(spacing: 16) {
-                Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(Theme.text3)
+                BHIcon(name: "lock", size: 44).foregroundStyle(Theme.text3)
                 Text("Boathouse is locked").font(.headline)
                 Button("Unlock") { Task { if await Lock.authenticate() { state.locked = false } } }.buttonStyle(AccentButtonStyle())
             }
