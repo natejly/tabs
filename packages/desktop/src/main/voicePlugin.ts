@@ -5,28 +5,20 @@ import { getVoice, setVoice } from './local-settings'
 import { voiceDesktop, type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { createSpeaker, type ExecFileFn } from './voice'
 import { startVoiceInput } from './voiceInput'
-import { createVoiceOverlay, type VoiceOverlay } from './voiceOverlay'
 
 const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 const INPUT_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
-const CHANNELS = ['voice:getSettings', 'voice:setSettings', 'voice:pttMode', 'voice:openInputSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'voice:say', 'voice:stopSaying', 'voice:listVoices', 'voice-overlay:sync', 'voice-overlay:cmd']
+const CHANNELS = ['voice:getSettings', 'voice:setSettings', 'voice:pttMode', 'voice:openInputSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'voice:say', 'voice:stopSaying', 'voice:listVoices']
 
 /** Voice's main-process hooks. Enable registers them; disable runs each returned unregister. */
 export function voiceMainPlugin(d: {
   handle: IpcHandle
   getWindow: () => BrowserWindow | null
-  showMain: () => void
   quick: { setShortcut(accel: string): { ok: boolean; error?: string } }
-  slot: { overlay: VoiceOverlay | null }
 }): DesktopPlugin {
   let input: ReturnType<typeof startVoiceInput> | null = null
   return {
     ...voiceDesktop,
-    windows: () => {
-      const o = createVoiceOverlay({ getMain: d.getWindow, showMain: d.showMain })
-      d.slot.overlay = o
-      return () => { o.release(); if (d.slot.overlay === o) d.slot.overlay = null }
-    },
     shortcuts: () => {
       input = startVoiceInput({ getWindow: d.getWindow, shortcut: globalShortcut })
       return () => { input?.stop(); input = null }
@@ -54,8 +46,6 @@ export function voiceMainPlugin(d: {
       h('voice:say', (text) => speaker.say(String(text)))
       h('voice:stopSaying', () => speaker.stop())
       h('voice:listVoices', () => speaker.listVoices())
-      h('voice-overlay:sync', (state) => { if (state && typeof state === 'object') d.slot.overlay?.sync(state as { active?: boolean; agentId?: string | null }) })
-      h('voice-overlay:cmd', (cmd) => { if (typeof cmd === 'string') d.slot.overlay?.command(cmd) })
       return () => {
         speaker.stop()
         for (const c of CHANNELS) ipcMain.removeHandler(c)
