@@ -5,6 +5,7 @@ import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
 import { browserFor } from './browser.js'
 import { elementCenter, pageMapText, rememberElements } from './pagemap.js'
+import { checkDone, elementLines, observe, sig, stepFeedback, type Observation } from './feedback.js'
 import { clickTarget, passwordFocused, type Sensitive } from './password.js'
 import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
 
@@ -22,9 +23,9 @@ export const probes = {
 const THUMB_WIDTH = 320
 const THUMB_MAX_BYTES = 40_000
 
-export const ACTIONS = ['screenshot', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'cursor_position', 'click_element', 'type_element'] as const
+export const ACTIONS = ['screenshot', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'cursor_position', 'click_element', 'type_element', 'done'] as const
 type Action = (typeof ACTIONS)[number]
-const SILENT = new Set<string>(['screenshot', 'wait', 'cursor_position', 'mouse_move'])
+const SILENT = new Set<string>(['screenshot', 'wait', 'cursor_position', 'mouse_move', 'done'])
 const DIRS = ['up', 'down', 'left', 'right'] as const
 
 /** Timing seams for tests. */
@@ -86,7 +87,7 @@ const label = (i: Record<string, unknown>): string => {
 }
 
 /** A still taken while the owner held the screen is not attached, so it never lands in the transcript. */
-async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; height: number; kept: boolean }> {
+async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; height: number; kept: boolean; sig?: string }> {
   const id = c.t.agent.id
   const control = controlFor(c.ctx)
   const epoch = control.epoch(id)
@@ -100,23 +101,37 @@ async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; hei
     if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
   } catch { /* the thumbnail is a nicety */ }
   c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
-  return { ...full, kept: true }
+  return { width: full.width, height: full.height, kept: true, sig: sig(full.jpegBase64) }
 }
 
-/** Page map for the focused Chromium window. '' when it is not a browser or the map fails. */
-async function maybeMap(c: ToolCtx, sb: Sandbox): Promise<string> {
+/** Page map for the focused Chromium window ('' when it is not a browser or the map fails), and what the step feedback compares. */
+async function look(c: ToolCtx, sb: Sandbox, shotSig = ''): Promise<{ map: string; obs: Observation }> {
   const id = c.t.agent.id
   let info = ''
   try { info = (await sb.exec(id, 'DISPLAY=:1 xdotool getactivewindow getwindowclassname getwindowname', { timeoutSec: 5 })).output } catch { /* not a browser window */ }
+  const title = (info.trim().split('\n').at(-1) ?? '').replace(/ - Chromium$/i, '').trim()
+  const obs: Observation = { title, url: '', focus: '', elements: [], shot: shotSig, dialog: '' }
+  const browser = /chromium/i.test(info)
+  let map = ''
   try {
-    const client = /chromium/i.test(info) ? await browserFor(c.ctx, c.t.agent).cdp(id) : null
-    return await pageMapText(id, info, client)
+    map = await pageMapText(id, info, browser ? await browserFor(c.ctx, c.t.agent).cdp(id) : null)
   } catch (e) {
     console.error('[computer] page map failed:', e instanceof Error ? e.message : e)
     rememberElements(id, [])
-    return ''
   }
+  obs.elements = elementLines(map)
+  if (browser) {
+    const cdp = await browserFor(c.ctx, c.t.agent).cdp(id).catch(() => null)
+    try {
+      const r = await cdp?.send('Target.getTargets') as { targetInfos?: { type: string; title?: string; url?: string }[] } | undefined
+      const pages = (r?.targetInfos ?? []).filter((t) => t.type === 'page')
+      obs.url = (pages.find((p) => p.title && title.includes(p.title)) ?? pages[0])?.url ?? ''
+    } catch { /* the URL is a nicety */ } finally { cdp?.close() }
+  }
+  return { map, obs }
 }
+
+const stepKey = (i: Record<string, unknown>): string => JSON.stringify([i.action, i.coordinate, i.element, i.text, i.scroll_direction])
 
 async function held(c: ToolCtx, action: string): Promise<string> {
   const id = c.t.agent.id
@@ -130,7 +145,7 @@ export const computerTool: ToolDef = {
   name: 'computer',
   description:
     `See and operate your computer's screen (${SCREEN.width}x${SCREEN.height} pixels, origin top left). Start with action "screenshot". Every action that changes something returns a fresh screenshot. ` +
-    'A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map is attached, elements are numbered [n]: click_element and type_element use that number. The owner may be watching, and may take control: if you are told they did, stop and wait.',
+    'Every acting action also returns what changed (URL, title, new or gone elements). Put the result you expect in "expect" and check it against the new screenshot; on a mismatch retry or try another way, and never repeat an action that changed nothing. Before you tell the owner a screen task is finished, call action "done" with "evidence": text visible on screen that proves the goal (a confirmation message, the target page title or URL); if it is refused, keep going or name the blocker. A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map is attached, elements are numbered [n]: click_element and type_element use that number. The owner may be watching, and may take control: if you are told they did, stop and wait.',
   properties: {
     action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
     coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
@@ -140,6 +155,8 @@ export const computerTool: ToolDef = {
     scroll_direction: { type: 'string', enum: [...DIRS], description: 'For action "scroll"' },
     scroll_amount: { type: 'number', description: 'Wheel clicks for "scroll" (default 3)' },
     duration: { type: 'number', description: `Seconds for "wait" (max ${MAX_WAIT_S})` },
+    expect: S('What you expect this action to change (checked against the next screenshot)'),
+    evidence: S('For action "done": text on screen that proves the goal was reached'),
   },
   required: ['action'],
   // Looking is free; changing the screen goes through the `computer` approval surface.
@@ -197,6 +214,12 @@ export const computerTool: ToolDef = {
     ctx.audit.log('computer_action', id, { agentId: id, action, ...(raw ? { coordinate: raw } : {}), ...(typeof i.text === 'string' ? { textLen: i.text.length } : {}) })
     control.botActed(id)
 
+    if (action === 'done') {
+      const s = await shot(c, d)
+      if (!s.kept) return OWNER_HAS_IT
+      const seen = await look(c, sb, s.sig)
+      return checkDone(c.turn, typeof i.evidence === 'string' ? i.evidence : '', seen.obs, seen.map).message
+    }
     if (action === 'wait') {
       const s = Math.min(Math.max(optNum(i.duration) ?? 1, 0), MAX_WAIT_S)
       await timing.sleep(s * 1000)
@@ -213,7 +236,8 @@ export const computerTool: ToolDef = {
       if (sb.isolated && sb.pipe) await browserFor(ctx, c.t.agent).ensure(id).catch(() => undefined)
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT
-      const map = await maybeMap(c, sb)
+      const { map, obs } = await look(c, sb, s.sig)
+      observe(c.turn, obs)
       return `Screenshot attached (${s.width}x${s.height}).${map ? `\n${map}` : ''}`
     }
     if (action === 'click_element' || action === 'type_element') {
@@ -224,8 +248,9 @@ export const computerTool: ToolDef = {
       await timing.sleep(timing.settleMs)
       const s = await shot(c, d)
       if (!s.kept) return OWNER_HAS_IT
-      const map = await maybeMap(c, sb)
-      return cap(`Done: ${label(i)}. A fresh screenshot is attached.${map ? `\n${map}` : ''}`)
+      const { map, obs } = await look(c, sb, s.sig)
+      const fb = stepFeedback(c.turn, stepKey(i), obs, typeof i.expect === 'string' ? i.expect : undefined)
+      return cap(`Done: ${label(i)}. A fresh screenshot is attached.${fb ? `\n${fb}` : ''}${map ? `\n${map}` : ''}`)
     }
     const da = toDisplayAction(i)!
     if (da.type === 'type' && control.active(id)) return held(c, action)
@@ -237,7 +262,8 @@ export const computerTool: ToolDef = {
     await timing.sleep(timing.settleMs)
     const s = await shot(c, d)
     if (!s.kept) return OWNER_HAS_IT
-    const map = await maybeMap(c, sb)
-    return cap(`Done: ${label(i)}. A fresh screenshot is attached.${map ? `\n${map}` : ''}`)
+    const { map, obs } = await look(c, sb, s.sig)
+    const fb = stepFeedback(c.turn, stepKey(i), obs, typeof i.expect === 'string' ? i.expect : undefined)
+    return cap(`Done: ${label(i)}. A fresh screenshot is attached.${fb ? `\n${fb}` : ''}${map ? `\n${map}` : ''}`)
   },
 }

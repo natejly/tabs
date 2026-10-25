@@ -293,3 +293,41 @@ test('box_shell: refused while the owner controls the screen and during the hand
     assert.match(await shell.run({ command: 'ls' }, s.c), /exit code: 0/)
   } finally { s.cleanup() }
 })
+
+// Step feedback: a stubbed screen whose window title is what the "browser" shows.
+function titled(titles: string[]) {
+  let n = 0
+  const f = fake()
+  ;(f.sb as unknown as { exec: unknown }).exec = async () => ({ output: `XTerm\n${titles[Math.min(n++, titles.length - 1)]}`, exitCode: 0 })
+  return f
+}
+
+test('feedback: every acting action returns a fresh screenshot and what changed since the last look', async () => {
+  const f = titled(['Home', 'Checkout'])
+  const s = setup(f.sb)
+  await tool.run({ action: 'screenshot' }, s.c)
+  const r = await tool.run({ action: 'left_click', coordinate: [5, 5], expect: 'the checkout page opens' }, s.c) as string
+  assert.match(r, /fresh screenshot is attached/)
+  assert.match(r, /What changed:\nTitle: "Home" → "Checkout"/)
+  assert.match(r, /You expected: "the checkout page opens"/)
+  assert.equal(s.attached.length, 2)
+})
+
+test('feedback: done is refused without on-screen evidence and accepted with it', async () => {
+  const s = setup(titled(['Order placed - Shop']).sb)
+  const no = await tool.run({ action: 'done', evidence: 'Thank you for your order' }, s.c) as string
+  assert.match(no, /^Not done:/)
+  assert.match(await tool.run({ action: 'done', evidence: '' }, s.c) as string, /^Not done:/)
+  assert.match(await tool.run({ action: 'done', evidence: 'Order placed' }, s.c) as string, /^Confirmed/)
+})
+
+test('feedback: repeating an action that changes nothing is flagged as a stall, then capped', async () => {
+  const s = setup(titled(['Same']).sb)
+  await tool.run({ action: 'screenshot' }, s.c)
+  const a = { action: 'left_click', coordinate: [9, 9] }
+  assert.doesNotMatch(await tool.run(a, s.c) as string, /STALLED/)
+  assert.match(await tool.run(a, s.c) as string, /STALLED: the same action ran 2 times/)
+  await tool.run(a, s.c)
+  assert.match(await tool.run(a, s.c) as string, /Retry limit reached/)
+  assert.doesNotMatch(await tool.run({ action: 'key', text: 'ctrl+l' }, s.c) as string, /STALLED/)
+})
