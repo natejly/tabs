@@ -1,11 +1,10 @@
 import { log } from '../../log.js';
-import { spawn } from 'node:child_process'
 import path from 'node:path'
 import type { BoxState } from '@boathouse/protocol'
 import type { ExecOpts, ExecResult, Sandbox, SandboxProc } from '../../slots.js'
 import { recordError } from '../../errors.js'
 import { Capture, errMsg } from '../../util.js'
-import { dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
+import { dockerBackend, spawnCli, wrapBackend, type ComputerBackend } from './backend.js'
 
 export interface BoxSpawnOpts {
   onStdout(s: string): void
@@ -55,7 +54,7 @@ export type DockerBinFn = (args: string[], o: { maxBytes: number; signal?: Abort
 
 const bytesCli = (bin: string): DockerBinFn => (args, o) =>
   new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawnCli(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     const chunks: Buffer[] = []
     let n = 0, truncated = false, stderr = ''
     child.stdout.on('data', (b: Buffer) => {
@@ -97,7 +96,7 @@ const PROBE = 'p="$1"; [ -e "$p" ] || { echo missing; exit 0; }; [ "$(readlink -
 
 function namedCli(bin: string, missing: string): DockerFn {
   return (args, o = {}) => new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawnCli(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] })
     const out = new Capture(), err = new Capture(), both = new Capture()
     const feed = (cap: Capture) => (b: Buffer) => {
       const s = b.toString('utf8')
@@ -123,8 +122,8 @@ function namedCli(bin: string, missing: string): DockerFn {
   })
 }
 
-export const dockerCli = namedCli('docker', 'Docker is not installed (docker not found on PATH)')
-export const containerCli = namedCli('container', 'Apple containers are not installed (container not found on PATH)')
+export const dockerCli = namedCli('docker', 'Docker is not installed. Open Settings › System to set up Bot computers.')
+export const containerCli = namedCli('container', 'Apple containers are not installed. Open Settings › System to set up Bot computers.')
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [
@@ -151,7 +150,7 @@ export async function resolveImage(configured: string, run: DockerFn): Promise<s
   return configured
 }
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
+export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
   const backend = o.backend ?? dockerBackend
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
   const run: DockerFn = wrapBackend(backend, raw)
@@ -241,6 +240,12 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     return next
   }
 
+  async function startImage(): Promise<string> {
+    const img = await resolveImage(image, run)
+    if (img === DEFAULT_BOX_IMAGE) o.onFallback?.()
+    return img
+  }
+
   async function start0(agentId: string): Promise<void> {
     await adopt(agentId)
     const name = boxName(agentId)
@@ -299,7 +304,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await resolveImage(image, run), 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
@@ -351,7 +356,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
     touch(agentId)
     const spec = backend.prepare(['exec', '-i', ...who(agentId), boxName(agentId), ...argv])
-    const child = spawn(backend.bin, spec.args ?? [], { stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawnCli(backend.bin, spec.args ?? [], { stdio: ['pipe', 'pipe', 'pipe'] })
     child.stdout.setEncoding('utf8').on('data', so.onStdout)
     child.stderr.setEncoding('utf8').on('data', (s: string) => so.onStderr?.(s))
     child.stdin.on('error', () => {})

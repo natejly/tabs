@@ -1,5 +1,6 @@
 /** The screen of a Docker box: the commands baked into the display image (`box-display`, `scrot`, `xdotool`, `socat`). The Docker half of the sandbox adapter. */
-import { spawn as nodeSpawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { spawnCli } from './backend.js'
 import type { DisplayAction, DisplayStream, Sandbox, SandboxDisplay } from '../../slots.js'
 import { recordError } from '../../errors.js'
 import { DEFAULT_BOX_IMAGE, resolveImage, type DockerFn } from './docker.js'
@@ -13,7 +14,7 @@ export const MAX_TYPE_CHARS = 2000
 const START_BACKSTOP_MS = 150_000
 const INPUT_BACKSTOP_MS = 90_000
 
-type Spawn = (cmd: string, args: string[]) => ReturnType<typeof nodeSpawn>
+type Spawn = (cmd: string, args: string[]) => ChildProcess
 
 const int = (v: unknown, lo: number, hi: number, what: string): string => {
   if (typeof v !== 'number' || !Number.isInteger(v) || v < lo || v > hi) throw new Error(`${what} must be a whole number from ${lo} to ${hi}`)
@@ -48,7 +49,7 @@ export function xdotoolArgs(a: DisplayAction): string[] {
 export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** CLI that execs socat. Docker when omitted. */ bin?: string; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
   const { box, run, name } = o
   const bin = o.bin ?? 'docker'
-  const spawn: Spawn = o.spawn ?? ((c, a) => nodeSpawn(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
+  const spawn: Spawn = o.spawn ?? ((c, a) => spawnCli(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
   const ensuring = new Map<string, Promise<'ready' | 'unavailable'>>()
   const streams = new Map<string, Set<DisplayStream>>()
   const noDisplay = new Set<string>()

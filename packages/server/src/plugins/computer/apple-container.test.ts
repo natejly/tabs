@@ -12,6 +12,7 @@ import { createDockerBox, HARDENING_FLAGS, type DockerFn } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { appleBackend, containerInstalled } from './backend.js'
 
+process.env.BOATHOUSE_BIN_DIRS = '' // "not installed" tests set PATH to an empty dir; the extra bin dirs would still find a real install
 const ok = { stdout: '', stderr: '', combined: '', code: 0 }
 
 test('container CLI: ready only when `container` is on PATH', () => {
