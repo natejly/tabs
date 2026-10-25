@@ -88,6 +88,9 @@ function PairDevice() {
           ) : (
             <div><button className="btn" disabled={busy} aria-busy={busy} onClick={() => run(async () => setPair(await api.pairStart(url)))}>Show pairing code</button></div>
           )}
+          {window.desktop.tailscaleUnserve && (
+            <div><button className="btn sm ghost" disabled={busy} onClick={() => run(async () => { setTs(await window.desktop.tailscaleUnserve!()); setPair(null) })}>Turn off access</button></div>
+          )}
         </div>
       )
     }
@@ -95,6 +98,11 @@ function PairDevice() {
       <div className="stack gap">
         {gate.text && <p className="hint">{gate.text}</p>}
         {gate.command && <code className="mono">{gate.command}</code>}
+        {gate.action === 'serve' && ts?.enableUrl && (
+          <p className="hint">Tailscale needs Serve turned on for your tailnet.{' '}
+            <a href={ts.enableUrl} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(ts.enableUrl!).catch(() => {}) }}>Turn it on</a>
+          </p>
+        )}
         {gate.action === 'serve' && (
           <div className="row gap">
             <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => run(async () => setTs(await window.desktop.tailscaleServe!()))}>Turn on access</button>

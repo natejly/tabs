@@ -674,7 +674,9 @@ export interface PairStartRequest { url: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
 export interface PairCompleteResponse { deviceId: string; deviceToken: string }
-export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean }
+export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
+  /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
+  enableUrl?: string }
 /** `GET`/`PUT /api/bind`. `hosts` is what is actually listening; `tailnetIp` is the saved or live tailnet address. */
 export interface BindStatus { hosts: string[]; tailnetIp?: string; restartRequired?: boolean }
 
@@ -1289,6 +1291,8 @@ export interface DesktopApi {
   tailscaleStatus?(): Promise<TailscaleStatus>
   /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
   tailscaleServe?(): Promise<TailscaleStatus>
+  /** Stop publishing the server on the tailnet (`tailscale serve --https=443 off`) and return the new status. */
+  tailscaleUnserve?(): Promise<TailscaleStatus>
   /** Tailscale installed, and its tailnet IPv4 from `tailscale ip -4` when there is one. */
   tailscaleIp?(): Promise<{ installed: boolean; ip?: string }>
   /** HTTP GET `http://ip:port/health` with a short timeout. */
