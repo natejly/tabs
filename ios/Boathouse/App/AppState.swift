@@ -57,6 +57,9 @@ final class AppState {
 
     // MARK: plumbing
     private(set) var api: BoathouseAPI?
+    #if DEBUG
+    func debugUseServer(_ u: URL) { api = BoathouseAPI(baseURL: u, token: "debug") }
+    #endif
     private let cache: Cache
     private let outboxStore: Outbox
     private var stream: EventStream?

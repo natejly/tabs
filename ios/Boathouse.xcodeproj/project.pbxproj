@@ -18,6 +18,8 @@
 		28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */; };
 		2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58CF760F204812DB14313A2C /* CrewView.swift */; };
 		2FC0EF79361A82386858A386 /* Lock.swift in Sources */ = {isa = PBXBuildFile; fileRef = E97E6F50E7F92E5A624BAE08 /* Lock.swift */; };
+		AA11000000000000000000A1 /* ThumbnailCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11000000000000000000A2 /* ThumbnailCache.swift */; };
+		AA11000000000000000000B1 /* AttachmentPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA11000000000000000000B2 /* AttachmentPreview.swift */; };
 		38E1237AF1CFF4E17EE98056 /* ImageProcessing.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCBE46427CFB48D67B57552D /* ImageProcessing.swift */; };
 		3E9EE444C84ECA46E827E0A1 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD320B2DADA69E5158E127E /* ChatView.swift */; };
 		4FD67E7F19E1F7C544CEFDB3 /* BotEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D48C066798403A29145FBCF /* BotEditorView.swift */; };
@@ -66,6 +68,8 @@
 		5141832205748EA8E95495E2 /* AppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsView.swift; sourceTree = "<group>"; };
 		58CF760F204812DB14313A2C /* CrewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewView.swift; sourceTree = "<group>"; };
 		5968314C02991CBD649758C3 /* AppSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettingsSheet.swift; sourceTree = "<group>"; };
+		AA11000000000000000000A2 /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
+		AA11000000000000000000B2 /* AttachmentPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentPreview.swift; sourceTree = "<group>"; };
 		6B87701408791CDE01F28539 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
 		6EA841B151029260F95F8E3E /* BoathouseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoathouseApp.swift; sourceTree = "<group>"; };
 		7DC1ED4E6C779A73084F41AA /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -195,7 +199,9 @@
 		601F03B21173C9084ECDD1D0 /* Attach */ = {
 			isa = PBXGroup;
 			children = (
+				AA11000000000000000000B2 /* AttachmentPreview.swift */,
 				6B87701408791CDE01F28539 /* CameraPicker.swift */,
+				AA11000000000000000000A2 /* ThumbnailCache.swift */,
 				FCBE46427CFB48D67B57552D /* ImageProcessing.swift */,
 			);
 			path = Attach;
@@ -402,6 +408,8 @@
 				5CE0E7F34BF2EA61F6536273 /* BoathouseApp.swift in Sources */,
 				4FD67E7F19E1F7C544CEFDB3 /* BotEditorView.swift in Sources */,
 				6D4A85E33B0AD58761B7374B /* CameraPicker.swift in Sources */,
+				AA11000000000000000000A1 /* ThumbnailCache.swift in Sources */,
+				AA11000000000000000000B1 /* AttachmentPreview.swift in Sources */,
 				3E9EE444C84ECA46E827E0A1 /* ChatView.swift in Sources */,
 				1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */,
 				2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */,
