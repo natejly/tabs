@@ -2,10 +2,11 @@ import {
   AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
   type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
-import { useCallback, useEffect, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
+import { ACCENTS } from '../lib/appearance'
 import { rowingOn, setRowing, subscribeRowing } from '../lib/rowing'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
@@ -178,20 +179,79 @@ export function Settings() {
   )
 }
 
+const THEMES: [SettingsT['theme'], string, 'cream'?][] = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark'], ['cream', 'Cream', 'cream']]
+
+function ThemeWin({ theme, tone, half }: { theme: 'dark' | 'light'; tone?: 'cream'; half?: boolean }) {
+  return (
+    <div className={half ? 'theme-win half' : 'theme-win'} data-theme={theme} data-tone={tone}>
+      <div className="bar"><i /><i /><i /></div><div className="side" /><div className="b u" /><div className="b a" /><div className="b a2" />
+    </div>
+  )
+}
+
 function Appearance({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
   const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
   return (
     <Sec title="Appearance">
       <Field label="Theme">
+        <div className="theme-row" role="radiogroup" aria-label="Theme">
+          {THEMES.map(([id, label, tone]) => (
+            <button key={id} type="button" role="radio" aria-checked={settings.theme === id} className="theme-opt" onClick={() => save({ theme: id })}>
+              <span className="theme-thumb">
+                {id === 'system'
+                  ? <><ThemeWin theme="light" /><ThemeWin theme="dark" half /></>
+                  : <ThemeWin theme={id === 'dark' ? 'dark' : 'light'} tone={tone} />}
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Accent">
+        <div className="swatches" role="radiogroup" aria-label="Accent">
+          {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
+            <button key={a} type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} title={a} className="swatch" style={{ '--sw': a === 'default' ? 'var(--accent)' : ACCENTS[a as keyof typeof ACCENTS].l[0] } as CSSProperties} onClick={() => save({ accent: a })} />
+          ))}
+        </div>
+      </Field>
+      <Field label="Font">
         {(id) => (
-          <select id={id} value={settings.theme} onChange={(e) => save({ theme: e.target.value as SettingsT['theme'] })}>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-            <option value="system">Same as this computer</option>
+          <select id={id} value={settings.fontFamily ?? 'system'} onChange={(e) => save({ fontFamily: e.target.value as SettingsT['fontFamily'] })}>
+            <option value="system">System</option>
+            <option value="inter">Inter</option>
+            <option value="serif">Serif</option>
+            <option value="mono">Monospace</option>
           </select>
         )}
       </Field>
+      <Field label="Text size">
+        {(id) => (
+          <select id={id} value={settings.density ?? 'default'} onChange={(e) => save({ density: e.target.value as SettingsT['density'] })}>
+            <option value="compact">Compact</option>
+            <option value="default">Default</option>
+            <option value="comfortable">Comfortable</option>
+          </select>
+        )}
+      </Field>
+      {devMode && <Field label="Corner radius">
+        {(id) => (
+          <select id={id} value={settings.radius ?? 'default'} onChange={(e) => save({ radius: e.target.value as SettingsT['radius'] })}>
+            <option value="default">Default</option>
+            <option value="sharp">Sharp</option>
+            <option value="round">Round</option>
+          </select>
+        )}
+      </Field>}
+      {devMode && <Field label="Chat width">
+        {(id) => (
+          <select id={id} value={settings.chatWidth ?? 'default'} onChange={(e) => save({ chatWidth: e.target.value as SettingsT['chatWidth'] })}>
+            <option value="narrow">Narrow</option>
+            <option value="default">Default</option>
+            <option value="wide">Wide</option>
+          </select>
+        )}
+      </Field>}
       {devMode && <Field label="Message bubbles">
         {(id) => (
           <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
