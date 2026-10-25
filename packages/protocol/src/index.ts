@@ -1,5 +1,6 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
+import type { AvatarSpec } from './avatar.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer'
@@ -83,6 +84,8 @@ export interface Settings {
   dashboardStylePrompt: string
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
+  /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
+  autonomy: Autonomy
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
   toolPolicy: Record<string, ToolPolicy>
   /** Capability slot -> provider id; a missing slot uses its default. */
@@ -113,15 +116,17 @@ export interface Settings {
   rerank: boolean
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
-export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
+export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
 export const DANGER_LABELS: Record<DangerId, string> = {
-  'delete-outside': 'Irreversible deletes outside the workspace',
+  'delete-outside': 'Deleting files outside the workspace',
   'force-push': 'Force pushes',
-  send: 'Sending email or messages to others',
-  payment: 'Purchases or payments',
-  secrets: 'Credential exfiltration',
+  send: 'Sending as you (emails, messages, posts, invites to other people)',
+  payment: 'Money and payments',
+  secrets: 'Passwords and secrets',
   system: 'System-level changes',
+  'permanent-delete': 'Permanent deletion (cannot be undone)',
+  'account-security': 'Account and security changes',
 }
 export interface AssistantSettings {
   /** True: auto-approve tool calls that are not on the danger list. */
@@ -130,6 +135,19 @@ export interface AssistantSettings {
   danger: DangerId[]
 }
 export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
+
+export const AUTONOMY_LEVELS = ['high', 'balanced', 'careful'] as const
+export type Autonomy = (typeof AUTONOMY_LEVELS)[number]
+/**
+ * What each level sets. high: the Bot decides, every surface always-allow (sends, payments and the danger list still force a card).
+ * balanced: the Bot decides, writes/outbound go through auto-review. careful: nothing is decided for the Bot.
+ */
+export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant: { decide: boolean }; approvalModes: Record<Surface, Mode> } {
+  const all = (m: Mode) => Object.fromEntries(SURFACES.map((s) => [s, m])) as Record<Surface, Mode>
+  if (level === 'careful') return { autonomy: level, assistant: { decide: false }, approvalModes: all('needs-approval') }
+  if (level === 'balanced') return { autonomy: level, assistant: { decide: true }, approvalModes: { ...DEFAULT_APPROVAL_MODES, writes: 'auto-review', outbound: 'auto-review' } }
+  return { autonomy: level, assistant: { decide: true }, approvalModes: all('always-allow') }
+}
 
 /** Cheap yes/no helper. Local rows run on whatever local backend is active. */
 export interface QuickCheckModel { id: string; label: string; unavailable?: string }
@@ -180,6 +198,15 @@ export interface LoopSettings {
   profile: string
 }
 export const PROFILE_MAX = 2000
+export type AmbitionLevel = 'off' | 'normal' | 'high'
+export const AMBITION_LEVELS: AmbitionLevel[] = ['off', 'normal', 'high']
+/** Data of the `ambition.plan` widget: the Bot's plan for a task and how it was checked. */
+export interface AmbitionPlanData {
+  altitude: string; depth: string; range: string; verify: string
+  verdict?: 'pass' | 'fail' | 'unverified'
+  evidence?: string
+  judge?: 'tests' | 'tool' | 'verifier' | 'owner'
+}
 export type Persistence = 'low' | 'normal' | 'high'
 export const PERSISTENCE: Persistence[] = ['low', 'normal', 'high']
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
@@ -287,6 +314,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dashboardStylePrompt: '',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
+  autonomy: 'high',
   toolPolicy: {},
   capabilities: {},
   budget: DEFAULT_BUDGET,
@@ -321,6 +349,8 @@ export interface Agent {
   currentSessionId: string
   approvalModes?: Partial<Record<Surface, Mode>>
   proactivity?: Proactivity
+  /** How hard the Bot aims on a task (ambition plugin). Missing = 'high'. */
+  ambition?: AmbitionLevel
   lastHeartbeatAt?: number
   /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
   plugins?: string[]
@@ -351,6 +381,11 @@ export interface Agent {
   roleFrom?: string
   /** Corner glyph: undefined = auto-pick from capabilities, 'none' = off. */
   badge?: BadgeId | 'none'
+  /** Bot avatar (never set on the main Bot, which uses the Boathouse mark). */
+  avatar?: AvatarSpec
+  avatarBy?: 'auto' | 'owner'
+  /** Fingerprint of the inputs an auto avatar was made from. */
+  avatarFrom?: string
   createdAt: number
 }
 export interface Proactivity {
@@ -367,7 +402,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -832,6 +867,8 @@ export type EntryBody =
       via?: string
       /** Set on task/spawn_subagent: the child transcript lives in session `sub:<taskId>`. */
       taskId?: string
+      /** The call ran without a human approving it and can be reversed: `tool`/`plugin`/`input` are the inverse call (ids only, never secrets). */
+      undo?: { label: string; expiresAt: number; done?: boolean; plugin: string; tool: string; input: Record<string, unknown> }
     }
   | {
       kind: 'approval'
@@ -1674,6 +1711,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 }
 
 export * from './botid.js'
+export * from './avatar.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
@@ -1742,8 +1780,10 @@ export interface CodePermissions {
   allowedTools: string[]
   /** Owner-only switch, off by default: run everything without asking. Force-push and hard reset still ask. */
   skipPermissions: boolean
+  /** Live (terminal) sessions: the agent approves routine tool calls through a PreToolUse hook and escalates only real decisions. Off = every prompt goes to the owner. */
+  agentDecides: boolean
 }
-export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false }
+export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
   maxBudgetUsd: number

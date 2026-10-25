@@ -9,6 +9,7 @@ export const PLAIN = {
   /** One sentence under each everyday settings section. Dev mode does not show these. */
   sectionHint: {
     general: 'Phone alerts, and more settings if you need them.',
+    autonomy: 'Choose how much your bots do without asking first.',
     appearance: 'Light, dark, or the same as this computer.',
     apps: 'Accounts and features you can turn on.',
     devices: 'Pair a phone with this computer.',

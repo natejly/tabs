@@ -18,7 +18,7 @@ export function TypingIndicator({ agent, showAvatar }: { agent: Agent; showAvata
 
 /** Shimmer status while a Bot is active but not yet outputting tokens (thinking, tool calls, waits). */
 export function StatusIndicator({ agent, activity, showAvatar }: { agent: Agent; activity?: string; showAvatar?: boolean }) {
-  const label = presenceLine(true, activity) ?? 'Thinking…'
+  const label = presenceLine(true, activity) ?? 'Thinking'
   const content = <div className="activity-line shimmer" role="status" aria-label={`${agent.name}: ${label}`}>{label}</div>
   if (showAvatar) {
     return (

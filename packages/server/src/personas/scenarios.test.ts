@@ -4,7 +4,7 @@ import { createApp } from '../http.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { routineIntent } from '../feel.js'
 import { blockDelegatedCli } from '../plugins/coding/gate.js'
-import { canvasTools } from '../plugins/canvas/tools.js'
+import { canvasTools, CANVAS_GUIDE } from '../plugins/canvas/tools.js'
 import cursor from '../plugins/cursor/index.js'
 import { fileTools } from '../plugins/files/tools.js'
 import google from '../plugins/google/index.js'
@@ -94,4 +94,10 @@ test('creative: documents and canvases, not an image generator', () => {
   assert.equal(named(documentTools, 'write_document'), true)
   const names = [...canvasTools, ...documentTools, ...fileTools].map((t) => t.name)
   assert.equal(names.some((n) => /image_generate|imagine|dall/i.test(n)), false)
+})
+
+test('creative: CANVAS_GUIDE maps dashboard intent to canvas', () => {
+  assert.match(CANVAS_GUIDE, /dashboard/i)
+  assert.match(CANVAS_GUIDE, /canvas/i)
+  assert.match(CANVAS_GUIDE, /tracker|live view/i)
 })

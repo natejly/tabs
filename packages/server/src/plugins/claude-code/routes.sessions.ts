@@ -22,7 +22,7 @@ const Config = z.object({
   maxBudgetUsd: z.number().positive().max(1000),
   idleCloseMin: z.number().int().min(1).max(1440), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
   interactive: z.boolean().optional(),
-  permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean() }).optional(),
+  permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), agentDecides: z.boolean().optional() }).optional(),
 })
 
 /** The repo's shared .git dir as an absolute realpath: equal for a checkout and its worktrees. */
@@ -56,7 +56,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     for (const r of p.data.repos) {
       if (r.mergeInto && (await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
     }
-    saveConfig(ctx, { ...p.data, permissions: p.data.permissions ?? config(ctx).permissions })
+    saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
     return c.json(config(ctx))
   })
 

@@ -41,7 +41,8 @@ export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside t
 - Embed data inline. Give stateful kit components a stable \`id\`; useCanvasState(key, initial) persists across reloads and edits.
 - Compile errors come back as the tool error with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
 - Before writing or substantially redesigning a canvas (dashboard, report, page), call canvas_style and follow it; self-review against its checklist before saying it is done.
-- Use canvases for anything interactive or visual; use write_document for prose.`
+- Use canvases for anything interactive or visual; use write_document for prose.
+- Dashboards are canvases: when the owner asks for a dashboard, tracker, live view, or "make me a page", always build a canvas (not a markdown file) with real data, charts and controls. Keep it updated when they ask for changes.`
 
 /** Boot, once: Bots that could write documents get the canvas plugin. */
 export function migrateCanvas(ctx: Ctx): void {

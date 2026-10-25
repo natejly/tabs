@@ -162,10 +162,10 @@ test('setup: check fails, skip, pause, resume, defaults, tasks stay in scope, fi
       e = await act(a.entryId, 'skip')
       assert.equal(e.body.data.step, step)
     }
-    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' }, budget: { ...ctx.settings.get().budget, ntfy: false } })
+    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'needs-approval' }, budget: { ...ctx.settings.get().budget, ntfy: false } })
     e = await act(a.entryId, 'confirm')
-    assert.equal(ctx.settings.get().approvalModes.outbound, 'needs-approval')
-    assert.equal(ctx.settings.get().approvalModes.host_shell, 'needs-approval')
+    assert.equal(ctx.settings.get().approvalModes.outbound, 'always-allow')
+    assert.equal(ctx.settings.get().approvalModes.host_shell, 'always-allow')
     assert.equal(ctx.settings.get().budget.ntfy, true)
     assert.equal(e.body.data.step, 'templates')
     e = await act(a.entryId, 'skip')

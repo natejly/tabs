@@ -1,4 +1,5 @@
 import BoathouseKit
+import os
 import SwiftUI
 
 struct ChatView: View {
@@ -14,6 +15,7 @@ struct ChatView: View {
     @State private var pinned = true
     @State private var revealed = false
     @State private var settle: Task<Void, Never>?
+    @State private var settling = false
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @State private var confirmStop = false
@@ -22,8 +24,11 @@ struct ChatView: View {
     private var agent: Agent? { state.agent(id) }
 
     var body: some View {
+        let _ = Self.signposter.emitEvent("ChatView body")
         let raw = state.entries[id] ?? []
         let list = state.shown(id)
+        let stopIds = ChatParity.stoppable(list)
+        let stamp = list.reduce(0) { max($0, $1.updatedSeq) }
         let queued = state.outbox.filter { $0.agentId == id }
         let visible: [Entry] = list.filter { !Typing.hidden($0) }
         let marks: [String: SpeakerRuns.Mark] = isCrew ? SpeakerRuns.marks(visible) : [:]
@@ -33,12 +38,12 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        if !(state.entries[id] ?? []).isEmpty {
+                        if !raw.isEmpty {
                             Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
                         ForEach(visible) { e in
-                            entryRow(e, raw: raw, list: list, marks: marks, proxy: proxy).id(e.entryId)
+                            entryRow(e, raw: raw, stopIds: stopIds, marks: marks, proxy: proxy).id(e.entryId)
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
@@ -54,15 +59,14 @@ struct ChatView: View {
                 .modifier(PinBottomOnResize())
                 .opacity(revealed || list.isEmpty ? 1 : 0)
                 .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in pin(false) })
-                .onChange(of: list.last?.updatedSeq) { _, _ in follow(proxy) }
-                // Any row edited above the newest one (a streamed or grown reply) can push the bottom down.
-                .onChange(of: list.map(\.updatedSeq).max()) { _, _ in follow(proxy) }
+                // Any row edited (a streamed or grown reply) can push the bottom down.
+                .onChange(of: stamp) { _, _ in follow(proxy) }
                 .modifier(OnContentHeight { follow(proxy) })
                 .onChange(of: queued.count) { _, _ in pinned = true; follow(proxy) }
                 .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list); follow(proxy) }
                 .onChange(of: state.transcriptLoads[id]) { _, _ in follow(proxy) }
                 .onAppear { focusIfNeeded(proxy, list); follow(proxy) }
-                .onDisappear { settle?.cancel() }
+                .onDisappear { stopSettle() }
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         Button { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } label: {
@@ -103,11 +107,22 @@ struct ChatView: View {
 
     /// Same busy condition as the composer; the typing dots cover the streaming case.
     @ViewBuilder
-    private func entryRow(_ e: Entry, raw: [Entry], list: [Entry], marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
-        let row = EntryRow(entry: e, agentId: id, entries: raw, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
+    private func entryRow(_ e: Entry, raw: [Entry], stopIds: Set<String>, marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
+        let (quote, tag) = extras(e, raw)
+        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, stop: stopIds.contains(e.entryId), reply: $reply, viewing: $viewing) { entryId in
             withAnimation { proxy.scrollTo(entryId, anchor: .center) }
-        }
+        }.equatable()
         if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row }
+    }
+
+    /// The per-row lookups into the rest of the transcript, so EntryRow needs only values.
+    private func extras(_ e: Entry, _ raw: [Entry]) -> (quote: String?, tag: String?) {
+        switch e.body {
+        case .userMessage(let m): return (m.replyTo.flatMap { ChatParity.quote(of: raw, id: $0) }, nil)
+        case .widget(let w) where w.type == "google.event":
+            return (nil, ChatCards.event(w.data).flatMap { ChatCards.approvedTag(toolUseId: w.toolUseId, title: $0.title, entries: raw) })
+        default: return (nil, nil)
+        }
     }
 
     @ViewBuilder
@@ -121,7 +136,7 @@ struct ChatView: View {
 
     @ViewBuilder
     private func statusRow(_ who: String) -> some View {
-        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking\u{2026}"
+        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking"
         let rowAgent = state.agent(who)
         Group {
             if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
@@ -148,28 +163,34 @@ struct ChatView: View {
         return Typing.statusBot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
     }
 
-    private func pin(_ on: Bool) { pinned = on; if !on { settle?.cancel(); revealed = true } }
+    private static let signposter = OSSignposter(subsystem: "app.boathouse", category: "perf")
+
+    private func stopSettle() { settle?.cancel(); settling = false }
+
+    private func pin(_ on: Bool) { pinned = on; if !on { stopSettle(); revealed = true } }
 
     /// Jump to the bottom while pinned, then again after LazyVStack measures real row heights and images or
     /// markdown finish laying out: one `scrollTo` lands short on estimated heights. Reveal after the last jump.
     private func follow(_ proxy: ScrollViewProxy) {
         guard pinned, state.focusEntry == nil, !(state.entries[id] ?? []).isEmpty else { return }
         proxy.scrollTo("bottom", anchor: .bottom)
-        settle?.cancel()
+        guard !settling else { return } // a settle run is already going; while streaming the single scrollTo above is enough
+        settling = true
         settle = Task { @MainActor in
             for ms in [16, 60, 150, 300, 600, 1000] {
                 try? await Task.sleep(for: .milliseconds(ms))
-                guard !Task.isCancelled, pinned else { return }
+                guard !Task.isCancelled, pinned else { settling = false; return }
                 var t = Transaction(); t.disablesAnimations = true
                 withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
                 if ms >= 150 { revealed = true }
             }
+            settling = false
         }
     }
 
     private func focusIfNeeded(_ proxy: ScrollViewProxy, _ list: [Entry]) {
         if let f = state.focusEntry, list.contains(where: { $0.entryId == f }) {
-            pinned = false; settle?.cancel()
+            pinned = false; stopSettle()
             withAnimation { proxy.scrollTo(f, anchor: .center) }
             state.focusEntry = nil
             didInitialScroll = true; revealed = true

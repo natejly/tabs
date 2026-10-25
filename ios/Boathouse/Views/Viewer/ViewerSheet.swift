@@ -24,6 +24,7 @@ struct ViewerSheet: View {
     @State private var collapsed = false
     @State private var conflict = false
     @State private var busy = false
+    @State private var htmlSource: String? // set for .html files: the toggle flips content between page and source
 
     var body: some View {
         NavigationStack {
@@ -62,6 +63,12 @@ struct ViewerSheet: View {
                             Text(item.title).font(.headline).lineLimit(1)
                         }
                     }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityValue(collapsed ? "collapsed" : "expanded")
+                }
+                if let src = htmlSource {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        if case .html = content { Button("Source") { content = .text(src) } }
+                        else { Button("Page") { content = .html(src, live: false) } }
+                    }
                 }
                 // No Edit button (desktop parity): text edits inline, Save appears once changed.
                 if canEdit && draft != saved {
@@ -119,6 +126,9 @@ struct ViewerSheet: View {
             let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))
             try data.write(to: url)
             content = .preview(url)
+        } else if FileSaveRules.isHtml(name: f.name), let t = f.text {
+            htmlSource = t
+            content = .html(t, live: false)
         } else if FileSaveRules.editable(kind: f.kind) {
             canEdit = true
             fileId = f.id

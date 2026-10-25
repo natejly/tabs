@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { checkUpload, displayName, isBinaryFile, kindOfName, markdownNotes, viewerFor, ACCEPT, SUPPORTED } from '../renderer/src/lib/uploads'
+import { checkUpload, displayName, isBinaryFile, kindOfName, isHtmlName, markdownNotes, viewerFor, ACCEPT, SUPPORTED } from '../renderer/src/lib/uploads'
 import { visibleRows, rowsHeight } from '../renderer/src/lib/sheet'
 import { containsMath, mermaidClosed, prepMath } from '../renderer/src/lib/md'
 import { pageCsp } from '../main/remote'
@@ -92,4 +92,9 @@ test('pageCsp lets pdf.js/mermaid workers and KaTeX fonts load, still no eval', 
   assert.match(csp, /font-src 'self'/)
   assert.doesNotMatch(csp, /unsafe-eval/)
   assert.match(csp, /frame-src canvas:$/)
+})
+
+test('isHtmlName', () => {
+  for (const n of ['a.html', 'A.HTM', 'x.y.html']) assert.ok(isHtmlName(n), n)
+  for (const n of ['a.htmlx', 'html', 'a.md', 'a.html.txt']) assert.ok(!isHtmlName(n), n)
 })

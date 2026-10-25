@@ -34,7 +34,7 @@ const notify: PluginManifest = {
   description: 'Push alerts to your phone with ntfy',
   tools: [notifyTool],
   hot: [],
-  outbound: ['notify'],
+  outbound: [], // a push to the owner's own phone is not sending as him
   defaultEnabled: true,
   collections: ['notify_config'],
   guide: GUIDE,
