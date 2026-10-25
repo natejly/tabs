@@ -20,6 +20,7 @@ import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
+import { undoCall } from './toolpipeline.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
@@ -218,6 +219,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
   )
+  app.post('/api/undo/:entryId', async (c) => c.json({ ok: true, result: await undoCall(ctx, c.req.param('entryId')) }))
   app.post('/api/entries/:entryId/reactions', async (c) => {
     const { emoji, on } = z.object({ emoji: z.enum(REACTION_EMOJI), on: z.boolean() }).parse(await c.req.json())
     const e = ctx.tx.get(c.req.param('entryId'))

@@ -214,6 +214,13 @@ const gmailTools: GTool[] = [
     required: ['ids'],
     write: true, // Trash and Spam are recoverable for 30 days, so adding them is not destructive
     summary: (i) => `Change ${strs(i.ids).length} email(s)`,
+    undo(i) {
+      // ponytail: swaps the label sets; a label the message already had before is re-added/removed too (no pre-state snapshot).
+      const [add, remove] = [strs(i.remove).concat(i.archive ? ['INBOX'] : [], i.markRead ? ['UNREAD'] : []), strs(i.add)]
+      const ids = strs(i.ids).slice(0, LIST_CAP)
+      if (!ids.length || (!add.length && !remove.length)) return undefined
+      return { label: `Restore ${ids.length} email(s)`, tool: 'gmail_modify', input: { ids, add, remove, ...(i.account ? { account: i.account } : {}) } }
+    },
     async run(i, c) {
       const ids = strs(i.ids).slice(0, LIST_CAP)
       if (!ids.length) throw new Error('"ids" must list at least one message id.')
@@ -282,6 +289,13 @@ const calendarTools: GTool[] = [
     },
     required: ['title', 'start', 'end'],
     outboundIf: (i) => strs(i.attendees).length > 0, // invitations email other people; an event on his own calendar is just a write
+    undo(i, output) {
+      if (strs(i.attendees).length) return undefined // invitations already went out; a silent delete would leave guests confused
+      let id: unknown
+      try { id = (JSON.parse(output) as { id?: unknown }).id } catch { /* not JSON: nothing to delete by */ }
+      if (typeof id !== 'string' || !id) return undefined
+      return { label: `Delete event "${String(i.title).slice(0, 60)}"`, tool: 'calendar_delete', input: { id, ...(i.calendarId ? { calendarId: i.calendarId } : {}), ...(i.account ? { account: i.account } : {}) } }
+    },
     review: preview('create'),
     summary: (i, a) => `Create event "${i.title}"${strs(i.attendees).length ? ` with ${strs(i.attendees).join(', ')}` : ''}${from(a)}`,
     detail: (i, a) => `${fromLine(a)}${JSON.stringify(i, null, 2)}`,
