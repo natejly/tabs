@@ -7,7 +7,15 @@ export interface Deps { fetch?: typeof fetch }
 
 const URL = 'https://api.openai.com/v1/audio/transcriptions'
 const EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/wav': 'wav' }
-// Process-lifetime memory: once the account lacks the newer models, stop asking.
+/** File transcription model (also the live call's fallback when the realtime session fails). */
+export const FILE_MODEL = 'gpt-transcribe'
+/**
+ * Used only when the account has no access to gpt-transcribe.
+ * DEPRECATED: OpenAI shuts gpt-4o-transcribe (and whisper-1, gpt-4o-mini-transcribe, gpt-4o-transcribe-diarize)
+ * down on February 26, 2027. Remove this fallback by then.
+ */
+export const LEGACY_MODEL = 'gpt-4o-transcribe'
+// Process-lifetime memory: once the account lacks the newer model, stop asking.
 let fallback = false
 export const resetTranscriberFallback = (): void => { fallback = false }
 
@@ -20,7 +28,9 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
     form.set('model', model)
     form.set('file', new Blob([new Uint8Array(a.bytes)], { type: mime }), `audio.${EXT[mime] ?? 'webm'}`)
     if (x.prompt) form.set('prompt', x.prompt)
-    if (x.language) form.set('language', x.language)
+    // gpt-transcribe takes a `languages` array (never send the legacy `language` with it); the legacy model keeps `language`.
+    if (model !== LEGACY_MODEL) form.append('keywords[]', 'Boathouse')
+    if (x.language) { if (model === LEGACY_MODEL) form.set('language', x.language); else form.append('languages[]', x.language) }
     try { return await o.fetch(URL, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form }) } catch { throw unreachable() }
   }
   const post = async (key: string, model: string, audio: { bytes: Buffer; mime: string }, opt: { prompt?: string; language?: string }) => {
@@ -30,21 +40,22 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
     return { text: typeof j.text === 'string' ? j.text.trim() : '' }
   }
   return {
-    // A rolling guess while the owner still speaks: the small model, and it never flips the process-wide fallback.
+    // A rolling guess while the owner still speaks; it never flips the process-wide fallback.
     async partial(audio, opt = {}) {
       const key = o.key()
       if (!key) throw new VoiceError(503, 'no_key', 'Dictation needs an OpenAI key.')
-      return post(key, fallback ? 'whisper-1' : 'gpt-4o-mini-transcribe', audio, opt)
+      return post(key, fallback ? LEGACY_MODEL : FILE_MODEL, audio, opt)
     },
     async transcribe(audio, opt = {}) {
       const key = o.key()
       if (!key) throw new VoiceError(503, 'no_key', 'Dictation needs an OpenAI key.')
-      let model = fallback ? 'whisper-1' : opt.fast ? 'gpt-4o-mini-transcribe' : 'gpt-4o-transcribe'
+      // `fast` no longer picks a smaller model: gpt-4o-mini-transcribe is deprecated; live calls get speed from the realtime session instead.
+      let model = fallback ? LEGACY_MODEL : FILE_MODEL
       let res = await call(key, model, audio, opt)
       // Only a "no such model / no access" answer switches models for good; a 400 about the audio must not.
-      if ((res.status === 400 || res.status === 404) && model !== 'whisper-1' && (res.status === 404 || (await modelProblem(res)))) {
+      if ((res.status === 400 || res.status === 404) && model !== LEGACY_MODEL && (res.status === 404 || (await modelProblem(res)))) {
         fallback = true
-        model = 'whisper-1'
+        model = LEGACY_MODEL
         res = await call(key, model, audio, opt)
       }
       if (!res.ok) throw upstreamError(res.status, res.status === 429 && (await isQuota(res)))

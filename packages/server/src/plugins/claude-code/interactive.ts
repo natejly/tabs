@@ -7,8 +7,9 @@ import type { CodePermissions } from '@boathouse/protocol'
 export const CLI_MODE: Record<CodePermissions['mode'], 'default' | 'acceptEdits'> = { ask: 'default', auto: 'acceptEdits', allowed: 'default' }
 
 /** Interactive `claude` argv: the prompt is the positional argument, so the TUI starts working at once. */
-export function claudeArgs(o: { prompt: string; mode: CodePermissions['mode']; model?: string; cont?: boolean }): string[] {
-  const args = ['--permission-mode', CLI_MODE[o.mode] ?? 'default', ...(o.model ? ['--model', o.model] : []), ...(o.cont ? ['--continue'] : []), '--', o.prompt]
+export function claudeArgs(o: { prompt: string; mode: CodePermissions['mode']; model?: string; cont?: boolean; resume?: string }): string[] {
+  const again = o.resume && /^[\w-]{8,64}$/.test(o.resume) ? ['--resume', o.resume] : o.cont ? ['--continue'] : []
+  const args = ['--permission-mode', CLI_MODE[o.mode] ?? 'default', ...(o.model ? ['--model', o.model] : []), ...again, '--', o.prompt]
   assertSafeArgs(args)
   return args
 }

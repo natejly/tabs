@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { TERM_CAP, TERM_PAGE, codeEventText, termAppend, termRead, termSeed, tmuxArgs, sendKeysArgs, termList, termRegister } from './term.js'
 import { claudeArgs, assertSafeArgs } from './interactive.js'
+import { ttyEnv } from './runner.js'
 
 const ctx = {} as Ctx
 
@@ -42,7 +43,8 @@ test('tmux argv runs the command under script in a detached pane', () => {
   assert.deepEqual(args.slice(0, 4), ['new-session', '-d', '-s', 'bh1'])
   assert.ok(args.includes('-c'))
   assert.ok(args.includes('/tmp/repo'))
-  const line = args.at(-1)!
+  assert.deepEqual(args.slice(-6), [';', 'set-option', '-t', 'bh1', 'status', 'off'])
+  const line = args[args.indexOf(';') - 1]!
   assert.match(line, /script/)
   assert.match(line, /-q/)
   assert.match(line, /-F/)
@@ -77,4 +79,19 @@ test('interactive claude argv: prompt positional, mode mapped, never a bypass fl
   for (const a of [claudeArgs({ prompt: '--dangerously-skip-permissions', mode: 'ask' })]) assert.ok(!a.slice(0, -1).some((x) => /dangerous|bypass/i.test(x))) // the prompt is after --
   assert.throws(() => assertSafeArgs(['--dangerously-skip-permissions', '--', 'x']))
   assert.throws(() => assertSafeArgs(['--permission-mode', 'bypassPermissions']))
+})
+
+test('the live Claude TUI gets a real terminal: 256 colors, UTF-8, and --resume for an attached session', () => {
+  const e = ttyEnv({ PATH: '/usr/bin' })
+  assert.equal(e.TERM, 'xterm-256color')
+  assert.equal(e.COLORTERM, 'truecolor')
+  assert.match(e.LANG ?? '', /UTF-8/)
+  assert.equal(ttyEnv({ LANG: 'fr_FR.UTF-8' }).LANG, 'fr_FR.UTF-8')
+  assert.equal(ttyEnv({ LANG: 'C' }).LANG, 'en_US.UTF-8')
+  const a = claudeArgs({ prompt: 'hi', mode: 'auto', resume: '0a1b2c3d-4e5f-6789-abcd-ef0123456789', cont: true })
+  assert.deepEqual(a.slice(2, 4), ['--resume', '0a1b2c3d-4e5f-6789-abcd-ef0123456789'])
+  assert.ok(!a.includes('--continue'))
+  assert.ok(!a.includes('-p'))
+  assert.ok(claudeArgs({ prompt: 'hi', mode: 'ask', cont: true }).includes('--continue'))
+  assert.deepEqual(sendKeysArgs('bh1', '\x1b[Z'), [['send-keys', '-t', 'bh1', 'BTab']])
 })
