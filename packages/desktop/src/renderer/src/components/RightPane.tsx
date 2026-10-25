@@ -115,7 +115,7 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
 }
 
 function CrewDetails({ crew }: { crew: Crew }) {
-  const { agents, routines, select } = useApp()
+  const { agents, routines, select, navigate } = useApp()
   const members = crew.memberIds.map((m) => agents.find((a) => a.id === m)).filter((a) => !!a)
   const mine = routines.filter((r) => crew.memberIds.includes(r.agentId))
   return (
@@ -144,12 +144,10 @@ function CrewDetails({ crew }: { crew: Crew }) {
         <h3 className="pane-title">Files</h3>
         <BotFiles section={crew} viewOnly />
       </section>
-      {mine.length > 0 && (
-        <section className="pane-section">
-          <h3 className="pane-title">Routines</h3>
-          <RoutineList routines={mine} />
-        </section>
-      )}
+      <section className="pane-section">
+        <h3 className="pane-title">Routines</h3>
+        <RoutineList routines={mine} pane />
+      </section>
     </>
   )
 }
@@ -163,8 +161,15 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
   const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
   const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const showTasks = devMode && jobs.length > 0
-  const showRoutines = devMode && mine.length > 0
-  if (!showPlan && !showWorkers && !showTasks && !showRoutines) return <div className="empty-state">Nothing here for now</div>
+  if (!showPlan && !showWorkers && !showTasks) return (
+    <div className="stack">
+      <div className="empty-state">Nothing here for now</div>
+      <section className="pane-section">
+        <h3 className="pane-title">Routines</h3>
+        <RoutineList routines={mine} pane />
+      </section>
+    </div>
+  )
   return (
     <>
       {plan && showPlan && (
@@ -180,12 +185,10 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
           <TaskList tasks={jobs} />
         </section>
       )}
-      {showRoutines && (
-        <section className="pane-section">
-          <h3 className="pane-title">Routines</h3>
-          <RoutineList routines={mine} />
-        </section>
-      )}
+      <section className="pane-section">
+        <h3 className="pane-title">Routines</h3>
+        <RoutineList routines={mine} pane />
+      </section>
     </>
   )
 }
