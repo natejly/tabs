@@ -7,6 +7,8 @@ const CONFIG = { repos: [{ id: 'r1', path: '/repo', label: 'repo', base: 'origin
 /** Stubs fetch before the page loads so api.tasks() picks it up at context init time. */
 async function withWorker(page: import('@playwright/test').Page, agentId: string, withSession = false) {
   await page.addInitScript(({ agentId, task, session, config, withSession }) => {
+    // The page is shared across tests and init scripts persist: stay inert unless this test set the flag (the fixture clears localStorage).
+    if (localStorage.getItem('e2e.workerStub') !== '1') return
     const orig = window.fetch.bind(window)
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
@@ -17,6 +19,7 @@ async function withWorker(page: import('@playwright/test').Page, agentId: string
       return orig(input, init)
     }
   }, { agentId, task: TASK(agentId), session: SESSION(agentId), config: CONFIG, withSession })
+  await page.evaluate(() => localStorage.setItem('e2e.workerStub', '1'))
   await page.reload()
   await page.locator('.rail').waitFor()
 }
