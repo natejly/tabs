@@ -25,6 +25,8 @@ export const isBinaryFile = (kind: string): boolean => kind === 'pdf' || kind ==
 /** Meeting notes are markdown even when the row's kind was stored as text or other. A `.md` name opens in the app, not the binary viewer. */
 export const markdownNotes = (kind: string | undefined, name: string): boolean => kind === 'md' || /\.md$/i.test(name)
 
+export const isHtmlName = (name: string): boolean => /\.html?$/i.test(name)
+
 /** File names come from disk or the model: no path, no control or bidi characters, at most 40 chars with the extension kept. */
 export function displayName(name: string, max = 40): string {
   const base = (name.split(/[\\/]/).pop() ?? '').replace(/[\u0000-\u001f\u007f‎‏‪-‮⁦-⁩]/g, '')

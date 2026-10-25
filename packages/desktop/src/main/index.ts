@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol } from 'electron'
-import { CANVAS_CSP, isKitUrl, parseCanvasUrl, TSX_CSP, tsxShell } from './canvas'
+import { CANVAS_CSP, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell } from './canvas'
 import { stopAll } from './control'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
@@ -73,6 +73,17 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard
 async function serveCanvas(url: string): Promise<Response> {
   if (isKitUrl(url)) {
     try { return new Response(await readFile(join(app.getAppPath(), 'out/canvas-kit/runtime.js')), { headers: { 'content-type': 'text/javascript; charset=utf-8', 'x-content-type-options': 'nosniff' } }) } catch { return new Response('Kit not built', { status: 404 }) }
+  }
+  const f = parseFileUrl(url)
+  if (f) {
+    try {
+      // ponytail: the version in the URL only busts the cache; the current text is served.
+      const res = await fetch(`${serverUrl()}/api/files/${f.id}`, { headers: { authorization: `Bearer ${serverToken()}` } })
+      if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
+      const { text } = (await res.json()) as { text?: unknown }
+      if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
+      return new Response(text, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' } })
+    } catch { return new Response('Unavailable', { status: 502 }) }
   }
   const c = parseCanvasUrl(url)
   if (!c) return new Response('Not found', { status: 404 })
