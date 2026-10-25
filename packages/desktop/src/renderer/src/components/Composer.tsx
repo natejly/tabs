@@ -392,7 +392,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </button></Tip>
           )}
           {voiceOn && !isCrew && trailingButton(hasContent) === 'voice' ? (
-            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send" aria-label="Start live voice" disabled={halted} onClick={() => { if (!push) emit('talk:toggle', agentId) }}>
+            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send" aria-label="Start live voice" disabled={halted}
+              onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
+              onPointerUp={() => { if (push) talk.hold(false) }}
+              onPointerLeave={() => { if (push) talk.hold(false) }}
+              onClick={() => { if (!push) emit('talk:toggle', agentId) }}>
               <Icon name="wave" />
             </button></Tip>
           ) : (
