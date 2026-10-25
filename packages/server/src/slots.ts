@@ -55,6 +55,8 @@ export interface Sandbox {
   reset(agentId: string): Promise<void>
   /** Stop the sandbox without erasing it; a later call starts it again. */
   stop?(agentId: string): Promise<void>
+  /** Arm the idle stop for boxes already running (server restarted). */
+  adoptRunning?(): Promise<void>
   /** Present when this kind of sandbox can have a screen. */
   display?: SandboxDisplay
   /** Raw byte pipe inside the sandbox: to 127.0.0.1:<port> (the screen's RFB), or `'cdp'`, the browser's DevTools socket that only the screen user can open. */

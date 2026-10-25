@@ -33,7 +33,7 @@ function fakeStream() {
 
 const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
 
-async function setup(opts: { ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped' } = {}) {
+async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped' } = {}) {
   const m = makeCtx(new FakeClaude([]), undefined, [devPlugin])
   const streams: ReturnType<typeof fakeStream>[] = []
   const inputs: DisplayAction[] = []
@@ -41,7 +41,7 @@ async function setup(opts: { ensure?: 'ready' | 'unavailable'; state?: 'running'
   const sb = {
     exec: async () => (execs++, { output: '', exitCode: 0 }), state: async () => opts.state ?? ('running' as const),
     display: {
-      size: { width: 1280, height: 800 }, ensure: async () => opts.ensure ?? ('ready' as const), status: async () => 'ready' as const,
+      size: { width: 1280, height: 800 }, ensure: async () => { if (opts.ensureThrows) throw new Error('chown failed'); return opts.ensure ?? ('ready' as const) }, status: async () => 'ready' as const,
       screenshot: async () => ({ jpegBase64: '/9j/', width: 640, height: 400 }), input: async (_i: string, a: DisplayAction) => void inputs.push(a),
       view: async () => ({ kind: 'rfb' as const, open: async () => { const s = fakeStream(); streams.push(s); return s } }),
     },
@@ -253,5 +253,16 @@ test('ws: a stopped box is not woken by a viewer; the socket closes 1011 and not
     assert.equal(await closed, 1011)
     assert.equal(s.execs(), 0)
     assert.equal(s.streams.length, 0)
+  } finally { s.close() }
+})
+
+test('wake: a failing start is a 503 with the reason, and does not hold the wake gap', async () => {
+  const s = await setup({ ensureThrows: true })
+  try {
+    const wake = () => s.app.request(`/api/agents/${s.agent.id}/display/wake`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` } })
+    const r = await wake()
+    assert.equal(r.status, 503)
+    assert.match(JSON.stringify(await r.json()), /chown failed/)
+    assert.equal((await wake()).status, 503, 'retry is not 429')
   } finally { s.close() }
 })
