@@ -1,5 +1,6 @@
 import type { EntryBody } from '@boathouse/protocol'
 import { useState } from 'react'
+import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
 import { Icon, type IconName } from '../icons'
@@ -86,8 +87,22 @@ export function StatusGlyph({ status }: { status: Tool['status'] }) {
 const TAIL_CHARS = 4000
 const tailOf = (s: string | undefined) => (s && s.length > TAIL_CHARS ? '…' + s.slice(-TAIL_CHARS) : s)
 
+/** "Undo" while a hands-off call can still be reversed, "Undone" after. Rendered below the head button (no nested buttons). */
+export const undoOpen = (tool: Tool, now = Date.now()): boolean => !!tool.undo && !tool.undo.done && now <= tool.undo.expiresAt
+function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle')
+  if (tool.undo?.done || state === 'done') return <span className="hint">Undone</span>
+  if (!undoOpen(tool)) return null
+  return (
+    <button
+      type="button" className="btn sm" aria-busy={state === 'busy'} title={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label}
+      onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }}
+    >{state === 'failed' ? 'Retry undo' : 'Undo'}</button>
+  )
+}
+
 /** Compact, expandable one-line tool row. */
-export function ToolCard({ tool }: { tool: Tool }) {
+export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
   const [open, setOpen] = useState(false)
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
@@ -105,6 +120,7 @@ export function ToolCard({ tool }: { tool: Tool }) {
         <StatusGlyph status={tool.status} />
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>
+      {entryId && <div className="tool-undo"><UndoButton tool={tool} entryId={entryId} /></div>}
       {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
       {tool.thumb && !open && <img className="tool-thumb" alt="What the Bot saw" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} onClick={() => emit('open-computer')} />}
       {open && (

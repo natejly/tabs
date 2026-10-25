@@ -84,6 +84,8 @@ export interface Settings {
   dashboardStylePrompt: string
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
+  /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
+  autonomy: Autonomy
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
   toolPolicy: Record<string, ToolPolicy>
   /** Capability slot -> provider id; a missing slot uses its default. */
@@ -114,15 +116,17 @@ export interface Settings {
   rerank: boolean
 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
-export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system'] as const
+export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
 export const DANGER_LABELS: Record<DangerId, string> = {
-  'delete-outside': 'Irreversible deletes outside the workspace',
+  'delete-outside': 'Deleting files outside the workspace',
   'force-push': 'Force pushes',
-  send: 'Sending email or messages to others',
-  payment: 'Purchases or payments',
-  secrets: 'Credential exfiltration',
+  send: 'Sending as you (emails, messages, posts, invites to other people)',
+  payment: 'Money and payments',
+  secrets: 'Passwords and secrets',
   system: 'System-level changes',
+  'permanent-delete': 'Permanent deletion (cannot be undone)',
+  'account-security': 'Account and security changes',
 }
 export interface AssistantSettings {
   /** True: auto-approve tool calls that are not on the danger list. */
@@ -131,6 +135,19 @@ export interface AssistantSettings {
   danger: DangerId[]
 }
 export const DEFAULT_ASSISTANT: AssistantSettings = { decide: true, danger: [...DANGER_IDS] }
+
+export const AUTONOMY_LEVELS = ['high', 'balanced', 'careful'] as const
+export type Autonomy = (typeof AUTONOMY_LEVELS)[number]
+/**
+ * What each level sets. high: the Bot decides, every surface always-allow (sends, payments and the danger list still force a card).
+ * balanced: the Bot decides, writes/outbound go through auto-review. careful: nothing is decided for the Bot.
+ */
+export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant: { decide: boolean }; approvalModes: Record<Surface, Mode> } {
+  const all = (m: Mode) => Object.fromEntries(SURFACES.map((s) => [s, m])) as Record<Surface, Mode>
+  if (level === 'careful') return { autonomy: level, assistant: { decide: false }, approvalModes: all('needs-approval') }
+  if (level === 'balanced') return { autonomy: level, assistant: { decide: true }, approvalModes: { ...DEFAULT_APPROVAL_MODES, writes: 'auto-review', outbound: 'auto-review' } }
+  return { autonomy: level, assistant: { decide: true }, approvalModes: all('always-allow') }
+}
 
 /** Cheap yes/no helper. Local rows run on whatever local backend is active. */
 export interface QuickCheckModel { id: string; label: string; unavailable?: string }
@@ -288,6 +305,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dashboardStylePrompt: '',
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
+  autonomy: 'high',
   toolPolicy: {},
   capabilities: {},
   budget: DEFAULT_BUDGET,
@@ -838,6 +856,8 @@ export type EntryBody =
       via?: string
       /** Set on task/spawn_subagent: the child transcript lives in session `sub:<taskId>`. */
       taskId?: string
+      /** The call ran without a human approving it and can be reversed: `tool`/`plugin`/`input` are the inverse call (ids only, never secrets). */
+      undo?: { label: string; expiresAt: number; done?: boolean; plugin: string; tool: string; input: Record<string, unknown> }
     }
   | {
       kind: 'approval'

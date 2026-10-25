@@ -3,12 +3,12 @@ import { bindHosts } from '../../bind.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import type { Ctx } from '../../ctx.js'
 import { connect } from '../../providers/keys.js'
-import type { ProviderId } from '@boathouse/protocol'
+import { autonomyPatch, type ProviderId } from '@boathouse/protocol'
 import { accounts } from '../google/client.js'
 import { collectHealth, probeBins } from '../health/check.js'
 import type { PluginManifest, WidgetType } from '../types.js'
 import {
-  STEPS, VERIFY, autonomyPatch, cardData, fallbackOf, nextOf, parseCard, sensibleModel, SETUP_TEMPLATES, stepResult,
+  STEPS, VERIFY, cardData, fallbackOf, nextOf, parseCard, sensibleModel, SETUP_TEMPLATES, stepResult,
   type Card, type Progress, type Step,
 } from './flow.js'
 
@@ -189,7 +189,7 @@ const widgets: Record<string, WidgetType> = {
           guard(st)
           if (st.step !== 'defaults') throw new Error('Not on the defaults step')
           const cur = ctx.settings.get()
-          ctx.settings.put({ model: sensibleModel(ctx), approvalModes: autonomyPatch(), budget: { ...cur.budget, ntfy: true } })
+          ctx.settings.put({ model: sensibleModel(ctx), ...autonomyPatch('high'), budget: { ...cur.budget, ntfy: true } })
           return advance(ctx, st, w.entryId)
         },
       },

@@ -79,7 +79,7 @@ test('push: url, headers, priority, 5 s timeout, no retry; failure result; 20 pe
   } finally { t.cleanup() }
 })
 
-test('topic never reaches audit, logs or API; purge removes it; tool is outbound and absent until set up', async () => {
+test('topic never reaches audit, logs or API; purge removes it; tool is not outbound and absent until set up', async () => {
   const t = mk()
   try {
     const snap0 = buildSnapshot(t.ctx, t.main)
@@ -91,7 +91,7 @@ test('topic never reaches audit, logs or API; purge removes it; tool is outbound
     assert.ok(!JSON.stringify(t.ctx.db.prepare('SELECT data FROM notify_config').all()).includes(topic)) // sealed at rest
     const snap = buildSnapshot(t.ctx, t.main)
     assert.ok(snap.defs.some((d) => d.name === 'notify'))
-    assert.ok(snap.outbound.has('notify'))
+    assert.ok(!snap.outbound.has('notify')) // a push to his own phone is not sending as him
     assert.match(t.ctx.plugins.get('notify')!.tools[0]!.description, /headline/)
     await t.ctx.plugins.purgeSource('notify')
     await t.ctx.plugins.get('notify')!.purge!(t.ctx)
