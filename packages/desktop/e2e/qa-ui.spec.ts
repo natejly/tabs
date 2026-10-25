@@ -204,7 +204,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(pane.getByRole('tab', { name: 'Coding' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Library' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Context' })).toHaveCount(0)
+  await expect(pane.getByRole('tab', { name: 'Context' })).toBeVisible()
   await pane.getByRole('tab', { name: 'Library' }).click()
   await expect(pane.getByRole('heading', { name: 'Files' })).toBeVisible()
   await pane.getByRole('tab', { name: 'Computer' }).click()

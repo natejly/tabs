@@ -12,6 +12,7 @@ import { routeVoiceModel } from '../../voiceRoute.js'
 export const HANDOFF_TOOL = 'voice_task'
 export const END_TOOL = 'voice_end'
 const FILLER = 'Let me check.'
+const ACK = 'Okay, on it.'
 const MAX_LINES = 24
 const keyOf = (id: string) => `voice.thread.${id}`
 // ponytail: calendar reads only. Add a name when another quick lookup is still taking the main-chat path.
@@ -38,10 +39,24 @@ const END = {
   input_schema: { type: 'object', properties: {}, required: [] },
 } as ToolParam
 
-const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person. One idea, in one or two short sentences, then a quick follow-up question when it fits. Plain spoken words only: no markdown, lists, headings, or symbols. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. The app says "Let me check" while a tool runs, so do not say that yourself. For real work, give a brief acknowledgement and call voice_task. Do not do that work in this thread. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
+const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person. One idea, in one or two short sentences, then a quick follow-up question when it fits. Plain spoken words only: no markdown, lists, headings, or symbols. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. The app says "Let me check" while a tool runs, so do not say that yourself. For real work, call voice_task with the task in the owner\'s words and do not do that work in this thread. The app already says "Okay, on it", so do not say that yourself. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
 
 export function isQuickLookup(text: string): boolean {
   return LOOKUP_Q.test(text) && !REAL_WORK.test(text)
+}
+
+/** Real work the main chat should do. The voice acknowledges before any model call. */
+export function isDelegation(text: string): boolean {
+  return REAL_WORK.test(text) && !isQuickLookup(text)
+}
+
+/** Drop a model line that only repeats the acknowledgement already spoken. */
+function spokenBeyond(ack: string, incoming: string): string {
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()
+  const rest = incoming.trim().replace(/^(?:okay[, ]+)?on it[.!]?\s*/i, '').trim()
+  const n = norm(rest)
+  if (!n || norm(ack).includes(n)) return ''
+  return rest
 }
 
 export function voiceHistory(ctx: Ctx, agentId: string): VoiceLine[] {
@@ -196,19 +211,32 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
 async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
   const defs = lookupDefs(ctx, agent)
   const tools = [TOOL, END, ...defs.map(paramOf)]
-  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known })
+  const ack = isDelegation(text)
+  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, handoff: ack })
   const messages: Msg[] = hist.map((l) => ({ role: l.role, content: l.text }))
   let said = ''
+  let held = ''
   let end = false
   let handoff = false
   let task = ''
+  // The acknowledgement is audible before the model names the task. A trailing space lets the chunker speak it now.
+  if (ack && !signal?.aborted) { said = `${ACK} `; onDelta(said) }
   for (let round = 0; round < 3; round++) {
     const msg = await ctx.claude.stream({
       model: routed.model, system, messages, tools, effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
     }, {
       start() {},
-      delta(kind, d) { if (kind === 'text' && !signal?.aborted) { said += d; onDelta(d) } },
+      delta(kind, d) {
+        if (kind !== 'text' || signal?.aborted) return
+        if (ack) { held += d; return }
+        said += d; onDelta(d)
+      },
     })
+    if (held) {
+      const extra = spokenBeyond(ACK, held)
+      held = ''
+      if (extra) { said = `${said} ${extra}`.trim(); onDelta(`${extra} `) }
+    }
     if (signal?.aborted) return empty
     const uses = msg.content.filter((b) => b.type === 'tool_use')
     if (!uses.length) break
@@ -241,5 +269,6 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
     messages.push({ role: 'assistant', content: msg.content })
     messages.push({ role: 'user', content: results })
   }
+  if (ack && !end && !handoff) { handoff = true; task = text }
   return { said, handoff: handoff && !end, end, task }
 }

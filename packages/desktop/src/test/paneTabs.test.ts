@@ -4,8 +4,8 @@ import { codingActive, paneTabs, shownPaneTab, subagentsRunning } from '../rende
 
 test('activity tabs follow one rule and a missing tab falls back to Details', () => {
   const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
-  assert.deepEqual(paneTabs(idle), ['Details', 'Library'])
-  assert.deepEqual(paneTabs({ ...idle, meeting: true }), ['Details', 'Meetings', 'Library'])
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Context'])
+  assert.deepEqual(paneTabs({ ...idle, meeting: true }), ['Details', 'Meetings', 'Library', 'Context'])
   assert.equal(paneTabs({ ...idle, subagents: true }).includes('Subagents'), true)
   assert.equal(paneTabs({ ...idle, tweaker: true }).includes('Coding'), false)
   assert.equal(paneTabs({ ...idle, tweaker: true, coding: true }).includes('Coding'), true)
