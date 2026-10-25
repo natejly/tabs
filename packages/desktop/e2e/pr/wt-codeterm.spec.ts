@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
@@ -52,9 +53,14 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.click()
     const panel = page.locator('.side-panel')
-    await expect(panel.getByRole('log', { name: 'Session terminal' })).toBeVisible() // Terminal is the default view
+    const term = panel.getByRole('log', { name: 'Session terminal' })
+    await expect(term).toBeVisible() // Terminal is the default view
+    const shots = join(homedir(), 'Desktop/personal-agent/qa-shots/final')
+    mkdirSync(shots, { recursive: true })
+    await panel.screenshot({ path: join(shots, `${test.info().project.name}-session-terminal.png`) })
     await panel.getByRole('radio', { name: 'Summary' }).click()
     await expect(panel.locator('.bub-agent', { hasText: 'Fake session: nothing ran.' })).toBeVisible()
+    await panel.screenshot({ path: join(shots, `${test.info().project.name}-session-summary.png`) })
     await expect(panel.locator('.bub-user')).toHaveCount(0)
     const box = panel.getByRole('textbox', { name: 'Message this session' })
     await box.fill('hello from me')

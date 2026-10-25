@@ -17,8 +17,17 @@ test('Computer opens on Terminal with an empty state, and Screen is one click aw
 })
 
 test('a coding terminal gets a tab; detach hides it and Take control is off by default', async ({ page, env }) => {
-  await page.route('**/api/coding/terminals?*', (r) => r.fulfill({ json: [{ id: 't1', agentId: env.throwaway, cli: 'Claude Code', title: 'fix login bug', startedAt: 1, live: true, interactive: true }] }))
-  await page.route('**/api/coding/terminals/t1/term*', (r) => r.fulfill({ json: { text: 'hello\r\n', next: 7, reset: false, source: 'pty' } }))
+  // Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page.
+  await page.evaluate((agentId) => {
+    const orig = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
+      if (url.includes('/api/coding/terminals') && !url.includes('/t1/')) return json([{ id: 't1', agentId, cli: 'Claude Code', title: 'fix login bug', startedAt: 1, live: true, interactive: true }])
+      if (url.includes('/api/coding/terminals/t1/')) return json(url.includes('/term') ? { text: 'hello\r\n', next: 7, reset: false, source: 'pty' } : { ok: true })
+      return orig(input, init)
+    }
+  }, env.throwaway)
   await openComputer(page, env.throwaway)
   await expect(page.getByRole('tab', { name: 'Claude Code · fix login bug' })).toBeVisible()
   await expect(page.getByTestId('code-term')).toBeVisible()
@@ -29,17 +38,26 @@ test('a coding terminal gets a tab; detach hides it and Take control is off by d
 })
 
 test('input is only sent after Take control', async ({ page, env }) => {
-  const sent: string[] = []
-  await page.route('**/api/coding/terminals?*', (r) => r.fulfill({ json: [{ id: 't1', agentId: env.throwaway, cli: 'Cursor', title: 'refactor', startedAt: 1, live: true, interactive: true }] }))
-  await page.route('**/api/coding/terminals/t1/term*', (r) => r.fulfill({ json: { text: '', next: 0, reset: false, source: 'pty' } }))
-  await page.route('**/api/coding/terminals/t1/resize', (r) => r.fulfill({ json: { ok: true } }))
-  await page.route('**/api/coding/terminals/t1/input', (r) => { sent.push(r.request().postData() ?? ''); return r.fulfill({ json: { ok: true } }) })
+  await page.evaluate((agentId) => {
+    const w = window as unknown as { __sent: string[] }
+    w.__sent = []
+    const orig = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
+      if (url.includes('/api/coding/terminals') && !url.includes('/t1/')) return json([{ id: 't1', agentId, cli: 'Cursor', title: 'refactor', startedAt: 1, live: true, interactive: true }])
+      if (url.includes('/api/coding/terminals/t1/term')) return json({ text: '', next: 0, reset: false, source: 'pty' })
+      if (url.includes('/api/coding/terminals/t1/resize')) return json({ ok: true })
+      if (url.includes('/api/coding/terminals/t1/input')) { w.__sent.push(typeof init?.body === 'string' ? init.body : ''); return json({ ok: true }) }
+      return orig(input, init)
+    }
+  }, env.throwaway)
   await openComputer(page, env.throwaway)
   await page.getByTestId('code-term').click()
   await page.keyboard.type('x')
-  expect(sent).toHaveLength(0)
+  expect(await page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)).toHaveLength(0)
   await page.getByLabel('Take control').check()
   await page.getByTestId('code-term').click()
   await page.keyboard.type('y')
-  await expect.poll(() => sent.join('')).toContain('y')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: string[] }).__sent.join(''))).toContain('y')
 })
