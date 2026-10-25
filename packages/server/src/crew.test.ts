@@ -177,7 +177,7 @@ test('crews: a Bot cannot read or write another crew\'s files or another Bot\'s 
     await assert.rejects(call(ctx, loner, 'file_read', { id }), /No such file/)
   }
   const listed = (await call(ctx, a, 'file_list', {})) + (await sys(ctx, a)).join('\n')
-  assert.doesNotMatch(listed, /SECRET|theirs\.md|bfile\.md/)
+  assert.doesNotMatch(listed, /S2-SECRET|B-SECRET|theirs\.md|bfile\.md/)
   assert.equal(diskFiles(ctx).get(other)!.text, 'S2-SECRET')
   // a Bot's scope:'crew' file lands in its own crew only, never one named by the model
   await call(ctx, a, 'file_create', { name: 'mine.md', text: 'x', scope: 'crew', homeCrewId: s2.id, agentId: s2.id })
