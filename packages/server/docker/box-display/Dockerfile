@@ -35,6 +35,8 @@ RUN useradd -m -u 1100 -s /bin/bash box && useradd -m -u 1101 -s /usr/sbin/nolog
 ENV DISPLAY=:1
 COPY box-display box-display-stop box-browser box-cdp-broker box-provision box-term box-term-listen /usr/local/bin/
 COPY chromium-wrapper /usr/local/bin/chromium
+# Browser libraries in the Bot's shell use that headed wrapper too.
+COPY box-env.sh /etc/profile.d/box-env.sh
 COPY tint2rc /etc/xdg/tint2/tint2rc
 COPY browser.desktop terminal.desktop /usr/local/share/boathouse/
-RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision /usr/local/bin/box-term /usr/local/bin/box-term-listen /usr/local/bin/chromium
+RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision /usr/local/bin/box-term /usr/local/bin/box-term-listen /usr/local/bin/chromium && chmod 644 /etc/profile.d/box-env.sh
