@@ -217,7 +217,7 @@ function BudgetEditor() {
           {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v }))))}
         </div>
         <div className="row gap">
-          <div className="grow stack"><span>Stop calls at the limit</span><span className="hint">Off: limits only alert; calls keep going.</span></div>
+          <div className="grow stack"><span>Stop calls at the limit</span><span className="hint desc">Off: limits only alert; calls keep going.</span></div>
           <Switch checked={hardStop} onChange={setHardStop} label="Stop calls at the limit" />
         </div>
         <div className="row gap">

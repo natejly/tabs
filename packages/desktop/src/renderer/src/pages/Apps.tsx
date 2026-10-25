@@ -94,7 +94,7 @@ export function Apps() {
   const mine = skills?.filter((s) => !q || `${s.name} ${s.description}`.toLowerCase().includes(q.toLowerCase().trim())) ?? []
   return (
     <div className="page">
-      <div className="page-head"><div><h2 className="sec-title">Apps</h2><p className="hint">Everything your Bots can use. Apps are outside services; plugins are Boathouse features and installed packages. Open one to turn it on or off, pick which Bots use it and set what each tool may do.</p></div></div>
+      <div className="page-head"><div><h2 className="sec-title">Apps</h2><p className="hint desc">Everything your Bots can use. Apps are outside services; plugins are Boathouse features and installed packages. Open one to turn it on or off, pick which Bots use it and set what each tool may do.</p></div></div>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       <input className="input" type="search" aria-label="Search apps and plugins" placeholder="Search apps and plugins" value={q} onChange={(e) => setQ(e.target.value)} />
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (

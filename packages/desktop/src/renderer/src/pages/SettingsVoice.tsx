@@ -37,7 +37,7 @@ export function QuickChecks({ save }: { save: Save }) {
       <div className="row gap-3">
         <div className="grow stack">
           <span className="item-title">Quick checks</span>
-          <span className="hint">Uses a fast, low-cost helper for simple yes-or-no decisions. Anything risky still asks you.</span>
+          <span className="hint desc">Uses a fast, low-cost helper for simple yes-or-no decisions. Anything risky still asks you.</span>
         </div>
         <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
       </div>
@@ -114,7 +114,7 @@ export function VoiceSection() {
       <Field label="Push-to-talk fallback">
         {(id) => <ShortcutField id={id} ariaLabel="Push-to-talk shortcut" value={vs.pttShortcut} defaultValue={DEFAULT_VOICE_SETTINGS.pttShortcut} onChange={(s) => save({ pttShortcut: s })} />}
       </Field>
-      <span className="hint">{pttMode === 'fn' ? 'Hold the fn (Globe) key to dictate into the open chat, then release to send.' : 'The fn key needs Input Monitoring. Press the shortcut to start, and press it again to send.'} {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}</span>
+      <span className="hint desc">{pttMode === 'fn' ? 'Hold the fn (Globe) key to dictate into the open chat, then release to send.' : 'The fn key needs Input Monitoring. Press the shortcut to start, and press it again to send.'} {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}</span>
       <Field label="Dictation">
         {(id) => (
           <>
@@ -123,9 +123,9 @@ export function VoiceSection() {
               <option value="local">whisper.cpp on this Mac</option>
               <option value="openai">OpenAI Whisper</option>
             </select>
-            <span className="hint">whisper.cpp stays on this Mac. Private, free, and a little slower. The small English model downloads the first time.</span>
-            <span className="hint">OpenAI Whisper sends the recording to OpenAI. Quicker, and billed to your key.</span>
-            <span className="hint">Auto uses OpenAI when a key is saved, and whisper.cpp when there isn’t one. A choice you make here stays put when the key changes.</span>
+            <span className="hint desc">whisper.cpp stays on this Mac. Private, free, and a little slower. The small English model downloads the first time.</span>
+            <span className="hint desc">OpenAI Whisper sends the recording to OpenAI. Quicker, and billed to your key.</span>
+            <span className="hint desc">Auto uses OpenAI when a key is saved, and whisper.cpp when there isn’t one. A choice you make here stays put when the key changes.</span>
           </>
         )}
       </Field>
@@ -138,8 +138,8 @@ export function VoiceSection() {
               <option value="openai">OpenAI</option>
               <option value="local">macOS voice</option>
             </select>
-            <span className="hint">OpenAI sends the reply text out to make a natural voice, billed to your key. Audio starts as it arrives.</span>
-            <span className="hint">The macOS voice stays on this Mac. Private, offline, and free.</span>
+            <span className="hint desc">OpenAI sends the reply text out to make a natural voice, billed to your key. Audio starts as it arrives.</span>
+            <span className="hint desc">The macOS voice stays on this Mac. Private, offline, and free.</span>
           </>
         )}
       </Field>
@@ -150,13 +150,13 @@ export function VoiceSection() {
               <option value="always">Always listening</option>
               <option value="ptt">Push to talk</option>
             </select>
-            <span className="hint">Always listening keeps the mic open. Hey Boathouse, if you turned it on, starts a call.</span>
-            <span className="hint">Push to talk listens while you hold the fn key or press the mic.</span>
+            <span className="hint desc">Always listening keeps the mic open. Hey Boathouse, if you turned it on, starts a call.</span>
+            <span className="hint desc">Push to talk listens while you hold the fn key or press the mic.</span>
           </>
         )}
       </Field>
       <label className="check"><input type="checkbox" checked={vs.wake} onChange={(e) => void save({ wake: e.target.checked })} /> Wake word</label>
-      <span className="hint">“Hey Boathouse” starts a hands-free session. Listening stays on this Mac and is off until you turn it on. macOS will ask for the microphone and on-device speech recognition. To use a different keyword, train an openWakeWord model or a Porcupine keyword and swap the phrase in the wake helper.</span>
+      <span className="hint desc">“Hey Boathouse” starts a hands-free session. Listening stays on this Mac and is off until you turn it on. macOS will ask for the microphone and on-device speech recognition. To use a different keyword, train an openWakeWord model or a Porcupine keyword and swap the phrase in the wake helper.</span>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
       <Field label="Voice">
         {(id) => (
@@ -208,7 +208,7 @@ export function VoiceAdvanced() {
         {(id) => (
           <>
             <ModelPicker id={id} label="Model for spoken turns" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />
-            <span className="hint">{MODEL_HINT[vs.voiceModel]}</span>
+            <span className="hint desc">{MODEL_HINT[vs.voiceModel]}</span>
           </>
         )}
       </Field>

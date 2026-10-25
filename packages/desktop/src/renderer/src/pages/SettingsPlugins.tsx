@@ -114,7 +114,7 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
   return (
     <section className="stack gap" aria-label="Engines">
       <h3 className="sec-title">Engines</h3>
-      <p className="hint">Which implementation runs each capability. Changing one takes effect at the next turn.</p>
+      <p className="hint desc">Which implementation runs each capability. Changing one takes effect at the next turn.</p>
       <ul className="list">{visibleSlots(slots).filter((s) => s.id !== 'local-runtime').map((s) => {
         const value = s.global
         const shown = s.providers.find((p) => p.id === (value === 'auto' ? s.resolved : value))
@@ -166,7 +166,7 @@ export function Catalog({ installed, onStage, onError }: { installed: AppRow[]; 
     <>
       {(repo === '' || editing) && (
         <div className="stack gap">
-          <p className="hint">Add a catalog: a GitHub repo with a boathouse-catalog.json. Anyone with write access to that repo controls what is offered here; every install still goes through review.</p>
+          <p className="hint desc">Add a catalog: a GitHub repo with a boathouse-catalog.json. Anyone with write access to that repo controls what is offered here; every install still goes through review.</p>
           <Field label="GitHub repo (owner/repo, optionally @branch and /path)">{(id) => <input id={id} className="input" placeholder="owner/repo" value={draft} onChange={(e) => setDraft(e.target.value)} />}</Field>
           <div className="row gap"><button className="btn primary" disabled={busy === 'save'} aria-busy={busy === 'save'} onClick={save}>Save catalog</button>{editing && <button className="btn" onClick={() => { setEditing(false); setDraft(repo ?? '') }}>Cancel</button>}</div>
         </div>

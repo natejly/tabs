@@ -67,7 +67,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
                 <button className="btn sm" onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})}>Choose folder</button>
                 <button className="btn primary sm" disabled={busy || !dest.startsWith('/')} aria-busy={busy} onClick={() => void restore(s)}>Restore here</button>
               </span>
-              <span className="hint">The folder must be new or empty. Your live data is never overwritten.</span>
+              <span className="hint desc">The folder must be new or empty. Your live data is never overwritten.</span>
             </div>
           )}
         </li>
@@ -111,7 +111,7 @@ export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
   return (
     <section className="sec" aria-label="Backups">
       <h2 className="sec-title">Backups</h2>
-      <p className="hint">Encrypted, versioned copies of your Boathouse data (chats, memory, vault, files). Off by default.</p>
+      <p className="hint desc">Encrypted, versioned copies of your Boathouse data (chats, memory, vault, files). Off by default.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="stack">
         <Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} />

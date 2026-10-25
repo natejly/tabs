@@ -113,7 +113,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            BotAvatar(agent: agent, size: 28, badge: false)
+            BotAvatar(agent: agent, size: 28)
             VStack(alignment: .leading, spacing: 0) {
                 Text(state.name(of: id)).font(.system(size: 17, weight: .medium)).lineLimit(1)
                 if let a = agent, a.status != .idle {
