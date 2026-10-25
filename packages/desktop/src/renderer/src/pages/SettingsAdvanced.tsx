@@ -1,4 +1,4 @@
-import type { Agent, BoxResponse, ConciergeMode, BoxState, Effort, ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, type Agent, type BoxResponse, type ConciergeMode, type BoxState, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelPicker } from '../components/ModelPicker'
@@ -232,6 +232,16 @@ export function LimitsPage({ save }: { save: Save }) {
   return (
     <Sec title="Limits">
       {num('Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
+      <Field label="Persistence">
+        {(id) => (
+          <>
+            <select id={id} value={l.persistence} onChange={(e) => void save({ loop: { ...l, persistence: e.target.value as Persistence } })}>
+              {PERSISTENCE.map((p) => <option key={p} value={p}>{p[0].toUpperCase() + p.slice(1)}</option>)}
+            </select>
+            <span className="hint">How hard a Bot keeps trying other routes before it gives up.</span>
+          </>
+        )}
+      </Field>
       {num('Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
       {num('Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}
       {num('Job stall', 'Wake the Bot when a background job\'s log has not grown for this long.', l.jobStallMin, 1, 240, true, (n) => save({ loop: { ...l, jobStallMin: n } }), 'min')}

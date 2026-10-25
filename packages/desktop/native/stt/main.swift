@@ -24,21 +24,30 @@ guard let rec0 = recognizer, rec0.isAvailable else {
 }
 
 final class Turn {
-  let request = SFSpeechAudioBufferRecognitionRequest()
+  var request = SFSpeechAudioBufferRecognitionRequest()
   var task: SFSpeechRecognitionTask?
   let format: AVAudioFormat
+  let rec: SFSpeechRecognizer
   var committed = false
   var done = false
   init(rate: Double, rec: SFSpeechRecognizer) {
     format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
-    request.shouldReportPartialResults = true
-    if rec.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-    task = rec.recognitionTask(with: request) { [weak self] result, error in
-      guard let self, !self.done else { return }
+    self.rec = rec
+    begin()
+  }
+  // Start a (fresh) recognition request/task; a mid-turn final restarts here so later speech keeps flowing.
+  func begin() {
+    let req = SFSpeechAudioBufferRecognitionRequest()
+    req.shouldReportPartialResults = true
+    if rec.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+    request = req
+    task = rec.recognitionTask(with: req) { [weak self] result, error in
+      guard let self, !self.done, self.request === req else { return }
       if let result {
         let text = result.bestTranscription.formattedString
-        if result.isFinal { self.done = true; emit(["t": "final", "text": text]) }
-        else { emit(["t": "partial", "text": text]) }
+        if !result.isFinal { emit(["t": "partial", "text": text]); return }
+        emit(["t": "final", "text": text])
+        if self.committed { self.done = true } else { self.begin() }
       } else if error != nil, self.committed {
         self.done = true; emit(["t": "final", "text": ""])
       }
