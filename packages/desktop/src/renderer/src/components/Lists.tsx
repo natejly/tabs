@@ -7,7 +7,7 @@ import { subagentRows } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../lib/routineSplit'
 import { Icon } from './icons'
-import { maskUrl, routineSubtitle, webhookUrl } from '../lib/routines'
+import { lastText, maskUrl, nextText, routineSubtitle, webhookUrl } from '../lib/routines'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
@@ -110,8 +110,8 @@ function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: u
   )
 }
 
-export function RoutineList({ routines, tasks = [], showAgent }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean }) {
-  const { agentName, devMode } = useApp()
+export function RoutineList({ routines, tasks = [], showAgent, pane }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean; pane?: boolean }) {
+  const { agentName, devMode, navigate } = useApp()
   const runs = devMode ? visibleTasks(tasks) : []
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
@@ -121,7 +121,18 @@ export function RoutineList({ routines, tasks = [], showAgent }: { routines: Rou
   const [showDone, setShowDone] = useState(false)
   const run = (p: Promise<unknown>) => p.catch(setErr)
   if (shown.length === 0 && completed.length === 0 && runs.length === 0) {
-    return <EmptyState title="No routines" />
+    return (
+      <>
+        <EmptyState title="No routines yet" />
+        {pane && <button className="btn sm ghost" onClick={() => navigate('settings:routines')}>Add routine</button>}
+      </>
+    )
+  }
+  const goRoutine = (id: string) => {
+    navigate('settings:routines')
+    let n = 0
+    const tick = () => { const el = document.getElementById(`routine-${id}`); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); return } if (++n < 12) setTimeout(tick, 50) }
+    setTimeout(tick, 40)
   }
   const target = [...shown, ...completed].find((r) => r.id === menu?.id)
   const items = (r: Routine): MenuItem[] => [
@@ -140,9 +151,10 @@ export function RoutineList({ routines, tasks = [], showAgent }: { routines: Rou
         {[...shown, ...(showDone ? completed : [])].map((r) => (
           <li key={r.id} id={`routine-${r.id}`} className="routine-row" onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}>
             <div className="row gap">
-              <div className="grow stack routine-main">
+              <div className={`grow stack routine-main${pane ? ' clickable' : ''}`} {...(pane ? { role: 'button', tabIndex: 0, onClick: () => goRoutine(r.id), onKeyDown: (e) => e.key === 'Enter' && goRoutine(r.id) } : {})}>
                 <span className="item-title wrap-any">{r.name}</span>
                 <span className="hint">{routineSubtitle(r)}{showAgent ? ` · ${agentName(r.agentId)}` : ''}</span>
+                {pane && <span className="hint">{nextText(r, now)} · {lastText(r, now)}</span>}
               </div>
               <span className="routine-actions row">
                 <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={() => run(api.runRoutine(r.id))}><Icon name="play" /></button>

@@ -201,6 +201,27 @@ public enum RoutineText {
     }
     public static func canTogglePause(_ r: Routine) -> Bool { r.state != "done" }
     public static func isActive(_ r: Routine) -> Bool { r.state == "active" }
+
+    public static func nextText(_ r: Routine, now: Double) -> String {
+        if r.state == "done" { return "Done" }
+        if r.state != "active" { return "Paused" }
+        if r.trigger?["kind"]?.stringValue == "event" { return "On event" }
+        guard let next = r.nextRunAt else { return "Not scheduled" }
+        let diff = next - now
+        if diff < 0 { return "Overdue" }
+        if diff < 60 { return "< 1 min" }
+        if diff < 3600 { return "in \(Int(diff / 60)) min" }
+        if diff < 86400 { return "in \(Int(diff / 3600)) hr" }
+        return "in \(Int(diff / 86400)) d"
+    }
+
+    public static func lastText(_ r: Routine, now: Double) -> String {
+        guard let last = r.lastRunAt else { return "Never run" }
+        let diff = now - last
+        let ago = diff < 60 ? "< 1 min ago" : diff < 3600 ? "\(Int(diff / 60)) min ago" : diff < 86400 ? "\(Int(diff / 3600)) hr ago" : "\(Int(diff / 86400)) d ago"
+        if let outcome = r.lastResult?.outcome, !outcome.isEmpty, outcome != "ok" { return "\(ago) · \(outcome)" }
+        return ago
+    }
 }
 
 // MARK: - Audit

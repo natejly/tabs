@@ -60,3 +60,27 @@ enum HHMM {
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
     }
 }
+
+/// One routine row: name, trigger+next, last run, toggle.
+struct RoutineRowView: View {
+    @Environment(AppState.self) private var state
+    let routine: Routine
+    var body: some View {
+        let now = Date().timeIntervalSince1970
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(routine.name).font(.body)
+                Text(RoutineText.trigger(routine)).font(.caption).foregroundStyle(Theme.text2)
+                Text("\(RoutineText.nextText(routine, now: now)) · \(RoutineText.lastText(routine, now: now))")
+                    .font(.caption).foregroundStyle(Theme.text3)
+            }
+            Spacer()
+            if RoutineText.canTogglePause(routine) {
+                Toggle("", isOn: Binding(
+                    get: { RoutineText.isActive(routine) },
+                    set: { _ in Task { await state.attempt { _ = try await state.api!.setRoutinePaused(routine.id, paused: RoutineText.isActive(routine)) } } }
+                )).labelsHidden().toggleStyle(.switch)
+            }
+        }
+    }
+}
