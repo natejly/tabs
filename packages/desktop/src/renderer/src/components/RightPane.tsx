@@ -318,8 +318,8 @@ function Computer({ agent }: { agent: Agent }) {
         {shell.length > 0 && <TaskList tasks={shell} />}
       </section>
     )}
-    {agent.kind === 'bot' && view === 'screen' && <ScreenCard key={agent.id} agent={agent} />}
-    {agent.kind === 'bot' && view === 'screen' && <ChromeImport key={agent.id} agent={agent} />}
+    {agent.kind === 'bot' && view === 'screen' && <ScreenCard key={`screen:${agent.id}`} agent={agent} />}
+    {agent.kind === 'bot' && view === 'screen' && <ChromeImport key={`chrome:${agent.id}`} agent={agent} />}
     </>
   )
 }
