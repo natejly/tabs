@@ -1,5 +1,5 @@
 import type { Agent, BoxResponse, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
@@ -23,6 +23,9 @@ import { BOX_RESET_FAIL, BOX_STOP_FAIL, RESET_CONFIRM } from '../lib/screen'
 import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { ScreenCard } from './ScreenCard'
+
+const TodoGraph = lazy(() => import('./TodoGraph'))
+const todoView = (): 'list' | 'graph' => { try { return localStorage.getItem('boathouse.todoView') === 'graph' ? 'graph' : 'list' } catch { return 'list' } }
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
@@ -114,12 +117,19 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const jobs = work.filter((t) => t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const mine = routines.filter((r) => r.agentId === agent.id)
+  const [view, setView] = useState(todoView)
+  const pick = (v: 'list' | 'graph') => { setView(v); try { localStorage.setItem('boathouse.todoView', v) } catch { /* private mode */ } }
   return (
     <>
       {!!plan?.length && (
         <section className="pane-section">
-          <h3 className="pane-title">Todo</h3>
-          <PlanCard todos={plan} tweaker={advancedMode} />
+          <div className="row gap">
+            <h3 className="pane-title grow">Todo</h3>
+            <div className="seg" role="group" aria-label="Todo view">
+              {(['list', 'graph'] as const).map((v) => <button key={v} aria-pressed={view === v} onClick={() => pick(v)}>{v === 'list' ? 'List' : 'Graph'}</button>)}
+            </div>
+          </div>
+          {view === 'graph' ? <Suspense fallback={<Skeleton />}><TodoGraph todos={plan} /></Suspense> : <PlanCard todos={plan} tweaker={advancedMode} />}
         </section>
       )}
       <BackgroundWorkers agentId={agent.id} variant="pane" />

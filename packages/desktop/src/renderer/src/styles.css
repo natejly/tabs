@@ -497,7 +497,15 @@ button.sysline:hover { color: var(--text-2); }
 .error-entry-ico { color: var(--bad); display: grid; place-content: center; height: var(--lh-1); }
 .plan-card { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-1); min-width: 0; }
 .plan-row { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: baseline; }
-.plan-state { color: var(--text-3); min-width: 5.5rem; }
+.plan-state { color: var(--text-3); min-width: 5.5rem; display: inline-flex; align-items: center; gap: var(--s-1); }
+.plan-completed { color: var(--ok); }
+.plan-spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--accent); animation: plan-spin 0.8s linear infinite; }
+@keyframes plan-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .plan-spin { animation: none; border-top-color: var(--accent); border-right-color: var(--accent); } }
+.todo-graph { position: relative; height: 220px; border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
+.todo-graph canvas { display: block; }
+.todo-graph-tip { position: absolute; left: var(--s-2); bottom: var(--s-2); max-width: calc(100% - 2 * var(--s-2)); padding: 2px var(--s-2); border-radius: var(--radius-sm, 4px); background: var(--bg); font-size: var(--fs-1); pointer-events: none; overflow-wrap: anywhere; }
+.wrap-any { overflow-wrap: anywhere; min-width: 0; }
 .plan-row.is-blocked .plan-state { color: var(--bad); }
 .plan-graph { margin: var(--s-1) 0 0; white-space: pre-wrap; font: 12px/1.4 var(--mono); color: var(--text-3); }
 .quiet-card { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); border: 0; border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-1); color: var(--text-2); min-width: 0; }
