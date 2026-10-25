@@ -983,11 +983,15 @@ button.sysline:hover { color: var(--text-2); }
 .pb[data-status="waiting"]::before { border: 2px solid var(--warn); box-sizing: border-box; animation: pb-ping 1.8s ease-out infinite; }
 /* icon motion (Pebble only; PebbleShape in the rower has no .pbm) */
 .pb .pbm { transform-box: view-box; transform-origin: 50px 94px; }
-.pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink 4.6s var(--bd, 0s) infinite; }
+.pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
 .pb[data-status="working"] .pbm { animation: pb-row 1.2s ease-in-out infinite; }
 .pb[data-status="waiting"] .pbm { animation: pb-hop 1.8s ease-in-out infinite; }
 .pb[data-status="thinking"] .look { animation: pb-glance 3.6s ease-in-out infinite; }
-.pb[data-status="thinking"] .pbm { animation: bhm-lean 3.4s ease-in-out infinite; }
+.pb[data-status="thinking"] .pbm { animation: pb-bob 2.4s ease-in-out infinite; }
+/* talking: --lvl (0..1) from the voice playback level scales the icon; with no level yet, a soft rhythmic pulse */
+.pb[data-anim="talk"] .pbm, .bhm[data-anim="talk"] .bhm-body { scale: calc(1 + var(--lvl, 0) * .08); transition: scale 90ms linear; }
+.pb[data-anim="talk"]:not([data-lvl]) .pbm, .bhm[data-anim="talk"]:not([data-lvl]) .bhm-body { animation: pb-talk .9s ease-in-out infinite; }
+.pb[data-anim="talk"][data-lvl] .pbm, .bhm[data-anim="talk"][data-lvl] .bhm-body { animation: none; }
 .pb[data-happy] .pbm { animation: pb-squish 1.6s ease-in-out 2; }
 /* Boathouse mark (rail, main Bot avatar): same calls as the Pebble, transform/opacity only */
 .bhm { position: relative; display: inline-block; flex: none; line-height: 0; }
@@ -996,7 +1000,8 @@ button.sysline:hover { color: var(--text-2); }
 .rail .bhm > svg { border-radius: var(--radius-icon); overflow: hidden; }
 .bhm-body { transform-box: view-box; transform-origin: 50px 90px; }
 .bhm-eyes { transform-box: fill-box; transform-origin: center; }
-.bhm[data-status="thinking"] .bhm-body { animation: bhm-lean 3.4s ease-in-out infinite; }
+.bhm[data-status="thinking"] .bhm-body { animation: pb-bob 2.4s ease-in-out infinite; }
+.bhm[data-anim="blink"] .bhm-eyes { animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
 .bhm[data-status="thinking"] .bhm-eyes { animation: pb-glance 3.4s ease-in-out infinite; }
 .bhm[data-status="working"] .bhm-body { animation: pb-row 1.2s ease-in-out infinite; }
 .bhm[data-status="waiting"]::before { content: ""; position: absolute; inset: 8%; border: 1.5px solid currentColor; border-radius: 32%; opacity: 0; animation: bhm-ripple 2.4s ease-out infinite; }
@@ -1036,13 +1041,15 @@ button.sysline:hover { color: var(--text-2); }
 @keyframes splash-in { from { opacity: 0; } }
 @keyframes bhm-lean { 0%, 100% { transform: rotate(0) translateY(0); } 45%, 75% { transform: rotate(-4deg) translateY(1.5px) scale(1.03); } }
 @keyframes bhm-ripple { 0% { opacity: .5; transform: scale(1); } 100% { opacity: 0; transform: scale(1.45); } }
+@keyframes pb-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes pb-talk { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
 @keyframes pb-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
 @keyframes pb-row { 0%, 100% { transform: scale(1, 1); } 30% { transform: scale(1.06, .92); } 55% { transform: scale(.97, 1.04); } 75% { transform: scale(1, 1); } }
 @keyframes pb-glance { 0%, 14%, 100% { transform: translate(0, 0); } 24%, 44% { transform: translate(-3px, -1px); } 54%, 76% { transform: translate(3px, -2.5px); } }
 @keyframes pb-hop { 0%, 50%, 100% { transform: translateY(0) scale(1, 1); } 14% { transform: translateY(0) scale(1.07, .91); } 28% { transform: translateY(-9px) scale(.95, 1.06); } 40% { transform: translateY(0) scale(1.05, .95); } }
 @keyframes pb-ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(2.2); opacity: 0; } }
 @keyframes pb-squish { 0%, 70%, 100% { transform: scale(1, 1) translateY(0); } 15% { transform: scale(1.1, .88); } 32% { transform: scale(.94, 1.08) translateY(-6px); } 48% { transform: scale(1.03, .97); } }
-@media (prefers-reduced-motion: reduce) { .pb *, .pb::before { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .pb *, .pb::before, .bhm * { animation: none !important; scale: none !important; } }
 .rower .sky { fill: var(--sky); } .rower .water { fill: var(--water); } .rower .wl { stroke: var(--water-line); fill: none; stroke-width: 1.2; stroke-linecap: round; }
 .rower .edge { fill: none; stroke: var(--edge); } .rower .grip { stroke: var(--grip); }
 .rower .ov-bub { fill: var(--surface); stroke: var(--edge); } .rower .ov-z { fill: var(--muted); } .rower .ov-hold { fill: var(--hold); } .rower .rip { fill: none; stroke: var(--hold); }
