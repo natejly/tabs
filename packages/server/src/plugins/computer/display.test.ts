@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import WebSocket from 'ws'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
-import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
+import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { upgradeListener } from '../../upgrade.js'
 import { controlFor } from './control.js'
 import { probes } from './tool.js'
@@ -33,8 +33,8 @@ function fakeStream() {
 
 const devPlugin: PluginManifest = { id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true, principal: (_ctx, token) => (token === 'dev-tok' ? { kind: 'device', deviceId: 'd1' } : undefined) }
 
-async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped' } = {}) {
-  const m = makeCtx(new FakeClaude([]), undefined, [devPlugin])
+async function setup(opts: { ensureThrows?: boolean; ensure?: 'ready' | 'unavailable'; state?: 'running' | 'stopped'; claude?: FakeClaude } = {}) {
+  const m = makeCtx(opts.claude ?? new FakeClaude([]), undefined, [devPlugin])
   const streams: ReturnType<typeof fakeStream>[] = []
   const inputs: DisplayAction[] = []
   let execs = 0
@@ -242,6 +242,7 @@ test('frames and input: owner or paired device, JPEG parts, taps only while in c
     assert.match(String(computer.context!(s.ctx, s.agent, () => true)), /signed in/)
     assert.ok(!JSON.stringify(s.ctx.audit.list().filter((e) => e.kind === 'display_control')).includes('signed in'))
     assert.ok(JSON.stringify(s.ctx.audit.list()).includes('noteChars'))
+    await s.ctx.loop.idle(id)
   } finally { s.close() }
 })
 
@@ -264,5 +265,37 @@ test('wake: a failing start is a 503 with the reason, and does not hold the wake
     assert.equal(r.status, 503)
     assert.match(JSON.stringify(await r.json()), /chown failed/)
     assert.equal((await wake()).status, 503, 'retry is not 429')
+  } finally { s.close() }
+})
+
+test('hand back with an instruction: the Bot resumes at once and acts on it', async () => {
+  let saw = ''
+  const claude = new FakeClaude([
+    (req) => (saw = JSON.stringify(req.messages ?? req), [toolUse('t1', 'computer', { action: 'left_click', coordinate: [100, 200] })]),
+    [text('Clicked Submit.')],
+  ])
+  const s = await setup({ claude })
+  try {
+    const id = s.agent.id
+    s.ctx.agents.update(id, { approvalModes: { computer: 'always-allow' } as never })
+    const auth = { authorization: `Bearer ${s.token}`, 'content-type': 'application/json' }
+    assert.equal((await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: true }) })).status, 200)
+    assert.equal((await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: false, note: 'click Submit' }) })).status, 200)
+    await waitFor(() => s.inputs.some((a) => a.type === 'click' && a.x === 100 && a.y === 200))
+    assert.match(saw, /click Submit/)
+    assert.equal(controlFor(s.ctx).blocksBot(id), false) // no grace after a handback with an instruction
+    await s.ctx.loop.idle(id)
+  } finally { s.close() }
+})
+
+test('hand back without a note keeps the grace period and starts no turn', async () => {
+  const claude = new FakeClaude([])
+  const s = await setup({ claude })
+  try {
+    const id = s.agent.id, auth = { authorization: `Bearer ${s.token}`, 'content-type': 'application/json' }
+    await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: true }) })
+    await s.app.request(`/api/agents/${id}/display/control`, { method: 'POST', headers: auth, body: JSON.stringify({ on: false }) })
+    assert.equal(controlFor(s.ctx).blocksBot(id), true)
+    assert.equal(claude.calls.length, 0)
   } finally { s.close() }
 })

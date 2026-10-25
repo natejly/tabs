@@ -25,7 +25,7 @@ export const boxTools: ToolDef[] = [
   {
     name: 'box_shell',
     description:
-      "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes. To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium.",
+      "Run a bash command in your own computer (a Linux container with persistent /home/box). Use it for any scripting, installs, builds and experiments. Returns combined stdout/stderr and the exit code. Long jobs: set background=true to get a task id immediately and be messaged when it finishes. To browse, use the `computer` tool (its Chromium is on the visible screen); don't run headless Chromium. If you script a browser here, it opens on that screen: use `chromium` (Puppeteer and CHROME_PATH point at it); in Playwright pass headless: false.",
     properties: {
       command: S('Bash command to run (executed with bash -lc)'),
       timeoutSec: { type: 'number', description: 'Timeout in seconds (default 120)' },
