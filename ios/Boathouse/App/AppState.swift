@@ -377,6 +377,7 @@ final class AppState {
             case .assistantText(let m) where !m.text.isEmpty && m.held != true:
                 previews[en.agentId] = String(m.text.prefix(400))
                 if m.streaming != true, (agent(en.agentId)?.status ?? .idle) != .idle { scheduleStatusRefresh() }
+            case .error where (agent(en.agentId)?.status ?? .idle) != .idle: scheduleStatusRefresh()
             default: break
             }
             if fresh && ChatParity.wantsHaptic(en) { Haptics.nudge() }

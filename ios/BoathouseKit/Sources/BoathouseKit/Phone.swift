@@ -248,17 +248,21 @@ public enum ChatCards {
 
     /// A resolved create/update approval whose event card is already in the list.
     public static func folded(_ a: ApprovalBody, in entries: [Entry]) -> Bool {
-        guard a.status == .approved || a.status == .autoApproved, let title = eventTitle(a) else { return false }
+        guard a.status == .approved || a.status == .autoApproved else { return false }
+        let title = eventTitle(a)
         return entries.contains { e in
             guard case .widget(let w) = e.body, w.type == "google.event" else { return false }
-            return w.data?["title"]?.stringValue == title
+            if let id = a.toolUseId, !id.isEmpty, let wid = w.toolUseId, !wid.isEmpty { return wid == id }
+            return title != nil && w.data?["title"]?.stringValue == title
         }
     }
 
     /// Shown only when this person approved. Auto and earlier grants stay quiet.
-    public static func approvedTag(title: String, entries: [Entry]) -> String? {
+    public static func approvedTag(toolUseId: String? = nil, title: String, entries: [Entry]) -> String? {
         for e in entries {
-            guard case .approval(let a) = e.body, eventTitle(a) == title else { continue }
+            guard case .approval(let a) = e.body else { continue }
+            let linked = toolUseId != nil && !(toolUseId ?? "").isEmpty && a.toolUseId == toolUseId
+            guard linked || eventTitle(a) == title else { continue }
             if a.status == .approved && (a.decidedBy == nil || a.decidedBy == "user") { return "Approved" }
         }
         return nil
