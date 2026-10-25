@@ -150,6 +150,7 @@ struct BotAvatar: View {
     let agent: Agent?
     var size: CGFloat = 32
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var shut = false
 
     var body: some View {
         let status = agent?.status ?? .idle
@@ -159,6 +160,17 @@ struct BotAvatar: View {
         Group {
             if anim == .none {
                 face(AvatarPose())
+            } else if anim == .blink {
+                // Idle bots (most of a list) draw once and only re-render for the 0.2 s of each blink.
+                face(AvatarPose(eye: shut ? 0.1 : 1))
+                    .task(id: period) {
+                        while !Task.isCancelled {
+                            try? await Task.sleep(for: .seconds(period - 0.18))
+                            shut = true
+                            try? await Task.sleep(for: .milliseconds(180))
+                            shut = false
+                        }
+                    }
             } else {
                 Color.clear.keyframeAnimator(initialValue: AvatarPose(), repeating: true) { _, p in
                     face(p)
@@ -222,7 +234,7 @@ struct CrewAvatar: View {
             }
         }
         .frame(width: size, height: size)
-        .background(.ultraThinMaterial, in: shape)
+        .background(Theme.surface2, in: shape)
         .overlay(shape.strokeBorder(Theme.text3.opacity(0.25), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
