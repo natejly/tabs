@@ -282,7 +282,7 @@ function Computer({ agent }: { agent: Agent }) {
   const [resetting, setResetting] = useState(false)
   const [stopping, setStopping] = useState(false)
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
-  useEffect(() => { setBox(null); void loadBox() }, [loadBox])
+  useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
   const reset = async () => {
     if (!confirm(RESET_CONFIRM)) return
     setResetting(true)

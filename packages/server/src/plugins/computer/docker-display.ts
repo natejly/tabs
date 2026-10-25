@@ -13,6 +13,7 @@ const WHEEL = { up: '4', down: '5', left: '6', right: '7' } as const
 export const MAX_TYPE_CHARS = 2000
 const START_BACKSTOP_MS = 150_000
 const INPUT_BACKSTOP_MS = 90_000
+const CLEAR_LOCK = 'pgrep -r R,S,D -u chrome -x Xvfb >/dev/null || rm -f /tmp/.X1-lock /tmp/.X11-unix/X1; exec box-display'
 
 type Spawn = (cmd: string, args: string[]) => ChildProcess
 
@@ -61,7 +62,10 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     // On an isolated box the screen and browser belong to the `chrome` user (the Bot's shell must not own them); the root exec below only reads and types.
     const asChrome = (await box.isolated?.(id)) ? ['-u', 'chrome'] : []
     // The script waits up to 60 s per stage; the host-side kill is only a backstop for a hung `docker exec`.
-    const r = await run(['exec', ...asChrome, name(id), 'box-display'], { killAfterMs: START_BACKSTOP_MS })
+    // Images in the wild: PID 1 never reaps and /tmp survives a stop, so a stale X lock (naming a PID alive in the fresh VM) must go before box-display runs. A live Xvfb keeps its lock.
+    const go = () => run(['exec', ...asChrome, name(id), 'sh', '-c', CLEAR_LOCK], { killAfterMs: START_BACKSTOP_MS })
+    let r = await go()
+    if (r.code !== 0 && r.code !== null && r.code !== 127) r = await go() // once: the script's x11vnc start can race its own exec
     if (r.code === 0) return (noDisplay.delete(id), 'ready')
     if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return (noDisplay.add(id), 'unavailable')
     const err = new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)

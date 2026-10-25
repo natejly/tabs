@@ -28,6 +28,8 @@ test('box-display image: pinned base and packages, no published ports, VNC loopb
   const display = read('box-display')
   assert.match(display, /x11vnc[^\n]*-localhost/)
   assert.match(display, /Xvfb[^\n]*-nolisten tcp/)
+  assert.match(display, /pgrep -r R,S,D/) // zombies are not running
+  assert.match(display, /rm -f \/tmp\/\.X1-lock/)
   // DevTools: never a TCP port, only Chromium's pipe, shared on a unix socket inside the chrome user's 0700 home
   const broker = read('box-cdp-broker'), launcher = read('box-browser')
   assert.match(broker, /--remote-debugging-pipe/)
