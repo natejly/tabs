@@ -94,7 +94,7 @@ final class ScreenUITests: XCTestCase {
         }
     }
 
-    /// Typing dots: one in a busy bot's chat, one per thinking bot in a crew.
+    /// Busy before any token streams (#188): one shimmer status line in a bot's chat, one per thinking bot in a crew. Dots only appear once text streams.
     func testTypingIndicator() {
         for (row, n) in [("Claude Code,", 1), ("coding,", 2)] {
             let app = XCUIApplication()
@@ -105,7 +105,7 @@ final class ScreenUITests: XCTestCase {
             for _ in 0..<4 where !cell.isHittable { app.swipeUp() }
             cell.tap()
             XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5), row)
-            let dots = app.descendants(matching: .any).matching(identifier: "typingIndicator")
+            let dots = app.descendants(matching: .any).matching(identifier: "statusShimmer")
             XCTAssertTrue(dots.firstMatch.waitForExistence(timeout: 4), row)
             XCTAssertEqual(dots.count, n, row)
             let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "typing-\(row)"; shot.lifetime = .keepAlways; add(shot)
