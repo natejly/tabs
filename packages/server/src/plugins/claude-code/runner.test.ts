@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
+import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
 import { config, env as clock, events, originOf, sessions, type Rec } from './store.js'
 
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
@@ -561,4 +565,80 @@ t('budget: hardStop off or under the limit starts normally', [[init(), done()], 
   await resume(x.ctx, a)
   assert.equal(x.fakes.length, 3)
   assert.equal(budgetRefusals(x).length, 0)
+})
+
+// ---- interactive (tmux pty) sessions: Claude Code hooks are the handshake ----
+interface Pty { argv: string[]; out: PassThrough; hooks(): string; hook(o: Record<string, unknown>): void }
+/** An interactive session over a fake pty; `hook` appends a line to the hooks file exactly like the settings command does. */
+function ti(name: string, fn: (x: H, pty: () => Pty) => Promise<void>): void {
+  t(name, [], async (x) => {
+    const orig = runnerEnv.spawnPty, origPoll = timing.pollMs
+    let cur: Pty | undefined
+    timing.pollMs = 10
+    runnerEnv.spawnPty = ((_c: string, args: string[]) => {
+      const out = new PassThrough()
+      const file = args[args.indexOf('--settings') + 1]!.replace(/\.settings\.json$/, '.hooks.jsonl')
+      cur = { argv: args, out, hooks: () => file, hook: (o) => fs.appendFileSync(file, `${JSON.stringify({ session_id: 'cc-1234567890', transcript_path: '/t', cwd: '/', ...o })}\n`) }
+      return Object.assign(new EventEmitter(), { pty: true, stdout: out, stderr: new PassThrough(), write() {}, resize() {}, kill: () => true }) as never
+    }) as never
+    try { await fn(x, () => cur!) } finally { runnerEnv.spawnPty = orig; timing.pollMs = origPoll }
+  }, { auth: 'cli', interactive: true })
+}
+
+ti('interactive: hooks move Starting -> running -> idle, set the session id and report the finished turn', async (x, pty) => {
+  const id = await x.start()
+  const p = pty()
+  const i = p.argv.indexOf('--settings')
+  assert.ok(i > 0 && i < p.argv.indexOf('--'))
+  assert.ok(!p.argv.some((a) => /dangerously|bypass/i.test(a)))
+  const cfg = JSON.parse(fs.readFileSync(p.argv[i + 1]!, 'utf8')) as { hooks: Record<string, unknown> }
+  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop'])
+  assert.equal(x.get(id).step, 'Starting')
+  p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  p.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } })
+  await waitFor(() => x.get(id).step === 'Running ls')
+  assert.equal(x.get(id).state, 'running')
+  p.hook({ hook_event_name: 'Stop', last_assistant_message: 'Claude connection OK' })
+  await idle(x, id)
+  const s = x.get(id)
+  assert.deepEqual([s.sdkSessionId, s.model, s.lastText, s.step], ['cc-1234567890', 'claude-opus-4', 'Claude connection OK', undefined])
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
+})
+
+ti('interactive: a permission prompt is waiting until the tool finishes', async (x, pty) => {
+  const id = await x.start()
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  pty().hook({ hook_event_name: 'Notification', notification_type: 'idle_prompt', message: 'x' })
+  pty().hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })
+  await waitFor(() => x.get(id).state === 'waiting')
+  assert.equal(x.get(id).step, 'Needs your approval in the terminal')
+  assert.equal(x.reports.length, 1)
+  pty().hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash' })
+  await waitFor(() => x.get(id).state === 'running')
+})
+
+ti('interactive: the folder-trust dialog is surfaced, never auto-accepted', async (x, pty) => {
+  const id = await x.start()
+  pty().out.write('\x1b[1mQuick safety check\x1b[0m: Is this a project you trust?\r\n \u276f No, exit\r\n   Yes, I trust this folder\r\n')
+  await waitFor(() => x.get(id).state === 'waiting')
+  assert.match(x.get(id).error ?? '', /trust .*Yes, I trust this folder/)
+  assert.equal(x.get(id).step, 'Needs you: trust this folder in the terminal')
+  assert.equal(x.reports.length, 1)
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).state === 'running' && !x.get(id).error)
+})
+
+ti('interactive: no SessionStart within the startup budget says so instead of hanging silently', async (x, pty) => {
+  const orig = timing.startupMs
+  timing.startupMs = 60
+  try {
+    const id = await x.start()
+    pty().out.write('\x1b[2Jlogin required')
+    await waitFor(() => /didn't start/.test(x.get(id).error ?? ''))
+    assert.match(x.get(id).error!, /login required/)
+    assert.equal(x.get(id).step, 'Not responding')
+    assert.match(x.reports[0]!.what, /^failed to start: /)
+    assert.ok(path.isAbsolute(pty().hooks()))
+  } finally { timing.startupMs = orig }
 })
