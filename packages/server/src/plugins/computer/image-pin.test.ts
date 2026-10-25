@@ -43,6 +43,8 @@ test('box-display image: pinned base and packages, no published ports, VNC loopb
   assert.match(display, /up tint2 \|\|/)
   assert.match(code, /ENV DISPLAY=:1/)
   for (const f of ['box-term', 'box-term-listen', 'chromium-wrapper', 'tint2rc', 'browser.desktop', 'terminal.desktop']) assert.ok(fs.existsSync(path.join(dir, f)), f)
+  assert.match(read('box-term'), /oflag=nofollow/)
+  assert.match(read('box-term'), /conv=nocreat/)
   assert.match(read('box-term-listen'), /mkfifo -m 622/)
   assert.match(read('box-term-listen'), /xterm[^\n]*-e bash -l/)
   assert.match(code, /useradd[^\n]*-u 1100[^\n]*box[\s\S]*useradd[^\n]*chrome/)
