@@ -6,6 +6,7 @@ struct BotEditorView: View {
     @Environment(AppState.self) private var state
     let id: String
     @State private var workerTasks: [TaskItem] = []
+    @State private var agentRoutines: [Routine] = []
     @State private var look = AvatarSpec()
     @State private var busy = false
 
@@ -44,6 +45,15 @@ struct BotEditorView: View {
                             }
                         }
                     }
+                    if !agentRoutines.isEmpty {
+                        Section("Routines") {
+                            ForEach(agentRoutines) { r in RoutineRowView(routine: r) }
+                        }
+                    } else {
+                        Section("Routines") {
+                            Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3)
+                        }
+                    }
                     Section { Text("Ask this Bot in chat to change these.").font(.footnote).foregroundStyle(Theme.text3) }
                 }
             } else {
@@ -52,7 +62,10 @@ struct BotEditorView: View {
         }
         .parityChrome(agent?.name ?? "Bot")
         .task(id: id) {
-            workerTasks = (try? await state.api?.tasks(agentId: id)) ?? []
+            async let t = state.api?.tasks(agentId: id)
+            async let r = state.api?.routines(agentId: id)
+            workerTasks = (try? await t) ?? []
+            agentRoutines = (try? await r) ?? []
         }
         .onAppear { look = agent?.avatar ?? AvatarSpec() }
     }
