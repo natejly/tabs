@@ -77,5 +77,7 @@ final class VisibilityTests: XCTestCase {
         XCTAssertEqual(m.crews.first?.homeMembers, ["m"])
         XCTAssertEqual(m.recent, ["r"])
         XCTAssertEqual(m.bench, ["old", "arc"])
+        let u = Rail.unlisted(agents: ["arc", "h", "o", "v"].map { id in try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","kind":"bot","isMain":false,"archived":\#(id == "arc"),"hidden":\#(id == "h" || id == "o")}"#.utf8)) }, keep: "o")
+        XCTAssertEqual(u.map(\.id), ["h", "arc"])
     }
 }

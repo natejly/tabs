@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
-import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin } from '../renderer/src/lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
 const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1 })
@@ -114,4 +114,10 @@ test('railSections: crews in layout order, then Unassigned; archived/hidden drop
   assert.deepEqual(s.map((x) => [x.crew?.id ?? null, x.ids]), [['t', ['b']], ['s', ['a', 'p']], [null, ['q', 'x']]])
   assert.deepEqual(railSections(railModel(agents, st, { now: NOW, keep: 'h' }), agents, 'h').at(-1)!.ids.sort(), ['h', 'q', 'x'])
   assert.deepEqual(railSections(railModel([ag('a', 's', used(1))], { crews: [sec('s')], layout: L({ order: ['s'], members: { s: ['a'] } }) }, { now: NOW }), [ag('a', 's')]).map((x) => x.crew?.id), ['s'])
+})
+
+test('unlistedBots: hidden minus the open one; archived only without a Bench; hidden first', () => {
+  const a = [ag('v'), ag('h', undefined, { hidden: true }), ag('o', undefined, { hidden: true }), ag('z', undefined, { archived: true, hidden: true })]
+  assert.deepEqual(unlistedBots(a, 'o', false).map((x) => x.id), ['h'])
+  assert.deepEqual(unlistedBots(a, 'o', true).map((x) => x.id), ['h', 'z'])
 })
