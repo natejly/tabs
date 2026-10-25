@@ -7,8 +7,9 @@ import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { ModelPicker } from '../components/ModelPicker'
 import { groupQuick, useProviders } from '../components/ModelSelect'
 import { TranscriberFields } from '../components/TranscriberFields'
-import { Field, Switch } from '../ui'
+import { Switch } from '../ui'
 import { useApp } from '../context'
+import { SettingRow } from './settingRow'
 import type { Save } from './common'
 
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
@@ -17,48 +18,43 @@ const OPENAI = 'openai:'
 const NO_LOCAL: LocalWhisperStatus = { binary: null, brew: false, model: 'base.en', ready: false, models: [] }
 const MODEL_MODES: { id: VoiceModelMode; label: string }[] = [{ id: 'auto', label: 'Auto' }, { id: 'same', label: 'Same as the Bot' }, { id: 'fast', label: 'Fast' }]
 const MODEL_HINT: Record<VoiceModelMode, string> = {
-  auto: 'Short, casual turns that need no tools get a quick answer from a small fast model; everything else uses the Bot\'s own model.',
+  auto: 'Short turns use a small fast model, and everything else uses the Bot\'s own model.',
   same: 'Every spoken turn uses the Bot\'s own model.',
-  fast: 'Every spoken turn uses a small fast model of the same provider. Fastest, but it may think less on hard questions.',
+  fast: 'Every spoken turn uses a small fast model of the same provider.',
 }
 
-/** Cheap yes/no helper. Shown on General while Dev mode is on; risky actions still ask the owner. */
-export function QuickChecks({ save }: { save: Save }) {
+/** Cheap yes/no helper. The model picker is Dev mode only. */
+export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'model' }) {
   const { settings } = useApp()
   const { list } = useProviders()
   const q = settings.quickChecks ?? DEFAULT_QUICK_CHECKS
   const [localOk, setLocalOk] = useState(false)
   useEffect(() => {
+    if (part !== 'model') return
     api.localRuntimes().then((r) => setLocalOk(r.runtimes.some((x) => x.id === r.active && x.logprobs && (x.running || (x.id === 'llama' && x.installed))))).catch(() => setLocalOk(false))
-  }, [])
+  }, [part])
   const planIds = new Set((list ?? []).flatMap((p) => p.models.filter((m) => m.pays === 'plan').map((m) => m.id)))
-  return (
-    <div className="field">
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">Quick checks</span>
-          <span className="hint desc">Uses a fast, low-cost helper for simple yes-or-no decisions. Anything risky still asks you.</span>
-        </div>
+  if (part === 'switch') {
+    return (
+      <SettingRow label="Quick checks" desc="Uses a cheaper model for simple checks, and still asks before anything risky.">
         <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
-      </div>
-      <Field label="Quick check model">
-        {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={[]} groups={groupQuick(QUICK_CHECK_MODELS, planIds, localOk)} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
-      </Field>
-    </div>
+      </SettingRow>
+    )
+  }
+  return (
+    <SettingRow label="Quick check model" desc="Which model answers those simple checks.">
+      {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={[]} groups={groupQuick(QUICK_CHECK_MODELS, planIds, localOk)} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
+    </SettingRow>
   )
 }
 
-/** General > Voice: talk-mode status, quick-entry shortcut, voice, microphone. Engine choices live in Settings > Models. */
+/** General > Voice. Engine choices live in the Advanced section. */
 export function VoiceSection() {
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)
   const [mic, setMic] = useState<MicStatus | null>(null)
   const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
   const [err, setErr] = useState<string | null>(null)
-  const [keying, setKeying] = useState(false)
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [pttMode, setPttMode] = useState<'fn' | 'shortcut' | null>(null)
   const [wakeNote, setWakeNote] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
@@ -68,7 +64,6 @@ export function VoiceSection() {
   useEffect(() => {
     refresh()
     vd().listVoices().then(setVoices).catch(() => {})
-    vd().pttMode?.().then(setPttMode).catch(() => {})
     const off = vd().onWakeState?.((s) => setWakeNote(s.armed ? null : s.reason ?? null))
     window.addEventListener('focus', refresh)
     return () => { window.removeEventListener('focus', refresh); off?.(); stopSpeaking() }
@@ -79,10 +74,6 @@ export function VoiceSection() {
     const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
     if (!r.ok) setErr(r.error ?? 'Could not save')
   }
-  const saveKey = async () => {
-    setBusy(true); setErr(null)
-    try { await api.setProviderKey('openai', key.trim()); setKey(''); setKeying(false); refresh() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
-  }
   if (!vs) return null
 
   const hasKey = !!info?.openaiVoices.length
@@ -91,135 +82,131 @@ export function VoiceSection() {
   const pick = (v: string) => (v.startsWith(OPENAI) ? save({ engine: 'openai', tts: 'openai', openaiVoice: v.slice(OPENAI.length) }) : save({ engine: 'local', tts: 'local', sayVoice: v }))
 
   return (
-    <div className="stack gap-3" role="group" aria-label="Voice">
-      <span className="item-title">Voice</span>
-      <div className="field">
-        <div className="row gap-3">
-          <span className={`dot ${info?.dictation.available ? 'ok' : 'bad'}`} aria-hidden="true" />
-          <span className="grow">{!info ? 'Talk mode: checking' : info.dictation.available ? 'Talk mode: Ready' : 'Talk mode needs whisper.cpp or an OpenAI key'}</span>
-          {info && !info.dictation.available && !keying && <button className="btn sm" onClick={() => setKeying(true)}>Add key</button>}
-        </div>
-        {keying && (
-          <div className="row gap">
-            <input aria-label="OpenAI API key" type="password" autoComplete="off" className="grow" placeholder="Paste OpenAI API key" value={key} onChange={(e) => setKey(e.target.value)} />
-            <button className="btn sm primary" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => void saveKey()}>Save</button>
-            <button className="btn sm ghost" onClick={() => { setKeying(false); setKey('') }}>Cancel</button>
-          </div>
-        )}
-        {keying && <span className="hint">The key is stored encrypted on the server. Turn on Dev mode to manage all provider keys.</span>}
-      </div>
-      <Field label="Quick entry shortcut" error={err}>
+    <>
+      <SettingRow label="Shortcut" desc="Opens voice from anywhere.">
         {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
-      </Field>
-      <Field label="Push-to-talk fallback">
-        {(id) => <ShortcutField id={id} ariaLabel="Push-to-talk shortcut" value={vs.pttShortcut} defaultValue={DEFAULT_VOICE_SETTINGS.pttShortcut} onChange={(s) => save({ pttShortcut: s })} />}
-      </Field>
-      <span className="hint desc">{pttMode === 'fn' ? 'Hold the fn (Globe) key to dictate into the chat box, then release to insert the text (it does not send). If the globe key opens emoji or dictation, set System Settings > Keyboard > "Press globe key to" to Do Nothing.' : 'The fn key needs Input Monitoring. Press the shortcut to start, and press it again to send.'} {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}</span>
-      <Field label="Dictation">
+      </SettingRow>
+      {err && <div className="error-text" role="alert">{err}</div>}
+      <SettingRow label="Voice" desc={natural ? 'This voice is made by OpenAI from the reply text.' : 'Spoken replies use a voice on this Mac.'}>
         {(id) => (
           <>
-            <select id={id} value={vs.stt} onChange={(e) => void save({ stt: e.target.value as VoiceEngineChoice })}>
-              <option value="auto">Auto</option>
-              <option value="local">whisper.cpp on this Mac</option>
-              <option value="openai">OpenAI Whisper</option>
+            <select id={id} aria-label="Voice" value={value} onChange={(e) => void pick(e.target.value)}>
+              <optgroup label="Mac voices">
+                <option value="">System default</option>
+                {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang.replace('_', '-')})</option>)}
+              </optgroup>
+              {hasKey && <optgroup label="Natural (OpenAI)">{info!.openaiVoices.map((v) => <option key={v} value={OPENAI + v}>{v}</option>)}</optgroup>}
             </select>
-            <span className="hint desc">whisper.cpp stays on this Mac. Private, free, and a little slower. The small English model downloads the first time.</span>
-            <span className="hint desc">OpenAI Whisper sends the recording to OpenAI. Quicker, and billed to your key.</span>
-            <span className="hint desc">Auto uses OpenAI when a key is saved, and whisper.cpp when there isn’t one. A choice you make here stays put when the key changes.</span>
+            <button className="btn sm" onClick={() => void speak('Hello, this is how I sound.', vs)}>Play sample</button>
           </>
         )}
-      </Field>
-      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />
-      <Field label="Spoken replies">
+      </SettingRow>
+      <SettingRow label="Live voice speed" desc="How fast spoken replies play.">
         {(id) => (
           <>
-            <select id={id} value={vs.tts} onChange={(e) => void save({ tts: e.target.value as VoiceEngineChoice })}>
-              <option value="auto">Auto</option>
-              <option value="openai">OpenAI</option>
-              <option value="local">macOS voice</option>
-            </select>
-            <span className="hint desc">OpenAI sends the reply text out to make a natural voice, billed to your key. Audio starts as it arrives.</span>
-            <span className="hint desc">The macOS voice stays on this Mac. Private, offline, and free.</span>
+            <input id={id} type="range" aria-label="Live voice speed" min={120} max={220} step={5} value={vs.speechWpm} onChange={(e) => void save({ speechWpm: Number(e.target.value) })} />
+            <span className="hint tnum">{vs.speechWpm}</span>
           </>
         )}
-      </Field>
-      <Field label="Hands-free mode">
-        {(id) => (
-          <>
-            <select id={id} value={vs.handsFree === 'ptt' ? 'ptt' : 'always'} onChange={(e) => void save({ handsFree: e.target.value === 'ptt' ? 'ptt' : 'always' })}>
-              <option value="always">Always listening</option>
-              <option value="ptt">Push to talk</option>
-            </select>
-            <span className="hint desc">Always listening keeps the mic open. Hey Boathouse, if you turned it on, starts a call.</span>
-            <span className="hint desc">Push to talk listens while you hold the fn key or press the mic.</span>
-          </>
-        )}
-      </Field>
-      <label className="check"><input type="checkbox" checked={vs.wake} onChange={(e) => void save({ wake: e.target.checked })} /> Wake word</label>
-      <span className="hint desc">“Hey Boathouse” starts a hands-free session. Listening stays on this Mac and is off until you turn it on. macOS will ask for the microphone and on-device speech recognition. To use a different keyword, train an openWakeWord model or a Porcupine keyword and swap the phrase in the wake helper.</span>
+      </SettingRow>
+      <SettingRow label="Spoken replies model" desc={MODEL_HINT[vs.voiceModel]}>
+        {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
+      </SettingRow>
+      <SettingRow label="Hands-free" desc="Keeps the microphone open during a call.">
+        <Switch checked={vs.handsFree !== 'ptt'} label="Hands-free" onChange={(v) => void save({ handsFree: v ? 'always' : 'ptt' })} />
+      </SettingRow>
+      <SettingRow label="Wake word" desc="Hey Boathouse starts a call, and listening stays on this Mac.">
+        <Switch checked={vs.wake} label="Wake word" onChange={(v) => void save({ wake: v })} />
+      </SettingRow>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
-      <Field label="Voice">
-        {(id) => (
-          <>
-            <div className="row gap">
-              <select id={id} value={value} onChange={(e) => void pick(e.target.value)}>
-                <optgroup label="Mac voices">
-                  <option value="">System default</option>
-                  {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang.replace('_', '-')})</option>)}
-                </optgroup>
-                {hasKey && <optgroup label="Natural (OpenAI)">{info!.openaiVoices.map((v) => <option key={v} value={OPENAI + v}>{v}</option>)}</optgroup>}
-              </select>
-              <button className="btn sm" onClick={() => void speak('Hello, this is how I sound.', vs)}>Play sample</button>
-            </div>
-            {natural && <span className="hint">Reply text is sent to OpenAI to make audio.</span>}
-          </>
-        )}
-      </Field>
-      <div className="field">
-        <div className="row gap-3">
-          <span className="grow item-title">Microphone</span>
+      <SettingRow label="Microphone" desc={mic && mic !== 'granted' ? 'Voice needs permission to use the microphone.' : undefined}>
+        <>
           {mic && <span className={`badge ${mic === 'granted' ? 'ok' : ''}`}>{MIC_LABEL[mic]}</span>}
           {mic === 'not-determined' && <button className="btn sm" onClick={() => void vd().askMic().then(refresh)}>Allow</button>}
-          {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open System Settings</button>}
-        </div>
-      </div>
-    </div>
+          {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open Settings</button>}
+        </>
+      </SettingRow>
+    </>
   )
 }
 
-/** Voice engines (local vs OpenAI transcription, talk-mode engine) and spoken-turn options. Shown only on Settings > Models (Dev mode). */
+/** Dictation engine, model download, and the other technical voice controls. Dev mode only. */
 export function VoiceAdvanced() {
+  const { devMode } = useApp()
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [pttMode, setPttMode] = useState<'fn' | 'shortcut' | null>(null)
+  const [keying, setKeying] = useState(false)
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
   const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
-  useEffect(refresh, [refresh])
+  useEffect(() => {
+    refresh()
+    vd().pttMode?.().then(setPttMode).catch(() => {})
+  }, [refresh])
   const save = async (p: Partial<VoiceSettings>) => {
     setErr(null)
     const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
     if (!r.ok) setErr(r.error ?? 'Could not save')
   }
-  if (!vs) return null
+  const saveKey = async () => {
+    setBusy(true); setErr(null)
+    try { await api.setProviderKey('openai', key.trim()); setKey(''); setKeying(false); refresh() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
+  }
+  if (!devMode || !vs) return null
   return (
-    <div className="stack gap-3" role="group" aria-label="Voice engines">
-      <span className="item-title">Voice</span>
-      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
-      <Field label="Model for spoken turns" error={err}>
+    <>
+      <SettingRow label="Dictation" desc="Auto uses a saved OpenAI key, and otherwise stays on this Mac.">
+        {(id) => (
+          <select id={id} aria-label="Dictation" value={vs.stt} onChange={(e) => void save({ stt: e.target.value as VoiceEngineChoice })}>
+            <option value="auto">Auto</option>
+            <option value="local">On this Mac</option>
+            <option value="openai">OpenAI</option>
+          </select>
+        )}
+      </SettingRow>
+      <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />
+      {info && !info.dictation.available && (
+        <SettingRow label="Dictation setup" desc="Needs an OpenAI key, or a local model.">
+          {!keying
+            ? <button className="btn sm" onClick={() => setKeying(true)}>Add key</button>
+            : (
+              <>
+                <input aria-label="OpenAI API key" type="password" autoComplete="off" placeholder="Paste OpenAI API key" value={key} onChange={(e) => setKey(e.target.value)} />
+                <button className="btn sm primary" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => void saveKey()}>Save</button>
+                <button className="btn sm ghost" onClick={() => { setKeying(false); setKey('') }}>Cancel</button>
+              </>
+            )}
+        </SettingRow>
+      )}
+      <SettingRow label="Push-to-talk" desc="Used when the fn key cannot be captured.">
         {(id) => (
           <>
-            <ModelPicker id={id} label="Model for spoken turns" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />
-            <span className="hint desc">{MODEL_HINT[vs.voiceModel]}</span>
+            <ShortcutField id={id} ariaLabel="Push-to-talk shortcut" value={vs.pttShortcut} defaultValue={DEFAULT_VOICE_SETTINGS.pttShortcut} onChange={(s) => save({ pttShortcut: s })} />
+            {pttMode !== 'fn' && <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>}
           </>
         )}
-      </Field>
-      <Field label="Longest pause before I'm done speaking">
+      </SettingRow>
+      <SettingRow label="Spoken reply engine" desc="OpenAI sends the reply off this Mac to make the voice.">
         {(id) => (
-          <select id={id} value={PAUSES.includes(vs.vadSilenceMs) ? vs.vadSilenceMs : DEFAULT_VOICE_SETTINGS.vadSilenceMs} onChange={(e) => void save({ vadSilenceMs: Number(e.target.value) })}>
+          <select id={id} aria-label="Spoken reply engine" value={vs.tts} onChange={(e) => void save({ tts: e.target.value as VoiceEngineChoice })}>
+            <option value="auto">Auto</option>
+            <option value="openai">OpenAI</option>
+            <option value="local">macOS voice</option>
+          </select>
+        )}
+      </SettingRow>
+      <SettingRow label="Wake word engine" desc="Another phrase needs a replacement model in the wake helper." />
+      <SettingRow label="Pause before done" desc="How long silence waits before a spoken turn ends.">
+        {(id) => (
+          <select id={id} aria-label="Pause before done" value={PAUSES.includes(vs.vadSilenceMs) ? vs.vadSilenceMs : DEFAULT_VOICE_SETTINGS.vadSilenceMs} onChange={(e) => void save({ vadSilenceMs: Number(e.target.value) })}>
             {PAUSES.map((p) => <option key={p} value={p}>{p / 1000}s</option>)}
           </select>
         )}
-      </Field>
-    </div>
+      </SettingRow>
+      {err && <div className="error-text" role="alert">{err}</div>}
+    </>
   )
 }
 

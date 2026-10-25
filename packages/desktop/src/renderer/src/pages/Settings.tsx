@@ -1,6 +1,6 @@
 import {
-  AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
-  type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
+  type ContextPresetId, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
@@ -10,15 +10,19 @@ import { ACCENTS } from '../lib/appearance'
 import { rowingOn, setRowing, subscribeRowing } from '../lib/rowing'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
-import { Banner, Combobox, EmptyState, Field, Switch, useNow } from '../ui'
+import { Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, AUTONOMY, autonomyOf, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { PRESET_LABELS, presetOf } from '../lib/context'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
+import { resolvedGlobal, toPatch } from './SettingsContext'
+import { SettingRow } from './settingRow'
 import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { PluginSettings } from '../components/PluginSurfaces'
@@ -60,6 +64,12 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
 ]
 
 const NAV_MAX = () => 320
+
+function Placed({ title, place }: { title: string; place: string }) {
+  const n = useDesktopPlugins().settings.filter((s) => s.place === place).length
+  if (n === 0) return null
+  return <Sec title={title}><PluginSettings place={place} /></Sec>
+}
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
@@ -115,47 +125,33 @@ export function Settings() {
             {adv.length > 0 && <optgroup label="Dev mode">{adv.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>}
           </select>
           {err && <Banner kind="error" onDismiss={() => setErr(null)}>{shownError(err, devMode)}</Banner>}
-          {cur === 'general' && !devMode && (
-            <>
-            <Sec title="General">
-              <Notifications save={save} />
-              <SaveLongReplies />
-              <TimezoneSection save={save} />
-              <PluginSettings place="notch" />
-            </Sec>
-            <Sec title={PLAIN.devSection}>
-              <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
-            </Sec>
-            </>
-          )}
-          {cur === 'general' && devMode && (
+          {cur === 'general' && (
             <>
             <Sec title="General">
               <DefaultModel save={save} />
               <Autonomy save={save} />
+              <PromptSize save={save} />
               <Notifications save={save} />
               <SaveLongReplies />
-              <QuickChecks save={save} />
+              <QuickChecks save={save} part="switch" />
               <MorningNote />
               <TimezoneSection save={save} />
-              <LocalSwitch label="Dev mode" hint="Show the rest of Settings, and full chat details" checked={devMode} set={setDevMode} />
-              {devMode && (
-                <>
-                  <PluginSettings place="general" />
-                  <PluginSettings place="notch" />
-                  <div className="field">
-                    <div className="row gap-3">
-                      <div className="grow stack">
-                        <span className="item-title">Allow incoming webhooks</span>
-                        <span className="hint desc">Lets a routine's secret URL wake a Bot. Needs a server reachable from the internet.</span>
-                      </div>
-                      <Switch checked={settings.allowWebhooks === true} label="Allow incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
-                    </div>
-                  </div>
-                  <Field label="Welcome tour"><div><button className="btn" onClick={() => emit('open-onboarding')}>Replay</button></div></Field>
-                </>
-              )}
+              <RowingSwitch />
+              <Webhooks save={save} />
+              <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
             </Sec>
+            <Placed title="Voice" place="voice" />
+            <Placed title="Coding" place="coding" />
+            <Placed title="Notch" place="notch" />
+            {devMode && (
+              <Sec title="Advanced">
+                <PluginSettings place="voice-advanced" />
+                <QuickChecks save={save} part="model" />
+                <SettingRow label="Welcome tour" desc="Shows the first-run tour again.">
+                  <button className="btn" onClick={() => emit('open-onboarding')}>Replay</button>
+                </SettingRow>
+              </Sec>
+            )}
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}
@@ -191,10 +187,9 @@ function ThemeWin({ theme, tone, half }: { theme: 'dark' | 'light'; tone?: 'crea
 
 function Appearance({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
-  const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
   return (
     <Sec title="Appearance">
-      <Field label="Theme">
+      <SettingRow label="Theme" block>
         <div className="theme-row" role="radiogroup" aria-label="Theme">
           {THEMES.map(([id, label, tone]) => (
             <button key={id} type="button" role="radio" aria-checked={settings.theme === id} className="theme-opt" onClick={() => save({ theme: id })}>
@@ -207,15 +202,15 @@ function Appearance({ save }: { save: Save }) {
             </button>
           ))}
         </div>
-      </Field>
-      <Field label="Accent">
+      </SettingRow>
+      <SettingRow label="Accent" block>
         <div className="swatches" role="radiogroup" aria-label="Accent">
           {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
             <button key={a} type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} title={a} className="swatch" style={{ '--sw': a === 'default' ? 'var(--accent)' : ACCENTS[a as keyof typeof ACCENTS].l[0] } as CSSProperties} onClick={() => save({ accent: a })} />
           ))}
         </div>
-      </Field>
-      <Field label="Font">
+      </SettingRow>
+      <SettingRow label="Font">
         {(id) => (
           <select id={id} value={settings.fontFamily ?? 'system'} onChange={(e) => save({ fontFamily: e.target.value as SettingsT['fontFamily'] })}>
             <option value="system">System</option>
@@ -224,8 +219,8 @@ function Appearance({ save }: { save: Save }) {
             <option value="mono">Monospace</option>
           </select>
         )}
-      </Field>
-      <Field label="Text size">
+      </SettingRow>
+      <SettingRow label="Text size">
         {(id) => (
           <select id={id} value={settings.density ?? 'default'} onChange={(e) => save({ density: e.target.value as SettingsT['density'] })}>
             <option value="compact">Compact</option>
@@ -233,8 +228,8 @@ function Appearance({ save }: { save: Save }) {
             <option value="comfortable">Comfortable</option>
           </select>
         )}
-      </Field>
-      {devMode && <Field label="Corner radius">
+      </SettingRow>
+      {devMode && <SettingRow label="Corner radius">
         {(id) => (
           <select id={id} value={settings.radius ?? 'default'} onChange={(e) => save({ radius: e.target.value as SettingsT['radius'] })}>
             <option value="default">Default</option>
@@ -242,8 +237,8 @@ function Appearance({ save }: { save: Save }) {
             <option value="round">Round</option>
           </select>
         )}
-      </Field>}
-      {devMode && <Field label="Chat width">
+      </SettingRow>}
+      {devMode && <SettingRow label="Chat width">
         {(id) => (
           <select id={id} value={settings.chatWidth ?? 'default'} onChange={(e) => save({ chatWidth: e.target.value as SettingsT['chatWidth'] })}>
             <option value="narrow">Narrow</option>
@@ -251,29 +246,28 @@ function Appearance({ save }: { save: Save }) {
             <option value="wide">Wide</option>
           </select>
         )}
-      </Field>}
-      {devMode && <Field label="Message bubbles">
+      </SettingRow>}
+      {devMode && <SettingRow label="Message bubbles" desc="Show each message in its own bubble.">
         {(id) => (
           <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
-            <option value="auto">Auto (on unless Dev mode)</option>
+            <option value="auto">Auto</option>
             <option value="on">On</option>
             <option value="off">Off</option>
           </select>
         )}
-      </Field>}
-      <Field label="Dashboard style">
+      </SettingRow>}
+      <SettingRow label="Dashboard style" desc="How pages a Bot builds should look.">
         {(id) => (
           <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>
-            <option value="apple-hig">Apple HIG (default)</option>
+            <option value="apple-hig">Default</option>
             <option value="editorial">Editorial</option>
-            <option value="terminal">Data-dense terminal</option>
+            <option value="terminal">Compact</option>
             <option value="boathouse">Match Boathouse</option>
             <option value="custom">Custom</option>
           </select>
         )}
-      </Field>
+      </SettingRow>
       {settings.dashboardStyle === 'custom' && <StylePrompt save={save} />}
-      <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
     </Sec>
   )
 }
@@ -282,9 +276,9 @@ function StylePrompt({ save }: { save: Save }) {
   const { settings } = useApp()
   const [draft, setDraft] = useState(settings.dashboardStylePrompt ?? '')
   return (
-    <Field label="Custom style prompt">
-      {(id) => <><textarea id={id} rows={6} maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (settings.dashboardStylePrompt ?? '')) void save({ dashboardStylePrompt: draft }) }} /><span className="hint desc">Bots follow this when they build dashboards and pages. Blank uses Apple HIG.</span></>}
-    </Field>
+    <SettingRow label="Custom style prompt" desc="Extra instructions for pages a Bot builds." block>
+      {(id) => <textarea id={id} rows={6} maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (settings.dashboardStylePrompt ?? '')) void save({ dashboardStylePrompt: draft }) }} />}
+    </SettingRow>
   )
 }
 
@@ -292,9 +286,43 @@ function DefaultModel({ save }: { save: Save }) {
   const { settings } = useApp()
   const { list } = useProviders()
   return (
-    <Field label="Model">
+    <SettingRow label="Model" desc="The model every Bot uses, unless one has its own.">
       {(id) => list ? <ModelSelect id={id} list={list} value={settings.model} label="Model" onChange={(v) => save({ model: v })} /> : <span className="hint">Loading models…</span>}
-    </Field>
+    </SettingRow>
+  )
+}
+
+function PromptSize({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const value = resolvedGlobal(settings)
+  const preset = presetOf(value)
+  return (
+    <SettingRow label="Prompt size" desc="Lean costs less and Generous remembers more.">
+      {(id) => (
+        <select id={id} aria-label="Prompt size" value={preset} onChange={(e) => {
+          const p = e.target.value as ContextPresetId
+          if (p !== 'lean' && p !== 'balanced' && p !== 'generous') return
+          void save(toPatch(settings, { ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex, retrieveExcerpts: value.retrieveExcerpts }))
+        }}>
+          {preset === 'custom' && <option value="custom">Custom</option>}
+          {(Object.keys(PRESET_LABELS) as ContextPresetId[]).map((p) => <option key={p} value={p}>{PRESET_LABELS[p]}</option>)}
+        </select>
+      )}
+    </SettingRow>
+  )
+}
+
+function RowingSwitch() {
+  const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
+  return <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
+}
+
+function Webhooks({ save }: { save: Save }) {
+  const { settings } = useApp()
+  return (
+    <SettingRow label="Incoming webhooks" desc="An outside link can wake a Bot.">
+      <Switch checked={settings.allowWebhooks === true} label="Incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+    </SettingRow>
   )
 }
 
@@ -302,7 +330,7 @@ function Autonomy({ save }: { save: Save }) {
   const { settings } = useApp()
   const cur = autonomyOf(settings.approvalModes)
   return (
-    <Field label="Autonomy">
+    <SettingRow label="Autonomy" desc="What a Bot may do before it asks you.">
       {(id) => (
         <select id={id} aria-label="Autonomy" value={cur} onChange={(e) => {
           const mode = e.target.value as Mode
@@ -313,7 +341,7 @@ function Autonomy({ save }: { save: Save }) {
           {AUTONOMY.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
       )}
-    </Field>
+    </SettingRow>
   )
 }
 
@@ -336,18 +364,16 @@ function MorningNote() {
   }
   const times = QUARTER_HOURS.includes(cfg.morning.time) ? QUARTER_HOURS : [cfg.morning.time, ...QUARTER_HOURS]
   return (
-    <div className="field">
+    <>
       <ErrorBanner error={err} onRetry={() => saveTime(cfg.morning.time)} onDismiss={() => setErr(null)} />
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">{PLAIN.morningLabel}</span>
-          <span className="hint desc">{PLAIN.morningHint}</span>
-        </div>
-        <select aria-label={PLAIN.morningLabel} value={cfg.morning.time} onChange={(e) => saveTime(e.target.value)}>
-          {times.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
-        </select>
-      </div>
-    </div>
+      <SettingRow label={PLAIN.morningLabel} desc={PLAIN.morningHint}>
+        {(id) => (
+          <select id={id} aria-label={PLAIN.morningLabel} value={cfg.morning.time} onChange={(e) => saveTime(e.target.value)}>
+            {times.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
+          </select>
+        )}
+      </SettingRow>
+    </>
   )
 }
 
@@ -358,49 +384,34 @@ function SaveLongReplies() {
   if (on === null) return null
   const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
   return (
-    <div className="field">
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">Save long replies as files</span>
-          <span className="hint desc">Keeps a long reply, or a whole code file, in Files.</span>
-        </div>
-        <Switch checked={on} label="Save long replies as files" onChange={set} />
-      </div>
-    </div>
+    <SettingRow label="Save long replies as files" desc="Keeps a long reply in Files.">
+      <Switch checked={on} label="Save long replies as files" onChange={set} />
+    </SettingRow>
   )
 }
 
 function Notifications({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
+  const { settings } = useApp()
   return (
-    <div className="field">
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">Notifications</span>
-          <span className="hint desc">{devMode ? 'Push budget and approval alerts to your phone. Set the phone up under Apps.' : PLAIN.notifyHint}</span>
-        </div>
-        <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
-      </div>
-    </div>
+    <SettingRow label="Notifications" desc={PLAIN.notifyHint}>
+      <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
+    </SettingRow>
   )
 }
 
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
-const SYSTEM = `System (${LOCAL_ZONE})`
+const AUTO_ZONE = 'Auto (this Mac)'
 
 function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
-    <Field label="Timezone">
+    <SettingRow label="Timezone" desc="Used for the morning note and the calendar.">
       {(id) => (
-        <>
-          <Combobox id={id} value={settings.timezone || SYSTEM} options={[SYSTEM, ...ZONES]} onChange={(v) => save({ timezone: v === SYSTEM ? '' : v })} />
-          {settings.timezone !== '' && <div><button className="btn sm" onClick={() => save({ timezone: '' })}>Use this computer's zone ({LOCAL_ZONE})</button></div>}
-        </>
+        <Combobox id={id} label="Timezone" value={settings.timezone || AUTO_ZONE} options={[AUTO_ZONE, ...ZONES]} onChange={(v) => save({ timezone: v === AUTO_ZONE ? '' : v })} />
       )}
-    </Field>
+    </SettingRow>
   )
 }
 
@@ -408,16 +419,12 @@ function TimezoneSection({ save }: { save: Save }) {
 function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: string; checked: boolean; set(v: boolean): Promise<void> }) {
   const [err, setErr] = useState<string | null>(null)
   return (
-    <div className="field">
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">{label}</span>
-          {hint && <span className="hint desc">{hint}</span>}
-        </div>
+    <SettingRow label={label} desc={hint}>
+      <>
         <Switch checked={checked} label={label} onChange={(v) => { setErr(null); set(v).catch((e) => setErr(errText(e))) }} />
-      </div>
-      {err && <div className="error-text" role="alert">{err}</div>}
-    </div>
+        {err && <span className="error-text" role="alert">{err}</span>}
+      </>
+    </SettingRow>
   )
 }
 
@@ -486,21 +493,24 @@ function LocalExecution() {
   }
   return (
     <>
-      <Field label="Local execution" error={err}>
+      <SettingRow label="Local execution" desc="Whether a Bot may run commands on this Mac.">
         {(id) => (
-          <select
-            id={id}
-            value={pendingAlways ? 'always' : local ?? 'ask'}
-            disabled={local === null}
-            onChange={(e) => {
-              const p = e.target.value as PermissionLevel
-              if (p === 'always' && local !== 'always') { setPendingAlways(true); setConfirmed(false) } else { setPendingAlways(false); applyLocal(p) }
-            }}
-          >
-            {(Object.keys(LOCAL_LABEL) as PermissionLevel[]).map((p) => <option key={p} value={p}>{LOCAL_LABEL[p]}</option>)}
-          </select>
+          <>
+            <select
+              id={id}
+              value={pendingAlways ? 'always' : local ?? 'ask'}
+              disabled={local === null}
+              onChange={(e) => {
+                const p = e.target.value as PermissionLevel
+                if (p === 'always' && local !== 'always') { setPendingAlways(true); setConfirmed(false) } else { setPendingAlways(false); applyLocal(p) }
+              }}
+            >
+              {(Object.keys(LOCAL_LABEL) as PermissionLevel[]).map((p) => <option key={p} value={p}>{LOCAL_LABEL[p]}</option>)}
+            </select>
+            {err && <span className="error-text" role="alert">{err}</span>}
+          </>
         )}
-      </Field>
+      </SettingRow>
       {(pendingAlways || local === 'always') && (
         <div className="danger-panel" role="alert">
           <strong>Bots can run commands on this Mac without asking.</strong>
@@ -520,19 +530,19 @@ function LocalExecution() {
 }
 
 function ApprovalSection({ save }: { save: Save }) {
-  const { settings, navigate } = useApp()
+  const { settings } = useApp()
   return (
     <>
-      <p className="hint desc">How each kind of action is handled. Per-tool Allow / Ask / Block is set in <button className="btn sm ghost" onClick={() => navigate('settings:apps')}>Settings &gt; Apps</button>.</p>
+      <p className="hint">How each kind of action is handled, with per-tool choices on the Apps tab.</p>
       {SURFACES.map((s: Surface) => (
-        <Field key={s} label={SURFACE_TITLES[s]}>
+        <SettingRow key={s} label={SURFACE_TITLES[s]}>
           {(id) => (
             <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
               {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>Unknown ({settings.approvalModes[s]})</option>}
               {MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
             </select>
           )}
-        </Field>
+        </SettingRow>
       ))}
     </>
   )
@@ -547,13 +557,9 @@ function DangerList({ save }: { save: Save }) {
   }
   return (
     <>
-      <div className="row gap-3">
-        <div className="grow stack">
-          <span className="item-title">Let the Bot decide</span>
-          <span className="hint desc">Auto-approve tool calls except the list below. Email and messages to other people still need your approval.</span>
-        </div>
+      <SettingRow label="Let the Bot decide" desc="Auto-approves tool calls except the ones checked below.">
         <Switch checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
-      </div>
+      </SettingRow>
       {DANGER_IDS.map((id) => (
         <label key={id} className="check"><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
       ))}
@@ -601,13 +607,12 @@ function AutoReview({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <div className="row gap-3">
-        <span className="grow">Review actions automatically</span>
+      <SettingRow label="Review actions automatically" desc="A second pass checks actions before they run.">
         <Switch
           checked={settings.autoReview.isEnabled} label="Review actions automatically"
           onChange={(v) => save({ autoReview: { ...settings.autoReview, isEnabled: v } })}
         />
-      </div>
+      </SettingRow>
       <RuleList
         title="Allow rules"
         rules={settings.autoReview.allowInstructions}

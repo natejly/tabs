@@ -6,6 +6,7 @@ import { useApp } from '../context'
 import { isMock, mockUsage } from '../lib/mock'
 import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS, spendLabel, summarizeUsage } from '../lib/format'
 import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch } from '../ui'
+import { SettingRow } from './settingRow'
 import { ErrorBanner } from './common'
 
 const DAY_OPTIONS = [{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]
@@ -172,18 +173,15 @@ function BudgetEditor() {
   const [prov, setProv] = useState(() => toStr(sb.perProvider, PROVIDER_IDS))
   const [feat, setFeat] = useState(() => toStr(sb.perFeature, BUDGET_FEATURES))
   const [hardStop, setHardStop] = useState(sb.hardStop)
-  const [ntfy, setNtfy] = useState(sb.ntfy)
-  const [phoneReady, setPhoneReady] = useState(true)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
-  useEffect(() => { if (!isMock()) api.notifyConfig().then((n) => setPhoneReady(n.configured)).catch(() => {}) }, [])
 
   const bad = (s: string) => s.trim() === '' || !Number.isFinite(Number(s)) || Number(s) < 0
   const invalid = [perBot, totalCap, ...Object.values(prov), ...Object.values(feat)].some(bad)
   const next: Budget = {
     dailyUsdPerBot: Number(perBot), dailyUsdTotal: Number(totalCap),
-    perProvider: cleaned(prov), perFeature: cleaned(feat), hardStop, ntfy,
+    perProvider: cleaned(prov), perFeature: cleaned(feat), hardStop, ntfy: sb.ntfy,
   }
   const dirty = JSON.stringify(next) !== JSON.stringify({ ...sb, perProvider: cleaned(toStr(sb.perProvider, PROVIDER_IDS)), perFeature: cleaned(toStr(sb.perFeature, BUDGET_FEATURES)) })
 
@@ -218,14 +216,9 @@ function BudgetEditor() {
             {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v }))))}
           </div>
         </>}
-        <div className="row gap">
-          <div className="grow stack"><span>Stop calls at the limit</span><span className="hint desc">Off: limits only alert; calls keep going.</span></div>
+        <SettingRow label="Stop calls at the limit" desc="Stops model calls once a daily limit is reached.">
           <Switch checked={hardStop} onChange={setHardStop} label="Stop calls at the limit" />
-        </div>
-        <div className="row gap">
-          <div className="grow stack"><span>Push alerts to phone</span>{!phoneReady && <span className="hint">Set up Phone notifications in Apps first</span>}</div>
-          <Switch checked={ntfy} onChange={setNtfy} label="Push alerts to phone" />
-        </div>
+        </SettingRow>
         {err && <div className="error-text" role="alert">{err}</div>}
         <div className="row gap">
           <span className="grow" />
