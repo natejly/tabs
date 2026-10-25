@@ -24,7 +24,7 @@ import { redactSecrets, redactStreaming, redactValue, redactWindow } from './red
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { describeEdits } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
-import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
@@ -1382,13 +1382,15 @@ export class Loop {
       }
       this.taint(snap, turn, u.name)
       if (side) this.noteEffect(t, turn, u.name, input, out)
+      // A reversible call nobody approved gets an Undo on its card; the model is told so it can say it.
+      const undoNote = authorizedBy !== 'approval' ? recordUndo(ctx, entryId, t.agent.id, snap.owner.get(u.name), def, { input, output: out, t }) : ''
       // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
       const spill = ctx.settings.contextFor(t.agent).spillChars
       if (!bridged && u.name !== 'output_read' && out.length > spill) {
         const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name))
-        return finish('done', out, false, spillView(out, id, spill))
+        return finish('done', out, false, spillView(out, id, spill) + undoNote)
       }
-      return finish('done', cap(out), false)
+      return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
     } catch (e) {
       if (signal.aborted) return finish('cancelled', 'Cancelled', true)
       const err = scrub(errMsg(e))

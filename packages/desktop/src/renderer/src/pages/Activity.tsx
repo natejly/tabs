@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { asPresentation, presentationLine } from '../lib/presentation'
-import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAudit, type AuditCategory } from '../lib/audit'
+import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAudit, undoableEntry, type AuditCategory } from '../lib/audit'
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
 import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
@@ -27,6 +27,9 @@ export function Activity() {
   const [category, setCategory] = useState<AuditCategory | 'all'>('all')
   const [query, setQuery] = useState('')
   const [auto, setAuto] = useState(false)
+  const [automated, setAutomated] = useState(false)
+  const [undone, setUndone] = useState<Set<string>>(new Set())
+  const [undoError, setUndoError] = useState<string | null>(null)
   const [open, setOpen] = useState<string | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const now = useNow(30_000)
@@ -75,8 +78,12 @@ export function Activity() {
   const unavailable = error != null && events.length === 0
   const present = useMemo(() => new Set(events.map((e) => auditCategory(e.kind))), [events])
   const chips = AUDIT_CATEGORIES.filter((c) => present.has(c))
-  const shown = useMemo(() => filterAudit(events, { category, query }), [events, category, query])
+  const shown = useMemo(() => filterAudit(events, { category, query, automated }), [events, category, query, automated])
   const byId = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents])
+
+  const undo = async (entryId: string) => {
+    try { await api.undo(entryId); setUndone((s) => new Set(s).add(entryId)); setUndoError(null) } catch (e) { setUndoError(e instanceof Error ? e.message : 'Could not undo') }
+  }
 
   const copy = (ev: AuditEvent) => {
     void navigator.clipboard?.writeText(JSON.stringify(ev, null, 2)).then(() => {
@@ -110,6 +117,7 @@ export function Activity() {
         </div>
         <div className="chip-row" role="group" aria-label="Kind">
           <button className={`chip ${category === 'all' ? 'active' : ''}`} aria-pressed={category === 'all'} onClick={() => setCategory('all')}>All</button>
+          <button className={`chip ${automated ? 'active' : ''}`} aria-pressed={automated} onClick={() => setAutomated((v) => !v)} title="Changes the Bot made on its own, without asking">Automated</button>
           {chips.map((c) => (
             <button key={c} className={`chip ${category === c ? 'active' : ''}`} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>
           ))}
@@ -117,6 +125,7 @@ export function Activity() {
       </div>
       )}
 
+      {undoError && <div className="hint" role="alert">{undoError}</div>}
       <ErrorBanner error={error} onRetry={() => { setLoading(true); void load(false) }} />
 
       {loading && !error ? <SkeletonList rows={8} /> : shown.length === 0 ? (
@@ -134,6 +143,7 @@ export function Activity() {
                 const a = ev.agentId ? byId.get(ev.agentId) : undefined
                 const cat = auditCategory(ev.kind)
                 const isOpen = open === ev.id
+                const undoId = undoableEntry(ev, events, now)
                 return (
                   <Fragment key={ev.id}>
                     <tr className="activity-row" onClick={() => setOpen(isOpen ? null : ev.id)}>
@@ -147,6 +157,7 @@ export function Activity() {
                         <button className="row-btn" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); setOpen(isOpen ? null : ev.id) }}>
                           {auditLine(ev) || <span className="muted">—</span>}
                         </button>
+                        {undoId && (undone.has(undoId) ? <span className="hint"> Undone</span> : <button className="btn sm" onClick={(e) => { e.stopPropagation(); void undo(undoId) }}>Undo</button>)}
                       </td>
                       <td className="muted" aria-hidden="true">{isOpen ? '▾' : '▸'}</td>
                     </tr>

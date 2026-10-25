@@ -848,6 +848,8 @@ export type EntryBody =
       via?: string
       /** Set on task/spawn_subagent: the child transcript lives in session `sub:<taskId>`. */
       taskId?: string
+      /** The call ran without a human approving it and can be reversed: `tool`/`plugin`/`input` are the inverse call (ids only, never secrets). */
+      undo?: { label: string; expiresAt: number; done?: boolean; plugin: string; tool: string; input: Record<string, unknown> }
     }
   | {
       kind: 'approval'
