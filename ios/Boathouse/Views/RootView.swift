@@ -14,8 +14,16 @@ struct RootView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
             .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
-            .sheet(item: $s.talk) { route in TalkView(agentId: route.id) }
             .sheet(isPresented: $s.showPairing) { PairingView() }
+            FloatingWindow(shown: state.talk != nil) {
+                if let t = state.talk {
+                    TalkView(agentId: t.id).id(t.id)
+                        .padding(.top, 4)
+                        .environment(state)
+                        .preferredColorScheme(Appearance.Mode(rawValue: UserDefaults.standard.string(forKey: Appearance.themeKey) ?? "")?.scheme)
+                }
+            }
+            .frame(width: 0, height: 0)
             if state.locked && state.phase == .ready { LockView() }
         }
         .overlay(alignment: .bottom) {
@@ -26,6 +34,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: state.toast)
+        .animation(.easeInOut(duration: 0.2), value: state.talk)
     }
 }
 
