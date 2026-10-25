@@ -69,7 +69,10 @@ struct TalkView: View {
                     Text(TalkMachine.pill(bot: state.agent(agentId)?.name ?? "Bot", seconds: ctx.date.timeIntervalSince(hands.started)))
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                 }
-                Text(statusLine).font(.caption).foregroundStyle(Theme.text3)
+                HStack(spacing: 6) {
+                    Text(statusLine).font(.caption).foregroundStyle(Theme.text3)
+                    Wave(hands: hands)
+                }
             }
             Spacer(minLength: 0)
             toolbarButton("gearshape", "Settings", on: showSettings) { showSettings.toggle() }
@@ -92,10 +95,9 @@ struct TalkView: View {
     }
 
     private var statusLine: String {
-        let mode = hands.ptt ? "Push to talk" : "Always listening"
-        if hands.muted { return "Muted · \(mode)" }
+        if hands.muted { return "Muted" }
         switch hands.machine.phase {
-        case .listening: return hands.heardNow.isEmpty ? mode : hands.heardNow
+        case .listening: return hands.heardNow.isEmpty ? (hands.ptt ? "Push to talk" : "Listening") : hands.heardNow
         case .thinking: return "Thinking…"
         case .speaking: return "Speaking · tap to stop"
         case .waiting: return "Waiting for your OK on screen"
@@ -219,5 +221,37 @@ private struct Orb: View {
             .scaleEffect(pulse && !muted ? (phase == .speaking ? 1.1 : phase == .thinking ? 1.04 : 1.02) : 1)
             .animation(.easeInOut(duration: phase == .speaking ? 0.5 : 1.2).repeatForever(autoreverses: true), value: pulse)
             .onAppear { pulse = true }
+    }
+}
+
+/// Five bars of recent loudness: the Bot in green while it speaks, you in the accent color, flat grey when quiet.
+private struct Wave: View {
+    let hands: HandsFree
+    @State private var history = WaveHistory()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.08)) { ctx in
+            let out = hands.outLevel, mic = hands.micLevel
+            let src = TalkWave.source(mic: mic, out: out)
+            let _ = history.push(src == .agent ? out : src == .user ? mic : 0, at: ctx.date)
+            HStack(alignment: .bottom, spacing: 2) {
+                ForEach(0..<TalkWave.bars, id: \.self) { i in
+                    Capsule().fill(src == .agent ? Theme.ok : src == .user ? Theme.accent : Theme.text3)
+                        .frame(width: 2.4, height: 14 * (0.2 + 0.8 * history.values[i]))
+                }
+            }
+            .frame(width: 22, height: 14, alignment: .bottom)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private final class WaveHistory {
+    var values = [Double](repeating: 0, count: TalkWave.bars)
+    private var last = Date.distantPast
+    func push(_ level: Double, at date: Date) {
+        guard date != last else { return }
+        last = date
+        values = Array((values + [TalkWave.bar(level)]).suffix(TalkWave.bars))
     }
 }
