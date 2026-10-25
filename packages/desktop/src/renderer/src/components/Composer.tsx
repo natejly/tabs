@@ -84,6 +84,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const t = next ? `${next}\n\n${q}` : q
     pendingCaret.current = t.length; setText(t); area.current?.focus()
   }), [agentId])
+  useEffect(() => on('dictate-insert', (d) => {
+    const r = d as { agentId: string; text: string }
+    const el = area.current
+    if (r.agentId !== agentId || !el) return
+    const cur = el.value, a = el.selectionStart ?? cur.length, b = el.selectionEnd ?? cur.length
+    const pre = cur.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + r.text
+    pendingCaret.current = pre.length + ins.length; setText(pre + ins + cur.slice(b)); el.focus()
+  }), [agentId])
   useEffect(() => setReply(null), [agentId])
 
   // Split-screen: only the focused tile grabs focus on mount and takes window-level file drops.
