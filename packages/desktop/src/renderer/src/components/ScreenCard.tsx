@@ -146,6 +146,7 @@ export function ScreenCard({ agent }: { agent: Agent }) {
           </div>
         )}
         {full && <button type="button" className="btn sm screen-exit" aria-label="Exit full screen" onClick={toggleFull}>Exit full screen</button>}
+        {!pop && !full && !ctl.on && <button type="button" className="btn icon screen-zoom" aria-label="Pop out screen" title="Pop out" onClick={() => setPop(true)}>⤢</button>}
         {working && <span className="screen-chip working">Bot is working</span>}
       </div>
       {err !== null && err !== undefined && <span className="hint">{errText(err)}</span>}
