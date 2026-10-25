@@ -26,6 +26,7 @@ test('H9: run flags are hardened, no env/host mounts; idle stop after inactivity
   for (const flag of ['--security-opt no-new-privileges', '--pids-limit 512', '--cap-drop NET_RAW', '--cap-drop SYS_ADMIN', '--label boathouse.clone=1'])
     assert.ok(joined.includes(flag), flag)
   assert.equal(HARDENING_FLAGS.length, 10)
+  assert.ok(run.includes('--init')) // PID 1 reaps
   assert.ok(!run.includes('-e') && !run.includes('--env') && !run.includes('--privileged'))
   assert.deepEqual(run.filter((_, i) => run[i - 1] === '-v'), ['boathouse-box-a1:/home/box', 'boathouse-box-a1-chrome:/home/chrome']) // only named volumes
   assert.ok(!f.calls.some((c) => c[0] === 'stop'))
@@ -188,7 +189,7 @@ test('isolation: with box-provision in the image the Bot runs as `box`, only ser
     if (args[0] === 'top') return { ...ok, stdout: 'ARGS\nsleep infinity\n' }
     if (args[0] === 'rm') exists = false
     if (args[0] === 'run') { exists = true; image = DISPLAY_BOX_IMAGE }
-    if (args[0] === 'exec' && args.includes('command -v box-provision >/dev/null || exit 3; box-provision && echo isolated')) return image === DISPLAY_BOX_IMAGE ? (provision++, { ...ok, stdout: 'isolated\n' }) : { ...ok, code: 3 }
+    if (args[0] === 'exec' && args.at(-1)!.endsWith('box-provision && echo isolated')) return image === DISPLAY_BOX_IMAGE ? (provision++, { ...ok, stdout: 'isolated\n' }) : { ...ok, code: 3 }
     return ok
   }
   const box = createDockerBox(DEFAULT_BOX_IMAGE, { docker })
@@ -201,6 +202,9 @@ test('isolation: with box-provision in the image the Bot runs as `box`, only ser
   assert.deepEqual(ex('ls').slice(0, 3), ['exec', '-u', 'chrome'])
   await box.readFile('a1', '/home/box/x'); await box.writeFile('a1', '/home/box/y', 'z'); await box.list('a1', '/home/box')
   for (const c of calls.filter((c) => c[0] === 'exec' && c[1] === '-i')) assert.deepEqual(c.slice(2, 4), ['-u', 'box'], `file tools run as box: ${c.join(' ')}`)
+  const prov = calls.find((c) => c[0] === 'exec' && c.at(-1)!.includes('box-provision'))!.at(-1)!
+  assert.ok(prov.startsWith('command -v box-provision >/dev/null || exit 3; '), 'plain image still exits 3 before the chown')
+  assert.ok(prov.indexOf('-xdev -mindepth 1 -type d -exec mountpoint -q {} \\; -prune -o -exec chown -h box:box {} +') > 0 && prov.indexOf('chown') < prov.indexOf('; box-provision'), 'mounts pruned, chown before box-provision')
   assert.equal(provision, 1, 'prepared once per start, not per call')
   assert.equal(await box.isolated!('a1'), true)
   await box.reset('a1')
@@ -252,6 +256,18 @@ test('a box that fell back to the plain node image is replaced once the display 
   await createDockerBox(DEFAULT_BOX_IMAGE, { docker }).exec('a9', 'true')
   assert.ok(calls.some((c) => c[0] === 'rm'), 'plain-image box replaced')
   assert.ok(calls.some((c) => c[0] === 'run' && c.includes(DISPLAY_BOX_IMAGE)), 'recreated from the display image')
+})
+
+test('adoptRunning: boxes already running at server start get an idle timer', async () => {
+  const calls: string[][] = []
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    return { stdout: args[0] === 'ps' && args[2] === 'label=boathouse.clone=1' ? 'boathouse-box-a1\nboathouse-box-a2\nother\n' : '', stderr: '', combined: '', code: 0 }
+  }
+  const box = createDockerBox('img', { idleMs: 30, docker })
+  await box.adoptRunning!()
+  await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(calls.filter((c) => c[0] === 'stop').sort(), [['stop', 'boathouse-box-a1'], ['stop', 'boathouse-box-a2']])
 })
 
 test('same tag, different image ID (the image was rebuilt): an idle box is replaced, volumes kept; same ID is left alone', async () => {
