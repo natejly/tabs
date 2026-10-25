@@ -742,7 +742,8 @@ button.sysline:hover { color: var(--text-2); }
 
 /* composer */
 .composer-wrap { flex: none; width: 100%; max-width: calc(var(--col-w) + 40px); margin-inline: auto; padding: 0 var(--s-5) var(--s-3); display: flex; flex-direction: column; justify-content: flex-end; gap: var(--s-2); height: 0; position: relative; z-index: 2; pointer-events: none; }
-.composer-wrap > * { pointer-events: auto; }
+/* The wrap is height:0 (it floats over the transcript), so children must not flex-shrink or the slash popup collapses to an empty bar. */
+.composer-wrap > * { pointer-events: auto; flex-shrink: 0; }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
 .composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); box-shadow: var(--shadow-1); transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
 .composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
