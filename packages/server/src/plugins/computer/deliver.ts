@@ -64,7 +64,7 @@ const presentDeliver: NonNullable<ToolDef['present']> = async (ctx, i, o) => {
 export const deliverTool: ToolDef = {
   name: 'deliver',
   description:
-    'Hand files from your computer to the owner. Text files become Bot files (versioned); PDF, DOCX, XLSX, images and anything else are copied as they are. The owner gets a card with Open, Save as and Reveal. Folders are zipped with zip=true. Files you leave in your computer are invisible to the owner.',
+    'Hand files from your computer to the owner. Text files become versioned Bot files; everything else is copied as is. The owner gets a card with Open, Save as and Reveal. Folders are zipped with zip=true. Files left in your computer are invisible to the owner.',
   properties: {
     paths: { type: 'array', items: { type: 'string' }, description: `Files or folders in your computer (absolute, or relative to /home/box; /home/box and /tmp only), at most ${MAX_PATHS}` },
     note: S('Optional one line shown on the card'),

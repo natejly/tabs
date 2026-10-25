@@ -52,10 +52,10 @@ export const stubOf = (d: ToolDef): string => {
 }
 
 const STUB_BUDGET = 1800 // ponytail: stubs past this are tools.search; raise if code mode misses hot signatures
-const BASE = `Run TypeScript/JavaScript in a locked-down sandbox (Deno in your computer: no network, no files, no env) that can call your tools as async functions. \`const r = await tools.gmail_search({...})\` resolves to the tool's text result. \`return\` a value and/or console.log; both come back.
-Use it when a job needs 3 or more dependent tool calls, a fan-out over many items (Promise.all), or filtering/aggregating big results so only the answer reaches you. For one or two calls, call the tool directly.
-Every tool call from code goes through the same approvals, audit and secret handling as a normal call. Tools that send or publish (outbound) cannot be called from code; call them directly. Limits: ${LIMITS.timeoutMs / 1000} s of run time, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
-tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.`
+const BASE = `Run TypeScript/JavaScript in a locked-down sandbox (Deno: no network, files or env) that can call your tools as async functions. \`const r = await tools.gmail_search({...})\` resolves to the tool's text result. \`return\` a value and/or console.log; both come back.
+Use it for 3 or more dependent tool calls, a fan-out over many items (Promise.all), or filtering big results so only the answer reaches you. For one or two calls, call the tool directly.
+Tool calls from code get the same approvals, audit and secret handling. Outbound (send/publish) tools cannot be called from code. Limits: ${LIMITS.timeoutMs / 1000} s of run time, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
+tools.list() returns [{name, description}]; tools.search(query) returns the best matches with signatures, including tools not shown below.`
 
 function describe(ctx: Ctx, agent: Agent): string {
   // Conditional tools that are not hot appear and disappear. Leave them out of this description, including the "N more" count, or the cached prefix moves.

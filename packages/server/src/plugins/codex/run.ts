@@ -61,7 +61,7 @@ export function loginStatus(bin = resolveCodexBin()): Promise<CodexLogin> {
     execFile(bin, ['login', 'status'], { timeout: 8000, encoding: 'utf8' }, (err, out, errOut) => {
       if (err) return resolve({ installed: true, loggedIn: false })
       const t = `${out}\n${errOut}`
-      resolve({ installed: true, loggedIn: /logged in/i.test(t), method: /chatgpt/i.test(t) ? 'ChatGPT' : /api key/i.test(t) ? 'API key' : 'other' })
+      resolve({ installed: true, loggedIn: /logged in/i.test(t) && !/not logged in/i.test(t), method: /chatgpt/i.test(t) ? 'ChatGPT' : /api key/i.test(t) ? 'API key' : 'other' })
     })
   })
 }

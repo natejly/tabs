@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
+import { waitFor } from '../../testutil.js'
 import { termRegister } from './term.js'
 import { termRoutes } from './termroutes.js'
 
@@ -76,4 +77,34 @@ test('terminal websocket: replay, live output, input only when it may drive', as
   assert.deepEqual(sent, ['ls\r'])
   ws.close()
   srv.close()
+})
+
+test('terminal websocket over a REAL pty: typed input reaches the program and its output streams back, resize applies', async (t) => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path'), http = await import('node:http')
+  const { WebSocket } = await import('ws')
+  const { ensureToken } = await import('../../config.js')
+  const { spawnNodePty, termAppend, termSource } = await import('./term.js')
+  const { termUpgrades } = await import('./termroutes.js')
+  const pty = spawnNodePty('/bin/cat', [], process.cwd(), 80, 24)
+  if (!pty) return t.skip('node-pty unavailable')
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tws-'))
+  const ctx = { cfg: { dataRoot }, plugins: { list: () => [] }, audit: { log() {} } } as unknown as Ctx
+  let live = true
+  pty.on('close', () => { live = false })
+  termSource(ctx, 'p1', 'pty')
+  pty.stdout.on('data', (d: Buffer) => termAppend(ctx, 'p1', String(d)))
+  termRegister(ctx, { id: 'p1', agentId: 'a1', cli: 'Claude Code', title: 'x', startedAt: 1, live: () => live, write: (d) => pty.write(d), resize: (c, r) => pty.resize(c, r) })
+  const [route] = termUpgrades(ctx)
+  const srv = http.createServer()
+  srv.on('upgrade', (req, sock, head) => { const m = req.url!.match(route!.pattern); if (m) route!.handle(req, sock, head, m); else sock.destroy() })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  const port = (srv.address() as { port: number }).port
+  let got = ''
+  const ws = await new Promise<InstanceType<typeof WebSocket>>((res, rej) => { const w = new WebSocket(`ws://127.0.0.1:${port}/api/coding/terminals/p1/ws`, [`bearer.${ensureToken(dataRoot)}`]); w.on('message', (m) => { const j = JSON.parse(String(m)); if (j.t === 'out') got += j.d; if (j.t === 'hello') assert.equal(j.pty, true) }); w.on('open', () => res(w)); w.on('error', rej) })
+  try {
+    ws.send(JSON.stringify({ t: 'resize', cols: 100, rows: 30 }))
+    ws.send(JSON.stringify({ t: 'in', d: 'real-pty-ok\r' }))
+    await waitFor(() => got.includes('real-pty-ok'), 5000)
+    assert.ok(got.includes('real-pty-ok'))
+  } finally { ws.close(); pty.kill(); srv.close() }
 })

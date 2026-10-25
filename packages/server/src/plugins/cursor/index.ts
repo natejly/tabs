@@ -15,7 +15,7 @@ const Input = z.object({
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 
-const GUIDE = 'cursor_run codes in a git repo (headless, new worktree). Follow the cursor_run rules in your instructions. A follow-up passes resume and is queued; do not paste into a terminal.'
+const GUIDE = 'cursor_run codes in a git repo (headless, new worktree). A follow-up passes resume and is queued; do not paste into a terminal.'
 
 function sinkFor(ctx: Ctx, agentId: string, taskId: string, handle: string, title: string, signal: AbortSignal): Sink {
   return {
@@ -55,7 +55,7 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
 
 const tools: ToolDef[] = [{
   name: 'cursor_run',
-  description: 'Start cursor-agent headless in a new git worktree. Follow the cursor_run rules in your instructions. Pass resume (session id) to continue. Report only the files and output this call returns.',
+  description: 'Start cursor-agent headless in a new git worktree. Pass resume (session id) to continue. Report only the files and output it returns.',
   parentOnly: true,
   surface: 'host_shell',
   properties: {

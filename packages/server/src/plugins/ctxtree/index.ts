@@ -5,7 +5,7 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { EMERGENCY_AT, asRanges, branch, compress, enabled, expand, fold, openTokens, panelSources, search } from './tree.js'
 
-const GUIDE = `- ctx_compress / ctx_expand / ctx_search: older turns are summary blocks at the top of the conversation. If a note asks for a compression, call ctx_compress with that range before your next action. ctx_expand {blockId} opens a block. ctx_search {query} searches summaries and the full transcript. Messages are never deleted.`
+const GUIDE = `- ctx_compress / ctx_expand / ctx_search: older turns are summary blocks at the top. If a note asks for a compression, call ctx_compress with that range first. ctx_expand {blockId} opens a block. ctx_search {query} searches summaries and the full transcript. Messages are never deleted.`
 
 const tools: ToolDef[] = [
   {
