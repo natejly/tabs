@@ -100,12 +100,15 @@ public final class BoathouseAPI: @unchecked Sendable {
         let api = BoathouseAPI(baseURL: baseURL, token: "", session: session)
         var r = try api.request("POST", "/pair/complete", body: try JSONEncoder().encode(PairCompleteRequest(code: code, label: label, platform: "ios")))
         r.setValue(nil, forHTTPHeaderField: "Authorization")
-        let data = try await api.perform(r)
+        let data: Data
+        do { data = try await api.perform(r) } catch APIError.transport { throw APIError.transport("Can't reach that address. Is Tailscale on?") }
         do { return try JSONDecoder().decode(PairCompleteResponse.self, from: data) } catch { throw APIError.decoding("\(error)") }
     }
 
     /// GET /health; throws on any failure.
     public func health() async throws { _ = try await perform(request("GET", "/health", timeout: 6)) }
+    /// DELETE /api/devices/me: revokes this phone's own token. Best effort; the caller ignores failures.
+    public func forgetMe() async { _ = try? await perform(request("DELETE", "/api/devices/me", timeout: 4)) }
     /// GET /api/devices/me -> {deviceId, label}; validates the token at launch.
     public func me() async throws -> DeviceMe { try await call("GET", "/api/devices/me") }
 
