@@ -23,7 +23,12 @@ const patchSchema = z
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['dark', 'light', 'system']),
+    theme: z.enum(['dark', 'light', 'system', 'cream']),
+    fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
+    density: z.enum(['compact', 'default', 'comfortable']),
+    accent: z.enum(['default', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'graphite']),
+    radius: z.enum(['default', 'sharp', 'round']),
+    chatWidth: z.enum(['narrow', 'default', 'wide']),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),

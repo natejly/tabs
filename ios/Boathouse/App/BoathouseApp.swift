@@ -4,12 +4,14 @@ import SwiftUI
 struct BoathouseApp: App {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Appearance.themeKey) private var themeRaw = Appearance.Mode.auto.rawValue
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(state)
                 .tint(Theme.accent)
+                .preferredColorScheme(Appearance.Mode(rawValue: themeRaw)?.scheme)
                 .onOpenURL { state.handle($0) }
                 .task {
                     state.launch()

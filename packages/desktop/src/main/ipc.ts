@@ -52,8 +52,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     setLocalToolPermission(p)
   })
   handle('desktop:setTheme', (t) => {
-    if (t !== 'dark' && t !== 'light' && t !== 'system') throw new Error('Invalid theme')
-    nativeTheme.themeSource = t
+    if (t !== 'dark' && t !== 'light' && t !== 'system' && t !== 'cream') throw new Error('Invalid theme')
+    nativeTheme.themeSource = t === 'cream' ? 'light' : t
   })
   // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
   const keyFile = () => dataFile('touchid.key')

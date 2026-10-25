@@ -68,7 +68,12 @@ export interface Settings {
   effort: Effort
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'dark' | 'light' | 'system'
+  theme: 'dark' | 'light' | 'system' | 'cream'
+  fontFamily: 'system' | 'inter' | 'serif' | 'mono'
+  density: 'compact' | 'default' | 'comfortable'
+  accent: 'default' | 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'green' | 'graphite'
+  radius: 'default' | 'sharp' | 'round'
+  chatWidth: 'narrow' | 'default' | 'wide'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
   taskLocation: 'host' | 'box'
   /** How the Bot sees web pages on its computer. `screenshots` is pixels only; `map` adds a numbered page map. */
@@ -268,6 +273,11 @@ export const DEFAULT_SETTINGS: Settings = {
   effort: 'medium',
   timezone: '',
   theme: 'dark',
+  fontFamily: 'system',
+  density: 'default',
+  accent: 'default',
+  radius: 'default',
+  chatWidth: 'default',
   taskLocation: 'box',
   webPages: 'screenshots',
   messageBubbles: 'auto',
@@ -1325,8 +1335,8 @@ export interface DesktopApi {
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
   setLocalToolPermission(p: PermissionLevel): Promise<void>
-  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS. */
-  setTheme(t: 'dark' | 'light' | 'system'): Promise<void>
+  /** Sets Electron's nativeTheme (window chrome + prefers-color-scheme); 'system' follows the OS, 'cream' is light. */
+  setTheme(t: Settings['theme']): Promise<void>
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
