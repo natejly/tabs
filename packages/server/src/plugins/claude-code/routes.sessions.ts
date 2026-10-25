@@ -28,7 +28,7 @@ const Config = z.object({
 const commonDir = async (cwd: string): Promise<string> => fs.realpathSync(path.resolve(cwd, (await git(cwd, ['rev-parse', '--git-common-dir'])).trim()))
 
 const Steer = z.object({
-  text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(),
+  text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
@@ -84,10 +84,15 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     if ((c as unknown as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
     const b = await body(c, Steer)
     get(c.req.param('id'))
-    await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined)
+    await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
     return c.json({ ok: true })
   })
-  app.post('/api/claude-code/sessions/:id/interrupt', async (c) => (get(c.req.param('id')), await interrupt(ctx, c.req.param('id')), c.json({ ok: true })))
+  app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
+    const b = await body(c, z.object({ expectedTurnId: z.string().max(64).optional() }), true)
+    get(c.req.param('id'))
+    await interrupt(ctx, c.req.param('id'), b.expectedTurnId)
+    return c.json({ ok: true })
+  })
   app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
     const b = await body(c, Resume, true)

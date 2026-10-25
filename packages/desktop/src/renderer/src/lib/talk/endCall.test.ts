@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createTalkState, talkReduce } from './machine'
-import { END_CALL_QUESTION, partingPrefilter, shouldEndCall, strictParting, voiceTurn } from './endCall'
+import { END_CALL_QUESTION, hangUpAfterTurn, partingPrefilter, shouldEndCall, strictParting, voiceTurn } from './endCall'
 
 const no = async () => null
 const yes = async () => 0.9
@@ -26,6 +26,13 @@ test('quick check confirms a loose match; no score falls back to the strict list
   assert.equal(await shouldEndCall('bye', no), true)
   assert.equal(await shouldEndCall('what time is it', yes), false)
   assert.equal(await shouldEndCall('okay thanks', yes), false)
+})
+
+test('the voice agent hangs up on goodbye, "that\'s all", or when it says the conversation is over', () => {
+  assert.equal(hangUpAfterTurn({ end: true }, 'what about thursday'), true)
+  assert.equal(hangUpAfterTurn({ end: false }, "that's all"), true)
+  assert.equal(hangUpAfterTurn({}, 'goodbye'), true)
+  assert.equal(hangUpAfterTurn({}, 'what time is it'), false)
 })
 
 test('one utterance is one reply: goodbye ends and does not send; anything else sends once', async () => {

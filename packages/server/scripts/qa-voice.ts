@@ -10,7 +10,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_VOICE_SETTINGS, NATURAL_WPM, OPENAI_WPM_AT_1, speechSpeed } from '@boathouse/protocol'
 import { createTalkState, talkReduce } from '../../../packages/desktop/src/renderer/src/lib/talk/machine.ts'
-import { holdFor, QUIET_MS } from '../../../packages/desktop/src/renderer/src/lib/talk/endpoint.ts'
+import { firstAudioMs, holdFor, QUIET_MS } from '../../../packages/desktop/src/renderer/src/lib/talk/endpoint.ts'
+import { createBargeIn } from '../../../packages/desktop/src/renderer/src/lib/talk/bargein.ts'
 import { createSentenceChunker } from '../../../packages/desktop/src/renderer/src/lib/talk/chunk.ts'
 import { createSpeechQueue } from '../../../packages/desktop/src/renderer/src/lib/talk/queue.ts'
 import { shouldPlayTts } from '../../../packages/desktop/src/renderer/src/lib/voiceRoute.ts'
@@ -18,6 +19,7 @@ import { createSpeaker, type ExecFileFn } from '../../../packages/desktop/src/ma
 import { openAiSpeech } from '../src/plugins/voice/speech.ts'
 import { paceChunks, type PaceChunk } from '../../../packages/desktop/src/renderer/src/lib/talk/pace.ts'
 import { runVoiceTurn, voiceHistory } from '../src/plugins/voice/thread.ts'
+import { measureCalendar } from './measure-cal.ts'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../src/testutil.ts'
 import type { TurnRequest } from '../src/claude.ts'
 
@@ -29,22 +31,37 @@ const STT_MS = 180
 const TTFT_MS = 220
 const TTS_FIRST_BYTE_MS = 140
 
-const UTTERANCES = ['hey how are you', 'what time is it', 'sounds good', 'check the calendar']
-const voiceCall = (req: TurnRequest) => req.tools.length === 1 && (req.tools[0] as { name?: string }).name === 'voice_task'
+const UTTERANCES = ['hey how are you', 'what time is it', 'sounds good', 'draft an email to Sam and send it']
+const voiceCall = (req: TurnRequest) => req.system.some((b) => 'text' in b && b.text.includes('Voice thread'))
 
 function clientSends(utterance: string): number {
   return talkReduce(createTalkState(0), { type: 'utterance', text: utterance }).actions.filter((a) => a.type === 'send').length
 }
 
+const LONG_REPLY = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
+
 /** Silence after speech ends, then whatever of the speculative transcript is still in flight. */
-function stageMs(userText: string): { endpoint: number; stt: number; endCheck: number } {
+function stageMs(userText: string): { endpoint: number; stt: number; endCheck: number; ttfa: number } {
   const endpoint = holdFor({ text: userText, maxMs: DEFAULT_VOICE_SETTINGS.vadSilenceMs })
   const headStart = Math.max(0, endpoint - QUIET_MS)
   const stt = Math.max(0, STT_MS - headStart)
   const api = read('packages/desktop/src/renderer/src/api.ts')
   const fn = api.slice(api.indexOf('export async function voiceEnding'), api.indexOf('export const voiceLocal'))
   const endCheck = /partingPrefilter\(/.test(fn) ? 0 : 40
-  return { endpoint, stt, endCheck }
+  const ttfa = firstAudioMs({ text: userText, maxMs: DEFAULT_VOICE_SETTINGS.vadSilenceMs, sttMs: STT_MS, ttftMs: TTFT_MS, ttsMs: TTS_FIRST_BYTE_MS }) + endCheck
+  return { endpoint, stt, endCheck, ttfa }
+}
+
+/** From the first loud mic frame after the echo window until playback is cut. Frames are 64 ms, matching the call. */
+function bargeStopMs(): number {
+  let t = 0
+  let cut = -1
+  const b = createBargeIn({ duck() {}, restore() {}, cut() { cut = t } })
+  b.playbackStarted()
+  while (t <= 150) { t += 64; b.frame(0, 64) }
+  const start = t
+  while (cut < 0 && t < start + 2000) { t += 64; b.frame(0.2, 64) }
+  return cut - start
 }
 
 /** First speak() vs the moment the full reply exists. Sentence TTS should not wait for the tail. */
@@ -93,7 +110,7 @@ async function voiceThread(): Promise<{ replies: number[]; mainUser: number; han
   const round = (req: TurnRequest) => {
     if (voiceCall(req)) {
       const last = JSON.stringify(req.messages.at(-1) ?? '')
-      if (/calendar/i.test(last)) return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+      if (/send|draft|email/i.test(last)) return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Draft an email to Sam and send it' })]
       return [text('Hello there.')]
     }
     return [text('Nothing tomorrow.')]
@@ -161,11 +178,24 @@ const settings = read('packages/desktop/src/renderer/src/components/VoicePanel.t
 const settingsPopover = /aria-label="Voice settings"/.test(settings) && /speechWpm/.test(settings)
 const notAppSettings = !/settings:general/.test(read('packages/desktop/src/main/voiceOverlay.ts'))
 
+async function replyWords(): Promise<number> {
+  const claude = new FakeClaude([() => [text(LONG_REPLY)]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, 'what does the afternoon look like', () => {})
+    return r.said.split(/\s+/).filter(Boolean).length
+  } finally { cleanup() }
+}
+
+const BEFORE_CAL = { firstAudio: 713, answerAudio: 1699 }
 const thread = await voiceThread()
+const calendar = await measureCalendar()
+const words = await replyWords()
 const rate = await speechRate()
 const tts = await ttsStartMs()
 const stages = stageMs('what time is it')
-const ttfa = stages.endpoint + stages.stt + stages.endCheck + TTFT_MS + TTS_FIRST_BYTE_MS
+const ttfa = stages.ttfa
 const openaiWpm = Math.round(OPENAI_WPM_AT_1 * (rate.openaiSpeed ?? 1))
 const out = {
   utterances: UTTERANCES.length,
@@ -186,6 +216,9 @@ const out = {
   ttftMs: TTFT_MS,
   ttsFirstByteMs: TTS_FIRST_BYTE_MS,
   ttfaMs: ttfa,
+  bargeStopMs: bargeStopMs(),
+  replyWords: words,
+  calendar: { before: BEFORE_CAL, after: { firstAudio: calendar.firstAudio, answerAudio: calendar.answerAudio, handoff: calendar.handoff, mainCalls: calendar.mainCalls, toolCalls: calendar.toolCalls, voiceModel: calendar.voiceModel } },
   wpm: {
     before: { say: 200, openaiSpeed: 1.1, effective: pace.before.wpm, gapMs: pace.before.gapMs,       firstTokenToAudio: fromFirstToken(pace.before) },
     after: { say: rate.sayWpm, openaiSpeed: rate.openaiSpeed, openaiWpm, effective: pace.after.wpm, gapMs: pace.after.gapMs, firstTokenToAudio: fromFirstToken(pace.after) },
@@ -209,3 +242,12 @@ assert.ok(out.wpm.after.effective >= 150 && out.wpm.after.effective <= 170, `eff
 assert.equal(out.wpm.after.gapMs, 0, 'gaps between chunks')
 assert.ok(out.wpm.after.firstTokenToAudio < 500, `first token to audio ${out.wpm.after.firstTokenToAudio}`)
 assert.ok(out.tts.firstSentence < out.tts.fullReply, 'tts starts before the full reply')
+assert.ok(out.bargeStopMs < 200 && out.bargeStopMs > 64, `barge-in stop ${out.bargeStopMs}`)
+assert.ok(out.ttfaMs < 700, `end of speech to first audio ${out.ttfaMs}`)
+assert.ok(out.replyWords <= 40 && out.replyWords >= 8, `spoken reply ${out.replyWords} words`)
+assert.equal(calendar.handoff, false, 'calendar lookup was handed to the main chat')
+assert.equal(calendar.mainCalls, 0, 'calendar lookup ran the main chat')
+assert.equal(calendar.toolCalls, 1, 'calendar lookup did not call the tool')
+assert.ok(calendar.firstAudio < BEFORE_CAL.firstAudio, `first audio ${calendar.firstAudio} not under ${BEFORE_CAL.firstAudio}`)
+assert.ok(calendar.answerAudio < BEFORE_CAL.answerAudio, `answer audio ${calendar.answerAudio} not under ${BEFORE_CAL.answerAudio}`)
+assert.ok(calendar.firstAudio < calendar.answerAudio, 'answer arrived before the filler')

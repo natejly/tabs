@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { completeness, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
+import { canSpeculate, completeness, firstAudioMs, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createSegmenter } from '../renderer/src/lib/talk/vad'
 import { createBargeIn } from '../renderer/src/lib/talk/bargein'
+import { createEarlyTurn } from '../renderer/src/lib/talk/early'
 import { fillerFor, createFillerScheduler } from '../renderer/src/lib/talk/filler'
 import { createLatencyTracker, fmtLatency } from '../renderer/src/lib/talk/latency'
 import { chunkSentences, createSentenceChunker } from '../renderer/src/lib/talk/chunk'
@@ -19,13 +20,20 @@ test('endpoint: completeness reads punctuation and trailing connectors', () => {
 })
 test('endpoint: hold is 300 for a finished sentence, the ceiling for a trailing-off one, clamped to the setting', () => {
   assert.equal(holdFor({ text: 'Okay, thanks.', maxMs: 1000 }), MIN_HOLD_MS)
+  assert.equal(holdFor({ text: 'what time is it', maxMs: 500 }), MIN_HOLD_MS) // short and not trailing off
   assert.equal(holdFor({ text: 'and then', maxMs: 700 }), 700)
   assert.equal(holdFor({ text: 'and then', maxMs: 1500 }), 1500)
   assert.equal(holdFor({ maxMs: 700 }), 500) // no transcript yet: the middle
-  assert.equal(holdFor({ text: 'Remind me about the dentist', maxMs: 700 }), 500)
-  assert.equal(holdFor({ text: 'Remind me about the dentist', maxMs: 700, tailDrop: true }), 400) // a falling voice shortens the wait
+  assert.equal(holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700 }), 500)
+  assert.equal(holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700, tailDrop: true }), 400)
   assert.equal(holdFor({ text: 'Done.', maxMs: 300 }), 300)
   assert.equal(holdFor({ text: 'x.', maxMs: 100 }), 300) // never below the floor
+})
+test('endpoint: a finished phrase starts the model before the hold ends', () => {
+  assert.equal(canSpeculate('what time is it'), true)
+  assert.equal(canSpeculate('and then'), false)
+  assert.equal(firstAudioMs({ text: 'what time is it', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), 620)
+  assert.equal(firstAudioMs({ text: 'and then', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), 860)
 })
 
 // ---- segmenter: adaptive hold, quiet, progress, tail ----
@@ -51,11 +59,14 @@ test('segmenter: quiet fires once at the short threshold, the turn ends at the d
   assert.equal(got[0]!.quietLen, quietLen)
   assert.ok(got[0]!.endedAgoMs >= 300)
 })
-test('segmenter: speech resuming after quiet invalidates the speculative transcript', () => {
+test('segmenter: speech resuming after quiet tells the caller and invalidates the speculative transcript', () => {
+  let resumes = 0
   const got: { endedAgoMs: number; quietLen: number | null }[] = []
   let quiets = 0
-  const s = createSegmenter({ sampleRate: SR, quietMs: 250, silenceMs: 500, onQuiet: () => { quiets++ }, onUtterance: (_p, _m, i) => { got.push(i) } })
-  feed(s, 600, 0.1); feed(s, 300, 0); feed(s, 400, 0.1) // a thinking pause, then more
+  const s = createSegmenter({ sampleRate: SR, quietMs: 250, silenceMs: 500, onResume: () => { resumes++ }, onQuiet: () => { quiets++ }, onUtterance: (_p, _m, i) => { got.push(i) } })
+  feed(s, 600, 0.1); feed(s, 300, 0); assert.equal(resumes, 0)
+  feed(s, 400, 0.1) // a thinking pause, then more
+  assert.equal(resumes, 1)
   assert.equal(quiets, 1)
   feed(s, 260, 0); assert.equal(quiets, 2)
   feed(s, 260, 0)
@@ -85,15 +96,40 @@ function barge(opts: { echoMs?: number } = {}) {
   const b = createBargeIn({ ...opts, duck: () => log.push('duck'), restore: () => log.push('restore'), cut: () => log.push('cut') })
   return { b, log }
 }
-test('barge-in: speech over our voice ducks on the first frame and cuts once it lasts', () => {
+test('barge-in: speech over our voice ducks on the first frame and cuts within 200 ms', () => {
   const { b, log } = barge()
   b.playbackStarted()
-  for (let i = 0; i < 3; i++) b.frame(0.01, 64) // 192 ms of quiet, past the echo window
-  assert.equal(b.frame(0.1, 64), false)
-  assert.deepEqual(log, ['duck']) // audio is already out of the way within one frame (<= 64 ms)
-  b.frame(0.1, 64); b.frame(0.1, 64)
-  assert.equal(b.frame(0.1, 64), true) // 256 ms of speech >= 200 ms
+  b.frame(0, 160) // past the echo window
+  assert.equal(b.frame(0.1, 64), false) // 64 ms, ducked, not yet a turn
+  assert.deepEqual(log, ['duck'])
+  assert.equal(b.frame(0.1, 64), true) // 128 ms of speech
   assert.deepEqual(log, ['duck', 'cut'])
+})
+test('early turn: the same phrase is one model call; more speech drops it', async () => {
+  const calls: string[] = []
+  let release: (v: { said: string; handoff: boolean }) => void = () => {}
+  const early = createEarlyTurn((text, signal, onDelta) => {
+    calls.push(text)
+    return new Promise((res, rej) => {
+      release = res
+      signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+      onDelta('Hi.')
+    })
+  })
+  early.note('what time is it')
+  early.note('what time is it')
+  assert.deepEqual(calls, ['what time is it'])
+  early.note('and then')
+  assert.equal(calls.length, 1)
+  early.note('what time is it')
+  const spoken: string[] = []
+  const hit = early.take('what time is it')
+  assert.ok(hit)
+  const pending = hit!.speak((d) => spoken.push(d))
+  assert.deepEqual(spoken, ['Hi.'])
+  release({ said: 'Hi.', handoff: false })
+  assert.deepEqual(await pending, { said: 'Hi.', handoff: false })
+  assert.equal(early.take('what time is it'), null)
 })
 test('barge-in: a cough ducks then restores, and never cuts', () => {
   const { b, log } = barge()

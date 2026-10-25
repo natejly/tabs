@@ -3,7 +3,7 @@ import { mkdtempSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { SAY_WPM, createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
+import { SAY_WPM, createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, preferredSayVoice, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
 
 test('voice: voiceModel accepts auto/same/fast only', () => {
   for (const m of ['auto', 'same', 'fast']) assert.deepEqual(validateVoicePatch({ voiceModel: m }), { patch: { voiceModel: m } })
@@ -134,6 +134,12 @@ test('say: text on stdin, never argv; allowlisted voice only', async () => {
   await p2
 })
 
+test('say: with no voice saved, prefer Samantha when it is installed', () => {
+  assert.equal(preferredSayVoice(['Alex', 'Samantha'], undefined), 'Samantha')
+  assert.equal(preferredSayVoice(['Alex'], undefined), undefined)
+  assert.equal(preferredSayVoice(['Alex', 'Samantha'], 'Alex'), 'Alex')
+  assert.equal(preferredSayVoice(['Samantha'], 'Nope'), undefined)
+})
 test('say: markdown is spoken as prose', async () => {
   const calls: Call[] = []
   const s = speaker(calls)
@@ -186,7 +192,7 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 160 })
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'marin', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 160 })
   assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 500)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])

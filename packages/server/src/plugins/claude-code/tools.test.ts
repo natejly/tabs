@@ -15,8 +15,8 @@ import { done, Gate, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
 import { idle } from './merge.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { create, stop } from './runner.js'
-import { addEvent, DEFAULT_CONFIG, originOf, pub, saveConfig, sessions } from './store.js'
+import { create, liveRec, stop } from './runner.js'
+import { addEvent, DEFAULT_CONFIG, events, originOf, pub, saveConfig, sessions } from './store.js'
 
 const devPlugin: PluginManifest = {
   id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
@@ -68,7 +68,7 @@ const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
 t('tool metadata: the state-changing tools are write tools', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_resume', true], ['claude_code_logs', false], ['claude_code_stop', false], ['claude_code_merge', true]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_interrupt', true], ['claude_code_note', true], ['claude_code_wait', false], ['claude_code_resume', true], ['claude_code_logs', false], ['claude_code_stop', false], ['claude_code_merge', true]])
 })
 
 t('claude_code_start with worktree new creates the worktree and branch, starts the session and posts the card', hold, async (x) => {
@@ -457,4 +457,58 @@ t('pick action: adds the repo, starts the stored brief, a second pick is refused
     assert.equal(sessions(x.ctx).list().length, 1)
     assert.equal(((await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG).repos.length, 1)
   } finally { for (const d of [plain, dir]) fs.rmSync(d, { recursive: true, force: true }) }
+})
+
+t('status shows parent, brief and turn id; stale expectedTurnId is rejected for steer and interrupt', hold, async (x) => {
+  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'build the thing', worktree: 'none' }))
+  const st = await x.call(x.agentId, 'claude_code_status', {})
+  const turn = sessions(x.ctx).get(id)!.turnId!
+  assert.ok(turn)
+  assert.match(st, new RegExp(`turn ${turn}`))
+  assert.match(st, /parent: .*\(chat .+\) · brief: "build the thing"/)
+  await assert.rejects(x.call(x.agentId, 'claude_code_steer', { id, text: 'x', expectedTurnId: 'nope' }), /Stale turn: expected nope but the session is on turn/)
+  await assert.rejects(x.call(x.agentId, 'claude_code_interrupt', { id, expectedTurnId: 'nope' }), /Stale turn/)
+  assert.equal(x.fakes[0]!.pushed.length, 1)
+  assert.match(await x.call(x.agentId, 'claude_code_steer', { id, text: 'use vitest', expectedTurnId: turn }), /Sent/)
+  assert.match(await x.call(x.agentId, 'claude_code_status', { id }), /brief: "use vitest"/)
+  assert.match(await x.call(x.agentId, 'claude_code_interrupt', { id, expectedTurnId: turn }), /Interrupted/)
+  assert.equal(x.fakes[0]!.interrupts, 1)
+})
+
+t('a note queues without waking or pushing, and is prepended to the next turn', () => [[init(), done(), { wait: new Gate().promise }]], async (x) => {
+  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'first', worktree: 'none' }))
+  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle')
+  const turn = sessions(x.ctx).get(id)!.turnId
+  assert.match(await x.call(x.agentId, 'claude_code_note', { id, text: 'FYI: api moved' }), /Queued/)
+  assert.equal(sessions(x.ctx).get(id)!.state, 'idle')
+  assert.equal(x.fakes[0]!.pushed.length, 1)
+  assert.deepEqual(sessions(x.ctx).get(id)!.pendingNotes, ['FYI: api moved'])
+  assert.equal(JSON.stringify(pub(sessions(x.ctx).get(id)!)).includes('pendingNotes'), false)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Queued note: FYI: api moved'))
+  await x.call(x.agentId, 'claude_code_steer', { id, text: 'go' })
+  await waitFor(() => x.fakes[0]!.pushed.length === 2)
+  assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Notes queued while you were idle]\n- FYI: api moved\n\ngo')
+  const after = sessions(x.ctx).get(id)!
+  assert.equal(after.pendingNotes, undefined)
+  assert.notEqual(after.turnId, turn)
+  assert.equal(after.lastBrief, 'go')
+})
+
+const gate = new Gate()
+t('wait returns on a result event, on timeout, and at once when a session awaits approval', () => [[init(), { wait: gate.promise }, done(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
+  const b = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'b', worktree: 'none' }))
+  const t0 = Date.now()
+  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [a, b], timeoutMs: 1 }), /^timed out/)
+  assert.ok(Date.now() - t0 >= 900)
+  const p = x.call(x.agentId, 'claude_code_wait', { ids: `${a},${b}`, timeoutMs: 20_000 })
+  gate.open()
+  const out = await p
+  assert.match(out, new RegExp(`^News: ${a}`))
+  assert.match(out, new RegExp(`${a} · .* · idle · turn `))
+  liveRec(x.ctx, b)!.state = 'waiting'
+  const t1 = Date.now()
+  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [b], timeoutMs: 20_000 }), new RegExp(`^News: ${b}`))
+  assert.ok(Date.now() - t1 < 1000)
+  await assert.rejects(x.call(x.other, 'claude_code_wait', { ids: [a] }), /No such session/)
 })

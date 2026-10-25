@@ -27,6 +27,30 @@ function joinList(items: string[]): string {
 
 const LIST = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/
 
+/** How much of a voice-thread reply is spoken: one idea, then room for a short follow-up. */
+export const SPOKEN_SENTENCES = 2
+export const SPOKEN_WORDS = 40
+
+/** The part of a reply that is read aloud. Later sentences stay in the thread only if they fit this. */
+export function takeSpoken(text: string): string {
+  const clean = toSpeakable(text)
+  if (!clean) return ''
+  const parts = clean.split(/(?<=[.!?])\s+/)
+  let out = ''
+  for (const part of parts) {
+    if (!part.trim()) continue
+    const next = out ? `${out} ${part}` : part
+    const words = next.split(/\s+/).filter(Boolean)
+    if (words.length > SPOKEN_WORDS) {
+      const cut = words.slice(0, SPOKEN_WORDS).join(' ')
+      return /[.!?]$/.test(cut) ? cut : `${cut}.`
+    }
+    out = next
+    if (out.split(/(?<=[.!?])\s+/).length >= SPOKEN_SENTENCES) break
+  }
+  return out
+}
+
 /** Markdown and leftover symbols removed so the text can be read aloud. */
 export function toSpeakable(text: string): string {
   let s = text.replace(/\r\n/g, '\n')
