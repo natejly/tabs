@@ -12,9 +12,9 @@ import { useSandbox, type Sandbox } from './sandbox.js'
 
 const tool = computer.tools.find((t) => t.name === 'request_handoff')!
 
-function setup() {
+function setup(shot: () => Promise<{ jpegBase64: string; width: number; height: number }> = async () => ({ jpegBase64: '', width: 1, height: 1 })) {
   const m = makeCtx(new FakeClaude([]))
-  const sb = { exec: async () => ({ output: '', exitCode: 0 }), display: { size: { width: 1280, height: 800 }, ensure: async () => 'ready' as const, status: async () => 'ready' as const, screenshot: async () => ({ jpegBase64: '', width: 1, height: 1 }), input: async () => {}, view: async () => ({ kind: 'url' as const, url: 'x' }) } } as unknown as Sandbox
+  const sb = { exec: async () => ({ output: '', exitCode: 0 }), display: { size: { width: 1280, height: 800 }, ensure: async () => 'ready' as const, status: async () => 'ready' as const, screenshot: shot, input: async () => {}, view: async () => ({ kind: 'url' as const, url: 'x' }) } } as unknown as Sandbox
   useSandbox(m.ctx, sb)
   const agent = m.ctx.agents.ensureMain()
   const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source: 'user' }
@@ -33,6 +33,7 @@ test('request_handoff: card, push, pause until handback; the note reaches the ne
     await waitFor(() => s.ctx.tx.page(s.agent.id).some((e) => e.body.kind === 'widget' && e.body.type === 'computer.handoff'))
     const w = s.ctx.tx.page(s.agent.id).find((e) => e.body.kind === 'widget')!
     assert.ok(w.body.kind === 'widget' && w.body.data && (w.body.data as { reason: string }).reason === '2fa')
+    await waitFor(() => sent.length > 0)
     assert.equal(sent[0]?.click, `boathouse://screen/${s.agent.id}`)
     assert.equal(controlFor(s.ctx).blocksBot(s.agent.id), true)
     const asked = s.ctx.audit.list().find((e) => e.kind === 'display_handoff')!
@@ -60,5 +61,30 @@ test('request_handoff: cancel ends the wait and the card', async () => {
     assert.equal(res.status, 200)
     assert.match(await p, /cancelled/)
     assert.equal(controlFor(s.ctx).blocksBot(s.agent.id), false)
+  } finally { notify.send = orig; s.cleanup() }
+})
+
+test('request_handoff: the push carries a screenshot, except for a payment; a screenshot failure still sends the text', async () => {
+  const sent: { message: string; image?: Buffer }[] = []
+  const orig = notify.send
+  notify.send = async (_ctx, _id, m) => { sent.push(m); return 'sent' }
+  let broken = false
+  const s = setup(async () => { if (broken) throw new Error('no screen'); return { jpegBase64: Buffer.from('jpeg').toString('base64'), width: 1, height: 1 } })
+  const handoff = async (reason: string) => {
+    const n = sent.length
+    const p = tool.run({ reason, message: `Need ${reason}` }, s.c)
+    await waitFor(() => sent.length > n)
+    controlFor(s.ctx).start(s.agent.id)
+    controlFor(s.ctx).stop(s.agent.id)
+    await p
+    return sent[n]!
+  }
+  try {
+    assert.equal((await handoff('login')).image?.toString(), 'jpeg')
+    assert.equal((await handoff('payment')).image, undefined)
+    broken = true
+    const m = await handoff('help')
+    assert.equal(m.image, undefined)
+    assert.equal(m.message, 'Need help')
   } finally { notify.send = orig; s.cleanup() }
 })

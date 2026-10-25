@@ -2,7 +2,7 @@
 // ponytail: no ${VAR} expansion, aliases, functions, here-docs or process substitution; $(...) is paren-counted without quote awareness. Fails open on unknown shapes.
 
 /** Tokenise into simple commands (argv lists); quotes are removed, $(...) and backticks are parsed as their own commands. */
-const parse = (s: string): string[][] => {
+export const parse = (s: string): string[][] => {
   const out: string[][] = []
   let cur: string[] = [], w = '', has = false
   const word = () => { if (has) cur.push(w); w = ''; has = false }

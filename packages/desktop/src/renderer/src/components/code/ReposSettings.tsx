@@ -126,6 +126,9 @@ function PermissionsSection({ value: p, onChange }: { value: CodePermissions; on
       <Field label="When a session wants to act">
         {(id) => <><select id={id} value={p.mode} onChange={(e) => set({ mode: e.target.value as CodePermissions['mode'] })}>{MODES.map((m) => <option key={m.value} value={m.value}>{m.label} ({m.hint})</option>)}</select><span className="hint">Force-push and hard reset always ask.</span></>}
       </Field>
+      <Field label="Terminal approvals">
+        {(id) => <><select id={id} value={p.agentDecides ? 'agent' : 'ask'} onChange={(e) => set({ agentDecides: e.target.value === 'agent' })}><option value="agent">Agent decides, asks you only for real decisions</option><option value="ask">Ask me for every approval</option></select><span className="hint">Live terminal sessions. Every auto-decision is logged on the session.</span></>}
+      </Field>
       {p.mode === 'allowed' && (
         <Field label="Allowed tools">
           {(id) => (

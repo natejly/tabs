@@ -152,3 +152,19 @@ test('post: Click carries only app links (boathouse://, the previous scheme, and
     assert.equal((calls[0]!.init.headers as Record<string, string>).Click, want)
   }
 })
+
+test('post: an image goes up as a PUT with Filename and the text in Message; no image stays a plain POST', async () => {
+  const img = Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+  await post('https://ntfy.sh', 'topic', { title: 'T', message: 'Type the code é', image: img })
+  const { init } = calls[0]!
+  const h = init.headers as Record<string, string>
+  assert.equal(init.method, 'PUT')
+  assert.deepEqual(Buffer.from(init.body as Uint8Array), img)
+  assert.equal(h.Filename, 'screen.jpg')
+  assert.equal(h.Message, `=?UTF-8?B?${Buffer.from('Type the code é').toString('base64')}?=`)
+  calls = []
+  await post('https://ntfy.sh', 'topic', { message: 'x' })
+  assert.equal(calls[0]!.init.method, 'POST')
+  assert.equal(calls[0]!.init.body, 'x')
+  assert.equal((calls[0]!.init.headers as Record<string, string>).Filename, undefined)
+})
