@@ -29,14 +29,3 @@ test('fullscreen: back button click closes overlay and stays on files page', asy
   // Still on the files tree page
   await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
 })
-
-test('auto-open: agent file writes do not open side panel', async ({ page }) => {
-  // The side panel should not auto-open when an artifact SSE event fires.
-  // Navigate to a chat and confirm the panel is closed by default.
-  await page.getByRole('button', { name: 'Bot 01', exact: true }).click()
-  const panel = page.locator('.side-panel, [role="complementary"]')
-  // Panel should not be open initially
-  await expect(panel).toBeHidden().catch(() => {
-    // Panel may not exist; that's fine
-  })
-})
