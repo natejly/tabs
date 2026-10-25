@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sandboxContract } from '../../slots.contract.js'
 import { boxName, createDockerBox, DEFAULT_BOX_IMAGE, DISPLAY_BOX_IMAGE, HARDENING_FLAGS, resolveImage, type DockerFn } from './docker.js'
+import { dockerBackend } from './backend.js'
 
 /** Fake docker CLI: records calls; the container "exists" after `run`. */
 function fakeDocker() {
@@ -305,6 +306,7 @@ function idleDocker(procs: () => string, mem = String(16 * 1024 ** 3)) {
   }
   return { calls, docker }
 }
+const BROWSER = '/usr/bin/chromium --no-sandbox --remote-debugging-pipe\n/usr/lib/chromium/chromium --type=renderer --lang=en\n/usr/lib/chromium/chrome_crashpad_handler --monitor-self\nnode /usr/local/bin/box-cdp-broker\n'
 const SCREEN = 'Xvfb :1 -screen 0 1280x800x24 -nolisten tcp -ac\nopenbox\ntint2 -c /etc/xdg/tint2/tint2rc\nx11vnc -display :1 -localhost\n'
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -344,11 +346,28 @@ test('cap: a display box (screen daemons only) is evictable', async () => {
   assert.equal(f.calls.filter((c) => c[0] === 'stop').length, 1)
 })
 
-test('cap: sized to 40% of machine memory at 2.5 GB per box (16 GB -> 2, 32 GB -> 5, 8 GB -> 1)', async () => {
-  for (const [gb, want] of [[16, 2], [32, 5], [8, 1]] as const) {
-    const names = ['x1', 'x2', 'x3', 'x4', 'x5', 'x6'].slice(0, want).map((n) => `boathouse-box-${n}`)
+test('idle stop: chromium, its children and the CDP broker are screen daemons; a socat pipe keeps the box', async () => {
+  let procs = SCREEN + BROWSER
+  const f = idleDocker(() => procs)
+  await createDockerBox('img', { docker: f.docker, idleMs: 40 }).exec('a1', 'true')
+  procs = SCREEN + BROWSER + 'socat - UNIX-CONNECT:/home/chrome/run/cdp.sock\n'
+  await wait(120)
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [])
+  procs = SCREEN + BROWSER
+  await wait(100)
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'boathouse-box-a1']])
+})
+
+test('cap: Docker keeps mem / 2.5 GB (a shared VM), Apple containers budget 40% of the host', async () => {
+  const names = (n: number) => Array.from({ length: n }, (_, i) => `boathouse-box-x${i}`)
+  const limit = async (backend: typeof dockerBackend | undefined, gb: number, n: number) => {
     const f = idleDocker(() => 'node build.js\n', String(gb * 1024 ** 3))
-    const d: DockerFn = async (args) => (args[0] === 'ps' ? { stdout: names.join('\n') + '\n', stderr: '', combined: '', code: 0 } : args[0] === 'inspect' ? { stdout: '', stderr: 'No such object', combined: '', code: 1 } : f.docker(args))
-    await assert.rejects(createDockerBox('img', { docker: d }).exec('a1', 'true'), new RegExp(`limit ${want}\\)`))
+    const d: DockerFn = async (args) => (args[0] === 'ps' ? { stdout: names(n).join('\n') + '\n', stderr: '', combined: '', code: 0 } : args[0] === 'inspect' ? { stdout: '', stderr: 'No such object', combined: '', code: 1 } : f.docker(args))
+    return createDockerBox('img', { docker: d, backend }).exec('a1', 'true').then(() => 'ok', (e: Error) => /limit (\d+)/.exec(e.message)![1])
   }
+  assert.equal(await limit(undefined, 8, 3), '3') // Colima 8 GB: 3 boxes, not 1
+  assert.equal(await limit(undefined, 8, 2), 'ok')
+  const apple = { ...dockerBackend, kind: 'apple-container' as const } // Apple's `info` is the host's memory; the fake feeds it through docker's prepare
+  assert.equal(await limit(apple, 16, 2), '2')
+  assert.equal(await limit(apple, 16, 1), 'ok')
 })

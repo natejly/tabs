@@ -130,8 +130,8 @@ export const HARDENING_FLAGS = [
   '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'boathouse.clone=1',
 ]
 export const BOX_IDLE_MS = 30 * 60_000
-/** The display image's long-lived screen daemons (docker/box-display/box-display); they never count as work. */
-const SCREEN_DAEMON = /^(\S*\/)?(Xvfb|openbox|tint2|x11vnc)(\s|$)/
+/** The display image's long-lived screen daemons (box-display, and box-browser's chromium, its children and box-cdp-broker); they never count as work. A viewer or CDP pipe is a `socat`, which does. */
+const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
 
 export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
 /** Built locally by `pnpm box:build`; never pulled. */
@@ -305,7 +305,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     // ponytail: counts via `docker ps` on every start (no registry); fine at this scale, cache the list if starts ever get hot.
     if (cap === undefined) {
       const mem = Number((await run(['info', '--format', '{{.MemTotal}}']).catch(() => undefined))?.stdout.trim())
-      cap = Number.isFinite(mem) && mem > 0 ? Math.min(6, Math.max(1, Math.floor((mem * 0.4) / (2.5 * 1024 ** 3)))) : 3
+      cap = Number.isFinite(mem) && mem > 0 ? Math.min(6, Math.max(1, Math.floor((mem * (backend.kind === 'apple-container' ? 0.4 : 1)) / (2.5 * 1024 ** 3)))) : 3
     }
     const others = new Set<string>()
     for (const label of ['boathouse.clone=1', 'grokbot.clone=1']) {
