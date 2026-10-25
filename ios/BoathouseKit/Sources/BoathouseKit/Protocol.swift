@@ -234,7 +234,7 @@ public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
 public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
 public struct EventLineOpen: Codable, Equatable, Hashable, Sendable { public var kind: String; public var id: String? }
-public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen? }
+public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen?; public var items: [String]? }
 public struct DigestBody: Codable, Equatable, Hashable, Sendable { public var items: [DigestItem] }
 public struct PlanBody: Codable, Equatable, Hashable, Sendable { public var todos: [PlanItem] }
 public struct SuggestionBody: Codable, Equatable, Hashable, Sendable {
