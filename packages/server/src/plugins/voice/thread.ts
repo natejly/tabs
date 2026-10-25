@@ -15,7 +15,9 @@ const MAX_LINES = 24
 const keyOf = (id: string) => `voice.thread.${id}`
 // ponytail: calendar reads only. Add a name when another quick lookup is still taking the main-chat path.
 const LOOKUP_TOOLS = new Set(['calendar_events', 'calendar_freebusy'])
-const REAL_WORK = /\b(send|create|book|delete|move|reschedule|invite|draft|write|email|e-mail|add|cancel|remind)\b/i
+const REAL_WORK = /\b(send|create|book|delete|move|reschedule|invite|draft|write|email|e-mail|add|cancel|remind|run|execute|launch|install|terminal|command|commands|cli|shell|script|build|deploy|git|npm|pnpm|cursor)\b/i
+/** A spoken request to run something on a computer. */
+const COMMAND = /\b(run|execute|launch|install|terminal|command|commands|cli|shell|script|git|npm|pnpm|cursor-agent)\b/i
 const LOOKUP_Q = /\b(what'?s on|what is on|calendar|schedule|free\s?busy|am i free)\b/i
 
 export interface VoiceLine { role: 'user' | 'assistant'; text: string }
@@ -52,7 +54,7 @@ const END = {
   input_schema: { type: 'object', properties: {}, required: [] },
 } as ToolParam
 
-const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person: concise and natural, but answer fully, with every fact, number and step they asked for, and never drop key information to be brief. Plain spoken words only: no markdown, lists, headings, or symbols. Be proactive: suggest the obvious next step, offer a relevant follow-up, ask one brief clarifying question when it would help, and keep the conversation moving. You can read the app settings with read_app_settings; changing a setting is real work, so hand it to voice_task. Never use filler or acknowledgement phrases ("one sec", "let me check", "hold on", "okay, on it", "sure"); just answer, or call the tool silently and then answer. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. For real work, call voice_task with the task in the owner\'s words and do not do that work in this thread. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
+const PREFACE = 'Voice thread: you are speaking out loud with the owner. Talk like a person: concise and natural, but answer fully, with every fact, number and step they asked for, and never drop key information to be brief. Plain spoken words only: no markdown, lists, headings, or symbols. Be proactive: suggest the obvious next step, offer a relevant follow-up, ask one brief clarifying question when it would help, and keep the conversation moving. You can read the app settings with read_app_settings; changing a setting is real work, so hand it to voice_task. Running a command, a CLI, a script or anything in a terminal is real work too: call voice_task with the exact command or request. The main chat has the shell tools, so never say you cannot run commands, never refuse, and never ask the owner to run it themselves. Never use filler or acknowledgement phrases ("one sec", "let me check", "hold on", "okay, on it", "sure"); just answer, or call the tool silently and then answer. A quick lookup such as the calendar is answered here: call the calendar tool and do not call voice_task. For real work, call voice_task with the task in the owner\'s words and do not do that work in this thread. When the owner says goodbye, says that is all, or the conversation is clearly over, say a brief goodbye and call voice_end.'
 
 export function isQuickLookup(text: string): boolean {
   return LOOKUP_Q.test(text) && !REAL_WORK.test(text)
@@ -106,6 +108,13 @@ export function pushVoiceSummary(ctx: Ctx, agentId: string, text: string): strin
   hist.push({ role: 'assistant', text: summary })
   saveVoiceHistory(ctx, agentId, hist)
   return summary
+}
+
+/** A pending approval during a call is said out loud, so a voice-run command does not wait unseen. The approval itself is unchanged. */
+export function noteVoiceApproval(ctx: Ctx, agentId: string, title?: string): void {
+  if (!live.has(agentId)) return
+  const text = `I need your approval on screen${title ? ` for ${title.replace(/[.!?]+$/, '')}` : ''}.`
+  ctx.hub.publish('voice', { type: 'summary', agentId, text: pushVoiceSummary(ctx, agentId, text) })
 }
 
 export function noteVoiceSummary(ctx: Ctx, messageId: string, text: string): { agentId: string; summary: string } | null {
@@ -181,9 +190,15 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
     ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'event_line', text: `Task from voice: ${task}` })
     const messageId = uid()
     pending.set(messageId, agent.id)
-    await ctx.loop.sendPrompt({ agentId: agent.id, messageId, text: task, hidden: true, initiator: 'user' })
+    await ctx.loop.sendPrompt({ agentId: agent.id, messageId, text: handoffPrompt(task, text), hidden: true, initiator: 'user' })
   }
   return { said, handoff: r.handoff, end: r.end }
+}
+
+/** What the main chat gets for a voice task. A command request says which computer and how to report back. */
+export function handoffPrompt(task: string, heard = task): string {
+  if (!COMMAND.test(task) && !COMMAND.test(heard)) return task
+  return `${task}\n\n(Asked by voice. "The terminal", "my computer" or "my Mac" means the owner's Mac: run it there with the host shell tools, under the normal approval rules, not on your box unless the owner said the box. cursor-agent and claude go through their own tools. Run it now rather than explaining limits, then reply with the result in one or two plain sentences, since the reply is read aloud.)`
 }
 
 /** Calendar-style lookup: the tool, then a streamed answer. Not a main-chat task. */

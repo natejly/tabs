@@ -789,9 +789,9 @@ button.sysline:hover { color: var(--text-2); }
 .right-pane { position: relative; width: 340px; max-width: 90%; flex: none; border-left: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; min-height: 0; }
 .right-pane-in { flex: 1; min-height: 0; padding: var(--s-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-4); }
 .pane-body { display: flex; flex-direction: column; gap: var(--s-8); }
-.pane-tabs { display: flex; gap: var(--s-1); padding-right: 36px; }
-/* Pinned to the panel's top right, outside the scroll area. */
-.pane-close { position: absolute; top: var(--s-4); right: var(--s-4); z-index: 2; }
+.pane-tabs { position: sticky; top: calc(-1 * var(--s-4)); z-index: 100; display: flex; gap: var(--s-1); margin-top: calc(-1 * var(--s-4)); padding-block: var(--s-4) var(--s-1); background: var(--bg); }
+/* Close stays at the panel's top right: the tab strip is sticky, and the close button never shrinks. */
+.pane-close { flex: none; }
 .pane-tabs [role='tab'] { height: 28px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-3); font-size: 13px; font-weight: 500; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .pane-tabs [role='tab']:hover { color: var(--text); }
 .pane-tabs [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
@@ -799,6 +799,10 @@ button.sysline:hover { color: var(--text-2); }
 .pane-row { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); width: 100%; cursor: pointer; }
 .pane-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pane-row[aria-current='true'] { background: var(--surface-hover); border-radius: var(--radius-md); }
+.session-card { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--s-1); width: 100%; padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--surface-2); cursor: pointer; }
+.session-card:hover { background: var(--surface-hover); }
+.session-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.session-card[aria-current='true'] { background: var(--surface-hover); outline: 1px solid var(--border); outline-offset: -1px; }
 @media (max-width: 1000px) {
   .right-pane { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; box-shadow: var(--shadow-2); }
   .chat-head, .transcript { padding-inline: var(--s-4); }

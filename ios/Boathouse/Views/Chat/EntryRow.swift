@@ -167,7 +167,6 @@ struct AssistantBubble: View {
                     .font(.caption.weight(.semibold)).foregroundStyle(Theme.bad)
                     .accessibilityLabel("Stop this reply")
             }
-            QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
             Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
                 .font(.system(size: 17))
