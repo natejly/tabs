@@ -2,6 +2,7 @@ import type { AgentStatus } from '@boathouse/protocol'
 import { useEffect, useId, useRef, useState } from 'react'
 import { bladeFor, COLORS, CALLS, inkFor, patternInk } from '../lib/bean'
 import { BladePattern } from './BladePattern'
+import { avatarAnim, blinkTiming, prefersReducedMotion, useTalkLevel } from '../lib/avatarMotion'
 
 type Who = { id?: string; name?: string; color?: string; blade?: string }
 
@@ -13,7 +14,7 @@ function eyes(st: AgentStatus, ink: string, ring: string, happy = false) {
   const dot = (cx: number, cy: number, k = 1) => <circle key={cx} cx={cx} cy={cy} r={r * k} fill={ink} stroke={ring} strokeWidth={2.2 * s} paintOrder="stroke" />
   const ln = (cx: number) => <path key={cx} d={`M${cx - 3.6 * s},${y + (happy ? 1.5 : 0)} Q${cx},${y + (happy ? -2.5 : 3) * s} ${cx + 3.6 * s},${y + (happy ? 1.5 : 0)}`} fill="none" stroke={ink} strokeWidth={2.4 * s} strokeLinecap="round" />
   switch (st) {
-    case 'idle': return <g>{ln(x - d)}{ln(x + d)}</g>
+    case 'idle': return <g className="eyes">{ln(x - d)}{ln(x + d)}</g>
     case 'thinking': return <g className="look"><g className="eyes">{dot(x - d + 1.6 * s, y - 1.6 * s)}{dot(x + d + 1.6 * s, y - 1.6 * s)}</g></g>
     case 'working': return <><g className="eyes">{dot(x - d, y)}{dot(x + d, y)}</g><path d={`M${x - d - 4 * s},${y - 7 * s} L${x - d + 3 * s},${y - 5.4 * s} M${x + d + 4 * s},${y - 7 * s} L${x + d - 3 * s},${y - 5.4 * s}`} stroke={ink} strokeWidth={2 * s} strokeLinecap="round" /></>
     case 'waiting': return <g className="eyes">{dot(x - d, y, 1.25)}{dot(x + d, y, 1.25)}</g>
@@ -48,10 +49,13 @@ export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false
   return motion ? <g className="pbm" onAnimationEnd={e => { if (e.target === e.currentTarget) onDone?.() }}>{body}</g> : body
 }
 
-/** Agent icon: a rounded square painted like the agent's blade, with eyes showing its status. Animated per status; busy -> idle plays a happy squish. */
-export function Pebble({ agent, status, size }: { agent: Who; status: AgentStatus; size: number }) {
+/** Agent icon: a rounded square painted like the agent's blade, with eyes showing its status. Idle blinks, thinking bobs, working rows, talking pulses with the voice; busy -> idle plays a happy squish. */
+export function Pebble({ agent, status, size, talking }: { agent: Who; status: AgentStatus; size: number; talking?: boolean }) {
   const prev = useRef(status)
-  const delay = useRef(`${-Math.random() * 4.6}s`)
+  const blink = useRef(blinkTiming())
+  const el = useRef<HTMLDivElement>(null)
+  const anim = avatarAnim(status, { talking, reduced: prefersReducedMotion() })
+  useTalkLevel(el, anim === 'talk')
   const [happy, setHappy] = useState(false)
   useEffect(() => {
     const was = prev.current
@@ -59,7 +63,7 @@ export function Pebble({ agent, status, size }: { agent: Who; status: AgentStatu
     setHappy(status === 'idle' && was !== 'idle' && !matchMedia('(prefers-reduced-motion: reduce)').matches)
   }, [status])
   return (
-    <div className="pb" data-status={status} data-happy={happy || undefined} style={{ width: size, height: size, '--bd': delay.current } as React.CSSProperties}>
+    <div ref={el} className="pb" data-status={status} data-anim={anim} data-happy={happy || undefined} style={{ width: size, height: size, '--bd': blink.current.delay, '--bp': blink.current.period } as React.CSSProperties}>
       <svg viewBox="0 0 100 100" role="img" aria-label={`${agent.name ?? 'Bot'}, ${CALLS[status]}`}>
         <PebbleShape agent={agent} status={status} motion happy={happy} onDone={() => setHappy(false)} />
       </svg>
