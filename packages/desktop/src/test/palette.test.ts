@@ -15,8 +15,8 @@ test('paletteCmds: nothing by default, everything findable once typed', () => {
 test('settingsEntries: empty by default, Dev mode pages gated', () => {
   assert.deepEqual(settingsEntries('', true), [])
   assert.ok(settingsEntries('rout', false).some((s) => s.id === 'routines'))
-  assert.ok(!settingsEntries('model', false).some((s) => s.id === 'models'))
-  assert.ok(settingsEntries('model', true).some((s) => s.id === 'models'))
+  assert.ok(!settingsEntries('approv', false).some((s) => s.id === 'approvals'))
+  assert.ok(settingsEntries('approv', true).some((s) => s.id === 'approvals'))
 })
 
 test('layout: skips empty sections, flags the first row of each, keeps keyboard order', () => {
