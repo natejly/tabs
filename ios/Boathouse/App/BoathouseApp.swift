@@ -9,13 +9,14 @@ struct BoathouseApp: App {
         WindowGroup {
             RootView()
                 .environment(state)
-                .preferredColorScheme(.dark)
                 .tint(Theme.accent)
                 .onOpenURL { state.handle($0) }
                 .task {
                     state.launch()
                     #if DEBUG
                     let args = ProcessInfo.processInfo.arguments
+                    if args.contains("-uiPreviewFixtures") { state.seedFixtures() }
+                    if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
                     if args.contains("-screen-preview") || args.contains("-talk-preview") {
                         state.phase = .ready
                         state.locked = false

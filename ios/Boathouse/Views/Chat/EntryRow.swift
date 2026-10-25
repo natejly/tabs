@@ -135,14 +135,15 @@ struct UserBubble: View {
                 }.foregroundStyle(Theme.text).accessibilityLabel("Attachment \(a.name)")
             }
             if !m.text.isEmpty {
-                Text(m.text).padding(.horizontal, 14).padding(.vertical, 9)
-                    .foregroundStyle(fromBot == nil ? Theme.accentFg : Theme.text)
-                    .background(fromBot == nil ? Theme.accent : Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+                Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 9)
+                    .foregroundStyle(Theme.text)
+                    .background(fromBot == nil ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
             }
             if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
+        .padding(.leading, fromBot == nil ? 48 : 0)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 }
@@ -171,7 +172,8 @@ struct AssistantBubble: View {
                     .accessibilityLabel("Why you're seeing this")
                     .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }
             }
-            if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) }
+            Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
+                .font(.system(size: 17))
             if m.streaming != true && !m.text.isEmpty {
                 Button(voice.playing ? "Stop" : "Listen") {
                     if voice.playing { voice.stop() } else { Task { await listen() } }
@@ -181,7 +183,11 @@ struct AssistantBubble: View {
             }
             ReactionPills(entry: entry, reactions: m.reactions)
         }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 0.5))
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 32)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 
@@ -216,17 +222,19 @@ struct ReactionPills: View {
     let reactions: [Reaction]?
     var body: some View {
         if let reactions, !reactions.isEmpty {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 ForEach(Array(reactions.enumerated()), id: \.offset) { _, r in
                     if r.by == "owner" {
                         Button(r.emoji) { Task { try? await state.api?.react(entry.entryId, emoji: r.emoji, on: false) } }
-                            .font(.caption)
                             .accessibilityLabel("Remove your reaction")
                     } else {
-                        Text(r.emoji).font(.caption).accessibilityLabel("Bot reaction")
+                        Text(r.emoji).accessibilityLabel("Bot reaction")
                     }
                 }
             }
+            .font(.system(size: 17)).buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         }
     }
 }
