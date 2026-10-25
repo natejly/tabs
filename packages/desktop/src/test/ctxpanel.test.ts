@@ -4,59 +4,32 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ContextResponse } from '@boathouse/protocol'
 import { ContextMeter } from '../renderer/src/components/ContextPanel'
-import { contextTiles, groupManifest, isOn, legendRows, pickTile, switchPatch, targetOf, windowUsed } from '../renderer/src/lib/ctxpanel'
+import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf } from '../renderer/src/lib/ctxpanel'
 
 const src = (id: string, tokens: number, cachedTokens = 0) => ({ id, label: id, group: 'plugin' as const, kind: 'system' as const, tokens, cachedTokens })
 
-test('tiles: area follows tokens; a click selects that kind\'s rows', () => {
+test('meter: header, bar widths follow the window share, legend tags cached rows', () => {
   const ctx: ContextResponse = {
     model: 'claude-sonnet-4-5', window: 200_000, used: 80_000, cachedPct: 0, breakdown: [], lastTurnAt: null, free: 120_000,
     sources: [
       { id: 'system', label: 'System persona', group: 'system', kind: 'system', tokens: 10_000, cachedTokens: 10_000 },
       { id: 'history', label: 'Conversation', group: 'conversation', kind: 'chat', tokens: 20_000, cachedTokens: 5_000 },
-      { id: 'latest', label: 'Latest message', group: 'message', kind: 'chat', tokens: 2_000, cachedTokens: 0 },
-      { id: 'summary:b1', label: 'Summary b1', group: 'conversation', kind: 'summary', tokens: 8_000, cachedTokens: 8_000, blockId: 'b1' },
     ],
     compaction: { turns: 4, before: 120_000, after: 8_000, sources: [] },
   }
-  const tiles = contextTiles(ctx)
-  const area = (t: { w: number; h: number }) => t.w * t.h
-  const total = tiles.reduce((n, t) => n + area(t), 0)
-  assert.ok(Math.abs(total - 10_000) < 1, `area ${total}`)
-  const weight = tiles.reduce((n, t) => n + t.tokens, 0)
-  for (const t of tiles) assert.ok(Math.abs(area(t) / 10_000 - t.tokens / weight) < 0.001, t.id)
-  const chat = tiles.find((t) => t.id === 'chat')!
-  assert.deepEqual(chat.rows, ['history', 'latest'])
-  assert.equal(chat.tokens, 22_000)
-  assert.deepEqual(pickTile(chat), { row: 'cp-src-history' })
-  assert.deepEqual(pickTile(tiles.find((t) => t.blockId === 'b1')!), { row: 'cp-src-summary:b1', blockId: 'b1' })
-  const html = renderToStaticMarkup(createElement(ContextMeter, {
-    ctx, selected: 'chat', onSelect() {},
-    block: { id: 'b1', summary: 'We chose the north road', range: 'm00000-m00001', tokens: 8, text: '', children: [] },
-  }))
-  assert.match(html, /40% of 200k/)
-  assert.match(html, /claude-sonnet-4-5 · 80k used/)
-  assert.doesNotMatch(html, /class="cm-tile k-free"/)
+  const html = renderToStaticMarkup(createElement(ContextMeter, { ctx }))
+  assert.match(html, /<strong>40%<\/strong>/)
+  assert.match(html, /80k \/ 200k/)
+  assert.match(html, /class="g-system" style="width:5%"/)
+  assert.match(html, /class="g-conversation" style="width:10%"/)
+  assert.equal(html.split('>cached<').length - 1, 1)
   assert.match(html, /Summarized 4 turns: 120k -&gt; 8k/)
-  assert.match(html, new RegExp(`width:${Math.round(chat.w * 100) / 100}%`))
-  assert.match(html, /data-row="cp-src-history"/)
-  assert.match(html, /id="cp-src-history"/)
-  assert.match(html, /id="cp-src-latest"/)
-  assert.equal(html.split('data-selected="true"').length - 1, 2)
-  assert.match(html, /data-block="b1"/)
-  assert.match(html, /We chose the north road/)
-  assert.match(html, /cm-cache/)
-  assert.equal(tiles.some((t) => t.kind === 'free'), false)
 })
-test('a small context share is the whole map, labeled against the window', () => {
-  assert.equal(windowUsed(10_000, 1_000_000), '1% of 1M')
-  assert.equal(windowUsed(4_000, 1_000_000), '0.4% of 1M')
-  const tiles = contextTiles({
-    sources: [{ id: 'system', label: 'System', group: 'system', kind: 'system', tokens: 10_000, cachedTokens: 0 }],
-    free: 990_000,
-  })
-  assert.equal(tiles.length, 1)
-  assert.ok(Math.abs(tiles[0]!.w * tiles[0]!.h - 10_000) < 1)
+test('pctOf: small shares keep one decimal', () => {
+  assert.equal(pctOf(10_000, 1_000_000), '1%')
+  assert.equal(pctOf(4_000, 1_000_000), '0.4%')
+  assert.equal(pctOf(80_000, 200_000), '40%')
+  assert.equal(pctOf(5, 0), '0%')
 })
 test('legendRows: memory and tools collapse to one row each, others stay per source', () => {
   const k = (id: string, kind: 'memory' | 'tools' | 'files', tokens: number, cachedTokens = 0) => ({ ...src(id, tokens, cachedTokens), kind })
