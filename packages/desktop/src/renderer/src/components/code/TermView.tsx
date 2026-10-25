@@ -3,7 +3,7 @@ import { TERM_PAGE, takeChunk } from '../../lib/code/termbuf'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
-type Xterm = { dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean }; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number } } }
+type Xterm = { dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean }; unicode: { activeVersion: string }; hasSelection(): boolean; getSelection(): string; attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number } } }
 
 /**
  * xterm over the session's pty: the websocket when `open` gives one, else the polled scrollback (`load`).
@@ -77,20 +77,29 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
     }
     const poll = () => { void pull(); timer = setInterval(() => void pull(), 400) }
     void (async () => {
-      const [{ Terminal }, { FitAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/xterm/css/xterm.css')])
+      const [{ Terminal }, { FitAddon }, { Unicode11Addon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-unicode11'), import('@xterm/xterm/css/xterm.css')])
       if (dead) return
       const css = getComputedStyle(document.documentElement)
       const pick = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
       const t = new Terminal({
-        disableStdin: !dataRef.current, cursorBlink: !!dataRef.current, scrollback: 5000,
+        disableStdin: !dataRef.current, cursorBlink: !!dataRef.current, scrollback: 5000, allowProposedApi: true,
         fontFamily: pick('--mono', 'ui-monospace, monospace'),
         theme: {
           background: pick('--bg', '#0e0f11'), foreground: pick('--text', '#ececee'),
-          cursor: pick('--text', '#ececee'), selectionBackground: pick('--surface-2', '#1c1e22'),
+          cursor: pick('--text', '#ececee'), selectionBackground: '#3a4a6b',
+          black: '#1e1e1e', red: '#f26d78', green: '#8fc77a', yellow: '#e5c07b', blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#d4d4d4',
+          brightBlack: '#6b7280', brightRed: '#ff8b94', brightGreen: '#a9de95', brightYellow: '#f5d68f', brightBlue: '#82c4ff', brightMagenta: '#da98ee', brightCyan: '#7bd0db', brightWhite: '#ffffff',
         },
       })
       const fitter = new FitAddon()
       t.loadAddon(fitter)
+      t.loadAddon(new Unicode11Addon())
+      t.unicode.activeVersion = '11'
+      t.attachCustomKeyEventHandler((e) => {
+        if (!e.metaKey || e.type !== 'keydown') return true
+        if (e.key === 'c' && t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()).catch(() => {}); return false }
+        return true
+      })
       term = t as unknown as Xterm
       termRef.current = term
       t.onData((d) => {
@@ -99,6 +108,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
         else dataRef.current(d)
       })
       t.open(el)
+      el.addEventListener('mousedown', () => { if (dataRef.current) t.focus() })
       const fit = () => {
         try { fitter.fit() } catch { return }
         const key = `${t.cols}x${t.rows}`

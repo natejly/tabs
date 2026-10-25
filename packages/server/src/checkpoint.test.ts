@@ -33,12 +33,13 @@ test('explicit dependsOn is a DAG: a failed step fails only what waits on it', (
   ])), true)
 })
 
-test('irreversible is send, spend, delete, or a destructive command', () => {
-  assert.equal(irreversible('box_shell', { command: 'echo hi' }, {}), false)
-  assert.equal(irreversible('box_shell', { command: 'rm -rf /tmp/x' }, {}), true)
-  assert.equal(irreversible('pay_vendor', {}, {}), true)
-  assert.equal(irreversible('send_thing', {}, { outbound: true }), true)
-  assert.equal(irreversible('box_shell', { command: 'echo hi' }, { destructive: true }), true)
+test('irreversible is outbound, destructive, or declared by the tool', () => {
+  assert.equal(irreversible(undefined, { command: 'echo hi' }, {}), false)
+  assert.equal(irreversible(undefined, { command: 'rm -rf /tmp/x' }, {}), true)
+  assert.equal(irreversible(undefined, {}, { outbound: true }), true)
+  assert.equal(irreversible(undefined, {}, {}), false) // names no longer matter
+  assert.equal(irreversible({ irreversible: () => true } as never, {}, {}), true)
+  assert.equal(irreversible(undefined, { command: 'echo hi' }, { destructive: true }), true)
 })
 
 test('resume note names the next step and completed results', () => {

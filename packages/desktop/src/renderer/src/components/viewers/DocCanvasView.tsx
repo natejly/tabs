@@ -1,10 +1,10 @@
 import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
-import { canvasUrl } from '../../lib/canvasUrl'
+import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
-import { markdownNotes } from '../../lib/uploads'
+import { isHtmlName, markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
 import { Skeleton, useNow } from '../../ui'
@@ -96,8 +96,10 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
     try { await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view') } catch (e) { setErr(errText(e)) }
   }
 
+  const htmlFile = isFile && !!file && isHtmlName(file.name)
   const fileBar = (
-    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} actions={actions}
+    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
+      actions={<>{htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}</>}
       onHistory={() => toggle('history')} />
   )
   return (
@@ -139,7 +141,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
             : isCanvas ? (canvas
               ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
               : !err && <Skeleton lines={6} />)
-            : isFile ? (file ? <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
+            : isFile ? (file ? htmlFile ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
             : doc ? (doc.format === 'html'
               ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
               : <div className="viewer-doc"><Markdown text={doc.content} /></div>)

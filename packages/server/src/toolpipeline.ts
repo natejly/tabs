@@ -11,6 +11,24 @@ export const WIDGET_MAX_BYTES = 16_384
 export const WIDGET_PER_CALL = 5
 const FALLBACK_MAX = 600
 
+/**
+ * Is this call outbound (sends, shares or leaks data)? A plugin-listed tool is, unless `outboundIf` says this call is not;
+ * a local web tool is only once something tainted the turn, and `taintGate` can clear calls that carry no data out.
+ */
+export const isOutbound = (def: ToolDef | undefined, listed: boolean, input: Record<string, unknown>, softTaint: boolean): boolean =>
+  (listed && (def?.outboundIf?.(input) ?? true)) || (!!def?.outboundWhenTainted && softTaint && (def.taintGate?.(input) ?? true))
+
+/**
+ * The approval decision for a gated call, as the loop makes it. 'plan' / 'decide': runs unasked. 'gate': goes to approvals.gate,
+ * where `force` means the owner is asked whatever the surface mode says.
+ */
+export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boolean; tainted: boolean; destructive: boolean; hard: boolean; planned: boolean; blocked: boolean; policy: string }): { kind: 'plan' | 'decide' | 'gate'; force: boolean } {
+  const auto = f.decide && !f.hit && !f.outbound && !f.tainted && !f.blocked && f.policy !== 'ask' && f.policy !== 'block'
+  if (f.planned && !f.hard && !f.blocked && f.policy !== 'block') return { kind: 'plan', force: false }
+  if (auto) return { kind: 'decide', force: false }
+  return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) }
+}
+
 /** The surface a tool_call card shows: its own, outbound, or writes. */
 export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: string, input: Record<string, unknown> = {}): Surface | undefined =>
   toolSurface(def, input) ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
@@ -129,5 +147,36 @@ export function recheckFor(ctx: Ctx, t: Target, turn: TurnState, def: ToolDef, s
     } catch (e) {
       throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
     }
+  }
+}
+
+export const UNDO_TTL_MS = 30 * 60_000
+const UNDO_NOTE = '\n(Undo available for 30 min.)'
+
+/** Keep a reversible call's inverse on its card. Returns the line the model's tool result should end with ('' when nothing is undoable). */
+export function recordUndo(ctx: Ctx, entryId: string, agentId: string, plugin: string | undefined, def: ToolDef, call: { input: Record<string, unknown>; output: string; t: Target }): string {
+  let rec: ReturnType<NonNullable<ToolDef['undo']>>
+  try { rec = plugin ? def.undo?.(call.input, call.output, { ctx, t: call.t }) : undefined } catch { return '' } // a bad inverse never fails the call
+  if (!rec || !plugin) return ''
+  ctx.tx.update(entryId, { undo: { label: rec.label, expiresAt: Date.now() + UNDO_TTL_MS, plugin, tool: rec.tool, input: rec.input } })
+  ctx.audit.log('tool_undoable', agentId, { entryId, tool: def.name, undo: rec.tool, label: rec.label })
+  return UNDO_NOTE
+}
+
+/** Run the stored inverse of a tool_call card once, as an audited owner click. */
+export async function undoCall(ctx: Ctx, entryId: string): Promise<string> {
+  const e = ctx.tx.get(entryId)
+  if (!e || e.body.kind !== 'tool_call' || !e.body.undo) throw new HttpError(404, 'Nothing to undo')
+  const u = e.body.undo
+  if (u.done) throw new HttpError(409, 'Already undone')
+  if (Date.now() > u.expiresAt) throw new HttpError(410, 'The undo window has passed')
+  ctx.tx.update(entryId, { undo: { ...u, done: true } }) // claim first so a double click cannot run it twice
+  try {
+    const out = await runOwnerTool(ctx, { t: targetOf(ctx, e), plugin: u.plugin, tool: u.tool, input: u.input })
+    ctx.audit.log('tool_undone', e.agentId, { entryId, tool: e.body.name, undo: u.tool, label: u.label })
+    return out
+  } catch (err) {
+    ctx.tx.update(entryId, { undo: { ...u, done: false } })
+    throw err
   }
 }
