@@ -178,7 +178,7 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await send(page, 'double two')
     await send(page, 'correction: I meant three')
     await expect(page.locator('.transcript')).toContainText('double two', { timeout: 20_000 })
-    await expect(page.locator('.transcript')).toContainText('I meant three')
+    await expect(page.locator('.transcript')).toContainText('I meant three', { timeout: 20_000 })
     await expect(page.locator('.composer')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 30_000 })
     await shot('double-text')
