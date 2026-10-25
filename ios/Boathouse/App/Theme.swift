@@ -1,22 +1,34 @@
 import SwiftUI
 import UIKit
 
-/// Desktop tokens (styles.css): near-black, one accent, hairline borders.
+/// Desktop tokens (styles.css): `:root` is dark, `[data-theme='light']` is light. Colors follow the system appearance.
 enum Theme {
-    static let bg = Color(red: 0x0e / 255, green: 0x0f / 255, blue: 0x11 / 255)
-    static let surface = Color(red: 0x15 / 255, green: 0x17 / 255, blue: 0x1a / 255)
-    static let surface2 = Color(red: 0x1c / 255, green: 0x1e / 255, blue: 0x22 / 255)
-    static let border = Color(red: 0x25 / 255, green: 0x28 / 255, blue: 0x2d / 255)
-    static let borderStrong = Color(red: 0x36 / 255, green: 0x3a / 255, blue: 0x41 / 255)
-    static let text = Color(red: 0xec / 255, green: 0xec / 255, blue: 0xee / 255)
-    static let text2 = Color(red: 0xb4 / 255, green: 0xb8 / 255, blue: 0xbf / 255)
-    static let text3 = Color(red: 0x8d / 255, green: 0x92 / 255, blue: 0x9b / 255)
-    static let accent = Color(red: 0x8b / 255, green: 0x9c / 255, blue: 0xff / 255)
-    static let accentFg = Color(red: 0x0b / 255, green: 0x0d / 255, blue: 0x18 / 255)
-    static let ok = Color(red: 0x4c / 255, green: 0xc3 / 255, blue: 0x8a / 255)
-    static let warn = Color(red: 0xe5 / 255, green: 0xa9 / 255, blue: 0x3d / 255)
-    static let bad = Color(red: 0xf2 / 255, green: 0x70 / 255, blue: 0x6b / 255)
-    static let info = Color(red: 0x62 / 255, green: 0xa8 / 255, blue: 0xff / 255)
+    private static func hex(_ v: UInt32, _ a: CGFloat = 1) -> UIColor {
+        UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
+    }
+    private static func dyn(_ dark: UIColor, _ light: UIColor) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .light ? light : dark })
+    }
+    private static func dyn(_ dark: UInt32, _ light: UInt32) -> Color { dyn(hex(dark), hex(light)) }
+
+    static let bg = dyn(0x0e0f11, 0xffffff)
+    static let surface = dyn(0x15171a, 0xf6f7f8)
+    static let surface2 = dyn(0x1c1e22, 0xeff0f2)
+    static let surfaceHover = dyn(0x23262b, 0xe6e8eb)
+    static let border = dyn(0x25282d, 0xe3e5e8)
+    static let borderStrong = dyn(0x363a41, 0xc9cdd3)
+    static let text = dyn(0xececee, 0x17181a)
+    static let text2 = dyn(0xb4b8bf, 0x45494f)
+    static let text3 = dyn(0x8d929b, 0x636873)
+    static let accent = dyn(0x8b9cff, 0x4a56d6)
+    static let accentFg = dyn(0x0b0d18, 0xffffff)
+    static let accentSoft = dyn(hex(0x8b9cff, 0.14), hex(0x4a56d6, 0.10))
+    static let ok = dyn(0x4cc38a, 0x17794a)
+    static let warn = dyn(0xe5a93d, 0x8f5f00)
+    static let bad = dyn(0xf2706b, 0xc62a30)
+    static let info = dyn(0x62a8ff, 0x0b62c4)
+    /// Desktop `.bubbles .bub-user .bubble.user`: accent 22% over surface.
+    static let userBubble = dyn(0x2f344c, 0xd0d4f1)
 }
 
 extension View {

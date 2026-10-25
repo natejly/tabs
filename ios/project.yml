@@ -33,7 +33,6 @@ targets:
         CFBundleDisplayName: Boathouse
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        UIUserInterfaceStyle: Dark
         CFBundleURLTypes:
           - CFBundleURLName: com.natejly.boathouse
             CFBundleURLSchemes: [boathouse]
