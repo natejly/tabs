@@ -214,6 +214,9 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .doc-list > li.on { background: var(--accent-soft); }
 .pane-file { height: 60vh; min-height: 280px; display: flex; flex-direction: column; }
 .pane-file > .viewer { flex: 1; min-height: 0; }
+.pane-doc { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.pane-doc-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; }
+.pane-doc > .viewer { flex: 1; min-height: 0; }
 .chunk-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ftree-row.on { background: var(--accent-soft); }
 .pad { padding: var(--s-2) var(--s-3); }

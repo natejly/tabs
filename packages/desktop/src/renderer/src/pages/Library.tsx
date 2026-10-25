@@ -99,7 +99,7 @@ export function Library() {
                 {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 && <ul className="list doc-list">{page.items.map(row)}</ul>}
                 {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
               </div>
-              {full && sel && <FullView onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={sel.item} fullscreen actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(sel.item, sel.agentId)}>Fullscreen</button>} /></FullView>}
+              {full && sel && <FullView onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={sel.item} fullscreen /></FullView>}
             </>
           )}
         </div>
