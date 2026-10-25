@@ -6,14 +6,14 @@ async function openComputer(page: import('@playwright/test').Page, id: string) {
   await page.getByRole('tab', { name: 'Computer' }).click()
 }
 
-test('Computer opens on Terminal with an empty state, and Screen is one click away', async ({ page, env }) => {
+test('Computer opens on Screen by default, and Terminal is one click away', async ({ page, env }) => {
   await openComputer(page, env.throwaway)
   const view = page.getByTestId('computer-view')
-  await expect(view.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText('No terminal sessions')).toBeVisible()
-  await view.getByRole('button', { name: 'Screen' }).click()
   await expect(view.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('No terminal sessions')).toHaveCount(0)
+  await view.getByRole('button', { name: 'Terminal' }).click()
+  await expect(view.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('No terminal sessions')).toBeVisible()
 })
 
 test('a coding terminal gets a tab; detach hides it and Take control is off by default', async ({ page, env }) => {
