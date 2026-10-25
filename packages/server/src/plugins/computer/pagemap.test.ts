@@ -189,14 +189,11 @@ test('serializer: the list stops near 8k tokens and keeps the numbers it started
   assert.equal(elements[elements.length - 1].n, elements.length)
 })
 
-test('setting: web pages default to screenshots only and map can be saved', () => {
+test('setting: an old saved webPages value is dropped, page maps are always on', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    assert.equal(ctx.settings.get().webPages, 'screenshots')
-    ctx.settings.put({ webPages: 'map' })
-    assert.equal(ctx.settings.get().webPages, 'map')
-    ctx.settings.put({ webPages: 'screenshots' })
-    assert.equal(ctx.settings.get().webPages, 'screenshots')
+    ctx.settings.put({ webPages: 'screenshots' } as never)
+    assert.equal('webPages' in ctx.settings.get(), false)
   } finally { cleanup() }
 })
 
