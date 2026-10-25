@@ -38,7 +38,7 @@ export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: T
 
 /** Status, the task, and elapsed time. A click opens the read-only conversation. Hidden when empty. */
 export function SubagentList({ tasks, now, onOpen }: { tasks: Task[]; now: number; onOpen(t: Task): void }) {
-  const rows = subagentRows(tasks)
+  const rows = subagentRows(tasks, 0)
   if (rows.length === 0) return null
   return (
     <section className="pane-section">

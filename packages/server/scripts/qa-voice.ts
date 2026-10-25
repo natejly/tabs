@@ -20,6 +20,7 @@ import { openAiSpeech } from '../src/plugins/voice/speech.ts'
 import { paceChunks, type PaceChunk } from '../../../packages/desktop/src/renderer/src/lib/talk/pace.ts'
 import { runVoiceTurn, voiceHistory } from '../src/plugins/voice/thread.ts'
 import { measureCalendar } from './measure-cal.ts'
+import { measureHandoff } from './measure-handoff.ts'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../src/testutil.ts'
 import type { TurnRequest } from '../src/claude.ts'
 
@@ -189,8 +190,10 @@ async function replyWords(): Promise<number> {
 }
 
 const BEFORE_CAL = { firstAudio: 713, answerAudio: 1699 }
+const BEFORE_HANDOFF = { firstAudio: 1481 }
 const thread = await voiceThread()
 const calendar = await measureCalendar()
+const handoff = await measureHandoff()
 const words = await replyWords()
 const rate = await speechRate()
 const tts = await ttsStartMs()
@@ -219,6 +222,7 @@ const out = {
   bargeStopMs: bargeStopMs(),
   replyWords: words,
   calendar: { before: BEFORE_CAL, after: { firstAudio: calendar.firstAudio, answerAudio: calendar.answerAudio, handoff: calendar.handoff, mainCalls: calendar.mainCalls, toolCalls: calendar.toolCalls, voiceModel: calendar.voiceModel } },
+  handoff: { before: BEFORE_HANDOFF, after: { firstAudio: handoff.firstAudio, firstAt: handoff.firstAt, said: handoff.said, voiceModel: handoff.voiceModel, voiceCalls: handoff.voiceCalls } },
   wpm: {
     before: { say: 200, openaiSpeed: 1.1, effective: pace.before.wpm, gapMs: pace.before.gapMs,       firstTokenToAudio: fromFirstToken(pace.before) },
     after: { say: rate.sayWpm, openaiSpeed: rate.openaiSpeed, openaiWpm, effective: pace.after.wpm, gapMs: pace.after.gapMs, firstTokenToAudio: fromFirstToken(pace.after) },
@@ -251,3 +255,6 @@ assert.equal(calendar.toolCalls, 1, 'calendar lookup did not call the tool')
 assert.ok(calendar.firstAudio < BEFORE_CAL.firstAudio, `first audio ${calendar.firstAudio} not under ${BEFORE_CAL.firstAudio}`)
 assert.ok(calendar.answerAudio < BEFORE_CAL.answerAudio, `answer audio ${calendar.answerAudio} not under ${BEFORE_CAL.answerAudio}`)
 assert.ok(calendar.firstAudio < calendar.answerAudio, 'answer arrived before the filler')
+assert.equal(handoff.handoff, true, 'handoff ask was not posted')
+assert.equal(handoff.voiceCalls, 1)
+assert.ok(handoff.firstAudio < BEFORE_HANDOFF.firstAudio, `handoff first audio ${handoff.firstAudio} not under ${BEFORE_HANDOFF.firstAudio}`)

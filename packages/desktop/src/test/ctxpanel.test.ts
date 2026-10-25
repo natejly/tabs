@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ContextResponse } from '@boathouse/protocol'
 import { ContextMeter } from '../renderer/src/components/ContextPanel'
-import { cachedShare, contextTiles, groupManifest, isOn, pickTile, switchPatch, targetOf } from '../renderer/src/lib/ctxpanel'
+import { cachedShare, contextTiles, groupManifest, isOn, pickTile, switchPatch, targetOf, windowUsed } from '../renderer/src/lib/ctxpanel'
 
 const src = (id: string, tokens: number, cachedTokens = 0) => ({ id, label: id, group: 'plugin' as const, kind: 'system' as const, tokens, cachedTokens })
 
@@ -34,7 +34,9 @@ test('tiles: area follows tokens; a click selects that kind\'s rows', () => {
     ctx, selected: 'chat', onSelect() {},
     block: { id: 'b1', summary: 'We chose the north road', range: 'm00000-m00001', tokens: 8, text: '', children: [] },
   }))
-  assert.match(html, /claude-sonnet-4-5 · 80k \/ 200k/)
+  assert.match(html, /40% of 200k/)
+  assert.match(html, /claude-sonnet-4-5 · 80k used/)
+  assert.doesNotMatch(html, /class="cm-tile k-free"/)
   assert.match(html, /Summarized 4 turns: 120k -&gt; 8k/)
   assert.match(html, new RegExp(`width:${Math.round(chat.w * 100) / 100}%`))
   assert.match(html, /data-row="cp-src-history"/)
@@ -44,7 +46,17 @@ test('tiles: area follows tokens; a click selects that kind\'s rows', () => {
   assert.match(html, /data-block="b1"/)
   assert.match(html, /We chose the north road/)
   assert.match(html, /cm-cache/)
-  assert.match(html, /class="cm-tile k-free"/)
+  assert.equal(tiles.some((t) => t.kind === 'free'), false)
+})
+test('a small context share is the whole map, labeled against the window', () => {
+  assert.equal(windowUsed(10_000, 1_000_000), '1% of 1M')
+  assert.equal(windowUsed(4_000, 1_000_000), '0.4% of 1M')
+  const tiles = contextTiles({
+    sources: [{ id: 'system', label: 'System', group: 'system', kind: 'system', tokens: 10_000, cachedTokens: 0 }],
+    free: 990_000,
+  })
+  assert.equal(tiles.length, 1)
+  assert.ok(Math.abs(tiles[0]!.w * tiles[0]!.h - 10_000) < 1)
 })
 test('cachedShare', () => {
   assert.deepEqual(cachedShare([src('a', 100, 100), src('b', 100, 50)]), { cached: 150, total: 200, pct: 75 })

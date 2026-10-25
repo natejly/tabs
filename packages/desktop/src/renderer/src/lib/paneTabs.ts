@@ -2,7 +2,7 @@
 export const PANE_TABS = ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Computer', 'Context'] as const
 export type PaneTab = (typeof PANE_TABS)[number]
 
-const TWEAKER_ONLY = new Set<PaneTab>(['Computer', 'Context'])
+const TWEAKER_ONLY = new Set<PaneTab>(['Computer'])
 
 export function paneTabs(f: { tweaker: boolean; meeting: boolean; subagents: boolean; coding: boolean }): PaneTab[] {
   const show = { Meetings: f.meeting, Subagents: f.subagents, Coding: f.coding }
