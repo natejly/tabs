@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures'
 
-test('files: open a markdown file, edit, save, and the text survives a reload', async ({ page, env, boot }) => {
+test('files: open a text file, edit and save, and the text survives a reload', async ({ page, env, boot }) => {
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
@@ -13,10 +13,9 @@ test('files: open a markdown file, edit, save, and the text survives a reload', 
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md' }).click()
-  await expect(page.getByRole('heading', { name: 'Notes' })).toBeVisible()
-  await page.locator('.fullview').getByRole('button', { name: 'Edit', exact: true }).click()
-  const editor = page.getByLabel('Edit notes.md')
+  await tree.getByRole('button', { name: 'notes.txt' }).click()
+  await expect(page.locator('.viewer-title').getByText('notes.txt')).toBeVisible()
+  const editor = page.getByLabel('Edit notes.txt')
   await expect(editor).toBeVisible()
   await editor.click()
   await page.keyboard.type('ZEBRA-MARKER')
@@ -28,11 +27,11 @@ test('files: open a markdown file, edit, save, and the text survives a reload', 
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const again = page.getByRole('navigation', { name: 'All files' })
   await again.getByRole('button', { name: 'Bot 01' }).click()
-  await again.getByRole('button', { name: 'notes.md' }).click()
+  await again.getByRole('button', { name: 'notes.txt' }).click()
   await expect(page.getByText('ZEBRA-MARKER')).toBeVisible()
 
-  const file = (await call('GET', `/api/files?agentId=${bot.id}`) as { id: string; name: string }[]).find((f) => f.name === 'notes.md')
-  if (!file) throw new Error('notes.md missing')
+  const file = (await call('GET', `/api/files?agentId=${bot.id}`) as { id: string; name: string }[]).find((f) => f.name === 'notes.txt')
+  if (!file) throw new Error('notes.txt missing')
   const body = await call('GET', `/api/files/${file.id}`)
   expect(body.text).toContain('ZEBRA-MARKER')
 })
@@ -45,14 +44,13 @@ test('files: a newer server version offers keep mine, take the bot\'s, and a dif
   }
   const agents = await call('GET', '/api/agents') as { id: string; name: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01')!
-  const file = (await call('GET', `/api/files?agentId=${bot.id}`) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.md')!
+  const file = (await call('GET', `/api/files?agentId=${bot.id}`) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.txt')!
 
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md' }).click()
-  await page.locator('.fullview').getByRole('button', { name: 'Edit', exact: true }).click()
-  const editor = page.getByLabel('Edit notes.md')
+  await tree.getByRole('button', { name: 'notes.txt' }).click()
+  const editor = page.getByLabel('Edit notes.txt')
   await editor.click()
   await page.keyboard.type('Q')
   const cur = await call('GET', `/api/files/${file.id}`)
