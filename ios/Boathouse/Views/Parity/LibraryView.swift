@@ -10,7 +10,6 @@ struct LibraryView: View {
     @State private var query = ""
     @State private var limit = 100
     @State private var error: String?
-    @State private var viewing: ViewerItem?
 
     // lib/library.ts KIND_OPTIONS and AUTHOR_OPTIONS.
     private static let kinds = [("", "All kinds"), ("doc", "Docs"), ("canvas", "Canvases"), ("file", "Files"), ("code", "Code"), ("upload", "Uploads"), ("google", "Google")]
@@ -39,7 +38,6 @@ struct LibraryView: View {
             try? await Task.sleep(nanoseconds: 250_000_000)
             if !Task.isCancelled { limit = 100; await load() }
         }
-        .fullScreenCover(item: $viewing) { ViewerSheet(item: $0) }
     }
 
     private func row(_ i: BoathouseKit.LibraryItem) -> some View {
@@ -64,10 +62,11 @@ struct LibraryView: View {
 
     private func open(_ i: BoathouseKit.LibraryItem) {
         if let o = i.open {
+            let agentId = i.agentId
             switch o.type {
-            case "doc": viewing = ViewerItem(kind: .document(o.id), title: i.title)
-            case "canvas": viewing = ViewerItem(kind: .canvas(o.id), title: i.title)
-            case "file": viewing = ViewerItem(kind: .file(o.id), title: i.title)
+            case "doc": state.path.append(.viewer(ViewerItem(kind: .document(o.id), title: i.title, agentId: agentId)))
+            case "canvas": state.path.append(.viewer(ViewerItem(kind: .canvas(o.id), title: i.title, agentId: agentId)))
+            case "file": state.path.append(.viewer(ViewerItem(kind: .file(o.id), title: i.title, agentId: agentId)))
             default: state.show("Open this one on your Mac.")
             }
         } else if let e = i.external, let u = URL(string: e.url), u.scheme == "https" {

@@ -48,10 +48,10 @@ struct EntryRow: View, Equatable {
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
         case .document(let d):
-            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title) }
+            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
             OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized) {
-                viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title)
+                viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
             }
         case .outbox(let o):
             Card { VStack(alignment: .leading, spacing: 4) {
@@ -168,7 +168,7 @@ struct UserBubble: View {
                 InlineImage(base64: img.dataBase64)
             }
             ForEach(m.attachments ?? []) { a in
-                Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name) } label: {
+                Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name, agentId: agentId) } label: {
                     AttachmentPreview(name: a.name, kind: a.kind, size: a.size, pages: a.pages, cacheKey: a.id, remote: a)
                 }.buttonStyle(.plain)
             }
