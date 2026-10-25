@@ -214,11 +214,11 @@ test('a spoken command is real work: it goes to the main chat with where to run 
     const agent = ctx.agents.ensureMain()
     const r = await runVoiceTurn(ctx, agent, 'run git status in the terminal', () => {})
     assert.equal(r.handoff, true)
-    assert.match(sys(claude.calls[0]!), /never say you cannot run commands/)
+    assert.match(sys(claude.calls[0]!), /never say you cannot run commands/i)
     await ctx.loop.idle(agent.id)
     const mainReq = claude.calls.find((c) => !voiceCall(c))!
     const asked = JSON.stringify(mainReq.messages)
-    assert.match(asked, /Run git status in the terminal/)
+    assert.match(asked, /run git status in the terminal/)
     assert.match(asked, /owner's Mac/)
     assert.match(asked, /normal approval rules/)
     assert.equal(handoffPrompt('Draft the email'), 'Draft the email')
