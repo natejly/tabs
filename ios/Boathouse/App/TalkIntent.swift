@@ -17,3 +17,5 @@ struct BoathouseShortcuts: AppShortcutsProvider {
         AppShortcut(intent: TalkIntent(), phrases: ["Talk to \(.applicationName)"], shortTitle: "Talk", systemImageName: "waveform")
     }
 }
+
+extension Notification.Name { static let boathouseTalk = Notification.Name("boathouseTalk") }

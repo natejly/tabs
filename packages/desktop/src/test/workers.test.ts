@@ -13,13 +13,20 @@ const html = (tweaker: boolean, tasks: Task[], variant: 'pane' | 'chat' = 'pane'
   tasks, now: 61_000, tweaker, variant, tails: { j1: 'compiling…' }, logId: 'j1', onStop: () => {}, onLog: () => {},
 }))
 
-test('normal mode hides background workers', () => {
-  assert.equal(html(false, [job()]), '')
+test('the side panel lists only work that is running, and is blank otherwise', () => {
+  const pane = html(false, [job()])
+  assert.match(pane, /Background workers/)
+  assert.match(pane, /cursor agent/)
+  assert.match(pane, /Coding/)
+  assert.doesNotMatch(pane, /Stop|View log|pid /)
+  assert.equal(html(false, [job({ status: 'done' })]), '')
+  assert.equal(html(false, [job({ kind: 'subagent' })]), '')
+  assert.equal(html(false, []), '')
   assert.equal(html(false, [job()], 'chat'), '')
 })
 
 test('tweaker mode lists the worker, its pid, and the log', () => {
-  const pane = html(true, [job({ stalledAt: 50_000 })])
+  const pane = html(true, [job({ stalledAt: 50_000 })], 'chat')
   assert.match(pane, /Background workers/)
   assert.match(pane, /cursor agent/)
   assert.match(pane, /Coding/)

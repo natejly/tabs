@@ -13,9 +13,9 @@ import { subagentRows } from '../renderer/src/lib/subagents'
 
 test('pane tabs: meetings, subagents, and coding only while that work is active', () => {
   const idle = { tweaker: false, meeting: false, subagents: false, coding: false }
-  assert.deepEqual(paneTabs(idle), ['Details', 'Library'])
+  assert.deepEqual(paneTabs(idle), ['Details', 'Library', 'Context'])
   assert.deepEqual(paneTabs({ ...idle, tweaker: true }), ['Details', 'Library', 'Computer', 'Context'])
-  assert.deepEqual(paneTabs({ tweaker: false, meeting: true, subagents: true, coding: true }), ['Details', 'Meetings', 'Subagents', 'Coding', 'Library'])
+  assert.deepEqual(paneTabs({ tweaker: false, meeting: true, subagents: true, coding: true }), ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Context'])
   assert.equal(shownPaneTab('Coding', ['Details', 'Library']), 'Details')
   assert.equal(shownPaneTab('Library', ['Details', 'Library']), 'Library')
 })
@@ -106,21 +106,21 @@ test('coding rows: supervisor status, worktree, activity, commit; no status with
   assert.equal(rows[2]!.status, null)
 })
 
-test('subagents: running then recent; a row is a button and the list hides when empty', () => {
+test('subagents: the panel lists who is running; a finished row is gone', () => {
   const t = (id: string, status: Task['status'], startedAt: number): Task => ({ id, agentId: 'a', kind: 'subagent', title: id, status, startedAt, result: `result ${id}` })
   const rows = subagentRows([t('old', 'done', 1), t('run', 'running', 3), t('mid', 'failed', 2), { ...t('shell', 'running', 9), kind: 'shell' }], 1)
   assert.deepEqual(rows.map((r) => r.id), ['run', 'mid'])
-  const tasks = [t('Long report', 'done', 1_000)]
+  const tasks = [t('Long report', 'done', 1_000), t('Live one', 'running', 2_000)]
   let opened = ''
-  const html = renderToStaticMarkup(createElement(SubagentList, { tasks, now: 61_000, onOpen: (t) => { opened = t.id } }))
+  const html = renderToStaticMarkup(createElement(SubagentList, { tasks, now: 62_000, onOpen: (t) => { opened = t.id } }))
   assert.match(html, /Subagents/)
-  assert.match(html, /Long report/)
-  assert.match(html, /done/)
-  assert.match(html, /1m 0s/)
+  assert.match(html, /Live one/)
+  assert.match(html, /running/)
+  assert.doesNotMatch(html, /Long report/)
   assert.match(html, /<button/)
   assert.doesNotMatch(html, /aria-expanded|result Long|Add /)
   assert.equal(opened, '')
-  assert.equal(renderToStaticMarkup(createElement(SubagentList, { tasks: [], now: 1, onOpen: () => {} })), '')
+  assert.equal(renderToStaticMarkup(createElement(SubagentList, { tasks: [t('Long report', 'done', 1_000)], now: 1, onOpen: () => {} })), '')
 })
 
 test('Coding list shows the row and opens a Claude Code session on click', () => {
