@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { widgetPoster } from '../../toolpipeline.js'
+import type { Ctx } from '../../ctx.js'
+import type { TurnState } from '../../tools/types.js'
+import { noteFor, sizeOf } from './size.js'
+
+test('sizeOf table', () => {
+  const chat = ['thanks!', 'hi', 'what time is it', 'what is the capital of France?', 'ok sounds good', 'who won the game last night']
+  const task = ['fix the login bug', 'write a summary of this thread', 'debug why the build is slow', 'compare Postgres and MySQL for me']
+  const big = ['build the whole app end to end', 'audit the entire codebase thoroughly', 'one? two? three? four?', 'word '.repeat(160)]
+  for (const t of chat) assert.equal(sizeOf(t), 'chat', t)
+  for (const t of task) assert.equal(sizeOf(t), 'task', t)
+  for (const t of big) assert.equal(sizeOf(t), 'big', t)
+})
+
+test('noteFor matrix', () => {
+  const has = (l: 'off' | 'normal' | 'high', s: 'chat' | 'task' | 'big') => noteFor(l, s)
+  for (const s of ['chat', 'task', 'big'] as const) assert.equal(has('off', s), undefined)
+  assert.equal(has('normal', 'chat'), undefined)
+  assert.equal(has('normal', 'task'), undefined)
+  assert.match(has('normal', 'big')!, /ambition_plan/)
+  assert.doesNotMatch(has('normal', 'big')!, /red-team/)
+  assert.equal(has('high', 'chat'), undefined)
+  assert.match(has('high', 'task')!, /<ambition>.*ambition_plan.*<\/ambition>/s)
+  assert.doesNotMatch(has('high', 'task')!, /red-team/)
+  assert.match(has('high', 'big')!, /red-team/)
+})
+
+const setup = () => {
+  const m = makeCtx(new FakeClaude([]))
+  const agent = m.ctx.agents.ensureMain()
+  const plugin = m.ctx.plugins.get('ambition')!
+  const turn = (): TurnState => ({ quiet: false, tainted: false, sources: new Set(), source: 'user' })
+  const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+  const call = (tn: TurnState, i: Record<string, unknown>) =>
+    plugin.tools[0]!.run(i, { ctx: m.ctx, t, turn: tn, widget: widgetPoster(m.ctx, 'ambition', t, tn, 'u1') } as never)
+  const ran = (ctx: Ctx, name: string, input: Record<string, unknown>, output: string, status: 'done' | 'error' = 'done') =>
+    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'tool_call', toolUseId: name, name, input, status, output, startedAt: Date.now() })
+  const cards = () => m.ctx.tx.page(agent.id, undefined, 100, agent.currentSessionId).filter((e) => e.body.kind === 'widget' && e.body.type === 'ambition.plan')
+  const data = () => (cards()[0]!.body as { data: { verdict?: string }; fallback: string }).data
+  return { ...m, agent, plugin, turn, t, call, ran, cards, data }
+}
+const PLAN = { altitude: 'crash-free app', depth: 'read the crash logs', range: 'SRE', verify: 'run the tests' }
+
+test('ambition_plan posts one card per turn and updates it; pass without a check is unverified', async () => {
+  const s = setup()
+  const tn = s.turn()
+  await s.call(tn, PLAN)
+  await s.call(tn, { verdict: 'pass', evidence: 'looks right', judge: 'owner' })
+  assert.equal(s.cards().length, 1)
+  assert.equal(s.data().verdict, 'unverified')
+  assert.match((s.cards()[0]!.body as { fallback: string }).fallback, /^Plan: ↑ crash-free app · ⌖ read the crash logs · ⇄ SRE · not verified/)
+  const t2 = s.turn()
+  await s.call(t2, PLAN)
+  assert.equal(s.cards().length, 2, 'a new turn gets its own card')
+  s.cleanup()
+})
+
+test('ambition_plan: pass stays with a successful verified call, or a done tool call for judge tool', async () => {
+  const s = setup()
+  const tn = s.turn()
+  await s.call(tn, PLAN)
+  s.ran(s.ctx, 'bash', { command: 'pnpm test' }, '12 pass')
+  await s.call(tn, { verdict: 'pass', evidence: '12 pass', judge: 'tests' })
+  assert.equal(s.data().verdict, 'pass')
+  const t2 = s.turn()
+  await s.call(t2, PLAN)
+  s.ran(s.ctx, 'web_fetch', { url: 'x' }, 'ok')
+  assert.match(await s.call(t2, { verdict: 'pass', judge: 'tool' }), /pass/)
+  s.cleanup()
+})
+
+test('turnEnd marks a planned turn with tools and no verdict as unverified', async () => {
+  const s = setup()
+  const tn = s.turn()
+  await s.call(tn, PLAN)
+  await s.plugin.turnEnd!(s.ctx, s.t as never, tn, { finalText: '', startedAt: 0, signal: new AbortController().signal })
+  assert.equal(s.data().verdict, undefined, 'no tools ran: left alone')
+  s.ran(s.ctx, 'bash', { command: 'ls' }, 'a')
+  await s.plugin.turnEnd!(s.ctx, s.t as never, tn, { finalText: '', startedAt: 0, signal: new AbortController().signal })
+  assert.equal(s.data().verdict, 'unverified')
+  s.cleanup()
+})
+
+test('notes hook: gated by agent.ambition (default high)', async () => {
+  const s = setup()
+  const note = (text: string) => s.plugin.notes!(s.ctx, s.ctx.agents.get(s.agent.id)!, { text }, () => true)
+  assert.equal(await note('thanks!'), undefined)
+  assert.match((await note('fix the login bug'))!.text, /ambition_plan/)
+  s.ctx.agents.update(s.agent.id, { ambition: 'off' })
+  assert.equal(await note('fix the login bug'), undefined)
+  s.cleanup()
+})
+
+test('Agent.ambition: validated on PATCH and persisted; always on for a new Bot without the plugin listed', async () => {
+  const s = setup()
+  const app = createApp(s.ctx, 'tok')
+  const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
+  const bad = await app.request(`/api/agents/${s.agent.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ ambition: 'insane' }) })
+  assert.equal(bad.status, 400)
+  const ok = await app.request(`/api/agents/${s.agent.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ ambition: 'normal' }) })
+  assert.equal(ok.status, 200)
+  assert.equal(s.ctx.agents.get(s.agent.id)!.ambition, 'normal')
+  assert.ok(s.ctx.plugins.idsFor(s.ctx.agents.get(s.agent.id)!).includes('ambition'))
+  s.cleanup()
+})
