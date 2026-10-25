@@ -87,6 +87,7 @@ const api: DesktopApi = {
     askMic: () => ipcRenderer.invoke('voice:askMic'),
     openMicSettings: () => ipcRenderer.invoke('voice:openMicSettings'),
     say: (text) => ipcRenderer.invoke('voice:say', text),
+    sayAudio: (text) => ipcRenderer.invoke('voice:sayAudio', text),
     stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
     listVoices: () => ipcRenderer.invoke('voice:listVoices'),
     onPtt: (cb) => sub('voice:ptt', (p: 'down' | 'up') => cb(p === 'up' ? 'up' : 'down')),

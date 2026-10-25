@@ -138,6 +138,45 @@ export async function playSpeakStream(text: string, voice: string, signal?: Abor
   }
 }
 
+/**
+ * Local (macOS) speech played in this page: main renders `say` to WAV, Web Audio plays it. Page playback is the reference
+ * Chromium's echo canceller subtracts from the mic, so the Bot does not hear itself; `say` on the speakers bypassed that.
+ * False when rendering is unavailable (old main process, not macOS), so the caller can fall back to `say`.
+ */
+export async function playLocalSpeech(text: string, o?: { signal?: AbortSignal; clock?: AudioClock; render?: (t: string) => Promise<Uint8Array | null> }): Promise<boolean> {
+  const render = o?.render ?? vd().sayAudio?.bind(vd())
+  if (!render) return false
+  const mine = gen
+  const clock = o?.clock
+  const bytes = await render(text).catch(() => null)
+  if (!bytes?.length) return false
+  if (o?.signal?.aborted || (!clock && mine !== gen)) return true
+  const ctx = clock?.ctx ?? new AudioContext()
+  let buf: AudioBuffer
+  try { buf = await ctx.decodeAudioData(bytes.slice().buffer) } catch { if (!clock) void ctx.close().catch(() => {}); return false }
+  if (o?.signal?.aborted || (!clock && mine !== gen)) { if (!clock) void ctx.close().catch(() => {}); return true }
+  const g = clock?.gain ?? ctx.createGain()
+  let tapNode: AnalyserNode | null = null
+  if (!clock) { g.gain.value = speakGain; tapNode = tap(ctx, g); meter = tapNode; gains.add(g) }
+  const src = ctx.createBufferSource()
+  src.buffer = buf
+  src.connect(g)
+  const start = Math.max(clock?.at ?? 0, ctx.currentTime + 0.01)
+  src.start(start)
+  const sources = clock?.sources ?? []
+  sources.push(src)
+  if (clock) clock.at = start + buf.duration
+  else live = { ctx, sources }
+  await new Promise<void>((resolve) => {
+    const fin = () => { o?.signal?.removeEventListener('abort', stop); resolve() }
+    const stop = () => { try { src.stop() } catch { /* not started */ } fin() }
+    src.onended = fin
+    o?.signal?.addEventListener('abort', stop)
+  })
+  if (!clock) { gains.delete(g); if (meter === tapNode) meter = null; if (live?.ctx === ctx) drop() }
+  return true
+}
+
 export function stopSpeaking(): void {
   gen++
   if (!speaking && !audio && !live) return
@@ -157,7 +196,7 @@ export async function speak(text: string, s: VoiceSettings): Promise<void> {
     if (pickEngine(s, !!hasKey) === 'openai') {
       await playSpeakStream(text, s.openaiVoice, undefined, { wpm: s.speechWpm })
       if (my !== token) return
-    } else await vd().say(text)
+    } else if (!(await playLocalSpeech(text))) await vd().say(text)
   } catch { /* speech is best-effort */ } finally {
     if (my === token) { drop(); setSpeaking(false) }
   }
