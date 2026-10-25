@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DisplayResponse } from '@boathouse/protocol'
-import { bearerProtocol, botUsingScreen, BOX_RESET_FAIL, BOX_STOP_FAIL, consumeTakeover, controlBar, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, RESET_CONFIRM, retryDelay, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
+import { bearerProtocol, botUsingScreen, BOX_RESET_FAIL, BOX_STOP_FAIL, consumeTakeover, controlBar, escapeTarget, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, RESET_CONFIRM, retryDelay, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/lib/screen'
 
 const run = (events: ControlEvent[]) => {
   let s: ControlState = INITIAL_CONTROL
@@ -99,4 +99,11 @@ test('controlBar: says who has the screen; hidden when not live', () => {
   assert.deepEqual(controlBar(INITIAL_CONTROL, false, 'Ada'), { text: '', tone: '' })
   assert.deepEqual(controlBar({ on: true, confirmed: true }, true, 'Ada'), { text: "You're in control. Ada is paused.", tone: 'control' })
   assert.deepEqual(controlBar(INITIAL_CONTROL, true, 'Ada'), { text: "Ada is in control. You're watching.", tone: 'watch' })
+})
+
+test('Esc closes fullscreen first, then the pop-out, and ignores other keys', () => {
+  assert.equal(escapeTarget('Escape', true, true), 'full')
+  assert.equal(escapeTarget('Escape', false, true), 'pop')
+  assert.equal(escapeTarget('Escape', false, false), null)
+  assert.equal(escapeTarget('Enter', true, true), null)
 })
