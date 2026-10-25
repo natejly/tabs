@@ -50,7 +50,7 @@ struct ViewerSheet: View {
             .background(Theme.bg)
             .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() }.accessibilityLabel("Done") }
+                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
                 if canEdit {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(editing ? "Save" : "Edit") { editing ? save() : (editing = true) }
