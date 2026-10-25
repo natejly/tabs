@@ -60,14 +60,14 @@ test('findExchange, resolveTarget and toolTarget', () => {
 test('exchangeStatus: Delivered -> thinking -> Replied, and the failure states', () => {
   const idle = { name: 'Budget', status: 'idle' as const }, busy = { name: 'Budget', status: 'working' as const }
   assert.equal(exchangeStatus(ex({}), idle).label, 'Delivered')
-  assert.equal(exchangeStatus(ex({}), busy).label, 'Budget is thinking…')
-  assert.equal(exchangeStatus(ex({ status: 'thinking' }), idle).label, 'Budget is thinking…')
+  assert.equal(exchangeStatus(ex({}), busy).label, 'Budget is thinking')
+  assert.equal(exchangeStatus(ex({ status: 'thinking' }), idle).label, 'Budget is thinking')
   assert.equal(exchangeStatus(ex({ status: 'replied' }), idle).label, 'Replied')
   assert.equal(exchangeStatus(ex({ kind: 'ask', status: 'replied' }), idle).label, 'Answered')
   assert.equal(exchangeStatus(ex({ status: 'blocked', note: 'paused' }), idle).label, 'Blocked: paused')
   assert.equal(exchangeStatus(ex({ status: 'failed' }), idle).tone, 'bad')
   assert.equal(exchangeStatus(ex({ status: 'muted' }), idle).tone, 'warn')
-  assert.equal(exchangeStatus(undefined, idle, { kind: 'ask', status: 'running' }).label, 'Budget is thinking…')
+  assert.equal(exchangeStatus(undefined, idle, { kind: 'ask', status: 'running' }).label, 'Budget is thinking')
   assert.equal(exchangeStatus(undefined, idle, { kind: 'ask', status: 'done' }).label, 'Answered')
 })
 

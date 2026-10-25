@@ -51,7 +51,7 @@ export function resolveTarget(ref: string, bots: Named[], crews: Named[]): Targe
 export type StatusTone = 'info' | 'ok' | 'warn' | 'bad' | 'muted'
 export interface StatusView { label: string; tone: StatusTone; live: boolean }
 
-/** The one-line live status of an exchange: Delivered -> "Budget is thinking…" -> Replied (Answered for an ask). */
+/** The one-line live status of an exchange: Delivered -> "Budget is thinking" -> Replied (Answered for an ask). */
 export function exchangeStatus(
   ex: BotExchange | undefined,
   target: { name: string; status?: AgentStatus } | undefined,
@@ -60,7 +60,7 @@ export function exchangeStatus(
 ): StatusView {
   const name = target?.name ?? 'Bot'
   const busy = target?.status === 'thinking' || target?.status === 'working'
-  const thinking: StatusView = { label: `${name} is thinking…`, tone: 'info', live: true }
+  const thinking: StatusView = { label: `${name} is thinking`, tone: 'info', live: true }
   const kind = ex?.kind ?? tool?.kind ?? 'message'
   if (!ex) {
     if (tool?.status === 'error' || tool?.status === 'denied') return { label: 'Failed', tone: 'bad', live: false }
