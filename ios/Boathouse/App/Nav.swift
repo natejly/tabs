@@ -5,6 +5,7 @@ import UIKit
 enum NavDestination: Hashable {
     case chat(String)          // Bot id
     case crew(String)          // Crew id
+    case crewDetails(String)   // Crew id
     case botEditor(String)     // Bot id
     case files(String)         // Bot id
     case context(String)       // Bot id
@@ -18,6 +19,7 @@ struct DestinationView: View {
         switch dest {
         case .chat(let id): ChatView(id: id)
         case .crew(let id): CrewView(id: id)
+        case .crewDetails(let id): CrewDetailsView(id: id)
         case .botEditor(let id): BotEditorView(id: id)
         case .files(let id): FilesView(agentId: id)
         case .context(let id): ContextView(agentId: id)
