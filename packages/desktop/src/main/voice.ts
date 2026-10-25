@@ -170,7 +170,11 @@ export function filterVoices(all: { name: string; lang: string }[], locale: stri
   return all.filter((v) => want.has(v.lang.toLowerCase().split(/[-_]/)[0])).slice(0, cap)
 }
 
-export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => string | undefined; getWpm?: () => number; locale?: string; platform?: string }) {
+export function createSpeaker(opts: {
+  execFile: ExecFileFn; getVoice: () => string | undefined; getWpm?: () => number; locale?: string; platform?: string
+  /** For `render`: a fresh temp path, and reading then removing it. */
+  tmpPath?: () => string; readAndRemove?: (path: string) => Promise<Uint8Array | null>
+}) {
   const supported = (opts.platform ?? process.platform) === 'darwin'
   let cache: Promise<{ name: string; lang: string }[]> | null = null
   let active: { child: SayChild; done: () => void } | null = null
@@ -191,8 +195,40 @@ export function createSpeaker(opts: { execFile: ExecFileFn; getVoice: () => stri
     a.done()
   }
 
+  async function args(t: string): Promise<string[] | null> {
+    const my = gen
+    const names = (await voices()).map((v) => v.name)
+    if (gen !== my) return null
+    const chosen = preferredSayVoice(names, opts.getVoice())
+    const rate = opts.getWpm?.()
+    const wpm = typeof rate === 'number' && Number.isInteger(rate) && rate >= 120 && rate <= 220 ? rate : SAY_WPM
+    return [...(chosen ? ['-v', chosen] : []), '-r', String(wpm)]
+  }
+
   return {
     stop,
+    /**
+     * Local speech as WAV bytes instead of `say` playing them itself. The renderer plays them through Web Audio, the same
+     * output Chromium's echo canceller uses as its reference, so the mic does not hear the Bot's own voice. Null when it can't.
+     */
+    async render(text: string): Promise<Uint8Array | null> {
+      if (!supported || typeof text !== 'string' || !opts.tmpPath || !opts.readAndRemove) return null
+      const t = toSpeakable(text).slice(0, TEXT_MAX)
+      if (!t.trim()) return null
+      const my = gen
+      const a = await args(t)
+      if (!a || gen !== my) return null
+      const out = opts.tmpPath()
+      const ok = await new Promise<boolean>((resolve) => {
+        try {
+          const child = opts.execFile(SAY_PATH, [...a, '-o', out, '--file-format=WAVE', '--data-format=LEI16@22050', '-f', '-'], (err) => resolve(!err))
+          child.stdin?.on?.('error', () => {})
+          child.stdin?.end(t)
+        } catch { resolve(false) }
+      })
+      const bytes = await opts.readAndRemove(out)
+      return ok && gen === my ? bytes : null
+    },
     async listVoices() { return supported ? filterVoices(await voices(), opts.locale ?? 'en') : [] },
     /** Resolves when speech finished or was stopped; never rejects. */
     async say(text: string): Promise<void> {

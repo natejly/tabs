@@ -37,7 +37,7 @@ export function VoiceHost() {
     const mock = (window as Win).__voiceMockAudio
     if (mock) { chunks.current = []; setPttRecording(true); return }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
       const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/mp4'
       const mr = new MediaRecorder(stream, { mimeType: mime })
       chunks.current = []

@@ -143,6 +143,7 @@ final class HandsFree {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         stopListening()
+        VoiceEngine.shared.shutdown()
         stopSpeaking()
         Task.detached { try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation]) }
     }
@@ -236,15 +237,29 @@ final class HandsFree {
         if case .device(let id?) = voiceRoute() {
             utterance.voice = AVSpeechSynthesisVoice(identifier: id) ?? AVSpeechSynthesisVoice.speechVoices().first { $0.name == id }
         }
-        synth.delegate = done
+        // Rendered to buffers and played on the voice-processing engine, so echo cancellation hears it (`speak` would not).
+        synth.delegate = nil
+        let box = DeviceRun()
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
             deviceCont = c
             if cancel.cancelled || stopped {
                 Task { @MainActor in self.endDevice() }
                 return
             }
-            cancel.onCancel { [weak self] in Task { @MainActor in self?.synth.stopSpeaking(at: .immediate) } }
-            synth.speak(utterance)
+            cancel.onCancel { [weak self] in Task { @MainActor in self?.synth.stopSpeaking(at: .immediate); self?.stream.stop(); self?.endDevice() } }
+            synth.write(utterance) { [weak self] buffer in
+                guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+                Task { @MainActor in
+                    guard let self, !box.over else { return }
+                    if pcm.frameLength == 0 { box.ended = true; if box.pending == 0 { box.over = true; self.endDevice() }; return }
+                    box.pending += 1
+                    let ok = self.stream.schedulePCM(pcm) {
+                        box.pending -= 1
+                        if box.ended && box.pending == 0 && !box.over { box.over = true; self.endDevice() }
+                    }
+                    if !ok { box.pending -= 1 }
+                }
+            }
         }
     }
 
@@ -280,7 +295,11 @@ final class HandsFree {
     private func listen() {
         stopListening()
         guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { problem = .speech; return }
-        let audio = AVAudioEngine()
+        // One voice-processing engine for mic and playback: iOS echo cancellation only subtracts audio that leaves through
+        // the same I/O unit, so the Bot's speech must play on this engine, not a second one or the system synthesizer.
+        let io = VoiceEngine.shared
+        io.prepare()
+        let audio = io.engine
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         let input = audio.inputNode
@@ -290,8 +309,7 @@ final class HandsFree {
             let ms = buffer.format.sampleRate > 0 ? Double(buffer.frameLength) / buffer.format.sampleRate * 1000 : 0
             Task { @MainActor in self?.micLevel = level; self?.bargeFrame(level, ms) }
         }
-        audio.prepare()
-        do { try audio.start() } catch { problem = .mic; return }
+        do { try io.start() } catch { audio.inputNode.removeTap(onBus: 0); problem = .mic; return }
         problem = nil
         engine = audio
         request = req
@@ -358,8 +376,7 @@ final class HandsFree {
         task = nil
         request?.endAudio()
         request = nil
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
+        engine?.inputNode.removeTap(onBus: 0) // the shared engine keeps running for playback
         engine = nil
         heardNow = ""
     }
@@ -405,25 +422,92 @@ private final class SpeechDone: NSObject, AVSpeechSynthesizerDelegate, AVAudioPl
     func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool) { finished() }
 }
 
-/// PCM queued as WAV bytes arrive, on one player so the next buffer starts where the last ended.
+/// The one AVAudioEngine of a call, with voice processing on: the mic tap and every playback node share it, so the
+/// system echo canceller has the Bot's own speech as its reference and the mic does not transcribe it.
+@MainActor
+final class VoiceEngine {
+    static let shared = VoiceEngine()
+    let engine = AVAudioEngine()
+    private var nodes: [String: AVAudioPlayerNode] = [:]
+    private(set) var processing = false
+    private var config: NSObjectProtocol?
+
+    func prepare() {
+        if !processing {
+            do { try engine.inputNode.setVoiceProcessingEnabled(true); processing = true } catch { processing = false }
+            if processing, #available(iOS 17.0, *) {
+                // Don't turn other audio down while we talk; we only want the echo removed.
+                engine.inputNode.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+            }
+        }
+        _ = engine.mainMixerNode
+        if config == nil {
+            config = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+                Task { @MainActor in try? self?.start() } // a route change stops the engine; bring it back
+            }
+        }
+    }
+
+    func start() throws {
+        prepare()
+        if !engine.isRunning { engine.prepare(); try engine.start() }
+    }
+
+    /// A player for this buffer format (the mixer converts each to the output rate).
+    func node(for format: AVAudioFormat) -> AVAudioPlayerNode {
+        let key = "\(format.sampleRate)-\(format.channelCount)-\(format.commonFormat.rawValue)-\(format.isInterleaved)"
+        if let n = nodes[key] { return n }
+        let n = AVAudioPlayerNode()
+        engine.attach(n)
+        engine.connect(n, to: engine.mainMixerNode, format: format)
+        nodes[key] = n
+        return n
+    }
+
+    var players: [AVAudioPlayerNode] { Array(nodes.values) }
+
+    func shutdown() {
+        for n in nodes.values { n.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+    }
+}
+
+/// One device utterance being played from synthesizer buffers.
+@MainActor
+private final class DeviceRun { var pending = 0; var ended = false; var over = false }
+
+/// PCM queued as WAV bytes arrive, played on the shared voice engine so the next buffer starts where the last ended.
 @MainActor
 private final class StreamPlayer {
-    private let engine = AVAudioEngine()
-    private let node = AVAudioPlayerNode()
-    private var attached = false
-    private var up = false
+    private var io: VoiceEngine { VoiceEngine.shared }
     private var left = 0
     private var waiter: CheckedContinuation<Void, Never>?
-    private var sampleRate: Double = 0
+    private var volume: Float = 1
 
-    func setVolume(_ v: Float) { node.volume = v }
+    func setVolume(_ v: Float) { volume = v; for n in io.players { n.volume = v } }
 
     func stop() {
-        node.stop()
-        node.volume = 1
+        for n in io.players { n.stop(); n.volume = 1 }
+        volume = 1
         left = 0
         if let w = waiter { waiter = nil; w.resume() }
     }
+
+    private func play(_ buf: AVAudioPCMBuffer, done: (() -> Void)? = nil) -> Bool {
+        let node = io.node(for: buf.format)
+        do { try io.start() } catch { return false }
+        node.volume = volume
+        left += 1
+        node.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in done?(); self?.finished() }
+        }
+        if !node.isPlaying { node.play() }
+        return true
+    }
+
+    /// A synthesizer buffer as is (any format).
+    func schedulePCM(_ buf: AVAudioPCMBuffer, done: @escaping () -> Void) -> Bool { play(buf, done: done) }
 
     func schedule(_ samples: [Int16], rate: Int, fade: inout Bool) -> Bool {
         guard !samples.isEmpty else { return true }
@@ -431,16 +515,6 @@ private final class StreamPlayer {
               let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
               let dst = buf.floatChannelData?[0] else { return false }
         buf.frameLength = AVAudioFrameCount(samples.count)
-        if !up || sampleRate != Double(rate) {
-            if !attached { engine.attach(node); attached = true }
-            engine.stop()
-            engine.disconnectNodeOutput(node)
-            engine.connect(node, to: engine.mainMixerNode, format: format)
-            do { try engine.start() } catch { return false }
-            node.play()
-            up = true
-            sampleRate = Double(rate)
-        }
         let n = fade ? min(samples.count, max(1, Int(Double(rate) * 0.005))) : 0
         for i in 0..<samples.count {
             var s = Float(samples[i]) / 32768
@@ -448,12 +522,7 @@ private final class StreamPlayer {
             dst[i] = s
         }
         fade = false
-        left += 1
-        node.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-            Task { @MainActor in self?.finished() }
-        }
-        if !node.isPlaying { node.play() }
-        return true
+        return play(buf)
     }
 
     private func finished() {
