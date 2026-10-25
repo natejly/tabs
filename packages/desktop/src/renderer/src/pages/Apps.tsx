@@ -66,8 +66,8 @@ export function Apps() {
 
   const back = () => { setOpen(null); load() }
   const row = open?.type === 'app' ? rows?.find((r) => r.id === open.id) : undefined
-  // cursor is an app card; it keeps the same whole-app switch as when it lived under Plugins
-  const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:') || row.id === 'cursor')
+  // cursor and codex are app cards; it keeps the same whole-app switch as when it lived under Plugins
+  const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:') || row.id === 'cursor' || row.id === 'codex')
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
   if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} extra={isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
