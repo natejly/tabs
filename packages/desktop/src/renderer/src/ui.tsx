@@ -3,22 +3,29 @@ import { Pebble } from './components/Pebble'
 import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
+import { avatarAnim, blinkTiming, prefersReducedMotion, useSpeaking, useTalkLevel } from './lib/avatarMotion'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
 const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 
-/** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: thinking leans, working drives, waiting holds with a ripple. */
-export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip' }) => (
-  <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
-    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
-      <g className="bhm-body">
-        <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
-        <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
-      </g>
-    </svg>
-  </span>
-)
+/** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: idle blinks, thinking bobs, working drives, waiting holds with a ripple, talking pulses. */
+export function BoathouseMark({ size = 30, status = 'idle', motion, talking }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip'; talking?: boolean }) {
+  const blink = useRef(blinkTiming())
+  const el = useRef<HTMLSpanElement>(null)
+  const anim = motion ? 'none' : avatarAnim(status, { talking, reduced: prefersReducedMotion() })
+  useTalkLevel(el, anim === 'talk')
+  return (
+    <span ref={el} className="bhm" data-status={status} data-motion={motion} data-anim={anim} style={{ width: size, height: size, '--bd': blink.current.delay, '--bp': blink.current.period } as CSSProperties}>
+      <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
+        <g className="bhm-body">
+          <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
+          <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
+        </g>
+      </svg>
+    </span>
+  )
+}
 
 const WAVE = 'M-40 8 q10 -5 20 0' + ' t20 0'.repeat(11)
 
@@ -39,7 +46,8 @@ export function Avatar({ agent, size = 'sm' }: {
   size?: keyof typeof AVATAR_PX | number
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+  const talking = useSpeaking(agent.id)
+  return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} talking={talking} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} talking={talking} />
 }
 
 /** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */
