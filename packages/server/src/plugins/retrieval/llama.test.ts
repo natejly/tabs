@@ -121,3 +121,24 @@ test('Settings status for a missing llama-server gives the brew command, or Home
     assert.match(st.state === 'needs_connection' ? st.hint ?? '' : '', /No local model/)
   } finally { setLlamaPath(undefined); m.cleanup() }
 })
+
+test('idle stop: a ready server stops after idleMs without a request, and the next ensure() restarts it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-llama-'))
+  const bin = path.join(dir, 'srv')
+  fs.writeFileSync(bin, `#!/bin/sh\nexec node -e "require('http').createServer((q,r)=>r.end('ok')).listen(+process.argv[1],'127.0.0.1')" $1\n`, { mode: 0o755 })
+  const s = new LlamaServer(() => [], 10_000, { name: 'fake', bin: () => bin, fixed: (p) => [String(p)], health: '/' })
+  s.idleMs = 1000
+  try {
+    const a = await s.ensure()
+    assert.equal(s.state(), 'ready')
+    await new Promise((r) => setTimeout(r, 300))
+    await s.ensure() // a request resets the idle clock
+    await new Promise((r) => setTimeout(r, 600))
+    assert.equal(s.state(), 'ready')
+    await new Promise((r) => setTimeout(r, 700))
+    assert.equal(s.state(), 'off')
+    const b = await s.ensure()
+    assert.equal(s.state(), 'ready')
+    assert.ok(a.port && b.port)
+  } finally { s.stop(); fs.rmSync(dir, { recursive: true }) }
+})

@@ -291,3 +291,64 @@ test('same tag, different image ID (the image was rebuilt): an idle box is repla
     assert.ok(!calls.some((c) => c[0] === 'volume' && c[1] === 'rm'))
   }
 })
+
+/** Fake docker for idle-stop tests: `procs` is what `top` lists besides the idle sleep. */
+function idleDocker(procs: () => string, mem = String(16 * 1024 ** 3)) {
+  const calls: string[][] = []
+  const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    if (args[0] === 'inspect') return { ...ok, stdout: 'true' }
+    if (args[0] === 'top') return { ...ok, stdout: `ARGS\nsleep infinity\n${procs()}` }
+    if (args[0] === 'info') return { ...ok, stdout: mem }
+    return ok
+  }
+  return { calls, docker }
+}
+const SCREEN = 'Xvfb :1 -screen 0 1280x800x24 -nolisten tcp -ac\nopenbox\ntint2 -c /etc/xdg/tint2/tint2rc\nx11vnc -display :1 -localhost\n'
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+test('idle stop: a box with only sleep and screen daemons stops after idleMs; tmux, a viewer pipe or a call keeps it', async () => {
+  let procs = SCREEN + 'tmux new-session -d claude\n'
+  const f = idleDocker(() => procs)
+  const box = createDockerBox('img', { docker: f.docker, idleMs: 40 })
+  await box.exec('a1', 'true')
+  await wait(120)
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [], 'tmux keeps it running')
+  procs = SCREEN + 'socat - TCP:127.0.0.1:5900\n'
+  await wait(100)
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [], 'an open viewer pipe keeps it running')
+  procs = SCREEN
+  await wait(100)
+  assert.deepEqual(f.calls.filter((c) => c[0] === 'stop'), [['stop', 'boathouse-box-a1']])
+})
+
+test('idle stop: stop() and reset() clear the timer; adoptRunning arms it', async () => {
+  const f = idleDocker(() => SCREEN)
+  const box = createDockerBox('img', { docker: f.docker, idleMs: 40 })
+  await box.exec('a1', 'true')
+  await box.stop!('a1')
+  await wait(120)
+  assert.equal(f.calls.filter((c) => c[0] === 'stop').length, 1, 'only the explicit stop')
+  const g = idleDocker(() => SCREEN)
+  const d: DockerFn = async (args) => (args[0] === 'ps' && args[2] === 'label=boathouse.clone=1' ? { stdout: 'boathouse-box-a2\n', stderr: '', combined: '', code: 0 } : g.docker(args))
+  await createDockerBox('img', { docker: d, idleMs: 40 }).adoptRunning!()
+  await wait(120)
+  assert.deepEqual(g.calls.filter((c) => c[0] === 'stop'), [['stop', 'boathouse-box-a2']])
+})
+
+test('cap: a display box (screen daemons only) is evictable', async () => {
+  const f = capDocker(['x1', 'x2'].map((n) => `boathouse-box-${n}`), [])
+  const d: DockerFn = async (args) => (args[0] === 'top' ? { stdout: `ARGS\nsleep infinity\n${SCREEN}`, stderr: '', combined: '', code: 0 } : f.docker(args))
+  await createDockerBox('img', { docker: d, maxRunning: 2 }).exec('a1', 'true')
+  assert.equal(f.calls.filter((c) => c[0] === 'stop').length, 1)
+})
+
+test('cap: sized to 40% of machine memory at 2.5 GB per box (16 GB -> 2, 32 GB -> 5, 8 GB -> 1)', async () => {
+  for (const [gb, want] of [[16, 2], [32, 5], [8, 1]] as const) {
+    const names = ['x1', 'x2', 'x3', 'x4', 'x5', 'x6'].slice(0, want).map((n) => `boathouse-box-${n}`)
+    const f = idleDocker(() => 'node build.js\n', String(gb * 1024 ** 3))
+    const d: DockerFn = async (args) => (args[0] === 'ps' ? { stdout: names.join('\n') + '\n', stderr: '', combined: '', code: 0 } : args[0] === 'inspect' ? { stdout: '', stderr: 'No such object', combined: '', code: 1 } : f.docker(args))
+    await assert.rejects(createDockerBox('img', { docker: d }).exec('a1', 'true'), new RegExp(`limit ${want}\\)`))
+  }
+})

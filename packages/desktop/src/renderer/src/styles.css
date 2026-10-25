@@ -1962,3 +1962,11 @@ button.reaction-pill { cursor: pointer; }
 .sender-avatar { width: 24px; min-height: 1px; display: flex; align-items: flex-start; }
 .sender-body { min-width: 0; }
 .sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); color: var(--text-3); }
+
+/* Idle CPU: a window without focus pauses every animation; reduced motion also stops the idle-only avatar loops (blink, rock, breathe, drift). Status motion (spinners, working/thinking) is untouched. */
+html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) {
+  .pb .eyes, .bhm[data-anim="blink"] .bhm-eyes, .rower .eyes, .rower.st-idle .boat, .rower.st-idle .body, .rower.st-idle .waves, .rower.st-idle .zz, .mow-bob > .bhm, .mow-wave, .mow-ripple { animation: none; }
+}
+/* Long transcripts: rows far above the newest skip layout and paint (the last three, streaming included, always render). */
+.entry-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }

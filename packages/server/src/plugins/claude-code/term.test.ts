@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
-import { TERM_CAP, TERM_PAGE, codeEventText, termAppend, termRead, termSeed, tmuxArgs, sendKeysArgs, termList, termRegister } from './term.js'
+import { TERM_CAP, TERM_PAGE, codeEventText, termAppend, termRead, termSeed, tmuxArgs, sendKeysArgs, termList, termRegister, termSnapshot } from './term.js'
 import { claudeArgs, assertSafeArgs } from './interactive.js'
 import { ttyEnv } from './runner.js'
 
@@ -108,4 +108,15 @@ test('spawnNodePty is a real pty: input reaches the program and it exits', async
   p.write('yo\r')
   assert.equal(await code, 0)
   assert.match(out, /got:yo/)
+})
+
+test('scrollback of ended sessions is dropped past 20 buffers; live ones are kept', () => {
+  const c = {} as Ctx
+  for (let i = 0; i < 25; i++) {
+    termAppend(c, `s${i}`, `out${i}`)
+    termRegister(c, { id: `s${i}`, agentId: 'b', cli: 'Claude Code', title: `s${i}`, startedAt: i, live: () => i === 0 })
+  }
+  assert.equal(termSnapshot(c, 's0').text, 'out0', 'live session keeps its buffer')
+  assert.equal(termSnapshot(c, 's1').text, '', 'oldest ended buffer dropped')
+  assert.equal(termSnapshot(c, 's24').text, 'out24')
 })
