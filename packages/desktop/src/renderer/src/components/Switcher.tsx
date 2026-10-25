@@ -12,7 +12,7 @@ import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
 import { openAppNext } from '../lib/tour'
-import { Avatar } from '../ui'
+import { Avatar, CrewAvatar } from '../ui'
 import { BotLabel } from './BotId'
 import { Icon, type IconName } from './icons'
 
@@ -211,7 +211,7 @@ export function Switcher() {
               const a = it.r.bot
               const c = it.r.crew
               body = <li key={(c ?? a)!.id} {...li} className={`${sel ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}>
-                {c ? <span className="palette-icon" style={{ color: `var(--sec-${c.color})` }}><Icon name="folder" /></span> : <Avatar agent={a!} size="sm" />}
+                {c ? <CrewAvatar members={c.memberIds.flatMap((id) => agents.find((x) => x.id === id) ?? [])} size={22} /> : <Avatar agent={a!} size="sm" />}
                 {c ? <span className="truncate">{c.name}</span> : <BotLabel agent={a!} />}
                 {c && <span className="badge">Crew</span>}
                 {a?.archived && <span className="badge">Archived</span>}
