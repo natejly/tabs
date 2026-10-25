@@ -83,3 +83,11 @@ test('a click picture says when it is loading and when it failed', () => {
   assert.equal(shotCaption(true, false), "Couldn't load the picture.")
   assert.equal(shotCaption(false, true), null)
 })
+
+test('resolved cards collapse to one muted line; denied reads as declined', () => {
+  const f = mk({ title: 'Fetch a web page?', items: [{ icon: 'link', primary: 'https://jobs.ashbyhq.com/x/y' }] }, { summary: 'Fetch https://jobs.ashbyhq.com/x/y', status: 'approved' })
+  const h = html(f)
+  assert.ok(h.includes('✓ Fetched jobs.ashbyhq.com') && h.includes('aria-expanded="false"'))
+  assert.ok(!h.includes('Approved by you') && !h.includes('approval-head'))
+  assert.ok(html({ ...f, status: 'denied' }).includes('✕ Declined fetch jobs.ashbyhq.com'))
+})

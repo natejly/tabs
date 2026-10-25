@@ -48,6 +48,25 @@ public enum ApprovalRules {
         }
     }
 
+    /// One muted line for a resolved card (desktop `resolvedLine`): "✓ Fetched host", "✕ Declined fetch host".
+    public static func resolvedLine(_ a: ApprovalBody, status: ApprovalStatus) -> String {
+        let label = (a.presentation?.title ?? a.title).trimmingCharacters(in: CharacterSet(charactersIn: "?"))
+        let words = (a.summary.isEmpty ? label : a.summary).split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        let verb = (words.first ?? "").lowercased()
+        var target = words.dropFirst().joined(separator: " ")
+        if let u = URL(string: target), u.scheme?.hasPrefix("http") == true, let h = u.host { target = h }
+        if target.count > 80 { target = String(target.prefix(79)) + "…" }
+        let irregular = ["run": "ran", "send": "sent", "write": "wrote", "read": "read", "make": "made", "set": "set", "get": "got", "find": "found", "put": "put"]
+        let plain = !verb.isEmpty && verb.allSatisfy { $0.isLetter }
+        let past = irregular[verb] ?? (verb.hasSuffix("e") ? verb + "d" : verb + "ed")
+        let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target : label
+        switch status {
+        case .approved, .autoApproved: return "✓ " + ok
+        case .denied, .autoBlocked: return "✕ Declined " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())
+        default: return badge(a, status: status) + ": " + label
+        }
+    }
+
     /// "1:05"-style countdown.
     public static func countdown(ms: Double) -> String {
         let s = max(0, Int(ms / 1000))
