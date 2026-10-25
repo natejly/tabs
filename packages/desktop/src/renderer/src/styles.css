@@ -1820,7 +1820,7 @@ button.reaction-pill { cursor: pointer; }
 
 /* floating voice panel (#/voice) */
 .vover { height: 100vh; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; }
-.vover-dock { -webkit-app-region: no-drag; position: absolute; z-index: 4; top: var(--s-3); right: var(--s-3); width: 320px; height: auto; max-height: calc(100% - var(--s-6)); }
+.vover-dock { -webkit-app-region: no-drag; position: absolute; z-index: 4; top: calc(52px + var(--s-3)); right: var(--s-3); width: 320px; height: auto; max-height: calc(100% - 52px - var(--s-6)); }
 .vover-set { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); border-bottom: 1px solid var(--border); }
 .vover-set .field { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-2); }
 .vover-set input[type='range'] { width: 100%; accent-color: var(--text); }
