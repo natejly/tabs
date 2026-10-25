@@ -53,6 +53,8 @@ struct Pebble: View {
     let agent: Agent?
     var status: AgentStatus = .idle
     var size: CGFloat = 36
+    /// Vertical eye scale (1 open, ~0.1 shut); driven by AvatarMotion's blink.
+    var eye: CGFloat = 1
 
     var body: some View {
         let base = Bean.base(of: agent), pat = agent?.blade ?? "solid"
@@ -76,7 +78,13 @@ struct Pebble: View {
             }
             ctx.fill(body, with: .linearGradient(Gradient(colors: [.white.opacity(0.14), .white.opacity(0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 50)))
             ctx.stroke(body, with: .color(Bean.mix(base, to: 0, 0.2)), lineWidth: 1)
-            Self.eyes(&ctx, status, ink, baseC)
+        }
+        .overlay {
+            Canvas { ctx, sz in
+                ctx.scaleBy(x: sz.width / 100, y: sz.height / 100)
+                Self.eyes(&ctx, status, ink, baseC)
+            }
+            .scaleEffect(x: 1, y: eye, anchor: UnitPoint(x: 0.5, y: 0.46))
         }
         .frame(width: size, height: size)
         .accessibilityLabel(agent?.name ?? "Bot")
@@ -110,25 +118,83 @@ struct Pebble: View {
 /// The main Bot's mark: outline pebble in the accent color.
 struct BoathouseMark: View {
     var size: CGFloat = 36
+    var eye: CGFloat = 1
     var body: some View {
         ZStack {
             SVGShape(d: "M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
             SVGShape(d: "M33 47q5-5 10 0M57 47q5-5 10 0", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
+                .scaleEffect(x: 1, y: eye, anchor: UnitPoint(x: 0.5, y: 0.45))
         }
         .frame(width: size, height: size).accessibilityLabel("Boathouse")
     }
 }
 
-/// Bot avatar: Pebble (or the Boathouse mark for the main Bot).
+/// Which Bot's voice reply is playing right now (set by the call overlay), so its icon can pulse everywhere.
+@MainActor @Observable
+final class SpeakingNow {
+    static let shared = SpeakingNow()
+    var agentId: String?
+}
+
+/// One animated value set per icon; SwiftUI keyframes drive it, no per-icon timers.
+struct AvatarPose {
+    var y: CGFloat = 0
+    var sx: CGFloat = 1
+    var sy: CGFloat = 1
+    var eye: CGFloat = 1
+}
+
+/// Bot avatar: Pebble (or the Boathouse mark for the main Bot), moving by state like desktop: idle blinks every 3–6s,
+/// thinking bobs, working rows, waiting hops, talking pulses. Reduce Motion shows it still.
 struct BotAvatar: View {
     let agent: Agent?
     var size: CGFloat = 32
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
+        let status = agent?.status ?? .idle
+        let talking = agent != nil && SpeakingNow.shared.agentId == agent?.id
+        let anim = AvatarAnim.of(status, talking: talking, reduced: reduce)
+        let period = AvatarAnim.blinkPeriod(seed: agent?.id ?? agent?.name ?? "bot")
         Group {
-            if agent?.isMain == true { BoathouseMark(size: size) } else { Pebble(agent: agent, status: agent?.status ?? .idle, size: size) }
+            if anim == .none {
+                face(AvatarPose())
+            } else {
+                Color.clear.keyframeAnimator(initialValue: AvatarPose(), repeating: true) { _, p in
+                    face(p)
+                } keyframes: { _ in
+                    let k = Self.plan(anim, period: period, size: size)
+                    KeyframeTrack(\.y) { CubicKeyframe(k.y[0].0, duration: k.y[0].1); CubicKeyframe(k.y[1].0, duration: k.y[1].1); CubicKeyframe(k.y[2].0, duration: k.y[2].1) }
+                    KeyframeTrack(\.sx) { CubicKeyframe(k.sx[0].0, duration: k.sx[0].1); CubicKeyframe(k.sx[1].0, duration: k.sx[1].1); CubicKeyframe(k.sx[2].0, duration: k.sx[2].1) }
+                    KeyframeTrack(\.sy) { CubicKeyframe(k.sy[0].0, duration: k.sy[0].1); CubicKeyframe(k.sy[1].0, duration: k.sy[1].1); CubicKeyframe(k.sy[2].0, duration: k.sy[2].1) }
+                    KeyframeTrack(\.eye) { LinearKeyframe(k.eye[0].0, duration: k.eye[0].1); LinearKeyframe(k.eye[1].0, duration: k.eye[1].1); LinearKeyframe(k.eye[2].0, duration: k.eye[2].1) }
+                }
+                .id(anim)
+            }
         }
         .frame(width: size, height: size)
+    }
+
+    @ViewBuilder private func face(_ p: AvatarPose) -> some View {
+        Group {
+            if agent?.isMain == true { BoathouseMark(size: size, eye: p.eye) } else { Pebble(agent: agent, status: agent?.status ?? .idle, size: size, eye: p.eye) }
+        }
+        .scaleEffect(x: p.sx, y: p.sy, anchor: .bottom)
+        .offset(y: p.y)
+    }
+
+    /// Three (value, seconds) steps per channel; a channel that stays at rest just holds its value.
+    typealias Steps = [(CGFloat, Double)]
+    static func plan(_ a: AvatarAnim, period: Double, size: CGFloat) -> (y: Steps, sx: Steps, sy: Steps, eye: Steps) {
+        let u = size / 36, rest: Steps = [(0, 0.1), (0, 0.1), (0, 0.1)], one: Steps = [(1, 0.1), (1, 0.1), (1, 0.1)]
+        switch a {
+        case .blink: return (rest, one, one, [(1, period - 0.18), (0.1, 0.08), (1, 0.1)])
+        case .bob: return ([(-1.5 * u, 1.2), (0, 1.2), (0, 0.01)], one, one, one)
+        case .row: return (rest, [(1.06, 0.36), (0.97, 0.3), (1, 0.54)], [(0.92, 0.36), (1.04, 0.3), (1, 0.54)], one)
+        case .hop: return ([(-4 * u, 0.25), (0, 0.25), (0, 1.3)], one, one, one)
+        case .talk: return (rest, [(1.05, 0.45), (1, 0.45), (1, 0.01)], [(1.05, 0.45), (1, 0.45), (1, 0.01)], one)
+        case .none: return (rest, one, one, one)
+        }
     }
 }
 
