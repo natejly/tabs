@@ -168,7 +168,7 @@ struct UserBubble: View {
                 InlineImage(base64: img.dataBase64)
             }
             ForEach(m.attachments ?? []) { a in
-                Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name, agentId: agentId) } label: {
+                Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name) } label: {
                     AttachmentPreview(name: a.name, kind: a.kind, size: a.size, pages: a.pages, cacheKey: a.id, remote: a)
                 }.buttonStyle(.plain)
             }
