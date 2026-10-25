@@ -129,6 +129,9 @@ export const containerCli = namedCli('container', 'Apple containers are not inst
 export const HARDENING_FLAGS = [
   '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'boathouse.clone=1',
 ]
+export const BOX_IDLE_MS = 30 * 60_000
+/** The display image's long-lived screen daemons (box-display, and box-browser's chromium, its children and box-cdp-broker); they never count as work. A viewer or CDP pipe is a `socat`, which does. */
+const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
 
 export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
 /** Built locally by `pnpm box:build`; never pulled. */
@@ -149,7 +152,7 @@ export async function resolveImage(configured: string, run: DockerFn): Promise<s
   return configured
 }
 
-export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
+export function createDockerBox(image: string, o: { /** Stop a box nothing has used for this long (30 min when omitted). */ idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
   const backend = o.backend ?? dockerBackend
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
   const run: DockerFn = wrapBackend(backend, raw)
@@ -172,14 +175,42 @@ export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin
   const stale = new Set<string>()
   const inflight = new Map<string, number>()
   const lastTouch = new Map<string, number>()
+  const idle = new Map<string, NodeJS.Timeout>()
+  const idleMs = o.idleMs ?? BOX_IDLE_MS
   let cap = o.maxRunning
   /** Per Bot: do the Bot's commands run as the unprivileged `box` user (display image 2 and later)? Unset until the box was prepared. */
   const iso = new Map<string, boolean>()
   /** `docker exec -u ...` for this Bot: the Bot's own commands as `box`, server-only screen work (`as: 'screen'`) as `chrome`; an older image has neither user. */
   const who = (agentId: string, as?: 'screen'): string[] => (iso.get(agentId) ? ['-u', as === 'screen' ? 'chrome' : 'box'] : [])
 
-  /** Last use per Bot, for evicting the least recent box when too many run. The box never sleeps on idle. */
-  function touch(agentId: string): void { lastTouch.set(agentId, Date.now()) }
+  /** Last use per Bot, for evicting the least recent box when too many run, and (re)arms the idle stop. */
+  function touch(agentId: string): void {
+    lastTouch.set(agentId, Date.now())
+    arm(agentId, idleMs)
+  }
+  function arm(agentId: string, ms: number): void {
+    clearTimeout(idle.get(agentId))
+    const t = setTimeout(() => void idleStop(agentId), ms)
+    t.unref()
+    idle.set(agentId, t)
+  }
+  /** Stop a box only when nothing uses it: no call, untouched for idleMs, nothing but the sleep and the screen daemons inside (a viewer pipe's `socat`, tmux, claude, node all count). */
+  async function idleStop(agentId: string): Promise<void> {
+    idle.delete(agentId)
+    const left = idleMs - (Date.now() - (lastTouch.get(agentId) ?? 0))
+    if (inflight.get(agentId) || left > 0) return arm(agentId, inflight.get(agentId) ? idleMs : left)
+    const name = boxName(agentId)
+    try {
+      if ((await state(agentId)) !== 'running') return
+      if (await running(name)) return arm(agentId, idleMs)
+      const r = await run(['stop', name])
+      if (r.code !== 0) return log.warn('box', '[box] idle stop failed:', { extra: r.stderr.trim() })
+      iso.delete(agentId)
+      lastTouch.delete(agentId)
+    } catch (e) {
+      log.warn('box', '[box] idle stop failed:', { extra: errMsg(e) })
+    }
+  }
   async function busy<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
     inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
     touch(agentId)
@@ -201,11 +232,11 @@ export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin
     }
   }
 
-  /** Is anything but the idle `sleep infinity` running in the box? When that cannot be told, yes (do not kill what may be working). */
+  /** Is anything but the idle `sleep infinity` and the display image's own screen daemons (see box-display) running in the box? When that cannot be told, yes (do not kill what may be working). */
   async function running(name: string): Promise<boolean> {
     const r = await run(['top', name, '-eo', 'args']).catch(() => undefined)
     if (!r || r.code !== 0) return true
-    return r.stdout.split('\n').slice(1).some((l) => l.trim() && l.trim() !== 'sleep infinity')
+    return r.stdout.split('\n').slice(1).some((l) => l.trim() && l.trim() !== 'sleep infinity' && !SCREEN_DAEMON.test(l.trim()))
   }
 
   /** `docker rename` keeps the home and browser volumes mounted. A failed rename must not start a second, empty computer. */
@@ -274,7 +305,7 @@ export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin
     // ponytail: counts via `docker ps` on every start (no registry); fine at this scale, cache the list if starts ever get hot.
     if (cap === undefined) {
       const mem = Number((await run(['info', '--format', '{{.MemTotal}}']).catch(() => undefined))?.stdout.trim())
-      cap = Number.isFinite(mem) && mem > 0 ? Math.min(6, Math.max(1, Math.floor(mem / (2.5 * 1024 ** 3)))) : 3
+      cap = Number.isFinite(mem) && mem > 0 ? Math.min(6, Math.max(1, Math.floor((mem * (backend.kind === 'apple-container' ? 0.4 : 1)) / (2.5 * 1024 ** 3)))) : 3
     }
     const others = new Set<string>()
     for (const label of ['boathouse.clone=1', 'grokbot.clone=1']) {
@@ -287,7 +318,7 @@ export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin
       let evicted = 0
       for (const n of list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
         if (await running(n)) continue
-        lastTouch.delete(idOf(n))
+        lastTouch.delete(idOf(n)); clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n))
         await run(['stop', n])
         if (list.length - ++evicted < cap) break
       }
@@ -404,6 +435,8 @@ export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin
           if (BOX_PREFIXES.some((p) => n.startsWith(p))) touch(boxId(n))
     },
     async stop(agentId) {
+      clearTimeout(idle.get(agentId))
+      idle.delete(agentId)
       const r = await run(['stop', boxName(agentId)])
       if (r.code !== 0 && !/no such (object|container)/i.test(r.stderr)) throw new Error(`Could not stop the box: ${r.stderr.trim()}`)
       iso.delete(agentId)
@@ -412,6 +445,8 @@ export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin
     async reset(agentId) {
       const name = boxName(agentId)
       const prev = legacyBoxName(agentId)
+      clearTimeout(idle.get(agentId))
+      idle.delete(agentId)
       await run(['rm', '-f', name, prev]).catch((e) => log.warn('box', '[box] rm failed:', { extra: errMsg(e) }))
       iso.delete(agentId)
       for (const v of [name, prev, chromeVolume(agentId), `${prev}-chrome`]) await run(['volume', 'rm', '-f', v]).catch(() => {})
