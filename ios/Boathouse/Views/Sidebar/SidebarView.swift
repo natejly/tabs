@@ -237,6 +237,52 @@ struct BotRow: View {
         ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
                 waiting: agent.status == .waiting ? agent.status : nil,
                 unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true) { BotAvatar(agent: agent, size: 54) }
+            .contextMenu { menu }
+            .confirmationDialog("Archive \(agent.name)?", isPresented: Binding(get: { archiveNote != nil }, set: { if !$0 { archiveNote = nil } }), titleVisibility: .visible) {
+                Button("Archive") { Task { await state.rowAction { try await $0.archiveAgent(agent.id, archived: true); return "Archived \(agent.name). Bring it back from the Bench." } } }
+            } message: { Text("It leaves the rail and the search results. All of its data is kept. \(archiveNote ?? "")") }
+            .confirmationDialog("Merge \(agent.name) into…", isPresented: $replacing, titleVisibility: .visible) {
+                ForEach(state.agents.filter { $0.id != agent.id && $0.archived != true }) { o in
+                    Button(o.name) { Task { await state.rowAction { let r = try await $0.mergeAgent(agent.id, into: o.id); return "Merged \(agent.name) into \(o.name): \(r.files) files, \(r.routines) routines, \(r.memories) memories moved. \(agent.name) is archived." } } }
+                }
+            } message: { Text("Its files, routines and memories and its crew seats move to the Bot you pick. Then \(agent.name) is archived.") }
+            .alert("Delete \(agent.name)?", isPresented: $deleting) {
+                Button("Delete", role: .destructive) { Task { await state.rowAction { try await $0.deleteAgent(agent.id); return nil } } }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("This can't be undone.") }
+    }
+
+    @State private var archiveNote: String?
+    @State private var replacing = false
+    @State private var deleting = false
+
+    /// Same items and order as the desktop Bot menu (the main Bot only gets Edit and Mark as unread).
+    @ViewBuilder private var menu: some View {
+        let pinned = state.crews.layout.pins.contains(agent.id)
+        Button { state.path.append(.botEditor(agent.id)) } label: { Label("Edit", systemImage: "pencil") }
+        Button { Task { await state.rowAction { _ = try await $0.updateAgent(agent.id, AgentPatch(markedUnread: agent.markedUnread != true)); return nil } } } label: {
+            Label(agent.markedUnread == true ? "Mark as read" : "Mark as unread", systemImage: "circle") }
+        if agent.isMain != true {
+            Button { Task { await state.rowAction { _ = try await $0.saveLayout(state.crews.layout.pinning(agent.id, !pinned)); return nil } } } label: {
+                Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
+            Divider()
+            Button { Task { await state.rowAction { _ = try await $0.updateAgent(agent.id, AgentPatch(hidden: agent.hidden != true)); return nil } } } label: {
+                Label(agent.hidden == true ? "Show in sidebar" : "Hide from sidebar", systemImage: agent.hidden == true ? "eye" : "eye.slash") }
+            if agent.archived == true {
+                Button { Task { await state.rowAction { try await $0.archiveAgent(agent.id, archived: false); return "Brought back \(agent.name)." } } } label: { Label("Bring back", systemImage: "arrow.uturn.backward") }
+            } else {
+                Button { Task { await askArchive() } } label: { Label("Archive…", systemImage: "archivebox") }
+            }
+            Button { replacing = true } label: { Label("Replace…", systemImage: "sparkles") }
+                .disabled(!state.agents.contains { $0.id != agent.id && $0.archived != true })
+            Divider()
+            Button(role: .destructive) { deleting = true } label: { Label("Delete", systemImage: "trash") }
+        }
+    }
+
+    private func askArchive() async {
+        let names = ((try? await state.api?.routines(agentId: agent.id)) ?? []).filter { $0.paused != true }.map(\.name)
+        archiveNote = names.isEmpty ? "No routines will stop." : "These routines will stop: \(names.joined(separator: ", "))."
     }
     private var subtitle: String {
         if agent.status == .waiting { return "Needs your OK" }

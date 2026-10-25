@@ -119,6 +119,14 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func agentPreviews() async throws -> [String: String] { try await call("GET", "/api/agents/previews") }
     public func createAgent(_ input: AgentPatch) async throws -> Agent { try await call("POST", "/api/agents", body: input) }
     public func updateAgent(_ id: String, _ patch: AgentPatch) async throws -> Agent { try await call("PATCH", "/api/agents/\(id)", body: patch) }
+    /// DELETE /api/agents/:id (400 for the main Bot).
+    public func deleteAgent(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(id)") }
+    /// POST /api/agents/:id/archive {archived}.
+    public func archiveAgent(_ id: String, archived: Bool) async throws { let _: Empty = try await call("POST", "/api/agents/\(id)/archive", body: ["archived": archived]) }
+    /// POST /api/agents/:id/merge {into}: moves files, routines, memories and crew seats, then archives the source.
+    public func mergeAgent(_ id: String, into: String) async throws -> MergeResult { try await call("POST", "/api/agents/\(id)/merge", body: ["into": into]) }
+    /// PUT /api/crews/layout (the whole layout; pins live here).
+    public func saveLayout(_ layout: CrewLayout) async throws -> CrewsState { try await call("PUT", "/api/crews/layout", body: layout) }
     /// GET /api/agents/:id/transcript?before=<seq>&limit=<n> -> {entries}. `id` may be a crew id.
     public func transcript(_ id: String, before: Int? = nil, limit: Int = 100) async throws -> [Entry] {
         let r: TranscriptResponse = try await call("GET", "/api/agents/\(id)/transcript", query: ["before": before.map(String.init), "limit": String(limit)])
