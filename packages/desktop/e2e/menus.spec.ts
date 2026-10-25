@@ -1,9 +1,20 @@
 import { test, expect, inside, boxOf, viewport, expectInside } from './fixtures'
 import type { Page, Locator } from '@playwright/test'
 
+/** Turns Dev mode on through the Settings switch (idempotent). */
+async function enableDev(page: Page) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const gen = page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true })
+  if (await gen.count()) await gen.click()
+  const sw = page.getByRole('switch', { name: 'Dev mode' })
+  if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click()
+  await expect(sw).toHaveAttribute('aria-checked', 'true')
+}
+
 /** Settings, Routines and Activity are sidebar pages. Everything else is a palette command. */
 async function go(page: Page, label: string) {
   if (label === 'Settings' || label === 'Routines' || label === 'Activity') {
+    if (label !== 'Settings') await enableDev(page) // Routines/Activity pages are Dev-mode only
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     if (label !== 'Settings') await page.locator('.set-nav').getByRole('tab', { name: label, exact: true }).click()
     return
@@ -82,11 +93,13 @@ test.describe('right-click menus', () => {
     })
     const menu = page.locator('.ctx-menu')
     await checkMenu(page, menu, 'Bot menu (throwaway)')
-    await menu.getByRole('menuitem').last().click()
+    await expect(menu.getByRole('menuitem').last()).toBeEnabled() // last item is the red Delete (#149): reachable, not clicked
+    await page.keyboard.press('Escape')
     await expect(page.locator('.ctx-menu')).toHaveCount(0)
   })
 
   test('crew menu: Color list fully reachable', async ({ page }) => {
+    await enableDev(page) // crew folder menu is Dev-mode only
     const folder = page.locator('.rail-folder').first()
     await folder.scrollIntoViewIfNeeded()
     await folder.click({ button: 'right' })
