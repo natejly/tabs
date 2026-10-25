@@ -144,7 +144,6 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await page.keyboard.type('Rowers')
   await page.keyboard.press('Enter')
   await expect(sh(page).locator('.rail-sec-head', { hasText: 'Rowers' })).toBeVisible()
-  await page.getByRole('dialog', { name: 'Crew settings' }).getByRole('button', { name: 'Cancel' }).click() // creating a crew opens its settings
   await expect(sh(page).locator('.rail-row').first()).toBeVisible()
   await shot('expanded')
   await expect(sh(page).locator('.rail-row', { hasText: 'Bot 01' }).locator('.rail-row-prev')).toContainText('hello from the sidebar test')

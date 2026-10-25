@@ -48,7 +48,7 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'ownerprofile']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'ownerprofile']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
     assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'briefings', 'capture', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'fakebox'])
@@ -566,6 +566,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ctx.plugins.idsFor(main).filter((id) => id !== 'google') }) // installed apps default on (PR #141); the owner turned Google off
     // patch the real member id into the scripted input
     script[1] = [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', main.id], reason: 'Plan meals together' })]
     await run(ctx, main.id, 'm1', 'I want to cook more')

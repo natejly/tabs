@@ -1,5 +1,5 @@
 import type { Agent, BoxResponse, Crew, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
@@ -25,13 +25,11 @@ import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from './ScreenCard'
-
-const TodoGraph = lazy(() => import('./TodoGraph'))
-const todoView = (): 'list' | 'graph' => { try { return localStorage.getItem('boathouse.todoView') === 'graph' ? 'graph' : 'list' } catch { return 'list' } }
+import { CodingTerminals } from './code/CodingTerminals'
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
-  stopped: { text: 'Asleep', badge: '' },
+  stopped: { text: 'Stopped', badge: '' },
   absent: { text: 'Not created yet', badge: '' },
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }
@@ -166,20 +164,13 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const showTasks = devMode && jobs.length > 0
   const showRoutines = devMode && mine.length > 0
-  const [view, setView] = useState(todoView)
-  const pick = (v: 'list' | 'graph') => { setView(v); try { localStorage.setItem('boathouse.todoView', v) } catch { /* private mode */ } }
   if (!showPlan && !showWorkers && !showTasks && !showRoutines) return <div className="empty-state">Nothing here for now</div>
   return (
     <>
       {plan && showPlan && (
         <section className="pane-section">
-          <div className="row gap">
-            <h3 className="pane-title grow">Todo</h3>
-            <div className="seg" role="group" aria-label="Todo view">
-              {(['list', 'graph'] as const).map((v) => <button key={v} aria-pressed={view === v} onClick={() => pick(v)}>{v === 'list' ? 'List' : 'Graph'}</button>)}
-            </div>
-          </div>
-          {view === 'graph' ? <Suspense fallback={<Skeleton />}><TodoGraph todos={plan} /></Suspense> : <PlanCard todos={plan} dev={devMode} />}
+          <h3 className="pane-title">Todo</h3>
+          <PlanCard todos={plan} dev={devMode} />
         </section>
       )}
       <BackgroundWorkers agentId={agent.id} variant="pane" />
@@ -281,6 +272,7 @@ function Computer({ agent }: { agent: Agent }) {
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
   const [stopping, setStopping] = useState(false)
+  const [view, setView] = useState<'terminal' | 'screen'>('terminal') // Terminal first; Screen is one click away
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
   const reset = async () => {
@@ -292,6 +284,7 @@ function Computer({ agent }: { agent: Agent }) {
     setStopping(true)
     try { await api.stopBox(agent.id); await loadBox() } catch { setErr(new Error(BOX_STOP_FAIL)) } finally { setStopping(false) }
   }
+  const shell = tasks.filter((t) => t.agentId === agent.id && t.kind === 'shell')
   const label = box ? BOX_LABEL[box.state] ?? { text: box.state, badge: '' } : null
   return (
     <>
@@ -312,12 +305,21 @@ function Computer({ agent }: { agent: Agent }) {
         </div>
       </div>
     </section>
-    <section className="pane-section">
-      <h3 className="pane-title">Terminal sessions</h3>
-      <TaskList tasks={tasks.filter((t) => t.agentId === agent.id && t.kind === 'shell')} empty="No terminal sessions" />
-    </section>
-    {agent.kind === 'bot' && <ScreenCard key={agent.id} agent={agent} />}
-    {agent.kind === 'bot' && <ChromeImport key={agent.id} agent={agent} />}
+    {agent.kind === 'bot' && (
+      <div className="seg" role="group" aria-label="Computer view" data-testid="computer-view">
+        <button aria-pressed={view === 'terminal'} onClick={() => setView('terminal')}>Terminal</button>
+        <button aria-pressed={view === 'screen'} onClick={() => setView('screen')}>Screen</button>
+      </div>
+    )}
+    {(view === 'terminal' || agent.kind !== 'bot') && (
+      <section className="pane-section">
+        <h3 className="pane-title">Terminal sessions</h3>
+        <CodingTerminals key={agent.id} agentId={agent.id} />
+        {shell.length > 0 && <TaskList tasks={shell} />}
+      </section>
+    )}
+    {agent.kind === 'bot' && view === 'screen' && <ScreenCard key={agent.id} agent={agent} />}
+    {agent.kind === 'bot' && view === 'screen' && <ChromeImport key={agent.id} agent={agent} />}
     </>
   )
 }

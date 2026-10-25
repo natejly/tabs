@@ -66,7 +66,12 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     const go = () => run(['exec', ...asChrome, name(id), 'sh', '-c', CLEAR_LOCK], { killAfterMs: START_BACKSTOP_MS })
     let r = await go()
     if (r.code !== 0 && r.code !== null && r.code !== 127) r = await go() // once: the script's x11vnc start can race its own exec
-    if (r.code === 0) return (noDisplay.delete(id), 'ready')
+    if (r.code === 0) {
+      noDisplay.delete(id)
+      // The dock's Terminal runs as `box` (never `chrome`, which owns the browser profile); a listener there opens it when the dock asks. Best effort: no terminal is not fatal.
+      if (asChrome.length) await run(['exec', '-u', 'box', name(id), 'box-term-listen'], { killAfterMs: 10_000 }).catch(() => undefined)
+      return 'ready'
+    }
     if (r.code === 127 || /not found|executable file/i.test(r.stderr)) return (noDisplay.add(id), 'unavailable')
     const err = new Error(`The screen did not start: ${r.stderr.trim() || (r.code === null ? 'it took longer than 2.5 minutes' : `exit code ${r.code}`)}. Reset this Bot's computer in Settings if it keeps happening.`)
     recordError(err, { source: 'exec', scope: 'display', botId: id })
