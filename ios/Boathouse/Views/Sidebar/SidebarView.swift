@@ -10,6 +10,7 @@ struct SidebarView: View {
     @State private var showNewCrew = false
     @State private var query = ""
     @FocusState private var searching: Bool
+    @State private var showHidden = false
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "rail-collapsed") ?? [])
 
     private var rail: RailModel {
@@ -27,7 +28,7 @@ struct SidebarView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !q.isEmpty {
-                    let hits = state.agents.filter { $0.archived != true && $0.hidden != true }.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
+                    let hits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
                     ForEach(hits) { BotRow(agent: $0) }
                     if hits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
                 } else {
@@ -37,6 +38,16 @@ struct SidebarView: View {
                         group("crew-" + t.crew.id, t.crew.name, ids: t.homeMembers, crew: t.crew.id)
                     }
                     group("recent", "Recent", ids: r.recent) // the Bench is Dev-only
+                    let un = Rail.unlisted(agents: state.agents)
+                    if !un.isEmpty {
+                        Button { withAnimation(.easeInOut(duration: 0.2)) { showHidden.toggle() } } label: {
+                            HStack(spacing: 6) {
+                                Text("Hidden (\(un.count))").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3)
+                                BHIcon(name: "chevron", size: 14).foregroundStyle(Theme.text3).rotationEffect(.degrees(showHidden ? 90 : 0))
+                            }
+                        }.buttonStyle(.plain).padding(.top, 22).padding(.bottom, 6)
+                        if showHidden { ForEach(un) { BotRow(agent: $0) } }
+                    }
                 }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
@@ -237,6 +248,9 @@ struct BotRow: View {
         ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
                 waiting: agent.status == .waiting ? agent.status : nil,
                 unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true) { BotAvatar(agent: agent, size: 54) }
+            .opacity(agent.hidden == true || agent.archived == true ? 0.6 : 1)
+            // Tapping a hidden/archived Bot opens it and puts it back.
+            .simultaneousGesture(TapGesture().onEnded { if agent.archived == true { restore(archived: true) } else if agent.hidden == true { restore(archived: false) } })
             .contextMenu { menu }
             .confirmationDialog("Archive \(agent.name)?", isPresented: Binding(get: { archiveNote != nil }, set: { if !$0 { archiveNote = nil } }), titleVisibility: .visible) {
                 Button("Archive") { Task { await state.rowAction { try await $0.archiveAgent(agent.id, archived: true); return "Archived \(agent.name). Bring it back from the Bench." } } }
@@ -250,6 +264,10 @@ struct BotRow: View {
                 Button("Delete", role: .destructive) { Task { await state.rowAction { try await $0.deleteAgent(agent.id); return nil } } }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("This can't be undone.") }
+    }
+
+    private func restore(archived: Bool) {
+        Task { await state.rowAction { if archived { try await $0.archiveAgent(agent.id, archived: false) } else { _ = try await $0.updateAgent(agent.id, AgentPatch(hidden: false)) }; return nil } }
     }
 
     @State private var archiveNote: String?
@@ -267,7 +285,7 @@ struct BotRow: View {
                 Label(pinned ? "Unpin" : "Pin", systemImage: pinned ? "pin.slash" : "pin") }
             Divider()
             Button { Task { await state.rowAction { _ = try await $0.updateAgent(agent.id, AgentPatch(hidden: agent.hidden != true)); return nil } } } label: {
-                Label(agent.hidden == true ? "Show in sidebar" : "Hide from sidebar", systemImage: agent.hidden == true ? "eye" : "eye.slash") }
+                Label(agent.hidden == true ? "Unhide" : "Hide from sidebar", systemImage: agent.hidden == true ? "eye" : "eye.slash") }
             if agent.archived == true {
                 Button { Task { await state.rowAction { try await $0.archiveAgent(agent.id, archived: false); return "Brought back \(agent.name)." } } } label: { Label("Bring back", systemImage: "arrow.uturn.backward") }
             } else {
