@@ -41,6 +41,7 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
       case 'wake': if (typeof val !== 'boolean') return { error: 'Invalid value for wake' }; out.wake = val; break
       case 'engine': if (val !== 'local' && val !== 'openai') return { error: 'Invalid engine' }; out.engine = val; break
       case 'stt': if (!engine(val)) return { error: 'Invalid dictation engine' }; out.stt = val; break
+      case 'transcriber': if (val !== 'live' && val !== 'apple') return { error: 'Invalid transcriber' }; out.transcriber = val; break
       case 'tts': if (!engine(val)) return { error: 'Invalid speech engine' }; out.tts = val; break
       case 'sayVoice': if (typeof val !== 'string' || (val !== '' && !NAME_RE.test(val))) return { error: 'Invalid voice' }; out.sayVoice = val || undefined; break
       case 'openaiVoice': if (typeof val !== 'string' || !NAME_RE.test(val)) return { error: 'Invalid voice' }; out.openaiVoice = val; break

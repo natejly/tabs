@@ -52,6 +52,7 @@ struct TalkView: View {
         .task {
             guard let api = state.api else { hands.setProblem(.offline); return }
             await api.voiceLive(agentId: agentId, on: true)
+            hands.liveSource = (api.baseURL, api.token, agentId)
             await hands.start()
         }
         .task { info = try? await state.api?.voiceInfo() }
