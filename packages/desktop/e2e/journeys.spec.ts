@@ -212,6 +212,7 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(page.locator('.quote-line').first()).toBeVisible({ timeout: 20_000 })
     await shot('reply-sent')
     // question card: multi-select
+    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 30_000 }) // previous turn done: one send button
     await page.locator('.composer textarea').fill('quiz me multi')
     await page.locator('.composer button.send').click()
     const t = page.locator('.transcript')
@@ -225,6 +226,7 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(t.getByText('Monday, Wednesday').first()).toBeVisible()
     await shot('question-multi-answered')
     // question card: single + Other free text
+    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 30_000 }) // previous turn done: one send button
     await page.locator('.composer textarea').fill('quiz me single')
     await page.locator('.composer button.send').click()
     await expect(t.getByText('Pick a tone')).toBeVisible({ timeout: 20_000 })
@@ -276,6 +278,7 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   // Limits (cost budget) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Dev mode' }).click()
+  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles lives on Appearance since #143
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')
