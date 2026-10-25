@@ -34,7 +34,7 @@ struct EntryRow: View {
                 } }
             } }
         case .notice(let n): Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
-        case .eventLine(let e): Text(e.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+        case .eventLine(let e): EventLineRow(body: e)
         case .error(let e):
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
@@ -499,6 +499,33 @@ struct SuggestionCard: View {
     private func run(_ f: @escaping () async throws -> Void) {
         busy = true
         Task { defer { busy = false }; do { try await f() } catch { state.show(error.localizedDescription) } }
+    }
+}
+
+struct EventLineRow: View {
+    let body: EventLineBody
+    @State private var expanded = false
+    var base: some View { Text(body.text).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center) }
+    var body: some View {
+        if let items = body.items, !items.isEmpty {
+            VStack(spacing: 4) {
+                Button { expanded.toggle() } label: {
+                    HStack(spacing: 4) {
+                        base
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.text3)
+                    }.frame(maxWidth: .infinity)
+                }.buttonStyle(.plain)
+                if expanded {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(items, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.text2) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        } else {
+            base.frame(maxWidth: .infinity)
+        }
     }
 }
 
