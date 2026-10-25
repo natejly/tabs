@@ -1,0 +1,254 @@
+import crypto from 'node:crypto'
+import os from 'node:os'
+import path from 'node:path'
+import type { Hono } from 'hono'
+import { isLoopback } from '../../auth.js'
+import type { Ctx } from '../../ctx.js'
+import { isDestructive, parse } from '../../destructive.js'
+import { errMsg } from '../../util.js'
+import { inside } from './perms.js'
+import { liveRec, note, stepOf } from './runner.js'
+import { config, repoOf } from './store.js'
+
+export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
+export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string }
+type Rule = 'allow' | 'gray' | 'ask' | 'deny'
+type R = { r: Rule; why: string }
+export type Judge = (i: PolicyInput) => Promise<Verdict>
+
+const RANK: Record<Rule, number> = { allow: 0, gray: 1, ask: 2, deny: 3 }
+const worst = (rs: R[]): R => rs.reduce((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' })
+const s = (v: unknown): string => (typeof v === 'string' ? v : '')
+const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why })
+
+const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains/
+const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
+const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
+
+const expand = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
+/** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
+function pathRule(i: PolicyInput, p: string, write: boolean): R {
+  const q = expand(p)
+  if (q === '/dev/null') return A('discarded output')
+  if (SECRET.test(q)) return Q(`touches secrets or credentials (${path.basename(q)})`)
+  if (inside(i.cwd, q)) return A('inside the worktree')
+  if (!write && i.repoRoot && inside(i.repoRoot, q)) return A('inside the repo')
+  return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
+}
+const looksPath = (w: string): boolean => /^(\/|~|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
+
+const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'awk', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr', 'git-lfs'])
+const WRITE_CMDS = new Set(['cp', 'mv', 'mkdir', 'touch', 'ln', 'tee', 'truncate', 'rm', 'rmdir', 'chmod', 'chown', 'chgrp'])
+const RUNNERS = new Set(['tsc', 'vitest', 'jest', 'eslint', 'prettier', 'playwright', 'pytest', 'mypy', 'ruff', 'black', 'tox', 'swiftlint', 'swiftformat', 'xcodegen', 'biome', 'tsx', 'turbo', 'nx', 'vite', 'next', 'webpack', 'esbuild', 'rollup', 'node:test'])
+const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'dev', 'start', 'serve', 'watch', 'lint', 'format', 'typecheck', 'check', 'exec', 'dlx', 'why', 'ls', 'list', 'outdated', 'audit', 'root', 'bin', 'rebuild', 'prune', 'dedupe', 'view', 'info', 'init', 'link', 'store', 'cache'])
+const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd', '-w', '--workspace'])
+const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
+const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
+const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
+const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
+
+const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: string[] } => {
+  for (let k = 0; k < a.length; k++) {
+    if (argFlags.has(a[k]!)) k++
+    else if (!a[k]!.startsWith('-')) return { sub: a[k], rest: a.slice(k + 1) }
+  }
+  return { rest: [] }
+}
+
+function gitRule(i: PolicyInput, a: string[]): R {
+  const g = [...a]
+  while (g.length && g[0]!.startsWith('-')) g.splice(0, ['-C', '-c'].includes(g[0]!) ? 2 : 1)
+  const [sub, ...r] = g
+  const flags = r.filter((x) => x.startsWith('-')), args = r.filter((x) => !x.startsWith('-'))
+  switch (sub) {
+    case 'status': case 'diff': case 'log': case 'show': case 'blame': case 'ls-files': case 'rev-parse': case 'describe': case 'shortlog': case 'reflog': case 'grep': case 'ls-remote': case 'cat-file': case 'rev-list': case 'name-rev': case 'merge-base': case 'show-ref': case 'for-each-ref': case 'diff-tree': case 'remote': case 'config': case 'help': case 'version':
+      return /^(config)$/.test(sub) && !flags.some((f) => /^--(get|list|get-all)$|^-l$/.test(f)) ? G('git config change') : A('read-only git')
+    case 'add': case 'commit': case 'fetch': case 'pull': case 'switch': case 'mv': case 'rm': case 'restore': case 'stash': case 'merge': case 'tag': case 'cherry-pick': case 'apply': case 'am':
+      if (sub === 'commit' && flags.includes('--amend')) return Q('git commit --amend rewrites history')
+      if (sub === 'pull' && flags.some((f) => /rebase/.test(f))) return Q('git pull --rebase rewrites history')
+      if (sub === 'tag' && (flags.includes('-d') || flags.includes('--delete'))) return Q('deletes a tag')
+      if (sub === 'cherry-pick' || sub === 'apply' || sub === 'am') return G(`git ${sub}`)
+      return A(`git ${sub} on the task branch`)
+    case 'checkout': return flags.includes('-b') || flags.includes('-B') || (!flags.length && args.length === 1) ? A('switches or creates a branch') : G('git checkout')
+    case 'branch': return !flags.length || flags.every((f) => ['-a', '-r', '-v', '-vv', '--list', '--show-current', '--merged', '--no-merged', '--contains'].includes(f)) ? A('lists branches') : /^-[dD]$|--delete/.test(flags.join(' ')) ? Q('deletes a branch') : G('git branch change')
+    case 'push': {
+      if (flags.some((f) => /^--(delete|mirror|tags|all|prune)/.test(f))) return Q('git push of tags, all refs or a deletion')
+      const targets = args.slice(1).flatMap((x) => x.split(':'))
+      if (targets.some((x) => GIT_ROOTS.has(x.replace(/^refs\/heads\//, '')))) return Q('push to a protected branch')
+      if (!targets.length && i.branch && GIT_ROOTS.has(i.branch)) return Q('push from a protected branch')
+      return A('non-force push of the task branch')
+    }
+    case 'worktree': return args[0] === 'list' ? A('lists worktrees') : G('git worktree')
+    case 'rebase': case 'filter-branch': case 'filter-repo': case 'replace': return Q(`git ${sub} rewrites history`)
+    case 'reset': return G('git reset')
+    case 'clean': return Q('git clean deletes files')
+    default: return G(`git ${sub ?? ''}`.trim())
+  }
+}
+
+function ghRule(a: string[]): R {
+  const [grp, act] = a.filter((x) => !x.startsWith('-'))
+  if (grp === 'api') return a.some((x, n) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[n + 1] ?? '') || /^(-f|-F|--field|--raw-field|--input)$/.test(x)) ? Q('gh api write') : A('gh api GET')
+  if (grp === 'pr' && ['view', 'list', 'diff', 'status', 'checks', 'create'].includes(act ?? '')) return A(`gh pr ${act}`)
+  if (['issue', 'run', 'repo', 'workflow'].includes(grp ?? '') && ['view', 'list', 'status', 'watch'].includes(act ?? '')) return A(`gh ${grp} ${act}`)
+  if (grp === 'auth' || grp === 'secret' || grp === 'release' || (grp === 'pr' && act === 'merge')) return Q(`gh ${grp} ${act ?? ''} is outward-facing`.trim())
+  return G(`gh ${grp ?? ''} ${act ?? ''}`.trim())
+}
+
+/** One simple command (argv, redirects already removed). */
+function argvRule(i: PolicyInput, argv: string[]): R {
+  const a = [...argv]
+  while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) a.shift()
+  for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
+    a.shift()
+    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) a.shift()
+  }
+  if (!a.length) return A('no command')
+  const name = path.basename(a[0]!), args = a.slice(1)
+  const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
+  if (name === 'rm') {
+    if (rm.some((x) => /^(\/|~|\$HOME)\/?\*?$/.test(x))) return { r: 'deny', why: 'would wipe the filesystem or home folder' }
+    if (!rm.length || rm.some((x) => /[*?[]/.test(x) && !/^[\w./-]*\*[\w.*-]*$/.test(x))) return Q('rm with an unclear target')
+    const bad = rm.map((x) => pathRule(i, x, true)).find((x) => x.r !== 'allow')
+    if (bad) return bad
+    return rm.some((x) => inside(i.cwd, x) && path.resolve(i.cwd, x) === path.resolve(i.cwd) || /(^|\/)\.git\/?$/.test(x)) ? Q('deletes the worktree root or .git') : A('deletes files inside the worktree')
+  }
+  if (isDestructive(a.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' '))) return Q('destructive command')
+  if (SHELLS.has(name)) {
+    const k = args.findIndex((x) => /^-[a-zA-Z]*c$/.test(x))
+    return k >= 0 && args[k + 1] ? worst(commandRules(i, args[k + 1]!)) : G('runs a shell script')
+  }
+  if (NET_OUT.has(name)) return Q(`${name} can send data off this machine or touch the system`)
+  if (DEPLOY_CMDS.has(name)) return Q(`${name} deploys or changes cloud resources`)
+  if (name === 'curl' || name === 'wget') {
+    const bad = args.some((x, n) => /^(-d|-F|-T|--data.*|--form.*|--upload-file|--post-.*|--json|--method=(?!get|head).*)$/i.test(x) || /^-[a-zA-Z]*[dFT]$/.test(x) || (/^(-X|--request)$/.test(x) && !/^(get|head)$/i.test(args[n + 1] ?? '')))
+    return bad ? Q(`${name} sends data`) : A(`${name} GET`)
+  }
+  if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? Q('rsync to a remote') : G('rsync')
+  if (name === 'kubectl') { const { sub } = subOf(args); return ['get', 'describe', 'logs', 'top', 'config', 'version', 'explain', 'diff'].includes(sub ?? '') ? A('read-only kubectl') : Q('kubectl changes the cluster') }
+  if (name === 'terraform' || name === 'tofu') { const { sub } = subOf(args); return ['plan', 'validate', 'fmt', 'init', 'show', 'output', 'version'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''} changes infrastructure`) }
+  if (name === 'docker' || name === 'podman') { const { sub } = subOf(args); return ['ps', 'images', 'logs', 'build', 'inspect', 'version', 'info', 'compose', 'stats', 'top'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''}`.trim()) }
+  if (name === 'git') return gitRule(i, args)
+  if (name === 'gh') return ghRule(args)
+  if (['pnpm', 'npm', 'yarn', 'bun', 'npx', 'bunx', 'pnpx'].includes(name)) {
+    if (args.some((x) => x === '-g' || x === '--global')) return Q('global package install')
+    const { sub, rest } = subOf(args)
+    if (name === 'npx' || name === 'bunx' || name === 'pnpx') return RUNNERS.has(subOf(args.filter((x) => x !== '-y' && x !== '--yes')).sub ?? '') ? A(`${name} ${sub}`) : G(`${name} ${sub ?? ''}`)
+    if (!sub) return A('package manager, no subcommand')
+    if (['publish', 'login', 'logout', 'adduser', 'token', 'owner', 'deprecate', 'unpublish', 'access', 'whoami'].includes(sub)) return Q(`${name} ${sub}`)
+    if (sub === 'run' || sub === 'run-script' || sub === 'exec') { const sc = subOf(rest).sub ?? ''; return DEPLOYY.test(sc) ? Q(`${name} run ${sc} looks like a deploy`) : A(`${name} run ${sc}`) }
+    if (PM_OK.has(sub)) return A(`${name} ${sub}`)
+    return RUNNERS.has(sub) ? A(`${name} ${sub}`) : /^[\w:-]+$/.test(sub) && !DEPLOYY.test(sub) ? A(`${name} script ${sub}`) : Q(`${name} ${sub}`)
+  }
+  if (RUNNERS.has(name)) return A(`${name}`)
+  if (name === 'cargo') { const { sub } = subOf(args); return ['build', 'test', 'check', 'clippy', 'fmt', 'add', 'run', 'bench', 'doc', 'tree', 'fetch', 'update', 'metadata', 'remove'].includes(sub ?? '') ? A(`cargo ${sub}`) : ['publish', 'login', 'owner', 'yank'].includes(sub ?? '') ? Q(`cargo ${sub}`) : G(`cargo ${sub ?? ''}`) }
+  if (name === 'go') { const { sub } = subOf(args); return ['test', 'build', 'vet', 'fmt', 'mod', 'run', 'list', 'env', 'version', 'get', 'generate'].includes(sub ?? '') ? A(`go ${sub}`) : G(`go ${sub ?? ''}`) }
+  if (name === 'swift') { const { sub } = subOf(args); return ['build', 'test', 'package'].includes(sub ?? '') ? A(`swift ${sub}`) : G('swift') }
+  if (name === 'make' || name === 'gmake' || name === 'just') return args.some((x) => DEPLOYY.test(x)) ? Q('make target looks like a deploy') : A('make')
+  if (name === 'xcodebuild') return args.some((x) => /^(archive|-exportArchive|-exportNotarizedApp)$/.test(x)) ? Q('xcodebuild archive/export') : A('xcodebuild build/test')
+  if (name === 'xcrun') return args[0] === 'simctl' || args[0] === 'swift' ? A(`xcrun ${args[0]}`) : G('xcrun')
+  if (/^(pip3?|uv|poetry|python3?)$/.test(name)) {
+    const venv = /venv|\.venv/.test(a[0]!) || !!process.env.VIRTUAL_ENV
+    if (name.startsWith('python') && (args[0] === '-m' && ['pytest', 'venv', 'compileall', 'unittest', 'mypy', 'ruff', 'black', 'pip'].includes(args[1] ?? ''))) return args[1] === 'pip' && !venv ? G('pip outside a venv') : A(`python -m ${args[1]}`)
+    if (name.startsWith('pip')) return args[0] === 'install' && !venv && !args.includes('-r') ? G('pip install outside a venv') : ['install', 'list', 'show', 'freeze', 'uninstall', 'check'].includes(args[0] ?? '') ? A(`pip ${args[0]}`) : G('pip')
+    if (name === 'uv' || name === 'poetry') return ['sync', 'add', 'run', 'install', 'lock', 'pip', 'venv', 'remove', 'tree'].includes(args[0] ?? '') ? A(`${name} ${args[0]}`) : ['publish', 'login', 'config'].includes(args[0] ?? '') ? Q(`${name} ${args[0]}`) : G(name)
+    return G(`${name} runs arbitrary code`)
+  }
+  if (name === 'node') return args[0] === '--test' || args[0] === '--check' ? A('node tests') : G('node runs arbitrary code')
+  if (name === 'sed' && args.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place')) return worst(args.filter((x) => looksPath(x)).map((x) => pathRule(i, x, true)).concat(A('sed -i inside the worktree')))
+  if (name === 'find' && args.some((x) => ['-exec', '-execdir'].includes(x))) return G('find -exec')
+  if (name === 'env' || name === 'printenv') return G('prints the environment, which can hold secrets')
+  if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false)).concat(A(`read-only ${name}`)))
+  if (WRITE_CMDS.has(name)) {
+    const ops = args.filter((x) => !x.startsWith('-')).slice(name === 'chmod' || name === 'chown' || name === 'chgrp' ? 1 : 0)
+    return worst(ops.map((x) => pathRule(i, x, true)).concat(A(`${name} inside the worktree`)))
+  }
+  return G(`${name} is not a known command`)
+}
+
+/** Redirect targets are file writes: split them off, check them, and return the argv without them. */
+function commandRules(i: PolicyInput, cmd: string): R[] {
+  const out: R[] = []
+  const flat = cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '') // heredoc bodies are data; fd dups (2>&1) would parse as a command separator
+  if (TOKEN.test(flat)) out.push(Q('contains a token or secret'))
+  for (const argv of parse(flat)) {
+    const clean: string[] = []
+    for (let k = 0; k < argv.length; k++) {
+      const m = /^\d*(>>?\|?|&>>?)(.*)$/.exec(argv[k]!)
+      if (!m) { if (/^\d*<$/.test(argv[k]!)) k++; else if (!/^\d*<[^<]/.test(argv[k]!)) clean.push(argv[k]!); continue }
+      const t = m[2] || argv[++k] || ''
+      if (!t.startsWith('&')) out.push(pathRule(i, t, true))
+    }
+    if (clean.length) out.push(argvRule(i, clean))
+  }
+  return out.length ? out : [G('empty command')]
+}
+
+/** Rules only. Gray means no rule decided; `decide` then asks the judge. */
+export function classify(i: PolicyInput): R {
+  const p = s(i.toolInput.file_path) || s(i.toolInput.notebook_path) || s(i.toolInput.path)
+  switch (i.toolName) {
+    case 'Read': case 'Glob': case 'Grep': case 'LS': return p ? pathRule(i, p, false) : A('read-only search in the worktree')
+    case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p ? pathRule(i, p, true) : Q('edit without a path')
+    case 'WebFetch': case 'WebSearch': return A('read-only web lookup')
+    case 'TodoWrite': case 'Task': case 'Agent': case 'ExitPlanMode': case 'BashOutput': case 'KillShell': case 'KillBash': case 'SlashCommand': case 'Skill': return A(`${i.toolName} stays inside the session`)
+    case 'Bash': return worst(commandRules(i, s(i.toolInput.command)))
+    default: return G(`${i.toolName} is not a known tool`)
+  }
+}
+
+export async function decide(i: PolicyInput, judge?: Judge): Promise<Verdict> {
+  const c = classify(i)
+  if (c.r !== 'gray') return { decision: c.r, reason: c.why }
+  if (!judge) return { decision: 'ask', reason: `${c.why}; no judge` }
+  try {
+    const v = await judge(i)
+    return v.decision === 'allow' ? v : { decision: 'ask', reason: v.reason || c.why }
+  } catch (e) { return { decision: 'ask', reason: `${c.why}; judge failed (${errMsg(e).slice(0, 60)})` } }
+}
+
+export const policyEnv = { judgeMs: 8000, judge: llmJudge as (ctx: Ctx, i: PolicyInput, title: string) => Promise<Verdict> }
+
+const SYSTEM = 'You approve or escalate one tool call from a coding agent working in a git worktree. Reply allow only if the call is clearly inside the task, reversible, local to the worktree, and sends nothing off the machine. Otherwise reply ask. Reason in under 12 words.'
+async function llmJudge(ctx: Ctx, i: PolicyInput, title: string): Promise<Verdict> {
+  const user = `Task: ${title}\nWorktree: ${i.cwd}\nBranch: ${i.branch ?? '?'}\nTool: ${i.toolName}\nInput: ${JSON.stringify(i.toolInput).slice(0, 1500)}`
+  const schema = { type: 'object', properties: { decision: { type: 'string', enum: ['allow', 'ask'] }, reason: { type: 'string' } }, required: ['decision', 'reason'], additionalProperties: false }
+  const ac = new AbortController()
+  const t = setTimeout(() => ac.abort(), policyEnv.judgeMs)
+  try {
+    const r = await Promise.race([ctx.claude.review({ model: ctx.settings.lowModel(), system: SYSTEM, user, schema, source: 'cc-approval' }), new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => no(new Error('timeout'))))]) as { decision?: string; reason?: unknown }
+    return { decision: r?.decision === 'allow' ? 'allow' : 'ask', reason: s(r?.reason).slice(0, 160) || 'judged by the model' }
+  } finally { clearTimeout(t) }
+}
+
+/** Per-session secrets for the loopback hook endpoint: not the owner token, gone when the session's watcher stops. */
+const secrets = new Map<string, string>()
+export const newHookSecret = (id: string): string => (secrets.set(id, crypto.randomBytes(24).toString('hex')), secrets.get(id)!)
+export const dropHookSecret = (id: string): void => void secrets.delete(id)
+
+const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
+
+/** The PreToolUse payload -> Claude Code's hook output, or undefined (passthrough: the TUI's normal prompt). Logs every decision on the session. */
+export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+  const rec = liveRec(ctx, id)
+  if (!rec || !config(ctx).permissions.agentDecides || h.hook_event_name !== 'PreToolUse' || typeof h.tool_name !== 'string') return
+  const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
+  const i: PolicyInput = { toolName: h.tool_name, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }
+  const v = await decide(i, (x) => policyEnv.judge(ctx, x, rec.title))
+  const what = brief(rec.cwd, h.tool_name, toolInput)
+  note(ctx, rec, `${v.decision === 'allow' ? 'Auto-approved' : v.decision === 'deny' ? 'Auto-denied' : 'Escalated to you'}: ${what} — ${v.reason}`)
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: v.decision, permissionDecisionReason: v.reason } }
+}
+
+/** Loopback only, unauthenticated by the owner token; the per-session secret is the credential. */
+export function hookRoutes(app: Hono, ctx: Ctx): void {
+  app.post('/claude-code-hook/:id', async (c) => {
+    const id = c.req.param('id'), want = secrets.get(id), got = c.req.header('x-hook-secret') ?? ''
+    const ok = !!want && want.length === got.length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got))
+    if (!ok || !isLoopback(c) || ctx.plugins.isOff('claude-code')) return c.body(null, 404)
+    const h = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+    const out = h && (await hookDecision(ctx, id, h).catch(() => undefined))
+    return out ? c.json(out) : c.body(null, 204)
+  })
+}

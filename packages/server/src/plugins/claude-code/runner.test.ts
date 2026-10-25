@@ -4,12 +4,14 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
+import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
+import { hookDecision, hookRoutes, policyEnv } from './policy.js'
 import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
-import { config, env as clock, events, originOf, sessions, type Rec } from './store.js'
+import { config, env as clock, events, originOf, saveConfig, sessions, type Rec } from './store.js'
 
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
 
@@ -721,4 +723,45 @@ ti('interactive: no SessionStart within the startup budget says so instead of ha
     assert.match(x.reports[0]!.what, /^failed to start: /)
     assert.ok(path.isAbsolute(pty().hooks()))
   } finally { timing.startupMs = orig }
+})
+
+ti('interactive: PreToolUse asks the server for a verdict; the agent decides, logs it, and escalates real decisions', async (x, pty) => {
+  const id = await x.start()
+  const cfg = JSON.parse(fs.readFileSync(pty().argv[pty().argv.indexOf('--settings') + 1]!, 'utf8')) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
+  const pre = cfg.hooks.PreToolUse![0]!.hooks[0]!.command
+  assert.match(pre, new RegExp(`curl -sf -m 25 -X POST -H 'x-hook-secret: [0-9a-f]{48}' --data-binary @- 'http://127.0.0.1:${x.ctx.cfg.port}/claude-code-hook/${id}'; exit 0$`))
+  assert.ok(!cfg.hooks.PreToolUse![0]!.hooks[0]!.command.includes('dangerously'))
+  for (const ev of Object.keys(cfg.hooks).filter((e) => e !== 'PreToolUse')) assert.ok(!cfg.hooks[ev]![0]!.hooks[0]!.command.includes('curl'))
+  const secret = /x-hook-secret: ([0-9a-f]+)/.exec(pre)![1]!
+  const orig = policyEnv.judge
+  const judged: string[] = []
+  policyEnv.judge = async (_c, i) => (judged.push(i.toolName), { decision: 'allow', reason: 'tiny local script' })
+  try {
+    const pt = (tool_name: string, tool_input: Record<string, unknown>) => ({ hook_event_name: 'PreToolUse', tool_name, tool_input })
+    const out = (await hookDecision(x.ctx, id, pt('Bash', { command: 'pnpm test' })))!.hookSpecificOutput as Record<string, string>
+    assert.deepEqual([out.hookEventName, out.permissionDecision], ['PreToolUse', 'allow'])
+    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'git push --force' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'ask')
+    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'rm -rf ~' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'deny')
+    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'python3 gen.py' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'allow')
+    assert.deepEqual(judged, ['Bash'])
+    const notes = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
+    assert.ok(notes.some((n) => /^Auto-approved: `pnpm test` — /.test(n)))
+    assert.ok(notes.some((n) => /^Escalated to you: `git push --force` — /.test(n)))
+    assert.ok(notes.some((n) => /^Auto-denied: `rm -rf ~` — /.test(n)))
+    assert.equal(x.reports.length, 0) // auto-decisions never ping the Bot
+
+    const app = new Hono()
+    hookRoutes(app, x.ctx)
+    const local = { incoming: { socket: { remoteAddress: '127.0.0.1' } } }
+    const call = (sec: string, env: unknown = local) => app.request(`/claude-code-hook/${id}`, { method: 'POST', headers: { 'x-hook-secret': sec }, body: JSON.stringify(pt('Read', { file_path: path.join(x.root, 'a.ts') })) }, env as never)
+    const ok = await call(secret)
+    assert.equal(ok.status, 200)
+    assert.equal(((await ok.json()) as { hookSpecificOutput: Record<string, string> }).hookSpecificOutput.permissionDecision, 'allow')
+    assert.equal((await call('wrong')).status, 404)
+    assert.equal((await call(secret, {})).status, 404) // not loopback
+
+    saveConfig(x.ctx, { ...config(x.ctx), permissions: { ...config(x.ctx).permissions, agentDecides: false } })
+    assert.equal((await call(secret)).status, 204) // passthrough: the TUI prompts as usual
+    assert.equal(await hookDecision(x.ctx, id, pt('Bash', { command: 'ls' })), undefined)
+  } finally { policyEnv.judge = orig }
 })

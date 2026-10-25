@@ -7,9 +7,13 @@
 (function(){
   var post = function(m){ try { window.webkit.messageHandlers.bh.postMessage(m) } catch (e) {} }
   var term = new Terminal({ fontSize: 12, fontFamily: 'Menlo, ui-monospace, monospace', cursorBlink: true, scrollback: 2000, convertEol: false,
-    theme: { background: '#0e0f11', foreground: '#ececee', cursor: '#ececee' } })
+    allowProposedApi: true,
+    theme: { background: '#0e0f11', foreground: '#ececee', cursor: '#ececee',
+      black: '#1e1e1e', red: '#f26d78', green: '#8fc77a', yellow: '#e5c07b', blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#d4d4d4',
+      brightBlack: '#6b7280', brightRed: '#ff8b94', brightGreen: '#a9de95', brightYellow: '#f5d68f', brightBlue: '#82c4ff', brightMagenta: '#da98ee', brightCyan: '#7bd0db', brightWhite: '#ffffff' } })
   var el = document.getElementById('t')
   term.open(el)
+  el.addEventListener('click', function(){ term.focus() })
   term.onData(function(d){ post({ type: 'data', d: d }) })
   var probe = document.createElement('span')
   probe.style.cssText = 'position:absolute;visibility:hidden;font:12px Menlo, ui-monospace, monospace;white-space:pre'

@@ -51,18 +51,18 @@ const header = (s: string): string => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B
 /** App scheme, or the https /open page. Anything else (a bare https host, another path) is dropped. */
 const CLICK = /^(?:(?:boathouse|grokbot-clone):\/\/|https:\/\/[^\s/]+\/open\?)/
 /** One POST to <server>/<topic>; throws on a network error or a non-2xx. Shared with the devices plugin's phone ping. */
-export async function post(server: string, topic: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<void> {
+export async function post(server: string, topic: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer }): Promise<void> {
   const res = await net.fetch(`${server}/${topic}`, {
-    method: 'POST',
-    headers: { ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}) },
-    body: m.message.slice(0, 500),
+    method: m.image ? 'PUT' : 'POST',
+    headers: { ...(m.image ? { Filename: 'screen.jpg', Message: header(m.message.replace(/[\r\n]+/g, ' ').slice(0, 500)) } : {}), ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}) },
+    body: m.image ? new Uint8Array(m.image) : m.message.slice(0, 500),
     signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
 }
 
 /** POST to <server>/<topic>. 5 s timeout, no retries, 20 pushes per hour per Bot. */
-export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string }): Promise<PushResult> {
+export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer }): Promise<PushResult> {
   const c = config(ctx)
   if (!c) return 'unconfigured'
   const now = clock.now()

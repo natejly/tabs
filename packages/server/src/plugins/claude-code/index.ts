@@ -3,6 +3,7 @@ import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
+import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
 import { liveRec, recoverSessions, resume, steer, stop, tick } from './runner.js'
 import { config, merges, sessions } from './store.js'
@@ -93,6 +94,7 @@ const plugin: PluginManifest = {
       await push(ctx, job.id)
     },
   },
+  publicRoutes: hookRoutes,
   routes: codeRoutes,
   upgrades: termUpgrades,
 }

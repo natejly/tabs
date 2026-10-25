@@ -6,6 +6,10 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(FileSaveRules.editable(kind: "md"))
         XCTAssertFalse(FileSaveRules.editable(kind: "txt"))
         XCTAssertFalse(FileSaveRules.editable(kind: "json"))
+        XCTAssertTrue(FileSaveRules.isHtml(name: "Status.HTML"))
+        XCTAssertTrue(FileSaveRules.isHtml(name: "a.htm"))
+        XCTAssertFalse(FileSaveRules.isHtml(name: "a.html.txt"))
+        XCTAssertFalse(FileSaveRules.isHtml(name: "html"))
         XCTAssertTrue(FileSaveRules.isConflict(APIError.server(status: 409, message: "Changed since you opened it. Reload.")))
         XCTAssertFalse(FileSaveRules.isConflict(APIError.server(status: 400, message: "no")))
     }
