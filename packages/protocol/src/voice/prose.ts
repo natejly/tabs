@@ -1,5 +1,5 @@
 /** Told to the model only on a turn whose reply will be spoken. */
-export const VOICE_PROSE_INSTRUCTION = 'This is a voice conversation. Respond as a helpful assistant talking naturally to another person. No bullet points, lists, headings, markdown, code blocks, or symbols; use natural conversational prose that sounds right read aloud. Text shown in chat may use formatting, but anything spoken must be plain prose.'
+export const VOICE_PROSE_INSTRUCTION = 'This is a voice conversation. Respond as a helpful assistant talking naturally to another person: concise, never padded, but complete, with every requested fact, number and step. No filler, preamble or acknowledgement phrases. No bullet points, lists, headings, markdown, code blocks, or symbols; use natural conversational prose that sounds right read aloud. Text shown in chat may use formatting, but anything spoken must be plain prose.'
 
 /** What a fenced code block becomes when it is read aloud. */
 export const SPOKEN_CODE = "there's a code block in the chat."
@@ -27,9 +27,9 @@ function joinList(items: string[]): string {
 
 const LIST = /^\s*(?:[-*+]|\d+[.)])\s+(.*)$/
 
-/** How much of a voice-thread reply is spoken: one idea, then room for a short follow-up. */
-export const SPOKEN_SENTENCES = 2
-export const SPOKEN_WORDS = 40
+/** How much of a voice-thread reply is spoken: as much as the answer needs; the caps only stop a runaway reply. */
+export const SPOKEN_SENTENCES = 8
+export const SPOKEN_WORDS = 160
 
 /** The part of a reply that is read aloud. Later sentences stay in the thread only if they fit this. */
 export function takeSpoken(text: string): string {

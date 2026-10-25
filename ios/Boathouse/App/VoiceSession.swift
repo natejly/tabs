@@ -5,7 +5,7 @@ import Speech
 enum VoiceStore {
     static let key = "boathouse.voice"
     static var picked: String {
-        get { UserDefaults.standard.string(forKey: key) ?? "device:" }
+        get { UserDefaults.standard.string(forKey: key) ?? "openai:alloy" }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
     /// Voices the pickers offer: this language's first dozen, or any if none match.

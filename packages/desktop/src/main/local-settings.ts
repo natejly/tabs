@@ -68,9 +68,10 @@ export function setVoice(patch: unknown, applyShortcut: (accel: string) => { ok:
     const r = applyShortcut(v.patch.shortcut)
     if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
   }
-  const settings = { ...getVoice(), ...v.patch }
-  write({ ...read(), voice: settings })
-  return { ok: true, settings }
+  // Persist only what was explicitly chosen, so a changed default still reaches users who never picked that key.
+  const stored = read().voice
+  write({ ...read(), voice: { ...(stored && typeof stored === 'object' ? stored : {}), ...v.patch } })
+  return { ok: true, settings: { ...getVoice() } }
 }
 
 export const getOverlay = (): OverlaySettings => overlayWithDefaults(read().overlay)
