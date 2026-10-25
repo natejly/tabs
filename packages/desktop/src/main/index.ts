@@ -17,7 +17,6 @@ import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { notchMainPlugin } from './notchPlugin'
 import { voiceMainPlugin } from './voicePlugin'
-import type { VoiceOverlay } from './voiceOverlay'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
@@ -59,7 +58,6 @@ if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActi
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
 const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
-const voiceSlot: { overlay: VoiceOverlay | null } = { overlay: null }
 
 async function syncDesktopPlugins() {
   try {
@@ -173,9 +171,9 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, voice: () => voiceSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), quick, slot: voiceSlot }))
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick }))
     desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)

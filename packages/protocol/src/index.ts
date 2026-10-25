@@ -1373,16 +1373,6 @@ export interface DesktopApi {
     openInputSettings?(): Promise<void>
     onWake?(cb: () => void): () => void
     onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
-    /** Main window: show the floating voice panel while a call is up. */
-    overlay?: {
-      sync(state: VoiceOverlayState): Promise<void>
-      onCommand(cb: (cmd: 'settings' | 'mute' | 'end') => void): () => void
-    }
-    /** Voice overlay window only (`#/voice`). */
-    overlayWindow?: {
-      onState(cb: (s: VoiceOverlayState) => void): () => void
-      command(cmd: 'settings' | 'chat' | 'mute' | 'end'): Promise<void>
-    }
   }
   /** Menu-bar pill. Does not replace the floating voice widget. */
   notch?: {
