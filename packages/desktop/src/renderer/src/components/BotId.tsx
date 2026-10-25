@@ -8,7 +8,7 @@ import { BladePattern } from './BladePattern'
 import { Pebble } from './Pebble'
 
 export { RoleBadge, BADGE_ICON } from './RoleBadge'
-/** Avatar with its corner RoleBadge (every Avatar already has it; this name is for call sites that want to say so). */
+/** Alias of Avatar for call sites that want to say "Bot". */
 export const BotAvatar = Avatar
 
 type Who = { id?: string; name?: string; color?: string; blade?: string; role?: string }
