@@ -241,3 +241,37 @@ test('settings defaults: webhooks on, voice 190 wpm, faster top speed, hands-fre
   assert.ok('error' in (validateVoicePatch({ speechWpm: MAX_WPM + 5 }) as object))
   assert.equal(voiceWithDefaults({ handsFree: 'ptt' }).handsFree, 'always')
 })
+
+test('render: say writes WAV to a temp file (text on stdin) and the bytes come back for in-page playback', async () => {
+  const calls: Call[] = []
+  const files = new Map<string, Uint8Array>()
+  const s = createSpeaker({
+    execFile: fakeExec(calls), getVoice: () => 'Alex', getWpm: () => 160, locale: 'en-US', platform: 'darwin',
+    tmpPath: () => '/tmp/x.wav',
+    readAndRemove: async (p) => { const b = files.get(p) ?? null; files.delete(p); return b },
+  })
+  const p = s.render('Hello there.')
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(calls.length, 1)
+  const a = calls[0]!.args
+  assert.ok(a.includes('-o') && a[a.indexOf('-o') + 1] === '/tmp/x.wav')
+  assert.ok(a.includes('--file-format=WAVE'))
+  assert.ok(a.includes('-f') && a[a.indexOf('-f') + 1] === '-')
+  assert.ok(!a.includes('Hello there.'))
+  assert.equal(calls[0]!.stdin, 'Hello there.')
+  files.set('/tmp/x.wav', new Uint8Array([82, 73, 70, 70]))
+  calls[0]!.finish(null)
+  assert.deepEqual(await p, new Uint8Array([82, 73, 70, 70]))
+  assert.equal(files.size, 0)
+})
+
+test('render: stop() during rendering returns null; no temp support returns null', async () => {
+  const calls: Call[] = []
+  const s = createSpeaker({ execFile: fakeExec(calls), getVoice: () => undefined, platform: 'darwin', tmpPath: () => '/tmp/y.wav', readAndRemove: async () => new Uint8Array([1]) })
+  const p = s.render('Hi.')
+  await new Promise((r) => setTimeout(r, 5))
+  s.stop()
+  calls[0]?.finish(null)
+  assert.equal(await p, null)
+  assert.equal(await speaker([]).render('Hi.'), null)
+})

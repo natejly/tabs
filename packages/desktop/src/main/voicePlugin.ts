@@ -1,3 +1,6 @@
+import { readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { app, globalShortcut, ipcMain, shell, systemPreferences, type BrowserWindow } from 'electron'
 import type { IpcHandle } from './ipc'
@@ -8,7 +11,7 @@ import { startVoiceInput } from './voiceInput'
 
 const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 const INPUT_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
-const CHANNELS = ['voice:getSettings', 'voice:setSettings', 'voice:pttMode', 'voice:openInputSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'voice:say', 'voice:stopSaying', 'voice:listVoices']
+const CHANNELS = ['voice:getSettings', 'voice:setSettings', 'voice:pttMode', 'voice:openInputSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'voice:say', 'voice:sayAudio', 'voice:stopSaying', 'voice:listVoices']
 
 /** Voice's main-process hooks. Enable registers them; disable runs each returned unregister. */
 export function voiceMainPlugin(d: {
@@ -29,6 +32,8 @@ export function voiceMainPlugin(d: {
         getVoice: () => getVoice().sayVoice,
         getWpm: () => getVoice().speechWpm,
         locale: app.getLocale(),
+        tmpPath: () => join(tmpdir(), `boathouse-say-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.wav`),
+        readAndRemove: async (p) => { try { return new Uint8Array(await readFile(p)) } catch { return null } finally { void rm(p, { force: true }).catch(() => {}) } },
       })
       const h = d.handle
       h('voice:getSettings', () => getVoice())
@@ -44,6 +49,7 @@ export function voiceMainPlugin(d: {
       h('voice:askMic', () => (process.platform === 'darwin' ? systemPreferences.askForMediaAccess('microphone') : true))
       h('voice:openMicSettings', async () => { if (process.platform === 'darwin') await shell.openExternal(MIC_PANE) })
       h('voice:say', (text) => speaker.say(String(text)))
+      h('voice:sayAudio', (text) => speaker.render(String(text)))
       h('voice:stopSaying', () => speaker.stop())
       h('voice:listVoices', () => speaker.listVoices())
       return () => {
