@@ -69,6 +69,7 @@ export async function playSpeakStream(text: string, voice: string, signal?: Abor
   const owned = !signal && !clock
   if (owned) live = { ctx, sources }
   let at = clock ? Math.max(clock.at, ctx.currentTime) : ctx.currentTime + 0.02
+  let faded = false
   const dead = () => ((owned || !clock) && mine !== gen) || !!signal?.aborted
   const halt = () => {
     reader.cancel().catch(() => {})
@@ -87,6 +88,12 @@ export async function playSpeakStream(text: string, voice: string, signal?: Abor
       const buf = ctx.createBuffer(1, pcm.length, wav.rate())
       const ch = buf.getChannelData(0)
       for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i]! / 32768
+      // Soften the join onto the previous sentence. Later blocks of this sentence are left alone.
+      if (!faded) {
+        faded = true
+        const n = Math.min(ch.length, Math.floor(wav.rate() * 0.005))
+        for (let i = 0; i < n; i++) ch[i]! *= i / n
+      }
       const src = ctx.createBufferSource()
       src.buffer = buf
       src.connect(g)

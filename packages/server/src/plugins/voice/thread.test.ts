@@ -2,9 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { TurnRequest } from '../../claude.js'
-import { voiceHistory, runVoiceTurn } from './thread.js'
+import type { PluginManifest } from '../types.js'
+import { makeVoice } from './index.js'
+import { isQuickLookup, runVoiceTurn, setVoiceLive, voiceHistory } from './thread.js'
 
-const voiceCall = (req: TurnRequest) => req.tools.length === 1 && (req.tools[0] as { name?: string }).name === 'voice_task'
+const LONG_REPLY = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
+
+const voiceCall = (req: TurnRequest) => req.system.some((b) => 'text' in b && b.text.includes('Voice thread'))
 const sys = (req: TurnRequest) => req.system.map((b) => ('text' in b ? b.text : '')).join('\n')
 const main = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string, sessionId: string) => ctx.tx.page(id, undefined, 50, sessionId)
 
@@ -79,5 +83,101 @@ test('when that work finishes, voice gets a short summary, and the main chat nev
     assert.ok(lines.some((l) => l.role === 'user' && l.text.startsWith('Please check')))
     assert.ok(lines.some((l) => l.text === 'On it.'))
     assert.ok(lines.some((l) => l.text === 'Nothing tomorrow.'))
+  } finally { cleanup() }
+})
+
+test('a spoken reply is one idea even when the model keeps going, and the prompt says so', async () => {
+  const claude = new FakeClaude([() => [text(LONG_REPLY)]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, 'what does the afternoon look like', () => {})
+    assert.equal(r.said, 'Sure, I can help with that. The afternoon is open, so you could move the call.')
+    assert.ok(r.said.split(/\s+/).length <= 40)
+    assert.match(sys(claude.calls[0]!), /one or two short sentences/)
+    assert.match(sys(claude.calls[0]!), /no markdown/)
+  } finally { cleanup() }
+})
+
+test('aborting a voice turn saves nothing and does not hand the task off', async () => {
+  const ac = new AbortController()
+  const claude = new FakeClaude([() => {
+    ac.abort()
+    return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+  }])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, 'Please send the note', () => {}, ac.signal)
+    assert.equal(r.said, '')
+    assert.equal(r.handoff, false)
+    assert.equal(voiceHistory(ctx, agent.id).length, 0)
+    assert.equal(main(ctx, agent.id, agent.currentSessionId).length, 0)
+  } finally { cleanup() }
+})
+
+const calPlugin = (run: PluginManifest['tools'][number]['run']): PluginManifest => ({
+  id: 'cal', name: 'Cal', icon: 'x', version: '1', description: 'stub', hot: [], outbound: [], defaultEnabled: false,
+  tools: [{ name: 'calendar_events', description: 'List events', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'], summary: () => 'events', run }],
+})
+
+test('a calendar lookup is answered in the voice thread, with a filler before the tool, and is not handed to the main chat', async () => {
+  const order: string[] = []
+  const claude = new FakeClaude([(req) => {
+    order.push('model')
+    assert.match(String((req.messages.at(-1) as { content?: string }).content), /Calendar data/)
+    assert.match(req.model, /haiku/)
+    return [text('You have a meeting at three.')]
+  }])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [calPlugin(async () => { order.push('tool'); return '[{"title":"Meeting"}]' })])
+  try {
+    const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 'cal'] })
+    const r = await runVoiceTurn(ctx, agent, "what's on my calendar", (d) => { if (d.startsWith('Let me check')) order.push('filler') })
+    assert.equal(r.handoff, false)
+    assert.equal(r.end, false)
+    assert.equal(order[0], 'filler')
+    assert.ok(order.indexOf('filler') < order.indexOf('tool'))
+    assert.ok(order.indexOf('tool') < order.indexOf('model'))
+    assert.match(r.said, /Let me check/)
+    assert.match(r.said, /meeting at three/)
+    assert.equal(main(ctx, agent.id, agent.currentSessionId).filter((e) => e.body.kind === 'user_message' || e.body.kind === 'event_line').length, 0)
+    assert.equal(isQuickLookup('Please check the calendar and send the note'), false)
+  } finally { cleanup() }
+})
+
+test('the voice agent says goodbye and hangs up through the end flag', async () => {
+  const claude = new FakeClaude([() => [text('Talk soon.'), toolUse('e1', 'voice_end', {})]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, "that's all", () => {})
+    assert.equal(r.end, true)
+    assert.equal(r.handoff, false)
+    assert.match(r.said, /Talk soon/)
+    assert.equal(main(ctx, agent.id, agent.currentSessionId).length, 0)
+  } finally { cleanup() }
+})
+
+test('while a call is open, a main-chat update is handed back to the voice thread and the main chat stays free of the voice lines', async () => {
+  const claude = new FakeClaude([])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [makeVoice()])
+  try {
+    const agent = ctx.agents.ensureMain()
+    const voice = ctx.plugins.get('voice')!
+    const heard: string[] = []
+    ctx.hub.subscribe((ch, p) => { if (ch === 'voice') heard.push((p as { text: string }).text) })
+    voice.turnDone!(ctx, { agentId: agent.id, source: 'user', text: 'The draft is sent.', messageId: 'm-quiet', messageText: 'send it' })
+    assert.equal(heard.length, 0)
+    setVoiceLive(agent.id, true)
+    voice.turnDone!(ctx, { agentId: agent.id, source: 'user', text: 'The draft is sent.', messageId: 'm-live', messageText: 'send it' })
+    const tool = voice.tools.find((t) => t.name === 'voice_handback')!
+    const out = await tool.run({ text: 'Still checking the other day.' }, { ctx, t: { agent } } as never)
+    assert.match(out, /next pause/)
+    assert.deepEqual(heard, ['The draft is sent.', 'Still checking the other day.'])
+    const lines = voiceHistory(ctx, agent.id).map((l) => l.text)
+    assert.ok(lines.includes('The draft is sent.'))
+    assert.equal(JSON.stringify(main(ctx, agent.id, agent.currentSessionId)).includes('Still checking'), false)
+    setVoiceLive(agent.id, false)
+    assert.match(await tool.run({ text: 'Nope.' }, { ctx, t: { agent } } as never), /No voice call/)
   } finally { cleanup() }
 })

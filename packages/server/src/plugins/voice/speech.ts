@@ -8,11 +8,11 @@ import type { Deps } from './transcriber.js'
 export interface Speech {
   synthesize(text: string, o: { voice: string; speed?: number; signal?: AbortSignal }): Promise<{ stream: ReadableStream<Uint8Array>; mime: string }>
 }
-/** One fixed brief so every chunk of a reply keeps the same delivery. */
-export const TTS_INSTRUCTIONS = 'Speak at a natural conversational pace, like one person talking to another. Keep the same voice and energy throughout.'
+/** One fixed brief so every chunk of a reply keeps the same delivery. Later sentences continue; they do not start over. */
+export const TTS_INSTRUCTIONS = 'Speak as one person in a live conversation, warm and even. This phrase continues the same thought: keep the same pace and energy, and do not start the phrase like a new announcement. Natural cadence at periods.'
 /** OpenAI `speed` for the default conversational rate. 1.0 is the API default and sounds slow; the instructions do not set the rate. */
 export const TTS_SPEED = speechSpeed(NATURAL_WPM)
-export const OPENAI_VOICES = ['alloy', 'ash', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer']
+export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'marin', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'cedar']
 
 export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch }): Speech {
   return {

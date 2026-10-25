@@ -10,8 +10,9 @@ import { pickRepoWidget } from './pickrepo.js'
 import { codeTools } from './tools.js'
 
 const GUIDE = [
-  'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, steer, resume, logs, status, stop); the owner does not start them by hand.',
+  'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, status, steer, interrupt, note, wait, resume, logs, stop); the owner does not start them by hand.',
   'If no repo is named or configured, claude_code_start posts a Choose repo card, so never ask for a path. Write a clear, self-contained brief.',
+  'status shows the worker tree (parent, last brief, turn id). steer = instruction delivered now (pass expectedTurnId from status); note = FYI for the next turn, never wakes the session; resume = start a new turn; wait = block for news instead of polling status when you have nothing else to do.',
   'Sessions run in the background; report progress and results in chat when a turn ends or the owner asks.',
   'The owner can type into a live session. That text arrives on the same run and shows in the transcript as Owner. Do not stop or restart the session to deliver it.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',

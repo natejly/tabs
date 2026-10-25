@@ -1,17 +1,20 @@
-import type { Entry } from '@boathouse/protocol'
+import { takeSpoken, type Entry } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, speakResponse, transcribe, voiceEnding, voiceInfo, voiceTurn } from '../api'
+import { api, speakResponse, transcribe, voiceInfo, voiceLive, voiceTurn } from '../api'
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
 import { closeAudioClock, createAudioClock, playSpeakStream, setSpeakGain, stopAudioClock } from '../lib/speaker'
 import { dictationEngine } from '../lib/voiceRoute'
 import { createBargeIn } from '../lib/talk/bargein'
+import { createEarlyTurn, type EarlySpeak } from '../lib/talk/early'
 import { createPipelineEngine } from '../lib/talk/engine'
 import { dropLast, patchPanel, pushLine } from '../lib/talk/panel'
 import { createSentenceChunker } from '../lib/talk/chunk'
 import { holdFor, QUIET_MS } from '../lib/talk/endpoint'
+import { hangUpAfterTurn } from '../lib/talk/endCall'
 import { createFillerScheduler } from '../lib/talk/filler'
+import { queueHandback } from '../lib/talk/handback'
 import { createLatencyTracker, type TurnLatency } from '../lib/talk/latency'
 import { createTalkState, talkReduce, DEFAULT_TALK_CFG, type TalkAction, type TalkEvent } from '../lib/talk/machine'
 import { createSpeechQueue } from '../lib/talk/queue'
@@ -72,6 +75,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const startedAt = Date.now()
   // The Bot's newest entry now: only entries after it count as this call's replies (server seq, not clocks).
   const floorSeq = Math.max(0, ...(await api.transcript(agentId, undefined, 5)).entries.map((e) => e.seq))
+  // echoCancellation subtracts page playback (OpenAI) once it settles. Local `say` is outside this graph, so barge-in also ignores the start of each playback.
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
   let ac: AudioContext
   try { ac = new AudioContext({ sampleRate: rate }) } catch (e) { stream.getTracks().forEach((t) => t.stop()); throw e }
@@ -102,6 +106,10 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     restore: () => { out.gain.value = 1; setSpeakGain(outputOn ? 1 : 0) },
     cut: () => { bargeCut = true; dispatch({ type: 'speechStart', level: DEFAULT_TALK_CFG.bargeLevel, ttsPlaying: true }) },
   })
+  let gen = 0
+  let turnStop = new AbortController()
+  let ready: EarlySpeak | null = null
+  const early = createEarlyTurn((text, signal, onDelta) => voiceTurn(agentId, text, onDelta, signal))
   const sttPick = dictationEngine(settings.stt, !!info?.transcriber.openaiReady, !!info?.local.ready)
   const pipeline = createPipelineEngine({
     say: async (text, signal) => {
@@ -113,7 +121,10 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     stop: () => { if (clock) stopAudioClock(clock); void window.desktop!.voice.stopSaying() },
   })
   const engine = pipeline
-  const stt = createTurnStt({ run: (pcm, kind) => transcribe(wavBlob(pcm, SAMPLE_RATE), { fast: true, partial: kind === 'partial', spec: kind === 'spec', ...(sttPick ? { engine: sttPick } : {}), ...(kind === 'final' ? {} : { signal: sttAbort.signal }) }).then((t) => t.trim()) })
+  const stt = createTurnStt({
+    onText: (t, kind) => { if (kind === 'spec') early.note(t) },
+    run: (pcm, kind) => transcribe(wavBlob(pcm, SAMPLE_RATE), { fast: true, partial: kind === 'partial', spec: kind === 'spec', ...(sttPick ? { engine: sttPick } : {}), ...(kind === 'final' ? {} : { signal: sttAbort.signal }) }).then((t) => t.trim()),
+  })
 
   const queue = createSpeechQueue({
     speak: async (text, signal) => {
@@ -123,7 +134,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       if (!signal.aborted && replyLines.delete(text)) played.push(text) // played to the end (a cut chunk is not counted as heard)
     },
     prefetch: (text, signal) => readSettings().then((s) => { if (pickEngine(s, !!info?.transcriber.openaiReady) === 'openai') return loadAudio(text, s.openaiVoice, s.speechWpm, signal) }).catch(() => {}),
-    onState: (playing) => { if (playing) { filler.audio(); if (tts === 'local') barge.playbackStarted(); markLat('audio'); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }) },
+    onState: (playing) => { if (playing) { filler.audio(); if (tts === 'local' || tts === 'openai') barge.playbackStarted(); markLat('audio'); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }); if (!playing) flushBack() },
     onError: () => {},
   })
 
@@ -146,16 +157,43 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
 
   function run(a: TalkAction) {
     switch (a.type) {
-      case 'stopSpeech': muteReply = true; if (queue.speaking || replyLines.size) cutOff = played.join(' '); replyLines.clear(); filler.audio(); barge.playbackStopped(); chunker.flush(); queue.stop(); engine.interrupt(); break
+      case 'stopSpeech': {
+        gen++
+        muteReply = true
+        ready?.stop(); ready = null; early.stop()
+        turnStop.abort(); turnStop = new AbortController()
+        if (queue.speaking || replyLines.size) cutOff = played.join(' ')
+        replyLines.clear(); filler.audio(); barge.playbackStopped(); chunker.flush(); raw = sent = spoken = ''
+        queue.stop(); engine.interrupt()
+        break
+      }
       case 'interrupt': api.interrupt(agentId).catch(() => {}); break
-      case 'send':
-        muteReply = false; cutOff = null; played.length = 0; filler.turnSent(); h.onPhase?.('thinking')
-        voiceTurn(agentId, a.text, (d) => { markLat('token'); speakDelta(d, false) }).then((r) => {
+      case 'send': {
+        const hit = ready
+        ready = null
+        const my = ++gen
+        muteReply = false; cutOff = null; played.length = 0; raw = sent = spoken = ''; chunker.flush(); filler.turnSent(); h.onPhase?.('thinking')
+        const signal = turnStop.signal
+        const done = (r: { handoff: boolean; end?: boolean }) => {
+          if (my !== gen) return
           speakDelta('', true)
+          if (hangUpAfterTurn(r, a.text)) {
+            void queue.idle().then(() => { if (my === gen) dispatch({ type: 'end', reason: 'goodbye' }) })
+            return
+          }
           const wait = statusLine('Working on it in the main chat', h.tweaker.current)
           if (r.handoff && wait) pushLine('status', wait)
-        }).catch((e) => { h.toast(e instanceof Error ? e.message : 'Could not send'); dispatch({ type: 'botBusy', busy: false }) })
+        }
+        const fail = (e: unknown) => {
+          if (my !== gen || signal.aborted) return
+          h.toast(e instanceof Error ? e.message : 'Could not send')
+          dispatch({ type: 'botBusy', busy: false })
+        }
+        const onDelta = (d: string) => { if (my !== gen) return; markLat('token'); speakDelta(d, false) }
+        if (hit) hit.speak(onDelta).then(done).catch(fail)
+        else voiceTurn(agentId, a.text, onDelta, signal).then(done).catch(fail)
         break
+      }
       case 'say': queue.enqueue(a.text); break
       case 'end': reasonOf = a.reason; void Promise.race([queue.idle(), new Promise((r) => setTimeout(r, 4000))]).then(teardown); break
     }
@@ -164,7 +202,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     if (ended) return
     if (e.type === 'utterance') {
       const line = h.help?.(e.text)
-      if (line) { queue.enqueue(line); return }
+      if (line) { ready?.stop(); ready = null; early.stop(); queue.enqueue(line); return }
     }
     const r = talkReduce(state, e)
     state = r.state
@@ -172,15 +210,33 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   }
 
   let spoken = ''
+  let raw = ''
+  let sent = ''
   let working = false
+  let ownerSpeaking = false
+  let heldBack: string[] = []
+  const backGate = () => ({ speaking: ownerSpeaking, busy: state.busy, playing: queue.speaking || state.ttsPlaying })
+  const speakHeard = (t: string) => {
+    if (outputOn) { replyLines.add(t); queue.enqueue(t) }
+    pushLine('assistant', t)
+  }
+  const flushBack = () => {
+    const q = queueHandback(backGate(), heldBack, '')
+    heldBack = q.held
+    for (const s of q.say) speakHeard(s)
+  }
   const speakDelta = (delta: string, final: boolean) => {
-    if (muteReply) { if (final) { chunker.flush(); spoken = '' }; return }
+    if (muteReply) { if (final) { chunker.flush(); raw = sent = spoken = '' }; return }
+    raw += delta
+    const allow = takeSpoken(raw)
+    const extra = allow.startsWith(sent) ? allow.slice(sent.length) : ''
+    sent = allow
     const say = (s: string) => { filler.audio(); replyLines.add(s); spoken += (spoken ? ' ' : '') + s; queue.enqueue(s) }
-    for (const s of chunker.push(delta)) say(s)
+    for (const s of chunker.push(extra)) say(s)
     if (final) {
       for (const s of chunker.flush()) say(s)
       if (spoken) pushLine('assistant', spoken)
-      spoken = ''
+      raw = sent = spoken = ''
       working = false
     }
   }
@@ -188,13 +244,15 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const seg = createSegmenter({
     sampleRate: rate,
     // Adaptive end of turn: a short quiet starts a speculative transcript, then the hold depends on what was said (endpoint.ts).
-    quietMs: QUIET_MS, silenceMs: ({ tailDrop }) => holdFor({ text: stt.text, maxMs: settings.vadSilenceMs, tailDrop }),
+    quietMs: QUIET_MS, progressMs: 800, silenceMs: ({ tailDrop }) => holdFor({ text: stt.text, maxMs: settings.vadSilenceMs, tailDrop }),
     onLevel: (l) => { lastLevel = l; h.level.current = l; barge.frame(l, (FRAME * 1000) / SAMPLE_RATE) },
     onSpeechStart: () => {
       bargeCut = false
       echo = state.ttsPlaying && lastLevel < DEFAULT_TALK_CFG.bargeLevel
+      if (!echo) ownerSpeaking = true
       if (!state.ttsPlaying) dispatch({ type: 'speechStart', level: lastLevel, ttsPlaying: false })
     },
+    onResume: () => early.stop(),
     onProgress: (pcm) => { if (!echo || bargeCut) stt.progress(pcm) },
     onQuiet: (pcm) => { if (!echo || bargeCut) stt.quiet(pcm) },
     onUtterance: (pcm, _ms, info) => {
@@ -202,21 +260,19 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       lat.speechEnded(info.endedAgoMs)
       chain = chain.then(async () => {
         const text = (await stt.final(pcm, info.quietLen)).trim()
-        if (!text) return
+        if (!text) { ownerSpeaking = false; early.stop(); flushBack(); return }
         pipeline.heard(text)
         markLat('transcript')
         pushLine('user', text)
-        if (await voiceEnding(text)) {
-          if (outputOn) await pipeline.speak('Bye!')
-          dispatch({ type: 'end', reason: 'goodbye' })
-          return
-        }
+        ownerSpeaking = false
+        ready = early.take(text)
         working = false
         h.onPhase?.('thinking')
         dispatch({ type: 'utterance', text })
+        flushBack()
       }).catch((e) => h.toast(e instanceof Error ? e.message : 'Could not transcribe'))
     },
-    onDiscard: () => stt.reset(),
+    onDiscard: () => { ownerSpeaking = false; stt.reset(); flushBack() },
   })
   let chain: Promise<unknown> = Promise.resolve()
 
@@ -258,14 +314,15 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       }
       if (r.retract) { chunker.flush(); spoken = ''; replyLines.clear(); queue.stop(); dropLast('assistant') }
     },
-    /** A finished handoff: read the short summary, not the main chat's transcript. */
+    /** A finished handoff or a live-call update. Spoken at a pause, never over the owner. */
     hear(text: string) {
       const t = cleanForSpeech(text)
       if (!t) return
-      if (outputOn) { replyLines.add(t); queue.enqueue(t) }
-      pushLine('assistant', t)
+      const q = queueHandback(backGate(), heldBack, t)
+      heldBack = q.held
+      for (const s of q.say) speakHeard(s)
     },
-    busy: (busy: boolean) => { if (!busy) filler.audio(); dispatch({ type: 'botBusy', busy }) },
+    busy: (busy: boolean) => { if (!busy) filler.audio(); dispatch({ type: 'botBusy', busy }); if (!busy) flushBack() },
   }
 }
 type Call = Awaited<ReturnType<typeof openCall>>
@@ -305,10 +362,11 @@ export function TalkProvider({ children, live = true }: { children: ReactNode; l
       if (info && !info.dictation.available) return setToast('Talk mode needs whisper.cpp or an OpenAI key. Set one up in Settings > Voice')
       const c = await openCall(agentId, {
         level, held: heldRef, tweaker, toast: setToast, onLatency: setLatency, onPhase: (p) => patchPanel({ phase: p }),
-        onEnd: () => { callRef.current = null; setCall(null); setLatency(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
+        onEnd: () => { voiceLive(agentId, false); callRef.current = null; setCall(null); setLatency(null); setMuted(false); patchPanel({ active: false, phase: 'listening', muted: false, lines: [] }) },
         help: (text) => showHelp(text, place.current),
       })
       patchPanel({ active: true, agentId, listen: c.listen, muted: false, phase: 'listening', lines: [] })
+      voiceLive(agentId, true)
       callRef.current = c
       setCall({ agentId, startedAt: c.startedAt })
     } catch (e) {
