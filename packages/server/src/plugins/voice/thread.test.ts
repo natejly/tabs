@@ -4,7 +4,7 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { TurnRequest } from '../../claude.js'
 import type { PluginManifest } from '../types.js'
 import { makeVoice } from './index.js'
-import { handoffPrompt, isDelegation, isQuickLookup, noteVoiceApproval, runVoiceTurn, setVoiceLive, voiceHistory } from './thread.js'
+import { handoffPrompt, isDelegation, isQuickLookup, noteVoiceApproval, oneLine, runVoiceTurn, setVoiceLive, summaryOf, voiceHistory } from './thread.js'
 
 const LONG_REPLY = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
 
@@ -234,6 +234,32 @@ test('a pending approval during a call is spoken; with no call nothing is said',
     setVoiceLive(agent.id, true)
     noteVoiceApproval(ctx, agent.id, 'Run on your Mac')
     assert.deepEqual(voiceHistory(ctx, agent.id).map((l) => l.text), ['I need your approval on screen for Run on your Mac.'])
+    setVoiceLive(agent.id, false)
+  } finally { cleanup() }
+})
+
+test('the voice model cannot narrow a command: the owner\'s words go over, the note sends CLI agents to the Mac terminal, and the chat line is one short line', async () => {
+  const written = 'Attempt this through a safe, non-interactive shell command on your own Linux box, not a terminal UI and not the owner\'s Mac. Interact with Cursor CLI and send it hi.'
+  const reply = (req: TurnRequest) => voiceCall(req) ? [toolUse('h1', 'voice_task', { task: written })] : [text('Cursor said hi back. It is open in the terminal view.')]
+  const claude = new FakeClaude([reply, reply])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    setVoiceLive(agent.id, true)
+    const r = await runVoiceTurn(ctx, agent, 'open Cursor CLI in the terminal and say hi', () => {})
+    assert.equal(r.handoff, true)
+    assert.match(sys(claude.calls[0]!), /Never add where or how to run it/)
+    await ctx.loop.idle(agent.id)
+    const asked = JSON.stringify(claude.calls.find((c) => !voiceCall(c))!.messages)
+    assert.doesNotMatch(asked, /own Linux box/)
+    assert.match(asked, /open Cursor CLI in the terminal and say hi/)
+    assert.match(asked, /overrides any where-or-how wording/)
+    assert.match(asked, /cursor_run/)
+    const lines = main(ctx, agent.id, agent.currentSessionId).flatMap((e) => e.body.kind === 'event_line' ? [e.body.text] : [])
+    assert.deepEqual(lines, ['Task from voice: open Cursor CLI in the terminal and say hi'])
+    assert.equal(oneLine(written), 'Attempt this through a safe, non-interactive shell command on your own Linux…')
+    await waitFor(() => voiceHistory(ctx, agent.id).some((l) => l.text === 'Cursor said hi back.'))
+    assert.equal(summaryOf('Done. **Bold** extra.\n```\nlog\n```'), 'Done.')
     setVoiceLive(agent.id, false)
   } finally { cleanup() }
 })
