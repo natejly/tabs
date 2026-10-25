@@ -18,13 +18,48 @@ public enum Visibility {
             return false
         case .userMessage(let m):
             return m.initiator == "user" || m.from != nil // "Routine fired" prompts are noise
-        case .assistantText, .approval, .outbox, .widget, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
+        case .assistantText(let m):
+            if m.streaming != true && m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false } // a dropped narration
+            return !isStockAck(m.text) // the working mark shows the wait; the real reply is the bubble
+        case .widget(let w):
+            return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
+        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
             return true
         case .thinking, .plan, .routineEvent, .taskEvent:
             return false
         case .unknown:
             return true // rendered as "Open on your Mac to see this."
         }
+    }
+
+    private static let stockAcks: Set<String> = ["on it", "on it, checking now", "working on it", "working on it in the main chat", "checking now"]
+
+    /// A whole reply or status line that is only a stock acknowledgement (`isStockAck` in desktop lib/visibility.ts).
+    public static func isStockAck(_ text: String) -> Bool {
+        let parts = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .components(separatedBy: CharacterSet(charactersIn: ".!")).flatMap { $0.components(separatedBy: "…") }
+            .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        return !parts.isEmpty && parts.allSatisfy(stockAcks.contains)
+    }
+
+    /// The status line under a Bot's name while it works; blank for a stock line so the working mark shows alone (`presenceLine`).
+    public static func presenceLine(_ activity: String?) -> String? {
+        let t = activity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return t.isEmpty || isStockAck(t) ? nil : t
+    }
+
+    private static let decisionWidgets: Set<String> = [
+        "core.choice", "core.confirm", "google.draft", "google.event", "computer.newfiles", "computer.handoff",
+        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "meetings.card",
+    ]
+    /// Cards the owner approves, edits, or sends (`decisionWidget`).
+    public static func isDecisionWidget(_ type: String) -> Bool {
+        decisionWidgets.contains(type) || type.range(of: "purchase|checkout", options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    /// Send failures and a chat that will not load: one plain sentence, except a stopped turn (`surfaceError`).
+    public static func surfaceError(_ raw: String) -> String {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong. Try again."
     }
 
     /// An error as shown: a plain sentence always (`errorView` with tweaker off).

@@ -110,7 +110,7 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(state.name(of: id)).font(.system(size: 17, weight: .medium)).lineLimit(1)
                 if let a = agent, a.status != .idle {
-                    Text(state.activity[id] ?? a.status.call).font(.system(size: 11)).foregroundStyle(Theme.text3).lineLimit(1)
+                    Text(Visibility.presenceLine(state.activity[id]) ?? a.status.call).font(.system(size: 11)).foregroundStyle(Theme.text3).lineLimit(1)
                 }
             }
         }
@@ -129,7 +129,7 @@ struct OutboxBubble: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Theme.userBubble.opacity(0.6), in: RoundedRectangle(cornerRadius: 18)).foregroundStyle(Theme.text3)
             HStack(spacing: 12) {
-                Text(item.lastError ?? "Not sent yet").font(.caption).foregroundStyle(item.lastError == nil ? Theme.text3 : Theme.bad)
+                Text(item.lastError.map(Visibility.surfaceError) ?? "Not sent yet").font(.caption).foregroundStyle(item.lastError == nil ? Theme.text3 : Theme.bad)
                 Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold))
                 Button("Delete", role: .destructive) { Task { await state.deleteOutbox(item.messageId) } }.font(.caption.weight(.semibold))
             }
