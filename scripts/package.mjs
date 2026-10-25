@@ -36,6 +36,7 @@ rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, for
 const pdfjs = createRequire(createRequire(resolve(root, 'packages/server/package.json')).resolve('unpdf'))
 cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.worker.mjs'), `${stage}/server/pdf.worker.mjs`)
 cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
+cpSync(resolve(root, 'docs/skills'), `${stage}/docs/skills`, { recursive: true })
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
