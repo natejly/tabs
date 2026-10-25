@@ -16,19 +16,19 @@ struct EntryRow: View {
         switch entry.body {
         case .userMessage(let m): UserBubble(entry: entry, m: m, entries: entries, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
-            if m.text.isEmpty && m.streaming == true { TypingDots() }
+            if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !m.text.isEmpty {
                 AssistantBubble(entry: entry, m: m, entries: entries, stop: stopIds.contains(entry.entryId), reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
             Card { VStack(alignment: .leading, spacing: 6) {
-                Label("Routine · \(r.name)", systemImage: "clock").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Tweaker-only
                 MarkdownText(text: r.text)
             } }
         case .digest(let d):
             Card { VStack(alignment: .leading, spacing: 8) {
-                Label("Digest", systemImage: "list.bullet").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text("Digest").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
                 ForEach(d.items, id: \.entryId) { i in VStack(alignment: .leading, spacing: 2) {
                     Text(i.preview).font(.subheadline); if let w = i.why { Text(w).font(.caption).foregroundStyle(Theme.text3) }
                 } }
@@ -39,14 +39,14 @@ struct EntryRow: View {
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
         case .document(let d):
-            OpenRow(icon: "doc.text", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title) }
+            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title) }
         case .artifact(let a):
-            OpenRow(icon: a.type == "canvas" ? "rectangle.on.rectangle" : "doc", title: a.title, subtitle: a.type.capitalized) {
+            OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized) {
                 viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title)
             }
         case .outbox(let o):
             Card { VStack(alignment: .leading, spacing: 4) {
-                Label(o.status.capitalized, systemImage: "paperplane").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text(o.status.capitalized).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
                 Text(o.summary).font(.subheadline)
             } }
         case .widget(let w):
@@ -99,9 +99,9 @@ struct OpenRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: icon).foregroundStyle(Theme.accent)
+                BHIcon(name: icon, size: 20).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 1) { Text(title).font(.subheadline.weight(.medium)); Text(subtitle).font(.caption).foregroundStyle(Theme.text3) }
-                Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3)
+                Spacer(); BHIcon(name: "chevron", size: 14).foregroundStyle(Theme.text3)
             }
             .foregroundStyle(Theme.text).padding(12).card()
         }
@@ -167,7 +167,7 @@ struct AssistantBubble: View {
             }
             QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
-            if let p = m.proactive {
+            if let p = m.proactive, p.source != "routine" { // routine plumbing is Tweaker-only
                 Button { why = true } label: { Text("Why you're seeing this").font(.caption).foregroundStyle(Theme.accent) }
                     .accessibilityLabel("Why you're seeing this")
                     .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }
