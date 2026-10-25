@@ -11,6 +11,7 @@ import { appleBackend, cliOnPath, containerInstalled, dockerBackend, wrapBackend
 import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
 import { sandboxFor } from './sandbox.js'
+import { buildImageSoon, runSetup, setupRoutes, underTest } from './setup.js'
 import { computerTool } from './tool.js'
 import { handoffTool } from './handoff.js'
 import { deliveredIn, deliverTool } from './deliver.js'
@@ -23,7 +24,7 @@ const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => {
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
 const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   const raw = backend.kind === 'apple-container' ? containerCli : dockerCli
-  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx) })
+  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind) })
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin })
   return Object.assign(box, { display, pipe: display.openPipe })
@@ -32,7 +33,8 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
 export const dockerInstalled = (): boolean => cliOnPath('docker')
 
-const APPLE_MISSING = "The container CLI isn't installed, so Apple containers stay off."
+const SETUP = 'Open Settings › System to set up Bot computers.'
+const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
 const usedBox = new WeakSet<TurnState>()
@@ -59,16 +61,23 @@ const computer: PluginManifest = {
   consumes: ['sandbox'],
   provides: [
     { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: sandboxOf(dockerBackend),
-      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: 'Install Docker to give Bots their own computer.' }) },
+      status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: SETUP }) },
     { slot: 'sandbox', id: 'apple-container', label: 'Apple containers', description: 'One lightweight Linux VM per Bot, via Apple\'s container CLI', impl: sandboxOf(appleBackend),
       status: () => (containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }) },
     { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)),
       status: (ctx) => {
         const apple = ctx.slots.chosen('sandbox') === 'apple-container'
         if (apple) return containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }
-        return dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: "Install Docker: the browser runs in the Bot's computer." }
+        return dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: `The browser runs in the Bot's computer. ${SETUP}` }
       } },
   ],
+  // First run: start the runtime and build the box image without a terminal. Skipped under tests, like the health check.
+  start: (ctx) => {
+    if (underTest()) return () => {}
+    const t = setTimeout(() => void runSetup(ctx), 5_000)
+    t.unref()
+    return () => clearTimeout(t)
+  },
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   upgrades: displayUpgrades,
   // Prompt bytes stay as they were: the how-to lives in the tool description, and this block appears only after the owner took the screen.
@@ -87,6 +96,7 @@ const computer: PluginManifest = {
   },
   routes(app, ctx) {
     displayRoutes(app, ctx)
+    setupRoutes(app, ctx)
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
       const provider = ctx.slots.chosen('sandbox', agent)
