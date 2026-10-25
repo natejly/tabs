@@ -18,6 +18,7 @@ import { hookRoutes } from './hooks.js'
 import { SlotError, slotRoutes } from './slots.js'
 import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
+import { enqueueSSE } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -119,7 +120,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const presented = bearer(c) ?? c.req.query('token')
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
-      const send = (event: string, data: unknown) => void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {})
+      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
@@ -131,7 +132,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       while (!stream.aborted) {
         await stream.sleep(SSE_HEARTBEAT_MS)
         if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
-        if (!stream.aborted) await stream.write(': heartbeat\n\n').catch(() => {})
+        if (!stream.aborted) await send.after(() => stream.write(': heartbeat\n\n'))
       }
     })
   })
