@@ -143,14 +143,15 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
   )
 }
 
-export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boolean }) {
+/** `noByline`: the group-chat sender run already shows the name and avatar. */
+export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
   const { agents, openBeside, devMode, navigate } = useApp()
   const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
   // A different Bot wrote this than the chat's owner: a crew thread, an invited @Bot reply, a routed reply in the main chat.
   const foreign = !!entry.authorAgentId && entry.authorAgentId !== entry.agentId
-  const author = (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
+  const author = !noByline && (showAuthor || foreign) && entry.authorAgentId ? agents.find((a) => a.id === entry.authorAgentId) : undefined
   const byline = author ? (
     <div className="byline"><Avatar agent={author} size="sm" /> <span>{author.name}</span></div>
   ) : null

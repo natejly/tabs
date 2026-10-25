@@ -1,4 +1,4 @@
-import { DEFAULT_QUICK_CHECKS, DEFAULT_VOICE_SETTINGS, QUICK_CHECK_MODELS, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_QUICK_CHECKS, DEFAULT_VOICE_SETTINGS, MAX_WPM, MIN_WPM, QUICK_CHECK_MODELS, type LocalWhisperStatus, type MicStatus, type VoiceEngineChoice, type VoiceInfo, type VoiceModelMode, type VoiceSettings } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
@@ -17,6 +17,8 @@ const PAUSES = [500, 700, 1000, 1500]
 const OPENAI = 'openai:'
 const NO_LOCAL: LocalWhisperStatus = { binary: null, brew: false, model: 'base.en', ready: false, models: [] }
 const MODEL_MODES: { id: VoiceModelMode; label: string }[] = [{ id: 'auto', label: 'Auto' }, { id: 'same', label: 'Same as the Bot' }, { id: 'fast', label: 'Fast' }]
+/** Shown only for the non-default choices; Auto needs no explanation. */
+const devModeHint = (m: VoiceModelMode): string | undefined => (m === 'auto' ? undefined : MODEL_HINT[m])
 const MODEL_HINT: Record<VoiceModelMode, string> = {
   auto: 'Short turns use a small fast model, and everything else uses the Bot\'s own model.',
   same: 'Every spoken turn uses the Bot\'s own model.',
@@ -36,13 +38,13 @@ export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'mode
   const planIds = new Set((list ?? []).flatMap((p) => p.models.filter((m) => m.pays === 'plan').map((m) => m.id)))
   if (part === 'switch') {
     return (
-      <SettingRow label="Quick checks" desc="Uses a cheaper model for simple checks, and still asks before anything risky.">
+      <SettingRow label="Quick checks" desc="A cheaper model answers simple checks.">
         <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
       </SettingRow>
     )
   }
   return (
-    <SettingRow label="Quick check model" desc="Which model answers those simple checks.">
+    <SettingRow label="Quick check model">
       {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={[]} groups={groupQuick(QUICK_CHECK_MODELS, planIds, localOk)} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
     </SettingRow>
   )
@@ -83,11 +85,11 @@ export function VoiceSection() {
 
   return (
     <>
-      <SettingRow label="Shortcut" desc="Opens voice from anywhere.">
-        {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
+      <SettingRow label="Shortcut">
+        <span className="hint">Hold fn</span>
       </SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
-      <SettingRow label="Voice" desc={natural ? 'This voice is made by OpenAI from the reply text.' : 'Spoken replies use a voice on this Mac.'}>
+      <SettingRow label="Voice">
         {(id) => (
           <>
             <select id={id} aria-label="Voice" value={value} onChange={(e) => void pick(e.target.value)}>
@@ -101,21 +103,18 @@ export function VoiceSection() {
           </>
         )}
       </SettingRow>
-      <SettingRow label="Live voice speed" desc="How fast spoken replies play.">
+      <SettingRow label="Live voice speed">
         {(id) => (
           <>
-            <input id={id} type="range" aria-label="Live voice speed" min={120} max={220} step={5} value={vs.speechWpm} onChange={(e) => void save({ speechWpm: Number(e.target.value) })} />
+            <input id={id} type="range" aria-label="Live voice speed" min={MIN_WPM} max={MAX_WPM} step={5} value={vs.speechWpm} onChange={(e) => void save({ speechWpm: Number(e.target.value) })} />
             <span className="hint tnum">{vs.speechWpm}</span>
           </>
         )}
       </SettingRow>
-      <SettingRow label="Spoken replies model" desc={MODEL_HINT[vs.voiceModel]}>
+      <SettingRow label="Spoken replies model" desc={devModeHint(vs.voiceModel)}>
         {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
       </SettingRow>
-      <SettingRow label="Hands-free" desc="Keeps the microphone open during a call.">
-        <Switch checked={vs.handsFree !== 'ptt'} label="Hands-free" onChange={(v) => void save({ handsFree: v ? 'always' : 'ptt' })} />
-      </SettingRow>
-      <SettingRow label="Wake word" desc="Hey Boathouse starts a call, and listening stays on this Mac.">
+      <SettingRow label="Wake word" desc="Say “Hey Boathouse”.">
         <Switch checked={vs.wake} label="Wake word" onChange={(v) => void save({ wake: v })} />
       </SettingRow>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
@@ -180,7 +179,10 @@ export function VoiceAdvanced() {
             )}
         </SettingRow>
       )}
-      <SettingRow label="Push-to-talk" desc="Used when the fn key cannot be captured.">
+      <SettingRow label="Open voice shortcut" desc="Used when fn cannot be captured.">
+        {(id) => <ShortcutField id={id} ariaLabel="Open voice shortcut" value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
+      </SettingRow>
+      <SettingRow label="Push-to-talk" desc="Used when fn cannot be captured.">
         {(id) => (
           <>
             <ShortcutField id={id} ariaLabel="Push-to-talk shortcut" value={vs.pttShortcut} defaultValue={DEFAULT_VOICE_SETTINGS.pttShortcut} onChange={(s) => save({ pttShortcut: s })} />

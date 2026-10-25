@@ -1,5 +1,5 @@
 // Pure voice helpers (no electron imports) so they can be unit-tested with fakes.
-import { DEFAULT_VOICE_SETTINGS, NATURAL_WPM, toSpeakable, VOICE_MODEL_MODES, type ListenMode, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
+import { MAX_WPM, MIN_WPM, DEFAULT_VOICE_SETTINGS, NATURAL_WPM, toSpeakable, VOICE_MODEL_MODES, type ListenMode, type VoiceEngineChoice, type VoiceSettings } from '@boathouse/protocol'
 import { permissionAllowed, type PermDetails } from './permissions'
 
 // ---- settings ----
@@ -53,11 +53,11 @@ export function validateVoicePatch(p: unknown): { patch: Partial<VoiceSettings> 
       case 'handsFree': {
         const m = migrateHandsFree(val)
         if (!m) return { error: 'Invalid hands-free mode' }
-        out.handsFree = m
+        out.handsFree = 'always' // hands-free is always on; old 'ptt' values are ignored
         break
       }
       case 'speechWpm':
-        if (typeof val !== 'number' || !Number.isInteger(val) || val < 120 || val > 220) return { error: 'Speed must be 120 to 220 words per minute' }
+        if (typeof val !== 'number' || !Number.isInteger(val) || val < MIN_WPM || val > MAX_WPM) return { error: `Speed must be ${MIN_WPM} to ${MAX_WPM} words per minute` }
         out.speechWpm = val
         break
       default: return { error: `Unknown setting ${k}` }

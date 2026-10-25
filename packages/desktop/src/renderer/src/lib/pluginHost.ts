@@ -160,7 +160,7 @@ export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'code'] as 
 export const codingDesktop: DesktopPlugin = {
   id: 'coding',
   screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
-  settings: [{ id: 'view', title: 'Coding session view', place: 'coding' }],
+  settings: [], // sessions always open in Terminal; no setting
   more: { id: 'coding', label: 'Coding', to: 'settings:general' },
 }
 

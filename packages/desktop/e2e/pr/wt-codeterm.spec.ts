@@ -52,6 +52,8 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.click()
     const panel = page.locator('.side-panel')
+    await expect(panel.getByRole('log', { name: 'Session terminal' })).toBeVisible() // Terminal is the default view
+    await panel.getByRole('radio', { name: 'Summary' }).click()
     await expect(panel.locator('.bub-agent', { hasText: 'Fake session: nothing ran.' })).toBeVisible()
     await expect(panel.locator('.bub-user')).toHaveCount(0)
     const box = panel.getByRole('textbox', { name: 'Message this session' })
@@ -88,11 +90,8 @@ test('coding session: summary bubbles, terminal view, close and escape leave it 
   } finally { restore() }
 })
 
-test('settings: Coding session view defaults to Summary', async ({ page }) => {
+test('settings: no Coding session view row (Terminal is always the default)', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  const view = page.getByRole('combobox', { name: 'Coding session view' })
-  await expect(view).toBeVisible()
-  await expect(view).toHaveValue('summary')
-  await expect(view.locator('option')).toHaveText(['Summary', 'Terminal'])
+  await expect(page.getByRole('combobox', { name: 'Coding session view' })).toHaveCount(0)
 })
