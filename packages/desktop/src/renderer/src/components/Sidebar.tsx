@@ -236,7 +236,7 @@ export function Sidebar() {
     return (
       <Tip key={c.id} label={`${c.name} · ${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`} side="right">
         <button data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
-          draggable onDragStart={(e) => { startDrag(e, c.id); dragFor(c.id)?.start() }} onDragEnd={() => dragFor(c.id)?.end()}
+          draggable onDragStart={() => dragFor(c.id)?.start()} onDragEnd={() => dragFor(c.id)?.end()}
           onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined}>
           <span className="rail-row-av">
             <CrewAvatar members={members} size={38} />
