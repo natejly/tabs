@@ -20,6 +20,8 @@ import { createSpeechQueue } from '../lib/talk/queue'
 import { createReplyAdapter } from '../lib/talk/replies'
 import { createTurnStt } from '../lib/talk/stt'
 import { createLiveStt, type LiveStt } from '../lib/talk/liveStt'
+import { createAppleStt, type AppleStt } from '../lib/talk/appleStt'
+import { liveRetryMs, pickTranscriber } from '../lib/talk/sttRoute'
 import { bearerProtocol, wsUrl } from '../lib/screen'
 import { createSegmenter } from '../lib/talk/vad'
 import { wavBlob } from '../lib/talk/wav'
@@ -97,7 +99,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     level: DEFAULT_TALK_CFG.bargeLevel,
     duck: () => { out.gain.value = DUCK_VOLUME; setSpeakGain(outputOn ? DUCK_VOLUME : 0) },
     restore: () => { out.gain.value = 1; setSpeakGain(outputOn ? 1 : 0) },
-    cut: () => { bargeCut = true; live?.start(); dispatch({ type: 'speechStart', level: DEFAULT_TALK_CFG.bargeLevel, ttsPlaying: true }) },
+    cut: () => { bargeCut = true; startTurnStt(); dispatch({ type: 'speechStart', level: DEFAULT_TALK_CFG.bargeLevel, ttsPlaying: true }) },
   })
   let gen = 0
   let turnStop = new AbortController()
@@ -115,31 +117,62 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     stop: () => { if (clock) stopAudioClock(clock); void window.desktop!.voice.stopSaying() },
   })
   const engine = pipeline
-  // OpenAI calls stream each utterance to gpt-live-transcribe (realtime session); our VAD still ends the turn.
-  // If the session never opens or fails, `live` goes null and every turn uses the file path (gpt-transcribe).
+  // Call transcription: gpt-live-transcribe (live socket) or Apple on-device speech, per the Voice setting.
+  // Each turn picks whichever is up (preferring the setting); a dropped socket reconnects in the background and
+  // the next turn returns to it. With neither up, the turn uses the file path (gpt-transcribe).
+  const transcriber = settings.transcriber ?? 'live'
+  const vd = window.desktop!.voice
   let live: LiveStt | null = null
-  if (sttPick === 'openai') {
+  let apple: AppleStt | null = null
+  let turnStt: LiveStt | AppleStt | null = null
+  let liveTries = 0
+  let liveTimer: ReturnType<typeof setTimeout> | undefined
+  const openApple = () => {
+    if (apple || ended || !vd.appleSttOpen || !vd.appleSttSend || !vd.onAppleStt) return
+    apple = createAppleStt({
+      io: { open: () => vd.appleSttOpen!(), send: (k, p) => vd.appleSttSend!(k, p), close: () => vd.appleSttClose?.(), on: (cb) => vd.onAppleStt!(cb) },
+      sampleRate: SAMPLE_RATE,
+      onFailed: (why) => { console.info(`[voice] apple stt down: ${why}`); apple = null },
+    })
+  }
+  const openLive = async () => {
+    if (ended || !info?.transcriber.openaiReady) { openApple(); return }
     try {
       const conn = await getConnection()
+      if (ended) return
       live = createLiveStt({
         open: () => new WebSocket(`${wsUrl(conn.url, '/api/voice/live/ws')}?agentId=${encodeURIComponent(agentId)}`, [bearerProtocol(conn.token)]) as unknown as import('../lib/talk/liveStt').LiveSock,
         sampleRate: SAMPLE_RATE,
-        onFailed: () => { live = null },
+        onFailed: (why) => {
+          console.info(`[voice] live stt down: ${why}`)
+          live = null
+          openApple()
+          if (!ended) liveTimer = setTimeout(() => { void openLive() }, liveRetryMs(liveTries++))
+        },
       })
-    } catch { live = null }
+    } catch { live = null; openApple(); if (!ended) liveTimer = setTimeout(() => { void openLive() }, liveRetryMs(liveTries++)) }
   }
+  if (transcriber === 'apple') openApple()
+  void openLive()
+  const pickTurnStt = () => {
+    const t = pickTranscriber(transcriber, !!live?.up, !!apple?.up)
+    return t === 'live' ? live : t === 'apple' ? apple : null
+  }
+  const startTurnStt = () => { if (!turnStt) turnStt = pickTurnStt(); turnStt?.start() }
+  const discardTurnStt = () => { turnStt?.discard(); turnStt = null }
   const callLines: string[] = []
   const noteLine = (who: string, t: string) => { callLines.push(`${who}: ${t}`); if (callLines.length > 4) callLines.shift(); live?.context(callLines) }
   const fileRun = (pcm: Float32Array, kind: 'partial' | 'spec' | 'final') => transcribe(wavBlob(pcm, SAMPLE_RATE), { fast: true, partial: kind === 'partial', spec: kind === 'spec', ...(sttPick ? { engine: sttPick } : {}), ...(kind === 'final' ? {} : { signal: sttAbort.signal }) }).then((t) => t.trim())
   const stt = createTurnStt({
     onText: (t, kind) => { if (kind === 'spec') early.note(t) },
     run: (pcm, kind) => {
-      const l = live?.up ? live : null
+      const l = turnStt?.up ? turnStt : null
       if (!l) return fileRun(pcm, kind)
       // Live: partial and speculative guesses are the deltas so far (no extra requests); the final commits the turn.
       if (kind !== 'final') return Promise.resolve(l.text.trim())
       const t0 = performance.now()
-      return l.commit().then((t) => { console.info(`[voice] live stt final in ${Math.round(performance.now() - t0)} ms`); return t }, () => fileRun(pcm, 'final'))
+      turnStt = null
+      return l.commit().then((t) => { if (l === live) liveTries = 0; console.info(`[voice] ${l === live ? 'live' : 'apple'} stt final in ${Math.round(performance.now() - t0)} ms`); return t }, () => fileRun(pcm, 'final'))
     },
   })
 
@@ -158,7 +191,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const teardown = () => {
     if (ended) return
     ended = true
-    clearInterval(ticker); stt.stop(); sttAbort.abort(); live?.close(); live = null
+    clearInterval(ticker); stt.stop(); sttAbort.abort(); live?.close(); live = null; apple?.close(); apple = null; turnStt = null; clearTimeout(liveTimer)
     window.removeEventListener('beforeunload', hardStop)
     proc.onaudioprocess = null
     engine.stop()
@@ -267,18 +300,18 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       bargeCut = false
       echo = state.ttsPlaying && lastLevel < DEFAULT_TALK_CFG.bargeLevel
       if (!echo) ownerSpeaking = true
-      if (!echo) live?.start()
+      if (!echo) startTurnStt()
       if (!state.ttsPlaying) dispatch({ type: 'speechStart', level: lastLevel, ttsPlaying: false })
     },
     onResume: () => early.stop(),
     onProgress: (pcm) => { if (!echo || bargeCut) stt.progress(pcm) },
     onQuiet: (pcm) => { if (!echo || bargeCut) stt.quiet(pcm) },
     onUtterance: (pcm, _ms, info) => {
-      if (echo && !bargeCut) { stt.reset(); live?.discard(); return }
+      if (echo && !bargeCut) { stt.reset(); discardTurnStt(); return }
       lat.speechEnded(info.endedAgoMs)
       chain = chain.then(async () => {
         // With live STT the speculative text is only partial deltas, so never reuse it as the final.
-        const text = (await stt.final(pcm, live?.up ? null : info.quietLen)).trim()
+        const text = (await stt.final(pcm, turnStt?.up ? null : info.quietLen)).trim()
         if (!text) { ownerSpeaking = false; early.stop(); flushBack(); return }
         pipeline.heard(text)
         markLat('transcript')
@@ -292,7 +325,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         flushBack()
       }).catch((e) => h.toast(e instanceof Error ? e.message : 'Could not transcribe'))
     },
-    onDiscard: () => { ownerSpeaking = false; stt.reset(); live?.discard(); flushBack() },
+    onDiscard: () => { ownerSpeaking = false; stt.reset(); discardTurnStt(); flushBack() },
   })
   let chain: Promise<unknown> = Promise.resolve()
 
@@ -302,7 +335,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   proc.onaudioprocess = (ev) => {
     const f = new Float32Array(ev.inputBuffer.getChannelData(0))
     const g = pttMode && !h.held.current ? new Float32Array(f.length) : f
-    live?.push(g)
+    live?.push(g); apple?.push(g)
     seg.push(g)
   }
   src.connect(proc); proc.connect(ac.destination)

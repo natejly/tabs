@@ -44,6 +44,16 @@ final class HandsFree {
     private var generation = 0
     private var live = false
     private var stopped = false
+    /// gpt-live-transcribe over the server socket. Set `liveSource` before `start`; nil keeps calls on-device.
+    var liveSource: (base: URL, token: String, agentId: String)?
+    private var cloud: LiveTranscriber?
+    private var cloudTries = 0
+    private var cloudRetry: Task<Void, Never>?
+    /// This turn is streaming to gpt-live-transcribe (else Apple speech).
+    private var cloudTurn = false
+    private var cloudPaused = false
+    private var appleOK = false
+    private let pcm = Pcm16k()
 
     func start() async {
         stopped = false
@@ -55,7 +65,14 @@ final class HandsFree {
         }
         guard !stopped else { return }
         guard mic else { problem = .mic; return }
-        guard allowed, SFSpeechRecognizer()?.isAvailable == true else { problem = .speech; return }
+        appleOK = allowed && SFSpeechRecognizer()?.isAvailable == true
+        openCloud()
+        if let c = cloud, VoiceStore.transcriber == .live || !appleOK {
+            // Give the socket a moment so the first turn can use it; Apple speech covers it if not.
+            for _ in 0..<15 where !c.up && !stopped { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        guard !stopped else { return }
+        guard appleOK || cloud?.up == true else { problem = .speech; return }
         done.finished = { [weak self] in Task { @MainActor in self?.endDevice() } }
         observe()
         applyRoute()
@@ -143,6 +160,9 @@ final class HandsFree {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         stopListening()
+        cloudRetry?.cancel()
+        cloud?.close()
+        cloud = nil
         VoiceEngine.shared.shutdown()
         stopSpeaking()
         Task.detached { try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation]) }
@@ -292,8 +312,34 @@ final class HandsFree {
         if live, !muted, !ptt, !stopped { listen() }
     }
 
+    private func openCloud() {
+        guard cloud == nil, !stopped, let src = liveSource, let c = LiveTranscriber(base: src.base, token: src.token, agentId: src.agentId) else { return }
+        c.onFailed = { [weak self] in self?.cloudFailed() }
+        cloud = c
+    }
+
+    /// The live socket dropped: finish this turn on-device and reconnect in the background; the next turn returns to it.
+    private func cloudFailed() {
+        cloud = nil
+        if !stopped {
+            let wait = SttRoute.retryMs(cloudTries)
+            cloudTries += 1
+            cloudRetry?.cancel()
+            cloudRetry = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(wait))
+                if !Task.isCancelled { self?.openCloud() }
+            }
+        }
+        guard cloudTurn, engine != nil else { return }
+        let kept = heardNow
+        listen()
+        heardNow = kept
+    }
+
     private func listen() {
         stopListening()
+        let pick = SttRoute.pick(VoiceStore.transcriber, liveUp: cloud?.up == true, appleUp: appleOK)
+        if pick == .live, let c = cloud { listenCloud(c); return }
         guard let recognizer = SFSpeechRecognizer(), recognizer.isAvailable else { problem = .speech; return }
         // One voice-processing engine for mic and playback: iOS echo cancellation only subtracts audio that leaves through
         // the same I/O unit, so the Bot's speech must play on this engine, not a second one or the system synthesizer.
@@ -302,6 +348,7 @@ final class HandsFree {
         let audio = io.engine
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
+        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
         let input = audio.inputNode
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self, weak req] buffer, _ in
             req?.append(buffer)
@@ -321,6 +368,42 @@ final class HandsFree {
             let final = result.isFinal
             Task { @MainActor in self?.heard(text, final: final, gen: gen) }
         }
+    }
+
+    /// Same mic tap, but the audio streams to gpt-live-transcribe; its deltas drive `heard` like Apple's partials.
+    private func listenCloud(_ c: LiveTranscriber) {
+        let io = VoiceEngine.shared
+        io.prepare()
+        let audio = io.engine
+        let input = audio.inputNode
+        let conv = pcm
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
+            let level = Self.rms(buffer)
+            let ms = buffer.format.sampleRate > 0 ? Double(buffer.frameLength) / buffer.format.sampleRate * 1000 : 0
+            let data = conv.convert(buffer)
+            Task { @MainActor in
+                guard let self else { return }
+                self.micLevel = level; self.bargeFrame(level, ms)
+                self.cloudFrame(data)
+            }
+        }
+        do { try io.start() } catch { audio.inputNode.removeTap(onBus: 0); problem = .mic; return }
+        problem = nil
+        engine = audio
+        generation += 1
+        let gen = generation
+        cloudTurn = true
+        cloudPaused = machine.ttsPlaying
+        c.onDelta = { [weak self] text in self?.heard(text.trimmingCharacters(in: .whitespacesAndNewlines), final: false, gen: gen) }
+        if !cloudPaused { c.begin() }
+    }
+
+    /// While the Bot speaks nothing streams (echo); a barge-in or the end of playback starts a fresh utterance.
+    private func cloudFrame(_ data: Data?) {
+        guard cloudTurn, let c = cloud else { return }
+        if machine.ttsPlaying { cloudPaused = true; return }
+        if cloudPaused { cloudPaused = false; c.begin() }
+        if let data { c.push(data) }
     }
 
     nonisolated private static func rms(_ buffer: AVAudioPCMBuffer) -> Double {
@@ -364,6 +447,20 @@ final class HandsFree {
         quietTask?.cancel()
         let text = heardNow
         heardNow = ""
+        if cloudTurn, let c = cloud {
+            // Live: the committed transcript is the final; the deltas are the fallback if it fails.
+            let gen = generation
+            Task { [weak self] in
+                let final = await c.commit()
+                guard let self, gen == self.generation, !self.stopped else { return }
+                if final != nil { self.cloudTries = 0 }
+                self.stopListening()
+                let t = (final?.isEmpty == false ? final! : text)
+                if !t.isEmpty { self.send(.utterance(t)) }
+                self.resumeListening()
+            }
+            return
+        }
         stopListening()
         if !text.isEmpty { send(.utterance(text)) }
         resumeListening()
@@ -378,6 +475,8 @@ final class HandsFree {
         request = nil
         engine?.inputNode.removeTap(onBus: 0) // the shared engine keeps running for playback
         engine = nil
+        if cloudTurn { cloud?.discard(); cloud?.onDelta = { _ in } }
+        cloudTurn = false
         heardNow = ""
     }
 

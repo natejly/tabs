@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
+import type { AppleSttEvent, DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -90,6 +90,10 @@ const api: DesktopApi = {
     sayAudio: (text) => ipcRenderer.invoke('voice:sayAudio', text),
     stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
     listVoices: () => ipcRenderer.invoke('voice:listVoices'),
+    appleSttOpen: () => ipcRenderer.invoke('voice:appleSttOpen'),
+    appleSttSend: (kind, payload) => ipcRenderer.send('voice:appleSttSend', kind, payload),
+    appleSttClose: () => ipcRenderer.invoke('voice:appleSttClose'),
+    onAppleStt: (cb) => sub('voice:appleStt', (e: AppleSttEvent) => { if (e && typeof e === 'object' && typeof e.t === 'string') cb(e) }),
     onPtt: (cb) => sub('voice:ptt', (p: 'down' | 'up') => cb(p === 'up' ? 'up' : 'down')),
     pttMode: () => ipcRenderer.invoke('voice:pttMode'),
     openInputSettings: () => ipcRenderer.invoke('voice:openInputSettings'),
