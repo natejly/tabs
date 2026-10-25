@@ -10,7 +10,7 @@ async function openBot(page: Page, name: string) {
   await expect(page.locator('.composer textarea')).toBeVisible()
 }
 
-test('shimmer status: no ellipsis, 15px, same size and left edge as the reply', async ({ page }) => {
+test('shimmer status: no ellipsis, 15px, same size and left edge as the reply bubble', async ({ page }) => {
   await openBot(page, 'Bot 02')
   await page.evaluate(() => {
     const w = window as unknown as { __sh?: { text: string; size: string; x: number } }
@@ -30,7 +30,7 @@ test('shimmer status: no ellipsis, 15px, same size and left edge as the reply', 
   expect(sh!.text).not.toMatch(/(…|\.\.\.)$/)
   expect(sh!.size).toBe('15px')
   expect(await reply.evaluate((e) => getComputedStyle(e).fontSize)).toBe(sh!.size)
-  const rx = (await reply.boundingBox())!.x
+  const rx = await reply.evaluate((e) => (e.closest('.assistant') ?? e).getBoundingClientRect().left)
   test.info().annotations.push({ type: 'alignment', description: `shimmer x=${sh!.x} reply x=${rx}` })
   expect(Math.abs(sh!.x - rx), `shimmer x=${sh!.x} reply x=${rx}`).toBeLessThanOrEqual(4)
 })

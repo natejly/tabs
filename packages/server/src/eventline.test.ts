@@ -115,6 +115,8 @@ test('todo_write dedupes by content: re-sent tasks with new ids are not "Added",
     assert.equal(texts().filter((t) => t.startsWith('Added 3')).length, 1)
     await plan.run({ todos: [{ id: 'x', content: 'Brand new', status: 'pending' }, ...mk(['x', 'y', 'z']).todos.slice(1)] }, mkCtx())
     assert.ok(texts().some((t) => t.startsWith('New task') && t.includes('Brand new')))
+    await plan.run({ todos: [{ id: 'q', content: 'Confirm', status: 'completed' }] }, mkCtx())
+    assert.ok(texts().some((t) => t.startsWith('Completed task') && t.includes('Confirm')))
   } finally {
     cleanup()
   }
