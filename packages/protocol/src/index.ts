@@ -1742,8 +1742,10 @@ export interface CodePermissions {
   allowedTools: string[]
   /** Owner-only switch, off by default: run everything without asking. Force-push and hard reset still ask. */
   skipPermissions: boolean
+  /** Live (terminal) sessions: the agent approves routine tool calls through a PreToolUse hook and escalates only real decisions. Off = every prompt goes to the owner. */
+  agentDecides: boolean
 }
-export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false }
+export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
   maxBudgetUsd: number
