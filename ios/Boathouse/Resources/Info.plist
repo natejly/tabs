@@ -31,14 +31,6 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Boathouse uses the microphone while you dictate and during a hands-free talk. The talk stays in the foreground.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Boathouse transcribes on this phone when the Mac cannot.</string>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>audio</string>
-	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.</string>
 	<key>NSFaceIDUsageDescription</key>
