@@ -25,7 +25,7 @@ struct SidebarView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if !q.isEmpty {
-                    let hits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
+                    let hits = state.agents.filter { $0.archived != true && $0.hidden != true }.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
                     ForEach(hits) { BotRow(agent: $0) }
                     if hits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
                 } else {
@@ -34,8 +34,7 @@ struct SidebarView: View {
                     ForEach(r.crews, id: \.crew.id) { t in
                         group("crew-" + t.crew.id, t.crew.name, ids: t.homeMembers, crew: t.crew.id)
                     }
-                    group("recent", "Recent", ids: r.recent)
-                    group("bench", "Bench", ids: r.bench)
+                    group("recent", "Recent", ids: r.recent) // the Bench is Tweaker-only
                 }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 24)
@@ -118,8 +117,6 @@ struct AppsGridSheet: View {
     private struct Tile: Identifiable { let id: String; let title: String; let icon: String; let dest: NavDestination }
     private let tiles = [
         Tile(id: "inbox", title: "Inbox", icon: "bell", dest: .inbox),
-        Tile(id: "tasks", title: "Tasks", icon: "tasks", dest: .tasks),
-        Tile(id: "routines", title: "Routines", icon: "routines", dest: .routines),
         Tile(id: "library", title: "Library", icon: "library", dest: .library),
         Tile(id: "apps", title: "Apps", icon: "apps", dest: .apps),
         Tile(id: "settings", title: "Settings", icon: "settings", dest: .settings),
@@ -207,7 +204,7 @@ struct BotRow: View {
                         Text(RowTime.label(agent.lastActiveAt)).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        if agent.status != .idle { StatusDot(status: agent.status) }
+                        if agent.status == .waiting { StatusDot(status: agent.status) } // other states are Tweaker-only; the chat shows the working mark
                         Text(subtitle).font(.system(size: 15)).foregroundStyle(Theme.text3).lineLimit(1)
                         Spacer(minLength: 0)
                         if state.unreadAgents.contains(agent.id) || agent.markedUnread == true { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
@@ -219,7 +216,7 @@ struct BotRow: View {
         .buttonStyle(.plain)
     }
     private var subtitle: String {
-        if agent.status != .idle { return state.activity[agent.id] ?? agent.status.call }
+        if agent.status == .waiting { return "Needs your OK" }
         if let p = state.previews[agent.id], !p.isEmpty { return RowTime.plain(p) }
         return agent.role ?? ""
     }

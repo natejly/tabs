@@ -40,7 +40,13 @@ extension AppState {
             entry(2, #"{"kind":"assistant_text","text":"I'm adding the Pickwick stay and your flights to your calendar and updating the old Hotel VIA placeholder."}"#),
             entry(3, "{\"kind\":\"assistant_text\",\"text\":\(String(data: try! JSONEncoder().encode(md), encoding: .utf8)!)}"),
             entry(4, #"{"kind":"user_message","initiator":"user","text":"yea","reactions":[{"emoji":"👍","by":"bot"}]}"#),
-            entry(5, #"{"kind":"assistant_text","text":"Deleting the extra Gmail copies of your flights now."}"#),
+            // Tweaker-only in the desktop chat: simple mode hides all five of these.
+            entry(5, #"{"kind":"tool_call","toolUseId":"t1","name":"web_search","input":{"query":"The Pickwick check-in time"}}"#),
+            entry(6, #"{"kind":"assistant_text","text":"On it."}"#),
+            entry(7, #"{"kind":"thinking","summary":"Checking the placeholder"}"#),
+            entry(8, #"{"kind":"widget","type":"canvas.preview","data":{},"fallback":"Canvas preview widget"}"#),
+            entry(9, #"{"kind":"assistant_text","text":"","streaming":true}"#),
+            entry(10, #"{"kind":"assistant_text","text":"Deleting the extra Gmail copies of your flights now."}"#),
         ]
         unreadAgents = ["cursor"]
         phase = .ready; locked = false
