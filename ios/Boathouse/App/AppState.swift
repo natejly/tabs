@@ -33,6 +33,8 @@ final class AppState {
     var halted = false
     var inboxUnread = 0
     var unreadAgents: Set<String> = []
+    /// Newest message text per Bot (home list preview line).
+    var previews: [String: String] = [:]
     var banner: ConnectionBanner = .none
     var outbox: [OutboxItem] = []
     var toast: String?
@@ -316,6 +318,7 @@ final class AppState {
             halted = settings["halted"]?.boolValue ?? false
             cache.saveAgents(agents); cache.saveCrews(crews)
             if let inbox = try? await api.inbox() { applyInbox(inbox) }
+            if let p = try? await api.agentPreviews() { previews = p }
             healthOK = true; hostReachable = true; unauthorized = false
         } catch APIError.unauthorized { unauthorized = true }
         catch { noteFailure(error) }
@@ -362,6 +365,11 @@ final class AppState {
             guard let en = try? dec.decode(Entry.self, from: d) else { return }
             let fresh = !(entries[en.agentId] ?? []).contains { $0.entryId == en.entryId }
             merge([en], into: en.agentId)
+            switch en.body {
+            case .userMessage(let m) where !m.text.isEmpty: previews[en.agentId] = String(m.text.prefix(400))
+            case .assistantText(let m) where !m.text.isEmpty && m.held != true: previews[en.agentId] = String(m.text.prefix(400))
+            default: break
+            }
             if fresh && ChatParity.wantsHaptic(en) { Haptics.nudge() }
             dirty.insert(en.agentId); scheduleSave()
         case "agent":
