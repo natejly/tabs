@@ -100,7 +100,7 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
           <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
         ))}
         <span className="spacer" />
-        {onClose && <Tip label="Hide details"><button type="button" className="btn ghost icon sm" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
+        {onClose && <Tip label="Hide details"><button type="button" className="btn icon sm pane-close" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
       <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && (crew ? <CrewDetails crew={crew} /> : <Details agent={agent!} plan={plan} />)}
