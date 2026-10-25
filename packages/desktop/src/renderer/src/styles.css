@@ -1190,6 +1190,7 @@ html:not([data-dev]) .desc { display: none !important; }
 .ctx-menu { position: fixed; z-index: 110; min-width: 190px; width: max-content; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 6px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); }
 .ctx-item { display: flex; align-items: center; gap: var(--s-2); width: 100%; height: 32px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); font-size: var(--fs-1); text-align: left; }
 .ctx-item:hover, .ctx-item:focus-visible { background: var(--surface-hover); outline: none; }
+.ctx-item.danger, .ctx-item.danger:hover { color: var(--bad); }
 .ctx-sep { height: 1px; margin: 6px 0; background: var(--border); }
 /* ---------- apps ---------- */
 .apps-groups { gap: var(--s-8); margin-top: var(--s-6); }

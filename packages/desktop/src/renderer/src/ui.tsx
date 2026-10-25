@@ -311,7 +311,7 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
   )
 }
 
-export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; checked?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
 /** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
 export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
 
@@ -364,7 +364,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
           )}
         </div>
       ) : (
-        <button key={it.label} role="menuitem" className="ctx-item" onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+        <button key={it.label} role="menuitem" className={`ctx-item${it.danger ? ' danger' : ''}`} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
           {it.icon && <Icon name={it.icon} size={16} />}{it.label}{it.checked && <><span className="spacer" /><Icon name="check" size={13} /></>}
         </button>
       ))}
