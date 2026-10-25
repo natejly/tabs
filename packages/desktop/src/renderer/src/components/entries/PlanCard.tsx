@@ -1,4 +1,6 @@
 import type { PlanItem } from '@boathouse/protocol'
+import { shown } from '../../lib/todoDag'
+import { Icon } from '../icons'
 
 const LABEL: Record<string, string> = {
   waiting: 'Waiting',
@@ -9,17 +11,6 @@ const LABEL: Record<string, string> = {
   failed: 'Failed',
   cancelled: 'Cancelled',
   pending: 'Pending',
-}
-
-/** Older cards omit `state`. Pending with an unfinished dependency is Waiting. A stored `blocked` whose reason is "waiting on …" is Waiting too. */
-function shown(t: PlanItem, todos: PlanItem[]): string {
-  if (t.state === 'blocked' && /^waiting on\b/.test(t.reason ?? '')) return 'waiting'
-  if (t.state) return t.state
-  if (t.status !== 'pending') return t.status
-  const by = new Map(todos.map((x, i) => [x.id ?? String(i + 1), x]))
-  const unmet = (t.dependsOn ?? []).filter((d) => by.get(d)?.status !== 'completed')
-  if (!unmet.length) return t.dependsOn ? 'ready' : 'pending'
-  return unmet.some((d) => by.get(d)?.status === 'failed' || by.get(d)?.status === 'cancelled') ? 'failed' : 'waiting'
 }
 
 /** Owner-facing plan. Dependency names and blocked status always; ids and edges only in Tweaker mode. */
@@ -42,7 +33,11 @@ export function PlanCard({ todos, tweaker }: { todos: PlanItem[]; tweaker: boole
         const names = deps.map((d) => byId.get(d)?.content ?? d)
         return (
           <div key={id} className={`plan-row${blocked ? ' is-blocked' : ''}`} role="listitem">
-            <span className={`plan-state plan-${state}`}>{LABEL[state] ?? state}</span>
+            <span className={`plan-state plan-${state}`}>
+              {state === 'in_progress' && <span className="plan-spin" aria-hidden />}
+              {state === 'completed' && <Icon name="check" size={12} />}
+              {state === 'in_progress' || state === 'completed' ? <span className="sr-only">{LABEL[state]}</span> : LABEL[state] ?? state}
+            </span>
             {tweaker && <span className="plan-id hint">{id}</span>}
             <span className="plan-content">{t.content}</span>
             {deps.length > 0 && <span className="plan-deps hint">after {names.join(', ')}</span>}
