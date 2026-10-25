@@ -7,6 +7,13 @@ export function rememberSecret(v: string | undefined | null): void {
 export function rememberEnvSecrets(env: NodeJS.ProcessEnv = process.env): void {
   for (const [k, v] of Object.entries(env)) if (/KEY|TOKEN|SECRET|PASSWORD/i.test(k)) rememberSecret(v)
 }
+
+// Citation markers emitted by OpenAI/GPT web search tool outputs.
+// Delimited form: U+E200 (open) … U+E202 (sep) … U+E201 (close).
+const CITE_DELIMITED = /[^]*/g
+// Visible remnants when delimiters are absent, e.g. citeturn0search1, filecite:ref, navlist, image_group.
+const CITE_VISIBLE = /\bciteturn\d+\w*|\bfilecite\S*|\bnavlist\w*|\bentity:\S+|\bimage_group\w*/g
+
 // Whole-match secrets.
 const WHOLE = [
   /sk-[A-Za-z0-9_-]{20,}/g,
@@ -25,7 +32,7 @@ const WHOLE = [
 ]
 /** What the owner's chat shows: known secret shapes hidden. The model's history keeps the original. */
 export function redactSecrets(text: string): string {
-  let out = text
+  let out = text.replace(CITE_DELIMITED, '').replace(CITE_VISIBLE, '')
   for (const v of KNOWN) out = out.split(v).join(HIDDEN)
   for (const re of WHOLE) out = out.replace(re, HIDDEN)
   out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}/g, `$1${HIDDEN}`)
@@ -40,6 +47,9 @@ function safeSlice(text: string, window = false): string {
   if (pem >= 0) cut = Math.min(cut, pem)
   for (const s of KNOWN) // known secrets may hold spaces; the 4-char floor keeps one common letter from stalling the stream
     for (let k = Math.min(s.length, out.length); k >= 4; k--) if (out.endsWith(s.slice(0, k))) { cut = Math.min(cut, out.length - k); break }
+  // Hold back a partial citation marker (U+E200 opened but U+E201 not yet received)
+  const partialCite = out.lastIndexOf('')
+  if (partialCite >= 0 && out.indexOf('', partialCite) < 0) cut = Math.min(cut, partialCite)
   let from = 0
   if (window) {
     from = out.search(/\s|$/)
