@@ -273,6 +273,9 @@ export const termRegister = (ctx: Ctx, e: TermEntry): void => {
   const r = regOf(ctx)
   r.set(e.id, e)
   if (r.size > 40) for (const [k, v] of r) { if (r.size <= 40) break; if (!v.live()) r.delete(k) }
+  // Scrollback (up to TERM_CAP each) of ended sessions: keep the 20 newest buffers, oldest ended ones go first; a seed refills one that is read again.
+  const bufs = of(ctx)
+  if (bufs.size > 20) for (const k of bufs.keys()) { if (bufs.size <= 20) break; if (!r.get(k)?.live()) bufs.delete(k) }
 }
 export const termEntry = (ctx: Ctx, id: string): TermEntry | undefined => regOf(ctx).get(id)
 export const termList = (ctx: Ctx, agentId?: string): TermEntry[] => [...regOf(ctx).values()].filter((e) => !agentId || e.agentId === agentId).sort((a, b) => b.startedAt - a.startedAt)
