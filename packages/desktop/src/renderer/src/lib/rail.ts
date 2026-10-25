@@ -65,6 +65,11 @@ export function railSections(m: RailModel, agents: A[], keep?: string | null): R
   return rest.length ? [...secs, { crew: null, ids: rest }] : secs
 }
 
+/** Expanded sidebar: each crew stays one grouped row (never split into member rows); only ungrouped Bots get their own rows. */
+export function wideRail(secs: RailSection[]): { crews: NonNullable<RailSection['crew']>[]; chats: string[] } {
+  return { crews: secs.flatMap((s) => (s.crew ? [s.crew] : [])), chats: secs.flatMap((s) => (s.crew ? [] : s.ids)) }
+}
+
 const without = (l: string[], id: string) => l.filter((x) => x !== id)
 const clone = (l: CrewLayout): CrewLayout => ({ order: [...l.order], pins: [...l.pins], members: Object.fromEntries(Object.entries(l.members).map(([k, v]) => [k, [...v]])) })
 const insert = (list: string[], id: string, at: string, zone: 'before' | 'after') => {
