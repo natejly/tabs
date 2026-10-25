@@ -9,11 +9,12 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
 import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
-import { Avatar, ContextMenu, Tip, type MenuItem } from '../ui'
+import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { Icon, type IconName } from './icons'
+import { NewCrew } from './NewCrew'
 import { Splitter, usePane } from './Splitter'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
@@ -49,7 +50,7 @@ type Menu =
   | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean }
   | { kind: 'crew'; crew: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
 
-/** Small inline popover to name a crew, anchored to a rail tile. Rename saves on blur; a new crew is only made on Enter. */
+/** Small inline popover to rename a crew, anchored to a rail tile. Saves on blur. */
 function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
   anchor: string; label: string; initial: string; saveOnBlur: boolean; onSubmit(name: string): void; onDone(): void
 }) {
@@ -99,11 +100,11 @@ export function Sidebar() {
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
-  useEffect(() => on('new-crew', () => setNaming({ anchor: 'more', memberIds: [] })), [])
+  useEffect(() => on('new-crew', () => setNaming([])), [])
   const [settingsId, setSettingsId] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
-  /** A new crew being named: the tile it hangs off and the Bots it starts with. */
-  const [naming, setNaming] = useState<{ anchor: string; memberIds: string[] } | null>(null)
+  /** The New crew dialog, open with the Bots it starts with. */
+  const [naming, setNaming] = useState<string[] | null>(null)
   const [collapsed, setCollapsed] = useState<Group[]>(loadCollapsed)
   const [benchOpen, setBenchOpen] = useState(false)
   const [dialog, setDialog] = useState<{ kind: 'archive' | 'merge'; agent: Agent } | null>(null)
@@ -128,16 +129,6 @@ export function Sidebar() {
     api.saveLayout(next).then(setCrews).catch(() => api.crews().then(setCrews).catch(() => {}))
   }
   const resync = () => { void api.crews().then(setCrews).catch(() => {}); void refreshAgents() }
-  /** Create a crew, open it, and open its settings so the owner can add members. */
-  const createCrew = async (name: string, memberIds: string[]) => {
-    try {
-      const c = await api.createCrew({ name, memberIds })
-      void refreshAgents()
-      setCrews(await api.crews())
-      select(c.id)
-      setSettingsId(c.id)
-    } catch (e) { setToast(errText(e)); resync() }
-  }
   // Warm the transcript cache while the pointer rests on a Bot, so the click renders instantly.
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>()
   const warm = (a: Agent) => (on: boolean) => {
@@ -183,7 +174,7 @@ export function Sidebar() {
     setDragId(null); setOver(null)
     const r = d ? dropOn(layout, d, t) : null
     if (!r) return
-    if ('createWith' in r) setNaming({ anchor: 'id' in t ? t.id : r.createWith[0], memberIds: r.createWith })
+    if ('createWith' in r) setNaming(r.createWith)
     else apply(r.layout)
   }
   const pinZone = {
@@ -235,7 +226,7 @@ export function Sidebar() {
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
-          <span className="folder-ico"><Icon name="folder" size={22} /></span>
+          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={34} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
@@ -291,7 +282,7 @@ export function Sidebar() {
       {
         label: 'Move to crew', icon: 'folder', sub: [
           ...st.crews.map((s) => ({ label: s.name, checked: s.id === mine, onSelect: () => apply(moveToCrew(layout, a.id, s.id)) })),
-          { label: 'New crew…', onSelect: () => setNaming({ anchor: a.id, memberIds: [a.id] }) },
+          { label: 'New crew…', onSelect: () => setNaming([a.id]) },
           ...(mine ? [{ label: 'Remove from crew', onSelect: () => apply(removeFromCrew(layout, a.id)) }] : []),
         ],
       },
@@ -429,10 +420,7 @@ export function Sidebar() {
         <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
           onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(() => {}) }} />
       )}
-      {naming && (
-        <NamePop anchor={naming.anchor} label="Name the crew" initial="" saveOnBlur={false} onDone={() => setNaming(null)}
-          onSubmit={(n) => { void createCrew(n, naming.memberIds) }} />
-      )}
+      {naming && <NewCrew preselect={naming} onClose={() => setNaming(null)} />}
       {settingsId && <CrewSettings id={settingsId} onClose={() => setSettingsId(null)} />}
       {benchOpen && (
         <BenchPanel items={benchAgents} now={now} onClose={() => setBenchOpen(false)} onOpen={(a) => select(a.id)}

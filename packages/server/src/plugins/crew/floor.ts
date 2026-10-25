@@ -174,7 +174,7 @@ export class Floor {
       const candidates: Candidate[] = mem.filter((x) => x.id !== m.by && !this.running.has(x.id))
       this.charge(LIMITS.routerUsd)
       if (this.tripped()) return
-      want = await pickSpeakers(this.ctx, this.crew, { candidates, history: this.history() })
+      want = await pickSpeakers(this.ctx, this.crew, { candidates, history: this.history(), atLeastOne: m.by === 'owner' })
       if (this.ac.signal.aborted) return
     }
     const full = this.posted + this.running.size >= LIMITS.botMsgs

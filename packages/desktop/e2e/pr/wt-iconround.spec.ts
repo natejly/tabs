@@ -12,7 +12,7 @@ test('sidebar agent icons and link favicons use the icon radius', async ({ page 
   expect(await chrome(page, '.rail .pb > svg')).toEqual({ radius: '4px', shadow: 'none', border: '0px' })
   expect(await chrome(page, '.rail .bhm > svg')).toEqual({ radius: '4px', shadow: 'none', border: '0px' })
   const shape = await page.locator('.rail .pb > svg path').first().getAttribute('d')
-  expect(shape).toContain('C70,6 94,30 94,50')
+  expect(shape).toContain('C85,6 94,15 94,50')
 
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')

@@ -720,5 +720,6 @@ public struct ServerError: Codable, Sendable { public var error: String?; public
 public struct CrewCreate: Codable, Equatable, Sendable {
     public var name: String
     public var memberIds: [String]
-    public init(name: String, memberIds: [String]) { self.name = name; self.memberIds = memberIds }
+    public var instructions: String?
+    public init(name: String, memberIds: [String], instructions: String? = nil) { self.name = name; self.memberIds = memberIds; self.instructions = instructions }
 }
