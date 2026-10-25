@@ -1230,6 +1230,10 @@ export interface VoiceInfo {
 export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 /** `auto` follows whether an OpenAI key is saved. `local` or `openai` is a manual pick that stays when the key changes. */
 export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
+/** Call transcription. `live` streams to gpt-live-transcribe; `apple` is on-device SFSpeechRecognizer. Either falls back to the other when down. */
+export type Transcriber = 'live' | 'apple'
+/** Events from the on-device Apple recognizer helper (macOS). */
+export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'error'; message: string } | { t: 'exit' }
 /** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
 export type ListenMode = 'always' | 'ptt'
 export interface VoiceSettings {
@@ -1251,6 +1255,8 @@ export interface VoiceSettings {
   talkMode: 'standard'
   /** Dictation engine. */
   stt: VoiceEngineChoice
+  /** Voice-call transcriber. Defaults to `live`. */
+  transcriber?: Transcriber
   /** Spoken-reply engine: read the reply aloud. */
   tts: VoiceEngineChoice
   /** Local "Hey Boathouse" wake word. Off until the owner turns it on. Starts an always-listening call. */
@@ -1308,7 +1314,7 @@ export const MAX_WPM = 300
  */
 export const OPENAI_WPM_AT_1 = 145
 export const speechSpeed = (wpm: number): number => Math.min(4, Math.max(0.25, Math.round((wpm / OPENAI_WPM_AT_1) * 1000) / 1000))
-export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: DEFAULT_WPM }
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', transcriber: 'live', tts: 'auto', wake: false, handsFree: 'always', speechWpm: DEFAULT_WPM }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1394,6 +1400,12 @@ export interface DesktopApi {
     /** Local speech rendered to WAV bytes for in-page playback (echo-cancellable); null when unavailable. */
     sayAudio?(text: string): Promise<Uint8Array | null>
     stopSaying(): Promise<void>
+    /** On-device Apple speech (macOS helper). `appleSttOpen` resolves false when the helper cannot start. */
+    appleSttOpen?(): Promise<boolean>
+    /** 'S' start (payload: sample rate), 'A' PCM16LE audio, 'C' commit, 'D' discard. */
+    appleSttSend?(kind: 'S' | 'A' | 'C' | 'D', payload?: Uint8Array): void
+    appleSttClose?(): Promise<void>
+    onAppleStt?(cb: (e: AppleSttEvent) => void): () => void
     listVoices(): Promise<{ name: string; lang: string }[]>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
     /** fn key, or the fallback shortcut when fn cannot be captured. */

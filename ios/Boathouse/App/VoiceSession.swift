@@ -1,4 +1,5 @@
 import AVFoundation
+import BoathouseKit
 import Foundation
 import Speech
 
@@ -22,6 +23,11 @@ enum VoiceStore {
     static var pause: Double {
         get { UserDefaults.standard.object(forKey: "boathouse.voice.pause") as? Double ?? 0.5 }
         set { UserDefaults.standard.set(newValue, forKey: "boathouse.voice.pause") }
+    }
+    /// Call transcription: gpt-live-transcribe (default) or Apple on-device speech. Each falls back to the other.
+    static var transcriber: Transcriber {
+        get { Transcriber(rawValue: UserDefaults.standard.string(forKey: "boathouse.voice.transcriber") ?? "") ?? .live }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "boathouse.voice.transcriber") }
     }
     static var pushToTalk: Bool {
         get { UserDefaults.standard.bool(forKey: "boathouse.voice.ptt") }
