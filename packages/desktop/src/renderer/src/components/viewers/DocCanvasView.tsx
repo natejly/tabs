@@ -4,7 +4,7 @@ import { api, ApiError, errText } from '../../api'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
-import { isHtmlName, markdownNotes } from '../../lib/uploads'
+import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
 import { Skeleton, useNow } from '../../ui'
@@ -41,7 +41,7 @@ type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
 const who = (a: string) => (a === 'owner' ? 'You' : a === 'agent' || a === 'bot' ? 'The Bot' : a)
 
-export function DocCanvasView({ item, onClose, actions, startEditing = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean }) {
+export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
@@ -97,9 +97,15 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
   }
 
   const htmlFile = isFile && !!file && isHtmlName(file.name)
+  const canEditFile = isFile && !!file && !isBinaryFile(file.kind ?? '')
+  const editBtn = fullscreen && canEditFile && mode === 'view' && (
+    htmlFile
+      ? <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? 'Rendered' : 'Edit source'}</button>
+      : !editing ? <button type="button" className="btn sm ghost" onClick={() => setEditing(true)}>Edit</button> : null
+  )
   const fileBar = (
     <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
-      actions={<>{htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}</>}
+      actions={<>{editBtn}{!fullscreen && htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}</>}
       onHistory={() => toggle('history')} />
   )
   return (
