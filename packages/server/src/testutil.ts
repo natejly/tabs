@@ -6,6 +6,7 @@ import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
 import type { PluginManifest } from './plugins/types.js'
+import { BUILTIN } from './plugins/builtin.js'
 import { createCtx, type Ctx } from './ctx.js'
 
 /** Scripted Claude: stream() pops the next scripted message; review() uses `reviewer`. */
@@ -68,7 +69,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
     hidden: true, suggestable: false, defaultEnabled: false,
     provides: [{ slot: 'sandbox', id: 'fake', label: 'Fake', impl: box }],
   }
-  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? [])], slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
+  const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.ensureMain()
   ctx.settings.put({ assistant: { decide: false }, quickChecks: { enabled: false } }) // production defaults are on; tests opt in
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
