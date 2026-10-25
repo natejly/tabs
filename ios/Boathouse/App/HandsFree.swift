@@ -18,6 +18,10 @@ final class HandsFree {
     var spoken: String?
     var onTranscript: (String) -> Void = { _ in }
     var onInterrupt: () -> Void = {}
+    /// First ~80 ms of quiet on a finished-looking phrase: start the answer early (dropped if speech resumes with other words).
+    var onSpeculate: (String) -> Void = { _ in }
+    private var quietTask: Task<Void, Never>?
+    private var gate = BargeGate()
     var onEnd: () -> Void = {}
     /// OpenAI speech, streamed. Nil falls back to the phone's voice.
     var speakAudio: ((String, String, Double) -> AsyncThrowingStream<Data, Error>)?
@@ -69,7 +73,9 @@ final class HandsFree {
     func send(_ event: TalkEvent) {
         let r = TalkMachine.reduce(machine, event)
         machine = r.state
-        if machine.ttsPlaying { if playStart == nil { playStart = Date() } } else { playStart = nil }
+        if machine.ttsPlaying {
+            if playStart == nil { playStart = Date(); applyBarge(gate.playbackStarted()) }
+        } else if playStart != nil { playStart = nil; applyBarge(gate.playbackStopped()) }
         for a in r.actions {
             switch a {
             case .stopSpeech: stopSpeaking()
@@ -142,6 +148,20 @@ final class HandsFree {
     }
 
     private func add(_ who: TalkLine.Who, _ text: String) { lines.append(TalkLine(id: lines.count, who: who, text: text)) }
+
+    private func bargeFrame(_ rms: Double, _ ms: Double) {
+        guard machine.ttsPlaying, !muted else { return }
+        applyBarge(gate.frame(rms: rms, ms: ms))
+    }
+
+    private func applyBarge(_ a: BargeGate.Action) {
+        switch a {
+        case .none: break
+        case .duck: stream.setVolume(0.3)
+        case .restore: stream.setVolume(1)
+        case .cut: stream.setVolume(1); Haptics.nudge(); send(.speechStart)
+        }
+    }
 
     func stopSpeaking() {
         replyGen += 1
@@ -267,7 +287,8 @@ final class HandsFree {
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self, weak req] buffer, _ in
             req?.append(buffer)
             let level = Self.rms(buffer)
-            Task { @MainActor in self?.micLevel = level }
+            let ms = buffer.format.sampleRate > 0 ? Double(buffer.frameLength) / buffer.format.sampleRate * 1000 : 0
+            Task { @MainActor in self?.micLevel = level; self?.bargeFrame(level, ms) }
         }
         audio.prepare()
         do { try audio.start() } catch { problem = .mic; return }
@@ -300,23 +321,29 @@ final class HandsFree {
 
     private func heard(_ text: String, final: Bool, gen: Int) {
         guard gen == generation, !text.isEmpty else { return }
-        // Same as desktop: ignore the first 150 ms of each playback (echo onset), then any words barge in.
-        if heardNow.isEmpty, machine.ttsPlaying {
-            guard BargeIn.allowed(playbackStartedAt: playStart) else { return }
-            Haptics.nudge(); send(.speechStart)
-        }
+        // Same as desktop: while we speak, only the level gate (150 ms echo window, duck, ~120 ms of speech) cuts in.
+        // Words heard during playback without a confirmed cut are our own echo or a short noise.
+        if machine.ttsPlaying { return }
         heardNow = text
         silence?.cancel()
         if final { finish() } else if !ptt {
             // Adaptive end-of-turn like desktop: a finished phrase ends after ~300 ms, a trailing one waits for the pause setting.
             let wait = Endpoint.holdMs(text: text, maxMs: Int(VoiceStore.pause * 1000))
             silence = Task { try? await Task.sleep(for: .milliseconds(wait)); if !Task.isCancelled { finish() } }
+            quietTask?.cancel()
+            if Endpoint.canSpeculate(text) {
+                quietTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(Endpoint.quietMs))
+                    if !Task.isCancelled { self?.onSpeculate(text) }
+                }
+            }
         }
     }
 
     /// The owner stopped (pause elapsed or button released): send what was heard and listen for the next sentence.
     private func finish() {
         silence?.cancel()
+        quietTask?.cancel()
         let text = heardNow
         heardNow = ""
         stopListening()
@@ -389,8 +416,11 @@ private final class StreamPlayer {
     private var waiter: CheckedContinuation<Void, Never>?
     private var sampleRate: Double = 0
 
+    func setVolume(_ v: Float) { node.volume = v }
+
     func stop() {
         node.stop()
+        node.volume = 1
         left = 0
         if let w = waiter { waiter = nil; w.resume() }
     }

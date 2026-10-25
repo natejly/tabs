@@ -43,6 +43,10 @@ struct ChatView: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                // Open at the newest message, and stay pinned there as late messages and images grow the content.
+                .defaultScrollAnchor(.bottom)
+                .modifier(PinBottomOnResize())
+                .opacity(didInitialScroll || list.isEmpty ? 1 : 0)
                 .onChange(of: list.last?.updatedSeq) { _, _ in if state.focusEntry == nil && atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
                 .onChange(of: queued.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
                 .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list) }
@@ -119,7 +123,7 @@ struct ChatView: View {
                 if !isCrew {
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
-                    Button { state.screen = ScreenRoute(id: id) } label: { Label("Mac screen", systemImage: "display") }
+                    Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }
                     Button { state.terminals = ScreenRoute(id: id) } label: { Label("Terminals", systemImage: "terminal") }
                 } else {
                     Button { showCrewSettings = true } label: { Label("Crew settings", systemImage: "gearshape") }
@@ -166,6 +170,13 @@ struct ChatView: View {
         }
         .padding(.horizontal, 10).frame(height: 44)
         .frame(maxWidth: 220)
+    }
+}
+
+/// iOS 18+: keep the bottom anchored when content changes size (images, late messages).
+private struct PinBottomOnResize: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) { content.defaultScrollAnchor(.bottom, for: .sizeChanges) } else { content }
     }
 }
 

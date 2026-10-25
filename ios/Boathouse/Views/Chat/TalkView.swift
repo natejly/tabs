@@ -15,6 +15,7 @@ struct TalkView: View {
     @State private var wpm = Double(VoiceStore.wpm)
     @State private var pause = VoiceStore.pause
     @State private var turn: Task<Void, Never>?
+    @State private var early: EarlyTurn<VoiceTurnResult>?
     @State private var notes: [String] = []
 
     var body: some View {
@@ -39,7 +40,12 @@ struct TalkView: View {
             hands.speakAudio = { text, voice, speed in
                 state.api?.speakAudio(text: text, voice: voice, speed: speed) ?? AsyncThrowingStream { $0.finish(throwing: APIError.transport("offline")) }
             }
-            hands.onInterrupt = { turn?.cancel(); turn = nil }
+            if let api = state.api {
+                let id = agentId
+                early = EarlyTurn { text, onDelta in try await api.voiceTurn(agentId: id, text: text, onDelta: onDelta) }
+            }
+            hands.onSpeculate = { early?.note($0) }
+            hands.onInterrupt = { early?.stop(); turn?.cancel(); turn = nil }
             hands.onEnd = end
             hands.onTranscript = { text in turn = Task { await run(text) } }
         }
@@ -57,6 +63,7 @@ struct TalkView: View {
         .onDisappear {
             SpeakingNow.shared.agentId = nil
             turn?.cancel()
+            early?.stop()
             hands.stop()
             let api = state.api, id = agentId
             Task { await api?.voiceLive(agentId: id, on: false) }
@@ -66,6 +73,7 @@ struct TalkView: View {
     /// One voice-thread turn: speak what it said, hang up when it decides the call is over.
     private func run(_ text: String) async {
         if await state.api?.voiceEnding(text) == true {
+            early?.stop()
             hands.send(.botBusy(false))
             hands.speak("Bye!")
             try? await Task.sleep(for: .seconds(1))
@@ -76,9 +84,15 @@ struct TalkView: View {
         let feed = SpokenFeed()
         do {
             guard let api = state.api else { throw APIError.transport("offline") }
-            let r = try await api.voiceTurn(agentId: agentId, text: text) { delta in
-                let parts = feed.push(delta)
-                await MainActor.run { self.hands.enqueueSpeech(parts, gen: gen) }
+            let r: VoiceTurnResult
+            // Adopt the answer started at the first quiet moment when the final text matches; otherwise start now.
+            if let pre = early?.take(text, onDelta: { delta in self.hands.enqueueSpeech(feed.push(delta), gen: gen) }) {
+                r = try await withTaskCancellationHandler { try await pre.value } onCancel: { pre.cancel() }
+            } else {
+                r = try await api.voiceTurn(agentId: agentId, text: text) { delta in
+                    let parts = feed.push(delta)
+                    await MainActor.run { self.hands.enqueueSpeech(parts, gen: gen) }
+                }
             }
             guard !Task.isCancelled, gen == hands.replyGen else { return }
             let tail = feed.finish()

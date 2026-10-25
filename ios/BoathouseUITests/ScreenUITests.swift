@@ -56,6 +56,20 @@ final class ScreenUITests: XCTestCase {
         XCTAssertGreaterThan(more.frame.midX, app.frame.width * 0.75)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "crew-header"; shot.lifetime = .keepAlways; add(shot)
     }
+
+    func testChatOpensAtBottom() {
+        for args in [["-uiPreviewFixtures", "-uiPreviewChatReady"], ["-uiPreviewFixtures", "-uiPreviewCrew"]] {
+            let app = XCUIApplication()
+            app.launchArguments = args
+            app.launch()
+            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 8), "\(args)"); XCTAssertFalse(app.buttons["Scan the QR code"].exists, "pairing sheet covers the chat")
+            // Late transcript loads and images must not leave us above the newest message.
+            sleep(3)
+            XCTAssertFalse(app.buttons["Scroll to latest"].exists, "not at bottom: \(args)")
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "chat-bottom-\(args.last!)"; shot.lifetime = .keepAlways; add(shot)
+            app.terminate()
+        }
+    }
 }
 
 final class TerminalUITests: XCTestCase {
