@@ -296,7 +296,7 @@ function NumberInput({ id, value, min, max, int, unit, onCommit }: { id: string;
 
 const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
   running: { text: 'Running', badge: 'ok' },
-  stopped: { text: 'Asleep', badge: '' },
+  stopped: { text: 'Stopped', badge: '' },
   absent: { text: 'Not created yet', badge: '' },
   unavailable: { text: 'Unavailable', badge: 'warn' },
 }

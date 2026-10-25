@@ -19,8 +19,8 @@ final class HandsFree {
     var onTranscript: (String) -> Void = { _ in }
     var onInterrupt: () -> Void = {}
     var onEnd: () -> Void = {}
-    /// Server audio for an `openai:` voice. Nil falls back to the phone's voice.
-    var serverAudio: (String, String) async -> Data? = { _, _ in nil }
+    /// OpenAI speech, streamed. Nil falls back to the phone's voice.
+    var speakAudio: ((String, String, Double) -> AsyncThrowingStream<Data, Error>)?
     private var engine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -28,7 +28,12 @@ final class HandsFree {
     private var ticker: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private let synth = AVSpeechSynthesizer()
-    private var player: AVAudioPlayer?
+    private let stream = StreamPlayer()
+    private var queue: SpeechQueue?
+    private var pipes: [String: BytePipe] = [:]
+    private var pipeTasks: [String: Task<Void, Never>] = [:]
+    private var deviceCont: CheckedContinuation<Void, Never>?
+    private(set) var replyGen = 0
     private let done = SpeechDone()
     private var generation = 0
     private var live = false
@@ -45,7 +50,7 @@ final class HandsFree {
         guard !stopped else { return }
         guard mic else { problem = .mic; return }
         guard allowed, SFSpeechRecognizer()?.isAvailable == true else { problem = .speech; return }
-        done.finished = { [weak self] in Task { @MainActor in self?.send(.tts(false)) } }
+        done.finished = { [weak self] in Task { @MainActor in self?.endDevice() } }
         observe()
         applyRoute()
         live = true
@@ -79,25 +84,24 @@ final class HandsFree {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !stopped else { return }
         if log { spoken = words; add(.bot, words); send(.botText) }
-        send(.tts(true))
-        let picked = VoiceStore.picked
-        let route = VoicePick.route(picked: picked, openaiVoices: picked.hasPrefix("openai:") ? [String(picked.dropFirst(7))] : [])
-        Task {
-            if case .server(let name) = route, let data = await serverAudio(String(words.prefix(4000)), name), let p = try? AVAudioPlayer(data: data) {
-                guard machine.ttsPlaying, !stopped else { return }
-                p.delegate = done
-                p.isMeteringEnabled = true
-                player = p
-                p.play()
-                return
-            }
-            guard machine.ttsPlaying, !stopped else { return }
-            let utterance = AVSpeechUtterance(string: String(words.prefix(4000)))
-            utterance.rate = TalkAudio.rate(wpm: VoiceStore.wpm)
-            if case .device(let id?) = route { utterance.voice = AVSpeechSynthesisVoice(identifier: id) ?? AVSpeechSynthesisVoice.speechVoices().first { $0.name == id } }
-            synth.delegate = done
-            synth.speak(utterance)
-        }
+        speechQueue().enqueue(String(words.prefix(4000)))
+    }
+
+    /// A new model reply. Chunks from an older reply are ignored.
+    func openReply() -> Int { replyGen += 1; return replyGen }
+
+    func enqueueSpeech(_ parts: [String], gen: Int) {
+        guard gen == replyGen, !stopped else { return }
+        for p in parts where !p.isEmpty { speechQueue().enqueue(p) }
+    }
+
+    /// The transcript line for a reply already spoken in chunks. Not spoken again.
+    func reveal(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        spoken = t
+        add(.bot, t)
+        send(.botText)
     }
 
     /// Tap on the orb: stop talking over the owner. Interrupts the Bot too, as speaking over it would.
@@ -136,10 +140,114 @@ final class HandsFree {
 
     private func add(_ who: TalkLine.Who, _ text: String) { lines.append(TalkLine(id: lines.count, who: who, text: text)) }
 
-    private func stopSpeaking() {
+    func stopSpeaking() {
+        replyGen += 1
+        queue?.stop()
+        stream.stop()
         synth.stopSpeaking(at: .immediate)
-        player?.stop()
-        player = nil
+        for t in pipeTasks.values { t.cancel() }
+        pipeTasks.removeAll()
+        for p in pipes.values { p.finish(ok: false) }
+        pipes.removeAll()
+        endDevice()
+    }
+
+    private func speechQueue() -> SpeechQueue {
+        if let queue { return queue }
+        let q = SpeechQueue(
+            speak: { [weak self] text, cancel in await self?.playChunk(text, cancel: cancel) },
+            prefetch: { [weak self] text, cancel in self?.prefetch(text, cancel: cancel) },
+            onState: { [weak self] on in self?.send(.tts(on)) }
+        )
+        queue = q
+        return q
+    }
+
+    private func voiceRoute() -> SpeakRoute {
+        let picked = VoiceStore.picked
+        return VoicePick.route(picked: picked, openaiVoices: picked.hasPrefix("openai:") ? [String(picked.dropFirst(7))] : [])
+    }
+
+    /// Starts the OpenAI body if it is not already in flight. Playback reads the same pipe.
+    private func prefetch(_ text: String, cancel: SpeechCancel) {
+        guard !cancel.cancelled, case .server(let name) = voiceRoute() else { return }
+        _ = startPipe(text, voice: name)
+    }
+
+    private func playChunk(_ text: String, cancel: SpeechCancel) async {
+        guard !cancel.cancelled, !stopped else { return }
+        let clip = String(text.prefix(4000))
+        if case .server(let name) = voiceRoute() {
+            let played = await playServer(clip, voice: name, cancel: cancel)
+            if played || cancel.cancelled || stopped { return }
+        }
+        await playDevice(clip, cancel: cancel)
+    }
+
+    private func playServer(_ text: String, voice: String, cancel: SpeechCancel) async -> Bool {
+        let pipe = startPipe(text, voice: voice)
+        let wav = WavReader()
+        var fade = true
+        var got = false
+        while let chunk = await pipe.next() {
+            if cancel.cancelled || stopped { stream.stop(); return true }
+        guard let pcm = wav.push(chunk) else { continue }
+        if !stream.schedule(pcm, rate: wav.rate, fade: &fade) {
+            stream.stop()
+            return got
+        }
+        got = true
+        }
+        if cancel.cancelled || stopped { stream.stop(); return true }
+        if pipe.isFailed && !got { return false }
+        if !got { return false }
+        await stream.drain()
+        pipes.removeValue(forKey: pipeKey(text, voice: voice))
+        return true
+    }
+
+    private func playDevice(_ text: String, cancel: SpeechCancel) async {
+        guard !cancel.cancelled, !stopped else { return }
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.rate = TalkAudio.rate(wpm: VoiceStore.wpm)
+        if case .device(let id?) = voiceRoute() {
+            utterance.voice = AVSpeechSynthesisVoice(identifier: id) ?? AVSpeechSynthesisVoice.speechVoices().first { $0.name == id }
+        }
+        synth.delegate = done
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            deviceCont = c
+            if cancel.cancelled || stopped {
+                Task { @MainActor in self.endDevice() }
+                return
+            }
+            cancel.onCancel { [weak self] in Task { @MainActor in self?.synth.stopSpeaking(at: .immediate) } }
+            synth.speak(utterance)
+        }
+    }
+
+    private func endDevice() {
+        guard let c = deviceCont else { return }
+        deviceCont = nil
+        c.resume()
+    }
+
+    private func pipeKey(_ text: String, voice: String) -> String { "\(voice)|\(VoiceStore.wpm)|\(text)" }
+
+    private func startPipe(_ text: String, voice: String) -> BytePipe {
+        let key = pipeKey(text, voice: voice)
+        if let pipe = pipes[key] { return pipe }
+        let pipe = BytePipe()
+        pipes[key] = pipe
+        let speed = Spoken.openAISpeed(wpm: VoiceStore.wpm)
+        let stream = speakAudio?(text, voice, speed) ?? AsyncThrowingStream { $0.finish(throwing: APIError.transport("offline")) }
+        pipeTasks[key] = Task {
+            var ok = true
+            do {
+                for try await chunk in stream { pipe.push(chunk) }
+            } catch { ok = false }
+            pipe.finish(ok: ok)
+        }
+        return pipe
     }
 
     private func resumeListening() {
@@ -183,11 +291,7 @@ final class HandsFree {
 
     /// Loudness of what the call is playing, for the wave. Read by the view's animation clock.
     var outLevel: Double {
-        if let p = player, p.isPlaying {
-            p.updateMeters()
-            return Double(pow(10, p.averagePower(forChannel: 0) / 20))
-        }
-        // ponytail: AVSpeechSynthesizer can't be metered, so speech gets a gentle fake level; write to a buffer with AVSpeechSynthesizer.write for the real one
+        // ponytail: AVSpeechSynthesizer can't be metered, and streamed PCM isn't tapped; a gentle level keeps the wave moving
         return machine.ttsPlaying ? 0.07 + 0.04 * sin(Date.timeIntervalSinceReferenceDate * 9) : 0
     }
 
@@ -265,4 +369,121 @@ private final class SpeechDone: NSObject, AVSpeechSynthesizerDelegate, AVAudioPl
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) { finished() }
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didCancel u: AVSpeechUtterance) { finished() }
     func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully: Bool) { finished() }
+}
+
+/// PCM queued as WAV bytes arrive, on one player so the next buffer starts where the last ended.
+@MainActor
+private final class StreamPlayer {
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private var attached = false
+    private var up = false
+    private var left = 0
+    private var waiter: CheckedContinuation<Void, Never>?
+    private var sampleRate: Double = 0
+
+    func stop() {
+        node.stop()
+        left = 0
+        if let w = waiter { waiter = nil; w.resume() }
+    }
+
+    func schedule(_ samples: [Int16], rate: Int, fade: inout Bool) -> Bool {
+        guard !samples.isEmpty else { return true }
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rate), channels: 1, interleaved: false),
+              let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)),
+              let dst = buf.floatChannelData?[0] else { return false }
+        buf.frameLength = AVAudioFrameCount(samples.count)
+        if !up || sampleRate != Double(rate) {
+            if !attached { engine.attach(node); attached = true }
+            engine.stop()
+            engine.disconnectNodeOutput(node)
+            engine.connect(node, to: engine.mainMixerNode, format: format)
+            do { try engine.start() } catch { return false }
+            node.play()
+            up = true
+            sampleRate = Double(rate)
+        }
+        let n = fade ? min(samples.count, max(1, Int(Double(rate) * 0.005))) : 0
+        for i in 0..<samples.count {
+            var s = Float(samples[i]) / 32768
+            if i < n { s *= Float(i) / Float(n) }
+            dst[i] = s
+        }
+        fade = false
+        left += 1
+        node.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in self?.finished() }
+        }
+        if !node.isPlaying { node.play() }
+        return true
+    }
+
+    private func finished() {
+        guard left > 0 else { return }
+        left -= 1
+        if left == 0, let w = waiter { waiter = nil; w.resume() }
+    }
+
+    func drain() async {
+        if left == 0 { return }
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            if left == 0 { c.resume() } else { waiter = c }
+        }
+    }
+}
+
+/// Bytes from a speak request, filled on one task and read by playback.
+private final class BytePipe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var chunks: [Data] = []
+    private var done = false
+    private var failed = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    var isFailed: Bool { lock.lock(); defer { lock.unlock() }; return failed }
+
+    func push(_ d: Data) {
+        guard !d.isEmpty else { return }
+        lock.lock()
+        chunks.append(d)
+        let w = waiter
+        waiter = nil
+        lock.unlock()
+        w?.resume()
+    }
+
+    func finish(ok: Bool) {
+        lock.lock()
+        done = true
+        if !ok { failed = true }
+        let w = waiter
+        waiter = nil
+        lock.unlock()
+        w?.resume()
+    }
+
+    func next() async -> Data? {
+        while true {
+            lock.lock()
+            if !chunks.isEmpty {
+                let d = chunks.removeFirst()
+                lock.unlock()
+                return d
+            }
+            let finished = done
+            lock.unlock()
+            if finished { return nil }
+            await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                lock.lock()
+                if !chunks.isEmpty || done {
+                    lock.unlock()
+                    c.resume()
+                } else {
+                    waiter = c
+                    lock.unlock()
+                }
+            }
+        }
+    }
 }

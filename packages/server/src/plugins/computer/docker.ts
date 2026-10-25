@@ -129,7 +129,6 @@ export const containerCli = namedCli('container', 'Apple containers are not inst
 export const HARDENING_FLAGS = [
   '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'boathouse.clone=1',
 ]
-export const BOX_IDLE_MS = 15 * 60_000
 
 export const DEFAULT_BOX_IMAGE = 'node:20-bookworm'
 /** Built locally by `pnpm box:build`; never pulled. */
@@ -150,7 +149,7 @@ export async function resolveImage(configured: string, run: DockerFn): Promise<s
   return configured
 }
 
-export function createDockerBox(image: string, o: { idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
+export function createDockerBox(image: string, o: { docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
   const backend = o.backend ?? dockerBackend
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
   const run: DockerFn = wrapBackend(backend, raw)
@@ -167,12 +166,10 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     if (spec.reply) return Promise.resolve({ stdout: Buffer.alloc(0), stderr: spec.reply.stderr, code: spec.reply.code, truncated: false })
     return bytesCli(backend.bin)(spec.args, bo)
   })
-  const idleMs = o.idleMs ?? BOX_IDLE_MS
   const ensuring = new Map<string, Promise<void>>()
   const mounted = new Set<string>()
   /** Bots whose running box has no files mount yet: it is replaced as soon as nothing is running in it. */
   const stale = new Set<string>()
-  const idle = new Map<string, NodeJS.Timeout>()
   const inflight = new Map<string, number>()
   const lastTouch = new Map<string, number>()
   let cap = o.maxRunning
@@ -181,18 +178,8 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
   /** `docker exec -u ...` for this Bot: the Bot's own commands as `box`, server-only screen work (`as: 'screen'`) as `chrome`; an older image has neither user. */
   const who = (agentId: string, as?: 'screen'): string[] => (iso.get(agentId) ? ['-u', as === 'screen' ? 'chrome' : 'box'] : [])
 
-  /** H9: (re)arm the idle stop. A box with a running tool call is never stopped. */
-  function touch(agentId: string): void {
-    lastTouch.set(agentId, Date.now())
-    clearTimeout(idle.get(agentId))
-    const t = setTimeout(() => {
-      if (inflight.get(agentId)) return touch(agentId)
-      idle.delete(agentId)
-      void run(['stop', boxName(agentId)]).catch(() => {})
-    }, idleMs)
-    t.unref()
-    idle.set(agentId, t)
-  }
+  /** Last use per Bot, for evicting the least recent box when too many run. The box never sleeps on idle. */
+  function touch(agentId: string): void { lastTouch.set(agentId, Date.now()) }
   async function busy<T>(agentId: string, fn: () => Promise<T>): Promise<T> {
     inflight.set(agentId, (inflight.get(agentId) ?? 0) + 1)
     touch(agentId)
@@ -300,7 +287,7 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       let evicted = 0
       for (const n of list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
         if (await running(n)) continue
-        clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n)); lastTouch.delete(idOf(n))
+        lastTouch.delete(idOf(n))
         await run(['stop', n])
         if (list.length - ++evicted < cap) break
       }
@@ -417,8 +404,6 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
           if (BOX_PREFIXES.some((p) => n.startsWith(p))) touch(boxId(n))
     },
     async stop(agentId) {
-      clearTimeout(idle.get(agentId))
-      idle.delete(agentId)
       const r = await run(['stop', boxName(agentId)])
       if (r.code !== 0 && !/no such (object|container)/i.test(r.stderr)) throw new Error(`Could not stop the box: ${r.stderr.trim()}`)
       iso.delete(agentId)
@@ -426,8 +411,6 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
     },
     async reset(agentId) {
       const name = boxName(agentId)
-      clearTimeout(idle.get(agentId))
-      idle.delete(agentId)
       const prev = legacyBoxName(agentId)
       await run(['rm', '-f', name, prev]).catch((e) => log.warn('box', '[box] rm failed:', { extra: errMsg(e) }))
       iso.delete(agentId)

@@ -20,8 +20,9 @@ export type { Browser, CdpClient } from '../../slots.js'
 /** The name Chrome import's spec uses. */
 export type BoxBrowser = Browser
 
-/** Is the browser's broker (which owns Chromium and its DevTools socket) running? Checked as the browser's own user. */
-const UP = 'pgrep -u chrome -f box-cdp-broker >/dev/null && [ -S /home/chrome/run/cdp.sock ]'
+/** Is the browser's broker (which owns Chromium and its DevTools socket) running? Checked as the browser's own user. `[b]ox` so the pgrep's own `bash -lc` command line cannot match (it always did: the browser was never relaunched); -r skips zombies. */
+export const UP = "pgrep -r R,S,D -u chrome -f '[b]ox-cdp-broker' >/dev/null && [ -S /home/chrome/run/cdp.sock ]"
+
 
 /** Chromium inside a sandbox with a screen. Needs `sandbox.display`, `sandbox.exec` and `sandbox.pipe`. */
 export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): Browser {

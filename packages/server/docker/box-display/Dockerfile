@@ -5,12 +5,15 @@ FROM node:20-bookworm@sha256:8f693eaa7e0a8e71560c9a82b55fd54c2ae920a2ba5d2cde28b
 # apt packages are deliberately NOT version-pinned: Debian stable drops the old version from the archive on any point or security update, so a pin breaks
 # the build (chromium=155... did). The base image digest above is the reproducibility anchor. xvfb: virtual X display. openbox: tiny window manager. chromium: the Bot's browser. x11vnc: RFB server (loopback only, no password:
 # nothing reaches it except through the Boathouse server). xdotool/scrot/imagemagick: input, screenshots, JPEG resize. socat: byte pipe
-# for the server's `docker exec`. fonts: pages render text and emoji.
+# for the server's `docker exec`. x11-xserver-utils: xsetroot (desktop colour). tint2: the dock (launchers). xterm: the Terminal. fonts: pages render text and emoji.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     openbox \
     chromium \
     x11vnc \
+    x11-xserver-utils \
+    tint2 \
+    xterm \
     xdotool \
     scrot \
     imagemagick \
@@ -28,5 +31,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN useradd -m -u 1100 -s /bin/bash box && useradd -m -u 1101 -s /usr/sbin/nologin chrome \
  && chmod 700 /home/box /home/chrome && install -d -o chrome -g chrome -m 700 /home/chrome/run /home/chrome/log \
  && passwd -l root >/dev/null && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
-COPY box-display box-display-stop box-browser box-cdp-broker box-provision /usr/local/bin/
-RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision
+# DISPLAY=:1 so GUI programs from box_shell land on the visible screen. /usr/local/bin/chromium (before /usr/bin in PATH) shows a window instead of headless.
+ENV DISPLAY=:1
+COPY box-display box-display-stop box-browser box-cdp-broker box-provision box-term box-term-listen /usr/local/bin/
+COPY chromium-wrapper /usr/local/bin/chromium
+COPY tint2rc /etc/xdg/tint2/tint2rc
+COPY browser.desktop terminal.desktop /usr/local/share/boathouse/
+RUN chmod 755 /usr/local/bin/box-display /usr/local/bin/box-display-stop /usr/local/bin/box-browser /usr/local/bin/box-cdp-broker /usr/local/bin/box-provision /usr/local/bin/box-term /usr/local/bin/box-term-listen /usr/local/bin/chromium
