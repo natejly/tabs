@@ -6,7 +6,7 @@ import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/mod
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
-/** Every Tweaker › Context field, bounded; also validates a Bot's overrides. */
+/** Every Dev mode › Context field, bounded; also validates a Bot's overrides. */
 export const contextFields = z.object({
   ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
   clearTrigger: lim('clearTrigger'), clearKeep: lim('clearKeep'), clearAtLeast: lim('clearAtLeast'), heartbeatExchanges: lim('heartbeatExchanges'),

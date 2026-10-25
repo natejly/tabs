@@ -6,7 +6,7 @@ import type { PluginManifest } from '../types.js'
 import { forget, recall, remember, view } from './request.js'
 import { getScope, scoped, setScope } from './scope.js'
 
-/** Tweaker's context panel: per-chat scope, the exact last request, and the data behind the turn manifest. Always on; no tools, no prompt text. */
+/** Dev mode's context panel: per-chat scope, the exact last request, and the data behind the turn manifest. Always on; no tools, no prompt text. */
 const bot = (ctx: Ctx, id: string): Agent => {
   const a = ctx.agents.get(id)
   if (!a) throw new HttpError(404, 'No such agent')
@@ -24,7 +24,7 @@ const plugin: PluginManifest = {
   name: 'Context panel',
   icon: 'brain',
   version: '1.0.0',
-  description: 'Per-chat context scope and the exact request (Tweaker mode)',
+  description: 'Per-chat context scope and the exact request (Dev mode)',
   tools: [],
   hot: [],
   outbound: [],

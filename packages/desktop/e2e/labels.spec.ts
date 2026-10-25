@@ -19,7 +19,7 @@ test('Settings: save long replies sits inline with its text', async ({ page }) =
 })
 
 test('Models: the live activity switch sits inline with its text', async ({ page, boot }) => {
-  await page.evaluate(() => (window as unknown as { desktop: { setAdvancedMode(on: boolean): Promise<void> } }).desktop.setAdvancedMode(true))
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true))
   await boot()
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('tab', { name: 'Models' }).click()
@@ -27,5 +27,5 @@ test('Models: the live activity switch sits inline with its text', async ({ page
   await expect(label).toBeVisible()
   expect(await label.evaluate((e) => getComputedStyle(e).flexDirection)).toBe('row')
   await sameLine(label.getByRole('switch'), label)
-  await page.evaluate(() => (window as unknown as { desktop: { setAdvancedMode(on: boolean): Promise<void> } }).desktop.setAdvancedMode(false))
+  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(false))
 })

@@ -1,52 +1,52 @@
 # Personas
 
-Grounded in the tree this file shipped with, not in `docs/guide/BOATHOUSE.md` (that guide still names screens the app no longer uses). `/tmp/audit-report.md` (2026-10-23, `b30ed1d7`) is the bug list for a non-technical person with Tweaker mode off. This note does not repeat it. Where that list is stale, the workflow says so. Anything not read in code is marked **guess**.
+Grounded in the tree this file shipped with, not in `docs/guide/BOATHOUSE.md` (that guide still names screens the app no longer uses). `/tmp/audit-report.md` (2026-10-23, `b30ed1d7`) is the bug list for a non-technical person with Dev mode off. This note does not repeat it. Where that list is stale, the workflow says so. Anything not read in code is marked **guess**.
 
-Tweaker mode is off by default. The settings list then is General, Appearance, Apps, and Devices (`visibleSettingsPages` in `packages/desktop/src/renderer/src/lib/nav.ts`). Memory, Computer, Usage, Activity, and Routines are hidden until it is on (`PLAIN_HIDDEN`). Models, Context, Approvals, Limits, System, and Loop stay in the Tweaker group.
+Dev mode is off by default. The settings list then is General, Appearance, Apps, and Devices (`visibleSettingsPages` in `packages/desktop/src/renderer/src/lib/nav.ts`). Memory, Computer, Usage, Activity, and Routines are hidden until it is on (`PLAIN_HIDDEN`). Models, Context, Approvals, Limits, System, and Loop stay in the Dev mode group.
 
 Automated checks live in `packages/server/src/personas/scenarios.test.ts` and `packages/desktop/src/test/personas.test.ts`. `scripts/qa-hourly.sh` runs them. They lock behavior that works today. A gap below is not a failing test.
 
-## 1. Everyday — Pat, about 60, Tweaker mode off
+## 1. Everyday — Pat, about 60, Dev mode off
 
 ### Day
 
-1. First open. A fresh install (`show` on `GET /api/onboarding`, `packages/server/src/plugins/onboarding/index.ts`) posts a setup card into the main Bot's chat (`Onboarding.tsx` starts that and does not open the tour). With Tweaker mode off the card is one screen: "Welcome", "Hold the microphone and say what you need.", "Got it" (`packages/desktop/src/renderer/src/widgets/onboarding/index.tsx`, copy in `lib/plain.ts`). Got it calls the `finish` action, which completes setup from whatever step the server is on, including the first one (`onboarding/index.ts`).
+1. First open. A fresh install (`show` on `GET /api/onboarding`, `packages/server/src/plugins/onboarding/index.ts`) posts a setup card into the main Bot's chat (`Onboarding.tsx` starts that and does not open the tour). With Dev mode off the card is one screen: "Welcome", "Hold the microphone and say what you need.", "Got it" (`packages/desktop/src/renderer/src/widgets/onboarding/index.tsx`, copy in `lib/plain.ts`). Got it calls the `finish` action, which completes setup from whatever step the server is on, including the first one (`onboarding/index.ts`).
 2. The chat is "Say hello to …". Typing "help me" or "what is this?" answers locally: hold fn, or tap the microphone (`lib/helpme.ts`). Enter sends. The microphone button is the large one (`Composer.tsx`).
 3. The left rail is Bots, Inbox, Files, Settings (`Sidebar.tsx`). Inbox is "things waiting for you." Files is saved notes and documents.
-4. Settings lists General, Appearance, Apps, and Devices, each with one plain line (`Settings.tsx`, `lib/plain.ts`). General is phone alerts and Tweaker mode. Memory, Quick checks, and the morning note are on General only while Tweaker mode is on.
+4. Settings lists General, Appearance, Apps, and Devices, each with one plain line (`Settings.tsx`, `lib/plain.ts`). General is phone alerts and Dev mode. Memory, Quick checks, and the morning note are on General only while Dev mode is on.
 5. The Bot panel is Details and Library (`tabsFor` in `RightPane.tsx`). Coding, Computer, and Context are not there.
 
-Audit #2 is partly stale: the everyday card is one screen, and `finish` does not walk the Cursor / Claude / API-key checklist. That checklist is still the card when Tweaker mode is on. The six-step welcome tour (name, another Bot, connect apps, Tailscale) still opens only from Replay, and Replay is inside the Tweaker block of General (`Settings.tsx`).
+Audit #2 is partly stale: the everyday card is one screen, and `finish` does not walk the Cursor / Claude / API-key checklist. That checklist is still the card when Dev mode is on. The six-step welcome tour (name, another Bot, connect apps, Tailscale) still opens only from Replay, and Replay is inside the Dev mode block of General (`Settings.tsx`).
 
 ### What works
 
 - One screen to leave setup, then a chat with a microphone and a one-line "help me".
-- The model menu is not on the composer unless Tweaker mode is on (`Composer.tsx`). Audit #13 is stale.
-- While a Bot is working and Tweaker mode is off, the activity sentence renders under the working mark when the server sent one (`Presence.tsx`). Audit #11 is stale.
+- The model menu is not on the composer unless Dev mode is on (`Composer.tsx`). Audit #13 is stale.
+- While a Bot is working and Dev mode is off, the activity sentence renders under the working mark when the server sent one (`Presence.tsx`). Audit #11 is stale.
 - Approve and Deny stay on the card. A chat reply does not approve it (audit, checked section).
 
 ### Where it falls short
 
-- Light and dark are on Appearance. Time zone and voice setup stay inside the Tweaker block of General (`Settings.tsx`). The Talk toast still says to set up whisper.cpp or an OpenAI key in Settings > Voice (`TalkProvider.tsx`). Audit #3, the settings half.
-- Details shows nothing unless Tweaker mode is on or a plan is in progress. Routines, tasks, and activity in that tab are gated on Tweaker mode (`RightPane.tsx`). There is still no list of what a Bot remembers. Audit #5. `/memory` opens that tab (`lib/commands.ts`).
+- Light and dark are on Appearance. Time zone and voice setup stay inside the Dev mode block of General (`Settings.tsx`). The Talk toast still says to set up whisper.cpp or an OpenAI key in Settings > Voice (`TalkProvider.tsx`). Audit #3, the settings half.
+- Details shows nothing unless Dev mode is on or a plan is in progress. Routines, tasks, and activity in that tab are gated on Dev mode (`RightPane.tsx`). There is still no list of what a Bot remembers. Audit #5. `/memory` opens that tab (`lib/commands.ts`).
 - Library files on a Bot are view-only. Upload, new folder, and drop are off, and an empty folder draws nothing (`RightPane.tsx` passes `viewOnly`; `BotFiles.tsx`). Audit #6.
-- Stop disappears as soon as the box has text (`Composer.tsx`, `showStop`). Enter while a turn is running steers it. Alt+Enter queues only when Tweaker mode is on. Audit #7.
-- A deep link to Routines or Computer with Tweaker mode off is drawn as General (`Settings.tsx` falls back when the page is not in `visibleSettingsPages`). Apps and Devices stay on the list.
-- Chrome logins on the Computer tab are still view-only (`ChromeImport.tsx`). That tab is Tweaker-only now, so Pat never sees it. Audit #1 still describes the missing Import button.
+- Stop disappears as soon as the box has text (`Composer.tsx`, `showStop`). Enter while a turn is running steers it. Alt+Enter queues only when Dev mode is on. Audit #7.
+- A deep link to Routines or Computer with Dev mode off is drawn as General (`Settings.tsx` falls back when the page is not in `visibleSettingsPages`). Apps and Devices stay on the list.
+- Chrome logins on the Computer tab are still view-only (`ChromeImport.tsx`). That tab is Dev-only now, so Pat never sees it. Audit #1 still describes the missing Import button.
 - Pairing a phone is the Devices page, which is on the everyday list. Audit #4.
 
 ### Scenario checks
 
 1. **[auto]** Fresh setup: start the card and press the finish action once. Setup is done without a passing Gmail, Cursor, or API-key check.
-2. **[auto]** Tweaker mode off: the settings list is General, Appearance, Apps, and Devices. Memory, Routines, and Computer are absent, so a hidden page id cannot stay selected.
-3. **[auto]** Tweaker mode off: slash commands offer talk, remember, and guide, and omit code, computer, model, and edit. "help me" in chat is the microphone sentence.
-4. **[auto]** The Bot panel with Tweaker mode off is Details and Library.
+2. **[auto]** Dev mode off: the settings list is General, Appearance, Apps, and Devices. Memory, Routines, and Computer are absent, so a hidden page id cannot stay selected.
+3. **[auto]** Dev mode off: slash commands offer talk, remember, and guide, and omit code, computer, model, and edit. "help me" in chat is the microphone sentence.
+4. **[auto]** The Bot panel with Dev mode off is Details and Library.
 5. Stop stays visible while a turn is running and the box has text. Not automated (the flag is inside `Composer.tsx`). Today it does not.
 6. A note saved with `/remember` shows on Details with Delete. Not automated. Today Details does not list memories (audit #5).
 
-## 2. Technical orchestrator — Nate, Tweaker mode on
+## 2. Technical orchestrator — Nate, Dev mode on
 
-Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding, Computer, Context, and the model menu are visible.
+Cursor and Claude sessions, terminals, worktrees. Dev mode is on, so Coding, Computer, Context, and the model menu are visible.
 
 ### Day
 
@@ -66,14 +66,14 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 
 - Cursor "typing" does not attach to the running process. The line waits for the next `--resume` (`ownerInput`). The page comment says there is no pty (`CodeSessionPage.tsx`).
 - The Computer tab still says "Terminal sessions" and "No terminal sessions" when nothing is running, and a missing display still offers `pnpm box:build` (audit #15). Reset still says files will be erased; the Files folder is a Mac folder and is not deleted (audit #16).
-- Coding and Computer are invisible with Tweaker mode off (`tabsFor`). A Bot that only has a coding session still hides the tab until Tweaker mode is on.
+- Coding and Computer are invisible with Dev mode off (`tabsFor`). A Bot that only has a coding session still hides the tab until Dev mode is on.
 
 ### Scenario checks
 
 1. **[auto]** With the coding skill on, a shell command that runs `cursor-agent` is rejected and told to use a worktree. `ls` is not.
 2. **[auto]** `cursor_run` is the Cursor plugin's tool.
 3. **[auto]** `host_session_send` for `ls` is a tmux `send-keys` of that text plus Enter. Empty input without a key is rejected.
-4. **[auto]** Tweaker mode on: the Bot panel includes Coding and Computer. Off: it does not.
+4. **[auto]** Dev mode on: the Bot panel includes Coding and Computer. Off: it does not.
 5. Open a live Claude Code session, type, press Enter, and see the line on that session. The mechanism is `steer` (`runner.test.ts`). Not duplicated here. Cursor does not do this for the current process.
 6. Attach a shell the person types into, keystroke by keystroke. Not automated. No such surface exists. **Guess:** a tmux session the Bot started cannot be focused from the Computer list.
 
@@ -85,8 +85,8 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 2. "Summarize unread email" is a starter when the Bot has the Google plugin (`lib/starters.ts`). The Bot uses `gmail_search` and `gmail_read`. A draft is `gmail_draft`. Sending is `gmail_send`, which is outbound and goes through a hold the owner can cancel (`google/tools.ts`).
 3. "What is on my calendar today" uses `calendar_events` across calendars the owner has switched on. Creating an event is `calendar_create`, which has a review step and is outbound (`plugins/google/index.ts`).
 4. "Remind me to call the bank at 3pm" is parsed as a one-shot routine (`routineIntent` in `feel.ts`). The routines plugin creates it from that sentence and tells the model to confirm in one sentence, without asking again (`plugins/routines/index.ts`). "every weekday morning, check the inbox" is a cron at 08:00 on weekdays.
-5. The list those creates land in is `scheduler.list`, which `GET /api/routines` returns and Settings → Routines renders (`pages/Routines.tsx`). That page is hidden with Tweaker mode off. The Details tab also hides its Routines section unless Tweaker mode is on (`RightPane.tsx`).
-6. Morning note is on General only while Tweaker mode is on (`plain.ts`, `Settings.tsx`). The briefings plugin is off by default (`plugins/briefings/index.ts`). **Guess:** delivery of the morning note was not exercised here; the audit marked that suspected.
+5. The list those creates land in is `scheduler.list`, which `GET /api/routines` returns and Settings → Routines renders (`pages/Routines.tsx`). That page is hidden with Dev mode off. The Details tab also hides its Routines section unless Dev mode is on (`RightPane.tsx`).
+6. Morning note is on General only while Dev mode is on (`plain.ts`, `Settings.tsx`). The briefings plugin is off by default (`plugins/briefings/index.ts`). **Guess:** delivery of the morning note was not exercised here; the audit marked that suspected.
 
 ### What works
 
@@ -96,17 +96,17 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 
 ### Where it falls short
 
-- With Tweaker mode off there is no screen that shows a routine just created from chat. Settings → Routines and the Details list are both Tweaker-only. The chat sentence is the only confirmation.
+- With Dev mode off there is no screen that shows a routine just created from chat. Settings → Routines and the Details list are both Dev-only. The chat sentence is the only confirmation.
 - Connecting Gmail is the Apps page, which is on the everyday list.
-- Webhook routines still tell the owner to turn on "Allow incoming webhooks", and that switch is in the Tweaker block of General (audit #17, `Settings.tsx`).
+- Webhook routines still tell the owner to turn on "Allow incoming webhooks", and that switch is in the Dev mode block of General (audit #17, `Settings.tsx`).
 
 ### Scenario checks
 
 1. **[auto]** "remind me to call the bank at 3pm" is a create, and `scheduler.create` then `list` returns that name.
 2. **[auto]** "every weekday morning, check the inbox" is a weekday 08:00 cron.
 3. **[auto]** `gmail_search`, `gmail_draft`, and `gmail_send` exist; send and `calendar_create` have a review step and are outbound. `calendar_events` exists.
-4. **[auto]** Settings with Tweaker mode on includes Routines. With it off, Routines is not in the list.
-5. Create a routine from chat and see the row on Settings → Routines without turning Tweaker mode on. Not automated. Today the page is hidden, so this fails.
+4. **[auto]** Settings with Dev mode on includes Routines. With it off, Routines is not in the list.
+5. Create a routine from chat and see the row on Settings → Routines without turning Dev mode on. Not automated. Today the page is hidden, so this fails.
 6. Connect Gmail from the plain settings list. Not automated. Apps is on that list.
 
 ## 4. Research — web, files, reports
@@ -128,7 +128,7 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 ### Where it falls short
 
 - The side-panel file tree is view-only, same as persona 1 (audit #6). The person adds a source by attaching it on the composer (`Composer.tsx` file button), not by dropping it on the Bot's files.
-- Retrieval has no tool and no settings page of its own. **Guess:** a person cannot see whether meaning search is on without Tweaker mode's engine list.
+- Retrieval has no tool and no settings page of its own. **Guess:** a person cannot see whether meaning search is on without Dev mode's engine list.
 - The Files page and the panel tab are both easy to call Library. The rail says Files (audit #20). The panel tab is now Library, not Knowledge.
 
 ### Scenario checks
@@ -159,7 +159,7 @@ Cursor and Claude sessions, terminals, worktrees. Tweaker mode is on, so Coding,
 
 - A finished "bye" hangs up before it is sent (`endCall.ts`). "ok" does not.
 - No image generator. Confirmed by the tool lists on canvas, docs, files, and web. **Guess:** a model can still describe a picture in prose.
-- Voice setup copy is still whisper.cpp, Homebrew, and wake-word training when the person can see it (audit #21, `TranscriberFields.tsx`, `SettingsVoice.tsx`). That block is Tweaker-only, and the Talk toast still names it.
+- Voice setup copy is still whisper.cpp, Homebrew, and wake-word training when the person can see it (audit #21, `TranscriberFields.tsx`, `SettingsVoice.tsx`). That block is Dev-only, and the Talk toast still names it.
 - The composer can attach an image. It cannot start from "draw me …" as a tool call.
 
 ### Scenario checks

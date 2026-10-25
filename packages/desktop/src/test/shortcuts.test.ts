@@ -4,7 +4,7 @@ import { agentForDigit, shortcutLabel } from '../renderer/src/lib/shortcuts'
 
 test('labels come from the registry', () => {
   assert.equal(shortcutLabel('details'), 'I')
-  assert.equal(shortcutLabel('tweaker'), '⇧T')
+  assert.equal(shortcutLabel('dev'), '⇧T')
   assert.equal(shortcutLabel('agent:3'), '3')
   assert.equal(shortcutLabel('agent:0'), null)
 })

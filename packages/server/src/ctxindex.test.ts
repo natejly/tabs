@@ -169,11 +169,11 @@ test('settings: contextIndex is a boolean per Bot and globally, default off', ()
   m.cleanup()
 })
 
-test('the guide documents the context index in Tweaker mode', () => {
+test('the guide documents the context index in Dev mode', () => {
   const g = guideText()
   assert.match(g, /## Context index/)
   const sec = g.split('## Context index')[1]!.split('\n## ')[0]!
-  assert.match(sec, /Tweaker mode/)
+  assert.match(sec, /Dev mode/)
   for (const w of ['ctx_search', 'conversation_read', 'BOATHOUSE_EVAL_ANTHROPIC_KEY', 'off by default']) assert.ok(sec.includes(w), w)
 })
 

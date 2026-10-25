@@ -185,12 +185,12 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (pendingNav) (sendNav(pendingNav), (pendingNav = null))
     if (pendingPair) (void handlePairLink(pendingPair), (pendingPair = null))
     createTray(showMain, quit)
-    // Tweaker Mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
+    // Dev mode in the View menu. registerAccelerator:false only displays the shortcut; the renderer's keydown (or this click) is the single toggle path.
     const menu = Menu.getApplicationMenu()
     const view = menu?.items.find((i) => i.role === 'viewMenu')?.submenu
     if (menu && view) {
       view.append(new MenuItem({ type: 'separator' }))
-      view.append(new MenuItem({ label: 'Tweaker Mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('tweaker:toggle') }))
+      view.append(new MenuItem({ label: 'Dev mode', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, click: () => navigate('dev:toggle') }))
       Menu.setApplicationMenu(menu)
     }
     globalShortcut.register('CommandOrControl+Alt+Shift+.', () => void stopAll())

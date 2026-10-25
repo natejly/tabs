@@ -501,7 +501,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// PATCH /api/agents/:id body: only the fields that are set are sent (non-Tweaker fields only).
+/// PATCH /api/agents/:id body: only the fields that are set are sent (non-Dev-mode fields only).
 public struct AgentPatch: Codable, Equatable, Sendable {
     public var name: String?
     public var emoji: String?

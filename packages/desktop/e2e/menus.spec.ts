@@ -114,7 +114,7 @@ test.describe('right-click menus', () => {
 
 test.describe('select-like controls', () => {
   test('Settings: every native select on every page is inside the window and takes its last option', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
@@ -131,7 +131,7 @@ test.describe('select-like controls', () => {
   })
 
   test('timezone combobox: whole list reachable, last option pickable', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
@@ -155,7 +155,7 @@ test.describe('select-like controls', () => {
   })
 
   test('model pickers: Settings, Bot editor and Library selects', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
@@ -198,8 +198,8 @@ test.describe('select-like controls', () => {
     }
   })
 
-  test('context popover (composer footer, Tweaker mode) stays inside the window', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true))
+  test('context popover (composer footer, Dev mode) stays inside the window', async ({ page }) => {
+    await page.evaluate(() => (window as any).desktop.setDevMode(true))
     await page.reload()
     await page.locator('.rail').waitFor()
     await page.locator('.rail-bot').first().click()
@@ -216,7 +216,7 @@ test.describe('select-like controls', () => {
 
 test.describe('dialogs', () => {
   test('Bot editor and crew settings fit the window with their footer buttons reachable', async ({ page }) => {
-    await page.evaluate(() => (window as any).desktop.setAdvancedMode(true)) // Tweaker mode adds the longest form
+    await page.evaluate(() => (window as any).desktop.setDevMode(true)) // Dev mode adds the longest form
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'New bot')

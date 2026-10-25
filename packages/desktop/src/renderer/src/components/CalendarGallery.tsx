@@ -42,7 +42,7 @@ export function CalendarGallery() {
       <section id="cal-day"><Agenda data={{ date: ymd(now), tz, events: dayEvents }} state="active" createdAt={Date.now()} act={act} /></section>
       <section id="cal-week"><Agenda data={{ date: days[0], tz, view: 'week', days, events: weekEvents }} state="active" createdAt={Date.now()} act={act} /></section>
       <section id="cal-approval">
-        <ApprovalCardView tweaker={false} reviews={reviews} approval={{ kind: 'approval', approvalId: 'mock', toolUseId: 'mock', surface: 'outbound', title: 'Create calendar event', summary: 'Create event "Roadmap sync" with sam@example.com, priya@example.com', detail: '{\n  "title": "Roadmap sync"\n}', status: 'pending', review: { type: 'google.eventReview', data: review } }} />
+        <ApprovalCardView dev={false} reviews={reviews} approval={{ kind: 'approval', approvalId: 'mock', toolUseId: 'mock', surface: 'outbound', title: 'Create calendar event', summary: 'Create event "Roadmap sync" with sam@example.com, priya@example.com', detail: '{\n  "title": "Roadmap sync"\n}', status: 'pending', review: { type: 'google.eventReview', data: review } }} />
       </section>
     </div>
   )
