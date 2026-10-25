@@ -4,7 +4,6 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Entry, Task } from '@boathouse/protocol'
 import { SubagentLog } from '../renderer/src/components/SubagentThread'
-import { WorkingMark } from '../renderer/src/components/WorkingMark'
 import { subagentThread, withResult } from '../renderer/src/lib/subagents'
 
 const entry = (id: string, at: number, body: object) => ({ entryId: id, agentId: 'a', createdAt: at, body }) as unknown as Entry
@@ -33,13 +32,3 @@ test('subagent thread: brief, reply, muted finished tools; no buttons', () => {
   assert.equal(withResult(lines, task()).some((l) => l.id.startsWith('result:')), false)
 })
 
-test('working mark is labelled Working; rowing swaps the mark', () => {
-  const plain = renderToStaticMarkup(createElement(WorkingMark, { rowing: false }))
-  const row = renderToStaticMarkup(createElement(WorkingMark, { rowing: true }))
-  assert.match(plain, /aria-label="Working"/)
-  assert.match(plain, /wk-ripple/)
-  assert.doesNotMatch(plain, /wk-oar/)
-  assert.match(row, /working-mark rowing/)
-  assert.match(row, /wk-oar/)
-  assert.match(row, /aria-label="Working"/)
-})

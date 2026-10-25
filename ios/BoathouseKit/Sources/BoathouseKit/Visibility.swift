@@ -21,7 +21,7 @@ public enum Visibility {
             return m.initiator == "user" || m.from != nil // "Routine fired" prompts are noise
         case .assistantText(let m):
             if m.streaming != true && m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false } // a dropped narration
-            return !isStockAck(m.text) // the working mark shows the wait; the real reply is the bubble
+            return !isStockAck(m.text) // the status line shows the wait; the real reply is the bubble
         case .widget(let w):
             return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
         case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
@@ -57,7 +57,7 @@ public enum Visibility {
         }
     }
 
-    /// The status line under a Bot's name while it works; blank for a stock line so the working mark shows alone (`presenceLine`).
+    /// The status line under a Bot's name while it works; blank for a stock line so "Thinking…" shows instead (`presenceLine`).
     public static func presenceLine(_ activity: String?) -> String? {
         let t = activity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return t.isEmpty || isStockAck(t) ? nil : t
