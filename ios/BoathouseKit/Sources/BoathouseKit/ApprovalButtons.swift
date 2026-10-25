@@ -59,7 +59,10 @@ public enum ApprovalRules {
         let irregular = ["run": "ran", "send": "sent", "write": "wrote", "read": "read", "make": "made", "set": "set", "get": "got", "find": "found", "put": "put"]
         let plain = !verb.isEmpty && verb.allSatisfy { $0.isLetter }
         let past = irregular[verb] ?? (verb.hasSuffix("e") ? verb + "d" : verb + "ed")
-        let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target : label
+        // A calendar item carries its time in `secondary`: keep it on the one-liner.
+        var when = ""
+        if let items = a.presentation?.items, items.count == 1, items[0].icon == "calendar", let s = items[0].secondary { when = " · " + s; target = "\u{201C}" + (items[0].primary.isEmpty ? target : items[0].primary) + "\u{201D}" }
+        let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target + when : label
         switch status {
         case .approved, .autoApproved: return "✓ " + ok
         case .denied, .autoBlocked: return "✕ Declined " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())

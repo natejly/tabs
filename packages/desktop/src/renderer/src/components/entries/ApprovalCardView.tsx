@@ -34,7 +34,10 @@ export function resolvedLine(a: Approval, status: Approval['status']): string {
   let target = (pres?.items?.[0]?.primary || rest.join(' ')).trim()
   try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
   if (target.length > 80) target = `${target.slice(0, 79)}…`
-  const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}` : label
+  // A calendar item carries its time in `secondary`: keep it on the one-liner.
+  const when = pres?.items?.length === 1 && pres.items[0]!.icon === 'calendar' && pres.items[0]!.secondary ? ` \u00b7 ${pres.items[0]!.secondary}` : ''
+  if (when) target = `\u201c${target}\u201d`
+  const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}${when}` : label
   switch (status) {
     case 'approved': case 'auto_approved': return `\u2713 ${done}`
     case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
