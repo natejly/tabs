@@ -64,3 +64,19 @@ public struct SSEParser {
         }
     }
 }
+
+/// SSE callbacks each hop to the main actor. This runs them in arrival order so a late "thinking" cannot overwrite "idle".
+public final class OrderedTasks: @unchecked Sendable {
+    private var tail: Task<Void, Never>?
+    private let lock = NSLock()
+    public init() {}
+    public func add(_ run: @escaping @MainActor () async -> Void) {
+        lock.lock()
+        let prev = tail
+        tail = Task { @MainActor in
+            _ = await prev?.result // a failed frame must not drop every frame after it
+            await run()
+        }
+        lock.unlock()
+    }
+}

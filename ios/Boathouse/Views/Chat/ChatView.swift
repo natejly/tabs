@@ -15,6 +15,7 @@ struct ChatView: View {
     private var agent: Agent? { state.agent(id) }
 
     var body: some View {
+        let raw = state.entries[id] ?? []
         let list = state.shown(id)
         let queued = state.outbox.filter { $0.agentId == id }
         VStack(spacing: 0) {
@@ -26,7 +27,7 @@ struct ChatView: View {
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
                         ForEach(list) { e in
-                            EntryRow(entry: e, agentId: id, entries: list, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
+                            EntryRow(entry: e, agentId: id, entries: raw, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
                                 withAnimation { proxy.scrollTo(entryId, anchor: .center) }
                             }
                             .id(e.entryId)
