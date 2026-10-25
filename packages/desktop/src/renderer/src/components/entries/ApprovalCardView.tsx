@@ -23,6 +23,25 @@ function badgeText(a: Approval, status: Approval['status']): string {
   }
 }
 
+const IRREGULAR: Record<string, string> = { run: 'ran', send: 'sent', write: 'wrote', read: 'read', make: 'made', set: 'set', get: 'got', find: 'found', put: 'put', show: 'showed', do: 'did' }
+/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Fetched a.b": past-tense verb from the summary/title, target from the first item or the rest of the summary. */
+export function resolvedLine(a: Approval, status: Approval['status']): string {
+  const pres = a.presentation
+  const label = (pres?.title || a.title).replace(/\?+$/, '')
+  const [verb = '', ...rest] = (a.summary || label).split(/\s+/)
+  const v = verb.toLowerCase()
+  const past = !/^[a-z]+$/i.test(verb) ? '' : IRREGULAR[v] ?? (v.endsWith('e') ? `${v}d` : /[^aeiou]y$/.test(v) ? `${v.slice(0, -1)}ied` : `${v}ed`)
+  let target = (pres?.items?.[0]?.primary || rest.join(' ')).trim()
+  try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
+  if (target.length > 80) target = `${target.slice(0, 79)}…`
+  const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}` : label
+  switch (status) {
+    case 'approved': case 'auto_approved': return `\u2713 ${done}`
+    case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
+    default: return `\u2715 Declined ${past && target ? `${v} ${target}` : label.toLowerCase()}`
+  }
+}
+
 /** The Bot asked to save a secret: the owner types the value here. It goes to the server only, is cleared on submit and on unmount, and never appears in chat. */
 function RequestForm({ approval, request, busy, setBusy, setErr, tweaker }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void; tweaker: boolean }) {
   const [value, setValue] = useState('')
@@ -98,6 +117,7 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
   const pres = approval.presentation
   const title = pres?.title || approval.title
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [rule, setRule] = useState<{ rule?: string } | null>(null)
   const [ruleErr, setRuleErr] = useState<{ info: boolean; text: string } | null>(null)
@@ -156,11 +176,14 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
 
   const tone = status === 'pending' ? 'pending' : status === 'approved' || status === 'auto_approved' ? 'ok' : status === 'expired' || status === 'skipped' ? 'muted' : 'bad'
 
+  const resolved = !pending
   return (
     <div
-      ref={ref} className={`approval ${tone}`} tabIndex={0} role="group" aria-label={`Approval: ${title}`}
+      ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
+      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status)}</button>}
+      {(!resolved || open) && <>
       <div className="approval-head">
         <span className="approval-title">{title}</span>
         <span className="row gap">
@@ -213,6 +236,7 @@ export function ApprovalCardView({ approval, tweaker, agents, reviews = {}, agen
       )}
       {ruleErr && <Banner kind={ruleErr.info ? 'info' : 'error'}>{ruleErr.text}</Banner>}
       {err && <div className="error-text" role="alert">{err}</div>}
+      </>}
     </div>
   )
 }
