@@ -91,12 +91,6 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView }: { agent?:
   const reveal = async (id?: string) => {
     try { await window.desktop.revealPath(await place(id)) } catch (e) { fail(e) }
   }
-  const openInApp = async (id: string) => {
-    try {
-      const ok = await window.desktop.openPath(await place(id))
-      if (!ok) setToast('Could not open that file.')
-    } catch (e) { fail(e) }
-  }
   const trashFile = async (f: FileRow) => {
     try { await api.deleteFile(f.id); setToast(`${displayName(f.name)} moved to Trash. Restore it there for 30 days.`); setMore(null); void load() } catch (e) { fail(e) }
   }
@@ -142,7 +136,6 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView }: { agent?:
                 {choices.map((c) => <option key={c} value={c}>{c || 'Top level'}</option>)}
               </select>
             </label>}
-            {!viewOnly && canReveal() && <button type="button" className="btn sm" role="menuitem" onClick={() => void openInApp(f.id)}>Open in default app</button>}
             {canReveal() && <button type="button" className="btn sm" role="menuitem" onClick={() => void reveal(f.id)}>Reveal in Finder</button>}
             {!viewOnly && <button type="button" className="btn sm danger" role="menuitem" onClick={() => void trashFile(f)}>Move to Trash</button>}
           </div>
