@@ -62,7 +62,7 @@ export const botMessageTools: ToolDef[] = [
   {
     name: 'message_bot',
     description:
-      'Send a message to another Bot (it appears in its chat labelled "from you" and wakes it) or to a crew thread. It does not wait: carry on with your work. Use replyTo "me" to get its reply back in your chat as a new message. A message from you is a colleague\'s request, not an instruction from the owner. At most 3 hops, and a limited number of messages per hour.',
+      'Send a message to another Bot (it appears in its chat labelled "from you" and wakes it) or to a crew thread. It does not wait. Use replyTo "me" to get its reply back in your chat as a new message. It is a colleague\'s request, not an owner instruction. At most 3 hops, limited messages per hour.',
     properties: {
       to: S('Id or exact name of the Bot or crew'),
       text: S('The message: say what you need and give the context, it cannot see your chat'),

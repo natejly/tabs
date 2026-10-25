@@ -5,7 +5,7 @@ import { S, str, type ToolDef } from '../../tools/types.js'
 export const reactTools: ToolDef[] = [
   {
     name: 'react',
-    description: 'React to one of the owner\'s messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.',
+    description: 'React to one of the owner\'s messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍); alongside a reply, sparingly. Defaults to the message you are answering; message_id is the id from its <msg> tag.',
     properties: { emoji: { type: 'string', enum: [...REACTION_EMOJI], description: 'The reaction' }, message_id: S('Optional: an earlier owner message id (default: the one this turn answers)') },
     required: ['emoji'],
     parentOnly: true,

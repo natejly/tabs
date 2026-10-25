@@ -5,7 +5,7 @@ import type { PluginManifest } from '../types.js'
 import { config, configs, DEFAULT_SERVER, mask, push, saveConfig } from './push.js'
 import { open } from '../../secrets.js'
 
-const GUIDE = `Phone notifications: notify {title?, message, urgent?} sends a push to the owner's phone. Send a headline only ("Mom emailed"), never private details: the topic is not end-to-end encrypted. Use it sparingly; routine_report {notify: true} is the usual way for a routine to buzz the phone.`
+const GUIDE = `Phone notifications: notify {title?, message, urgent?} sends a push to the owner's phone. Headline only ("Mom emailed"), never private details: the topic is not end-to-end encrypted. Use sparingly; routine_report {notify: true} is the usual way for a routine to buzz the phone.`
 
 const notifyTool: ToolDef = {
   name: 'notify',

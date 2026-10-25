@@ -27,7 +27,7 @@ export function transcriberFor(ctx: Ctx, deps: Deps = {}) {
 const TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav']
 const MAX_BYTES = 10 * 1024 * 1024
 const MAX_CHARS = 4000
-const GUIDE = `Voice: a voice conversation is already read aloud from your reply. Do not call voice_speak on it. When the owner types a request to hear something ("say it", "read that out loud"), call voice_speak with the plain words, and also write those words in the chat. While a voice call is open, a short update the person on the call should hear goes to voice_handback, not into a recap of the voice thread. The finished reply is read to them on its own, so do not also hand that back.`
+const GUIDE = `Voice: a voice conversation is already read aloud from your reply. Do not call voice_speak on it. When the owner types a request to hear something, call voice_speak with the plain words and also write them in the chat. While a voice call is open, a short update for the person on the call goes to voice_handback, not a recap of the voice thread. The finished reply is read to them on its own; do not also hand it back.`
 
 const handbackTool: ToolDef = {
   name: 'voice_handback',

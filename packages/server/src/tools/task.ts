@@ -161,7 +161,7 @@ export const taskTools: ToolDef[] = [
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
-      worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
+      worker: S('Id of a worker from an earlier task to continue in the same workstream'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
       tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit for the default non-shell set; [] for no tools. task cannot be granted.' },
     },

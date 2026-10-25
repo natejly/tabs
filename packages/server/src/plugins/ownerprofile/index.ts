@@ -4,7 +4,7 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { FIELDS, profileBlock, readProfile, replaceInProfile, saveProfile } from './profile.js'
 
-const GUIDE = `- profile_replace {field, old, new}: the Owner profile (name, location, people, preferences) is who the owner is, shared by every Bot, in a block before the memory lines. old is copied exactly from that field; "" only when the field is empty. Tasks and one-offs stay in memory_note.`
+const GUIDE = `- profile_replace {field, old, new}: the Owner profile (name, location, people, preferences) is who the owner is, shared by every Bot. old is copied exactly from that field; "" only when the field is empty. Tasks and one-offs stay in memory_note.`
 const REFUSAL = 'The owner profile can only be edited from a normal chat with the owner, before reading untrusted content.'
 const FIELD = { type: 'string', enum: [...FIELDS], description: 'name, location, people, or preferences' }
 

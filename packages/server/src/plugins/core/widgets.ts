@@ -88,7 +88,7 @@ export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; sin
 
 export const askOwner: ToolDef = {
   name: 'ask_owner',
-  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Don\'t ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.',
+  description: 'Ask the owner to pick or confirm, as a tappable card. options (2-6) for a choice (multi: true allows several), or confirm for yes/no. Choices also offer free-text "Other" unless other is false. Use only when you can\'t tell what the owner wants and the answer changes what you do; otherwise decide and say so. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),

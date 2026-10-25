@@ -72,7 +72,7 @@ export const codeTools: ToolDef[] = [
   },
   {
     name: 'claude_code_status',
-    description: "The worker tree. Without an id: this Bot's Claude Code sessions, each as id · title · state · cost · step · turn id, then who started it and the last brief it was given. With an id: that session's details, last message, files, merge state and recent activity. Use the turn id as expectedTurnId when steering or interrupting.",
+    description: "The worker tree. Without an id: this Bot's Claude Code sessions, each as id · title · state · cost · step · turn id, who started it, last brief. With an id: details, last message, files, merge state, recent activity. Use the turn id as expectedTurnId when steering or interrupting.",
     properties: { id: S('Session id (optional)') },
     required: [],
     summary: (i) => (i.id ? `Check coding session ${String(i.id)}` : 'List coding sessions'),
