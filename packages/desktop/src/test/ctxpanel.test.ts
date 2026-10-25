@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ContextResponse } from '@boathouse/protocol'
 import { ContextMeter } from '../renderer/src/components/ContextPanel'
-import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf } from '../renderer/src/lib/ctxpanel'
+import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows } from '../renderer/src/lib/ctxpanel'
 
 const src = (id: string, tokens: number, cachedTokens = 0) => ({ id, label: id, group: 'plugin' as const, kind: 'system' as const, tokens, cachedTokens })
 
@@ -55,4 +55,15 @@ test('scope switches: off sets 0 for this chat, on removes the override', () => 
   assert.deepEqual(switchPatch('ownWakeLines', true), { ownWakeLines: null })
   assert.equal(isOn({ ownWakeLines: 0 }, 'ownWakeLines'), false)
   assert.equal(isOn({ ownWakeLines: 96 }, 'ownWakeLines'), true)
+})
+test('tocRows: groups sources by kind, skips empty kinds, always appends manifest/request/scope', () => {
+  const s = (id: string, kind: 'system' | 'chat' | 'memory') => ({ id, label: id, group: 'plugin' as const, kind, tokens: 100, cachedTokens: 0 })
+  const rows = tocRows([s('a', 'system'), s('b', 'system'), s('c', 'chat')], 1000, 3)
+  assert.equal(rows.find((r) => r.kind === 'system')?.count, 2)
+  assert.equal(rows.find((r) => r.kind === 'system')?.tokens, 200)
+  assert.equal(rows.find((r) => r.kind === 'chat')?.count, 1)
+  assert.equal(rows.find((r) => r.kind === 'memory'), undefined) // no memory sources
+  assert.equal(rows.find((r) => r.kind === 'manifest')?.count, 3)
+  assert.equal(rows.find((r) => r.kind === 'request')?.label, 'Request')
+  assert.equal(rows.find((r) => r.kind === 'scope')?.label, 'Scope')
 })
