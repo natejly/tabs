@@ -7,7 +7,6 @@ import { api, errText, req } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { ACCENTS } from '../lib/appearance'
-import { rowingOn, setRowing, subscribeRowing } from '../lib/rowing'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
@@ -133,7 +132,6 @@ export function Settings() {
               <QuickChecks save={save} part="switch" />
               <MorningNote />
               <TimezoneSection save={save} />
-              <RowingSwitch />
               <Webhooks save={save} />
               <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
             </Sec>
@@ -299,11 +297,6 @@ function PromptSize({ save }: { save: Save }) {
       )}
     </SettingRow>
   )
-}
-
-function RowingSwitch() {
-  const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
-  return <LocalSwitch label="Rowing animation" checked={rowing} set={async (v) => setRowing(v)} />
 }
 
 function Webhooks({ save }: { save: Save }) {
