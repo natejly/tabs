@@ -130,6 +130,11 @@ public enum WidgetCards {
             var m = WidgetCardModel(title: s(d?["title"]) ?? "Coding", chip: s(d?["state"])?.capitalized)
             m.lines = [[s(d?["repo"]), s(d?["branch"])].compactMap { $0 }.joined(separator: " · "), s(d?["step"]) ?? ""].filter { !$0.isEmpty }
             return m
+        case "ambition.plan":
+            let verdicts = ["pass": "Verified", "fail": "Failed", "unverified": "Not verified"]
+            var m = WidgetCardModel(title: "Plan", chip: s(d?["verdict"]).flatMap { verdicts[$0] })
+            m.lines = [("Altitude", "altitude"), ("Depth", "depth"), ("Range", "range"), ("Verify", "verify"), ("Evidence", "evidence")].compactMap { l, k in s(d?[k]).map { "\(l): \($0)" } }
+            return m
         case "claude-code.pick_repo":
             let brief = d?["brief"]
             var m = WidgetCardModel(title: "Choose repo", chip: d?["result"] != nil ? "Started" : nil)
