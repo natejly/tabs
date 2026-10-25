@@ -1,0 +1,72 @@
+import { arch, release } from 'node:os'
+import type { Hono } from 'hono'
+import type { BoxRuntimeInfo, SetupBoxStatus } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { createImageBuilder } from './image.js'
+import { autoProvider, detect, installPlan, runInstall, startRuntime } from './runtime.js'
+
+const images = createImageBuilder()
+const op: { starting: boolean; startError?: string; install: 'idle' | 'installing' | 'done' | 'error'; installError?: string } = { starting: false, install: 'idle' }
+let cached: { at: number; v: BoxRuntimeInfo[] } | undefined
+
+export const underTest = (): boolean => !!process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))
+
+const runtimes = async (fresh = false): Promise<BoxRuntimeInfo[]> => {
+  if (!fresh && cached && Date.now() - cached.at < 3_000) return cached.v
+  const v = await detect()
+  cached = { at: Date.now(), v }
+  return v
+}
+
+const binOf = (id: string): 'docker' | 'container' => (id === 'apple-container' ? 'container' : 'docker')
+
+export async function boxSetupStatus(ctx: Ctx): Promise<SetupBoxStatus> {
+  const plan = installPlan()
+  const darwin = Number(release().split('.')[0])
+  return {
+    runtimes: await runtimes(), chosen: ctx.slots.chosen('sandbox'), starting: op.starting || op.install === 'installing', ...(op.startError ? { startError: op.startError } : {}),
+    install: { how: plan.how, label: plan.label, state: op.install, ...(op.installError ? { error: op.installError } : {}) },
+    image: images.get(), arch: arch(), ...(process.platform === 'darwin' && darwin >= 20 ? { macos: darwin >= 25 ? darwin + 1 : darwin - 9 } : {}),
+  }
+}
+
+let running: Promise<void> | undefined
+/** Pick the runtime, start it if it is stopped, then make sure the box image exists. Single flight; progress is read through `boxSetupStatus`. */
+export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void> {
+  return (running ??= (async () => {
+    let rs = await runtimes(true)
+    const pick = autoProvider(rs, ctx.settings.get().capabilities.sandbox)
+    if (pick) ctx.settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } })
+    const id = ctx.slots.chosen('sandbox')
+    const r = rs.find((x) => x.id === id)
+    if (!r?.installed) return
+    if (!r.running) {
+      op.starting = true; op.startError = undefined
+      try { op.startError = await startRuntime(r) } finally { op.starting = false }
+      rs = await runtimes(true)
+      if (op.startError) return
+    }
+    void images.ensure(binOf(id), o.rebuild)
+  })().catch((e) => { op.starting = false; op.startError = e instanceof Error ? e.message : String(e) }).finally(() => { running = undefined }))
+}
+
+/** A box is about to start from the plain node image: build the display image in the background (the box still starts this turn). */
+export const buildImageSoon = (kind: string): void => { if (!underTest()) void images.ensure(binOf(kind)) }
+
+export function installRuntime(ctx: Ctx): void {
+  if (op.install === 'installing') return
+  const plan = installPlan()
+  op.install = 'installing'; op.installError = undefined
+  void runInstall(plan).then((err) => {
+    op.install = err ? 'error' : 'done'; op.installError = err
+    cached = undefined
+    if (!err && plan.how === 'brew') void runSetup(ctx)
+  })
+}
+
+export function setupRoutes(app: Hono, ctx: Ctx): void {
+  app.get('/api/setup/box', async (c) => c.json(await boxSetupStatus(ctx)))
+  app.post('/api/setup/box/start', async (c) => { void runSetup(ctx); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/install', async (c) => { installRuntime(ctx); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/image', async (c) => { void runSetup(ctx, { rebuild: true }); return c.json(await boxSetupStatus(ctx)) })
+}

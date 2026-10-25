@@ -1009,6 +1009,21 @@ export interface ExactRequest {
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; provider: string; label: string }
+/** Settings > System: Bot computer setup (container runtime + box image). `GET /api/setup/box`. */
+export interface BoxRuntimeInfo { id: 'apple-container' | 'docker'; label: string; installed: boolean; running: boolean; flavor?: 'colima' | 'orbstack' | 'docker-desktop' }
+export interface BoxImageInfo { state: 'idle' | 'building' | 'ready' | 'error'; tag: string; lines: string[]; step?: number; steps?: number; error?: string }
+export interface SetupBoxStatus {
+  runtimes: BoxRuntimeInfo[]
+  /** The sandbox provider in use (`docker` or `apple-container`). */
+  chosen: string
+  /** A runtime is being started / installed right now. */
+  starting: boolean
+  startError?: string
+  install: { how: 'brew' | 'download'; label: string; state: 'idle' | 'installing' | 'done' | 'error'; error?: string }
+  image: BoxImageInfo
+  arch: string
+  macos?: number
+}
 /** A tiny JPEG kept on a tool_call entry (max 320 px wide, 40 KB). */
 export interface Thumb { dataBase64: string; width: number; height: number }
 /** Live view of a Bot's screen (the `computer` plugin). `asleep`: the box is stopped or the display is not up. `unavailable`: no display image. */

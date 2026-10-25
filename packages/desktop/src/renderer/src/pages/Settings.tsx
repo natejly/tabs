@@ -30,6 +30,7 @@ import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
 import { ComputerSettings } from './SettingsComputer'
 import { RecentErrors } from './RecentErrors'
+import { SetupChecklist } from '../components/SetupChecklist'
 
 const MODE_LABEL: Record<Mode, string> = {
   'auto-review': 'Auto-review',
@@ -171,7 +172,7 @@ export function Settings() {
           {cur === 'context' && <ContextPage save={save} />}
           {cur === 'approvals' && <Sec title="Approvals & review"><ApprovalSection save={save} /><DangerList save={save} /><Corrections /><AutoReview save={save} /></Sec>}
           {cur === 'limits' && <LimitsPage save={save} />}
-          {cur === 'system' && <Sec title="System"><ServerSection /><KillSwitch /><LocalExecution /><BotComputers /></Sec>}
+          {cur === 'system' && <Sec title="System"><SetupChecklist /><ServerSection /><KillSwitch /><LocalExecution /><BotComputers /></Sec>}
         </div>
       </div>
     </div>
