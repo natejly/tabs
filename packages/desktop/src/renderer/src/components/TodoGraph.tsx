@@ -14,8 +14,7 @@ export default function TodoGraph({ todos }: { todos: PlanItem[] }) {
   useEffect(() => {
     const el = host.current
     if (!el) return
-    const css = getComputedStyle(document.documentElement)
-    const col = (v: string, d: string) => new THREE.Color(css.getPropertyValue(v).trim() || d)
+    const col = (v: string, d: string) => new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue(v).trim() || d)
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     renderer.setPixelRatio(window.devicePixelRatio)
     el.appendChild(renderer.domElement)
@@ -23,7 +22,6 @@ export default function TodoGraph({ todos }: { todos: PlanItem[] }) {
     const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100)
     camera.position.set(0, 0, 9)
     const controls = new OrbitControls(camera, renderer.domElement)
-    controls.enableDamping = true
     // layout: x by depth, y spread per layer, z nudged apart so orbiting reads as 3D
     const layers = new Map<number, number[]>()
     dag.nodes.forEach((n, i) => layers.set(n.depth, [...(layers.get(n.depth) ?? []), i]))
@@ -55,12 +53,22 @@ export default function TodoGraph({ todos }: { todos: PlanItem[] }) {
     const lineGeo = new THREE.BufferGeometry().setFromPoints(dag.edges.flatMap((e) => [pos[at.get(e.from)!], pos[at.get(e.to)!]]))
     const lineMat = new THREE.LineBasicMaterial({ color: col('--text-3', '#888') })
     scene.add(new THREE.LineSegments(lineGeo, lineMat))
+    const draw = () => renderer.render(scene, camera)
+    controls.addEventListener('change', draw)
+    const recolor = () => {
+      mats.forEach((m, state) => m.color.copy(col(VAR[state] ?? '--text-2', '#888')))
+      lineMat.color.copy(col('--text-3', '#888'))
+      draw()
+    }
+    const mo = new MutationObserver(recolor)
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     const resize = () => {
       const { width, height } = el.getBoundingClientRect()
       if (!width || !height) return
       renderer.setSize(width, height)
       camera.aspect = width / height
       camera.updateProjectionMatrix()
+      draw()
     }
     const ro = new ResizeObserver(resize)
     ro.observe(el)
@@ -72,12 +80,9 @@ export default function TodoGraph({ todos }: { todos: PlanItem[] }) {
       setTip((ray.intersectObjects(meshes)[0]?.object.userData.label as string) ?? '')
     }
     renderer.domElement.addEventListener('pointermove', onMove)
-    let raf = 0
-    const loop = () => { raf = requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera) }
-    loop()
     return () => {
-      cancelAnimationFrame(raf)
       ro.disconnect()
+      mo.disconnect()
       renderer.domElement.removeEventListener('pointermove', onMove)
       controls.dispose()
       geo.dispose(); lineGeo.dispose(); lineMat.dispose()
