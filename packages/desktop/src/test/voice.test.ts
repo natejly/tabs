@@ -13,6 +13,8 @@ test('voice: voiceModel accepts auto/same/fast only', () => {
 
 test('voice: handsFree is how the mic listens; old speech-to-speech values become always listening', () => {
   assert.deepEqual(validateVoicePatch({ handsFree: 'always' }), { patch: { handsFree: 'always' } })
+  for (const t of ['live', 'apple']) assert.deepEqual(validateVoicePatch({ transcriber: t }), { patch: { transcriber: t } })
+  assert.ok('error' in (validateVoicePatch({ transcriber: 'whisper' }) as object))
   assert.deepEqual(validateVoicePatch({ handsFree: 'ptt' }), { patch: { handsFree: 'always' } })
   for (const m of ['auto', 's2s', 'pipeline', 'speech-to-speech']) assert.deepEqual(validateVoicePatch({ handsFree: m }), { patch: { handsFree: 'always' } })
   for (const m of ['realtime', '', 1, null]) assert.ok('error' in (validateVoicePatch({ handsFree: m }) as object))
@@ -193,7 +195,7 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 190 })
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', transcriber: 'live', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 190 })
   assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 500)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])

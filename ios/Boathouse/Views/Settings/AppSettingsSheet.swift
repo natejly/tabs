@@ -53,6 +53,7 @@ struct VoiceSettingsSection: View {
     @Environment(AppState.self) private var state
     @State private var info: VoiceInfo?
     @State private var picked = VoiceStore.picked
+    @State private var onDevice = VoiceStore.transcriber == .apple
 
     var body: some View {
         Section {
@@ -63,8 +64,10 @@ struct VoiceSettingsSection: View {
                     ForEach(voices, id: \.self) { v in Text(v).tag("openai:\(v)") }
                 }
             }
+            Toggle("On-device transcription", isOn: $onDevice)
         } header: { Text("Voice") }
         .onChange(of: picked) { _, v in VoiceStore.picked = v }
+        .onChange(of: onDevice) { _, v in VoiceStore.transcriber = v ? .apple : .live }
         .task { info = try? await state.api?.voiceInfo() }
     }
 }
