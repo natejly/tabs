@@ -23,7 +23,7 @@ struct EntryRow: View {
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
             Card { VStack(alignment: .leading, spacing: 6) {
-                Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Tweaker-only
+                Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Dev-only
                 MarkdownText(text: r.text)
             } }
         case .digest(let d):

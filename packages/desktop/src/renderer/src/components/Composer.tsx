@@ -49,7 +49,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, advancedMode, setEditor, openBeside, refreshAgents, view, page } = useApp()
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
@@ -104,14 +104,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const matches = typing ? matchCommands(text.slice(1), advancedMode) : []
+  const matches = typing ? matchCommands(text.slice(1), devMode) : []
   const parsed = parseCommand(text)
-  const cmd = parsed ? findCommand(parsed.name, advancedMode) : undefined
+  const cmd = parsed ? findCommand(parsed.name, devMode) : undefined
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
   const allModels = (providers ?? []).filter((p) => p.connected).flatMap((p) => p.models.map((m) => ({ id: m.id, label: `${m.label} · ${p.name}` })))
-  const modelArg = advancedMode ? /^\/model\s+(\S*)$/i.exec(text) : null
+  const modelArg = devMode ? /^\/model\s+(\S*)$/i.exec(text) : null
   const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
   const slashItems: Item[] = modelArg
     ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
@@ -294,7 +294,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           onDismiss={() => setError(null)}
           onRetry={!stoppedMsg && last.current ? () => { void submit(retryPayload(last.current!)) } : undefined}
         >
-          {surfaceError(error, advancedMode)}
+          {surfaceError(error, devMode)}
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
@@ -370,12 +370,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(advancedMode && e.altKey) }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(devMode && e.altKey) }
             }}
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {advancedMode && !isCrew && (
+          {devMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
             </span>
@@ -396,7 +396,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </button></Tip>
           )}
           {actions.send && (
-            <Tip label={busy && advancedMode ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
+            <Tip label={busy && devMode ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
@@ -404,7 +404,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </div>
       </form>
       {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
-      {advancedMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+      {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )
 }

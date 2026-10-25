@@ -2,8 +2,7 @@
 export const PANE_TABS = ['Details', 'Meetings', 'Subagents', 'Coding', 'Library', 'Computer', 'Context'] as const
 export type PaneTab = (typeof PANE_TABS)[number]
 
-/** `tweaker` is kept for callers; no tab is gated on it now (the bot's Computer screen always shows). */
-export function paneTabs(f: { tweaker: boolean; meeting: boolean; subagents: boolean; coding: boolean }): PaneTab[] {
+export function paneTabs(f: { dev: boolean; meeting: boolean; subagents: boolean; coding: boolean }): PaneTab[] {
   const show = { Meetings: f.meeting, Subagents: f.subagents, Coding: f.coding }
   return PANE_TABS.filter((t) => {
     if (t === 'Meetings' || t === 'Subagents' || t === 'Coding') return show[t]

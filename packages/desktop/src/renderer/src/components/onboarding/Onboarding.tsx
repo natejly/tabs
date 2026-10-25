@@ -23,7 +23,7 @@ const PALETTE = Object.entries(COLORS)
 
 /** First-run welcome tour (also replayed from Settings). Server decides when to show it; every step is skippable. */
 export function Onboarding() {
-  const { agents, refreshAgents, select, navigate, advancedMode } = useApp()
+  const { agents, refreshAgents, select, navigate, devMode } = useApp()
   const main = agents.find((a) => a.isMain) ?? agents[0]
   const [mode, setMode] = useState<'closed' | 'open' | 'away'>('closed')
   const [step, setStep] = useState<Step>(1)
@@ -101,7 +101,7 @@ export function Onboarding() {
   const connect = (id: string, go = false) => { openAppNext(id, go); setMode('away'); navigate('apps') }
 
   if (mode === 'closed' || !main) return null
-  if (!advancedMode) {
+  if (!devMode) {
     return (
       <Modal size="sm" title={PLAIN.welcomeTitle} label="Welcome" onClose={finish}
         footer={<button className="btn primary" onClick={finish}>{PLAIN.welcomeAction}</button>}>

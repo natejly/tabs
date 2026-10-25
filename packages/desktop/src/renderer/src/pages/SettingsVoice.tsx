@@ -22,7 +22,7 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
   fast: 'Every spoken turn uses a small fast model of the same provider. Fastest, but it may think less on hard questions.',
 }
 
-/** Cheap yes/no helper. Shown on General while Tweaker mode is on; risky actions still ask the owner. */
+/** Cheap yes/no helper. Shown on General while Dev mode is on; risky actions still ask the owner. */
 export function QuickChecks({ save }: { save: Save }) {
   const { settings } = useApp()
   const { list } = useProviders()
@@ -106,7 +106,7 @@ export function VoiceSection() {
             <button className="btn sm ghost" onClick={() => { setKeying(false); setKey('') }}>Cancel</button>
           </div>
         )}
-        {keying && <span className="hint">The key is stored encrypted on the server. Turn on Tweaker mode to manage all provider keys.</span>}
+        {keying && <span className="hint">The key is stored encrypted on the server. Turn on Dev mode to manage all provider keys.</span>}
       </div>
       <Field label="Quick entry shortcut" error={err}>
         {(id) => <ShortcutField id={id} value={vs.shortcut} defaultValue={DEFAULT_VOICE_SETTINGS.shortcut} onChange={(s) => save({ shortcut: s })} />}
@@ -187,7 +187,7 @@ export function VoiceSection() {
   )
 }
 
-/** Voice engines (local vs OpenAI transcription, talk-mode engine) and spoken-turn options. Shown only on Settings > Models (Tweaker mode). */
+/** Voice engines (local vs OpenAI transcription, talk-mode engine) and spoken-turn options. Shown only on Settings > Models (Dev mode). */
 export function VoiceAdvanced() {
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)

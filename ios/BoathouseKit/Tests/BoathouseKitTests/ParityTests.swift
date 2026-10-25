@@ -50,7 +50,7 @@ final class ParityTests: XCTestCase {
         XCTAssertNil(InboxModel.chatTarget("nope"))
     }
 
-    func testSettingsPagesHaveNoTweakerPage() {
+    func testSettingsPagesHaveNoDevPage() {
         let shown = Set(SettingsPage.allCases.map(\.rawValue))
         XCTAssertEqual(shown, ["general", "plugins"])
         XCTAssertTrue(shown.isDisjoint(with: SettingsPage.neverShown))
@@ -92,7 +92,7 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(j["roleBy"] as? String, "auto")
     }
 
-    func testBotEditorValidationAndNoTweakerFields() throws {
+    func testBotEditorValidationAndNoDevFields() throws {
         let a = try agent()
         var f = BotEditorForm(a)
         f.name = " "; XCTAssertNotNil(f.error)

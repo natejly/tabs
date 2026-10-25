@@ -20,8 +20,8 @@ const LABELS: Record<SettingsPage, string> = {
   routines: 'Routines', models: 'Models', context: 'Context', approvals: 'Approvals & review', limits: 'Limits', system: 'System', loop: 'Loop log',
 }
 
-/** Settings pages matching a typed query; Tweaker-only pages need Tweaker mode. */
-export function settingsEntries(query: string, tweaker: boolean): { id: SettingsPage; label: string }[] {
+/** Settings pages matching a typed query; Dev-only pages need Dev mode. */
+export function settingsEntries(query: string, dev: boolean): { id: SettingsPage; label: string }[] {
   if (!query.trim()) return []
-  return SETTINGS_PAGES.filter((p) => (tweaker || !ADVANCED_PAGES.includes(p)) && fuzzyMatch(query, `${LABELS[p]} settings`) >= 0).map((id) => ({ id, label: `${LABELS[id]} settings` }))
+  return SETTINGS_PAGES.filter((p) => (dev || !ADVANCED_PAGES.includes(p)) && fuzzyMatch(query, `${LABELS[p]} settings`) >= 0).map((id) => ({ id, label: `${LABELS[id]} settings` }))
 }

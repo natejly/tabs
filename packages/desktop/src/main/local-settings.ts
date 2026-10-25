@@ -30,10 +30,12 @@ export const getLocalToolPermission = (): PermissionLevel => {
   return isPermission(p) ? p : 'ask'
 }
 
-export const getAdvancedMode = (): boolean => read().advancedMode === true
+/** `advancedMode` is the pre-rename key: read as a fallback, dropped on the next write. */
+export const getDevMode = (): boolean => { const s = read(); return (s.devMode ?? s.advancedMode) === true }
 
-export function setAdvancedMode(advancedMode: boolean): void {
-  write({ ...read(), advancedMode })
+export function setDevMode(devMode: boolean): void {
+  const { advancedMode: _legacy, ...rest } = read()
+  write({ ...rest, devMode })
 }
 
 export const getHalted = (): boolean => read().halted === true

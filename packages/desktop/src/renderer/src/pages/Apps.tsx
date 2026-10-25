@@ -42,7 +42,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 /** Settings > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
 export function Apps() {
-  const { advancedMode } = useApp()
+  const { devMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
   const [slots, setSlots] = useState<CapabilitySlot[]>([])
@@ -72,7 +72,7 @@ export function Apps() {
   if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} extra={isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
 
-  const g = groupPage(rows ?? [], q, advancedMode)
+  const g = groupPage(rows ?? [], q, devMode)
   const appCard = (r: AppRow) => {
     const p = pillOf(r)
     return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
@@ -87,7 +87,7 @@ export function Apps() {
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
           <Group title="Apps">{g.apps.map(appCard)}<AddCard label="Add server" onClick={() => setDialog('mcp')} /></Group>
-          {advancedMode && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
+          {devMode && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
           <Group title="Plugins">{g.plugins.map(appCard)}</Group>
           <Group title="Skills">
             {mine.map((s) => (
@@ -97,7 +97,7 @@ export function Apps() {
             <AddCard label="Add skill" onClick={() => setDialog('skill')} />
           </Group>
           {q && !g.apps.length && !g.plugins.length && !mine.length && <EmptyState title="Nothing matches" />}
-          {advancedMode && (
+          {devMode && (
             <section className="stack gap" aria-label="Get more plugins">
               <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><button className="btn" onClick={() => setDialog('install')}>Install from URL or file…</button></div>
               <Catalog installed={rows} onStage={setReview} onError={onError} />
