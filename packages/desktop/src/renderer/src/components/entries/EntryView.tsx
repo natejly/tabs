@@ -214,7 +214,7 @@ export function EntryView({ entry, showAuthor }: { entry: Entry; showAuthor: boo
                 {advancedMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
           {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming && advancedMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
-          <Sources items={b.turn?.manifest} agentId={entry.agentId} />
+          {advancedMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
           {advancedMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={!b.streaming && b.text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
