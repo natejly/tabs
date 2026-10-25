@@ -10,6 +10,7 @@ import { OPENAI_VOICES, speechFor } from './speech.js'
 import { clearVoiceThread, noteVoiceSummary, pushVoiceSummary, runVoiceTurn, setVoiceLive, voiceCallLive } from './thread.js'
 import { triage } from '../../decisions.js'
 import { openAiFor, type Deps } from './transcriber.js'
+import { liveUpgrades } from './live.js'
 import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
 import type { Ctx } from '../../ctx.js'
 
@@ -86,9 +87,10 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     suggestable: false,
     defaultEnabled: true,
     consumes: ['transcriber'],
+    upgrades: (ctx) => liveUpgrades(ctx),
     provides: [
       localProvision(deps),
-      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-4o-transcribe with whisper-1 as the fallback; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models.' }) },
+      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-live-transcribe for calls, gpt-transcribe for dictation and files; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models.' }) },
     ],
     status: (ctx) => {
       try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
