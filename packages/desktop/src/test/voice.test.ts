@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { SAY_WPM, createQuickShortcut, createSpeaker, filterVoices, mediaAllowed, parseVoices, preferredSayVoice, validateAccelerator, validateVoicePatch, voiceWithDefaults, type ExecFileFn, type SayChild } from '../main/voice'
+import { DEFAULT_SETTINGS, DEFAULT_VOICE_SETTINGS, MAX_WPM } from '@boathouse/protocol'
 
 test('voice: voiceModel accepts auto/same/fast only', () => {
   for (const m of ['auto', 'same', 'fast']) assert.deepEqual(validateVoicePatch({ voiceModel: m }), { patch: { voiceModel: m } })
@@ -12,7 +13,7 @@ test('voice: voiceModel accepts auto/same/fast only', () => {
 
 test('voice: handsFree is how the mic listens; old speech-to-speech values become always listening', () => {
   assert.deepEqual(validateVoicePatch({ handsFree: 'always' }), { patch: { handsFree: 'always' } })
-  assert.deepEqual(validateVoicePatch({ handsFree: 'ptt' }), { patch: { handsFree: 'ptt' } })
+  assert.deepEqual(validateVoicePatch({ handsFree: 'ptt' }), { patch: { handsFree: 'always' } })
   for (const m of ['auto', 's2s', 'pipeline', 'speech-to-speech']) assert.deepEqual(validateVoicePatch({ handsFree: m }), { patch: { handsFree: 'always' } })
   for (const m of ['realtime', '', 1, null]) assert.ok('error' in (validateVoicePatch({ handsFree: m }) as object))
   assert.equal(voiceWithDefaults({ handsFree: 's2s' }).handsFree, 'always')
@@ -192,7 +193,7 @@ test('say: stopSaying while the voice list is still loading means it never start
 })
 
 test('voice patch validation', () => {
-  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 160 })
+  assert.deepEqual(voiceWithDefaults(undefined), { shortcut: 'Alt+Space', pttShortcut: 'Control+Option+Space', talk: false, engine: 'openai', openaiVoice: 'alloy', vadSilenceMs: 500, voiceModel: 'auto', talkMode: 'standard', stt: 'auto', tts: 'auto', wake: false, handsFree: 'always', speechWpm: 190 })
   assert.equal(voiceWithDefaults({ talk: 'yes', vadSilenceMs: 5, engine: 'local' }).vadSilenceMs, 500)
   assert.deepEqual(validateVoicePatch({ vadSilenceMs: 300, talk: true }), { patch: { vadSilenceMs: 300, talk: true } })
   for (const bad of [{ vadSilenceMs: 299 }, { vadSilenceMs: 2001 }, { vadSilenceMs: 700.5 }, { engine: 'cloud' }, { talk: 1 }, { shortcut: 'K' }, { sayVoice: '$(id)' }, { nope: 1 }, null, []])
@@ -228,4 +229,15 @@ test('local settings: legacy advancedMode key is read, then replaced by devMode 
   const saved = JSON.parse(readFileSync(join(process.env.BOATHOUSE_DATA_ROOT, 'settings.json'), 'utf8'))
   assert.deepEqual(saved, { halted: true, devMode: false })
   assert.equal(ls.getDevMode(), false)
+})
+
+test('settings defaults: webhooks on, voice 190 wpm, faster top speed, hands-free always', () => {
+  assert.equal(DEFAULT_SETTINGS.allowWebhooks, true)
+  assert.equal(DEFAULT_SETTINGS.quickChecks.enabled, true)
+  assert.equal(DEFAULT_SETTINGS.budget.ntfy, true)
+  assert.equal(DEFAULT_VOICE_SETTINGS.speechWpm, 190)
+  assert.ok(MAX_WPM > 220)
+  assert.deepEqual(validateVoicePatch({ speechWpm: MAX_WPM }), { patch: { speechWpm: MAX_WPM } })
+  assert.ok('error' in (validateVoicePatch({ speechWpm: MAX_WPM + 5 }) as object))
+  assert.equal(voiceWithDefaults({ handsFree: 'ptt' }).handsFree, 'always')
 })

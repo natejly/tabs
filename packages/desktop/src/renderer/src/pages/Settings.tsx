@@ -128,9 +128,6 @@ export function Settings() {
           {cur === 'general' && (
             <>
             <Sec title="General">
-              <DefaultModel save={save} />
-              <Autonomy save={save} />
-              <PromptSize save={save} />
               <Notifications save={save} />
               <SaveLongReplies />
               <QuickChecks save={save} part="switch" />
@@ -146,8 +143,10 @@ export function Settings() {
             {devMode && (
               <Sec title="Advanced">
                 <PluginSettings place="voice-advanced" />
+                <Autonomy save={save} />
+                <PromptSize save={save} />
                 <QuickChecks save={save} part="model" />
-                <SettingRow label="Welcome tour" desc="Shows the first-run tour again.">
+                <SettingRow label="Welcome tour">
                   <button className="btn" onClick={() => emit('open-onboarding')}>Replay</button>
                 </SettingRow>
               </Sec>
@@ -247,7 +246,7 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>}
-      {devMode && <SettingRow label="Message bubbles" desc="Show each message in its own bubble.">
+      {devMode && <SettingRow label="Message bubbles">
         {(id) => (
           <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
             <option value="auto">Auto</option>
@@ -256,7 +255,7 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>}
-      <SettingRow label="Dashboard style" desc="How pages a Bot builds should look.">
+      <SettingRow label="Dashboard style">
         {(id) => (
           <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>
             <option value="apple-hig">Default</option>
@@ -278,16 +277,6 @@ function StylePrompt({ save }: { save: Save }) {
   return (
     <SettingRow label="Custom style prompt" desc="Extra instructions for pages a Bot builds." block>
       {(id) => <textarea id={id} rows={6} maxLength={8000} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => { if (draft !== (settings.dashboardStylePrompt ?? '')) void save({ dashboardStylePrompt: draft }) }} />}
-    </SettingRow>
-  )
-}
-
-function DefaultModel({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const { list } = useProviders()
-  return (
-    <SettingRow label="Model" desc="The model every Bot uses, unless one has its own.">
-      {(id) => list ? <ModelSelect id={id} list={list} value={settings.model} label="Model" onChange={(v) => save({ model: v })} /> : <span className="hint">Loading models…</span>}
     </SettingRow>
   )
 }
@@ -314,14 +303,14 @@ function PromptSize({ save }: { save: Save }) {
 
 function RowingSwitch() {
   const rowing = useSyncExternalStore(subscribeRowing, rowingOn, () => false)
-  return <LocalSwitch label="Rowing animation" hint="A small rower while a Bot is working." checked={rowing} set={async (v) => setRowing(v)} />
+  return <LocalSwitch label="Rowing animation" checked={rowing} set={async (v) => setRowing(v)} />
 }
 
 function Webhooks({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
-    <SettingRow label="Incoming webhooks" desc="An outside link can wake a Bot.">
-      <Switch checked={settings.allowWebhooks === true} label="Incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
+    <SettingRow label="Incoming webhooks">
+      <Switch checked={settings.allowWebhooks !== false} label="Incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
     </SettingRow>
   )
 }
@@ -384,7 +373,7 @@ function SaveLongReplies() {
   if (on === null) return null
   const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
   return (
-    <SettingRow label="Save long replies as files" desc="Keeps a long reply in Files.">
+    <SettingRow label="Save long replies as files">
       <Switch checked={on} label="Save long replies as files" onChange={set} />
     </SettingRow>
   )
@@ -393,7 +382,7 @@ function SaveLongReplies() {
 function Notifications({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
-    <SettingRow label="Notifications" desc={PLAIN.notifyHint}>
+    <SettingRow label="Notifications">
       <Switch checked={settings.budget.ntfy} label="Notifications" onChange={(v) => void save({ budget: { ...settings.budget, ntfy: v } })} />
     </SettingRow>
   )
@@ -407,7 +396,7 @@ const AUTO_ZONE = 'Auto (this Mac)'
 function TimezoneSection({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
-    <SettingRow label="Timezone" desc="Used for the morning note and the calendar.">
+    <SettingRow label="Timezone">
       {(id) => (
         <Combobox id={id} label="Timezone" value={settings.timezone || AUTO_ZONE} options={[AUTO_ZONE, ...ZONES]} onChange={(v) => save({ timezone: v === AUTO_ZONE ? '' : v })} />
       )}
