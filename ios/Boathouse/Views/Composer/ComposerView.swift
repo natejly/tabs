@@ -58,6 +58,14 @@ struct ComposerView: View {
         }
         .padding(.vertical, 6)
         .background(Theme.bg)
+        #if DEBUG
+        .task {
+            guard files.isEmpty, let p = ProcessInfo.processInfo.environment["BH_PDF"] else { return }
+            let txt = FileManager.default.temporaryDirectory.appendingPathComponent("meeting-notes-from-last-tuesday.txt")
+            try? "hello".write(to: txt, atomically: true, encoding: .utf8)
+            files = [PendingFile(name: "trip-itinerary.pdf", mime: "application/pdf", url: URL(fileURLWithPath: p)), PendingFile(name: "meeting-notes-from-last-tuesday.txt", mime: "text/plain", url: txt)]
+        }
+        #endif
         .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
         .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
@@ -135,7 +143,7 @@ struct ComposerView: View {
                         .overlay(alignment: .topTrailing) { removeX { images.remove(at: i) } }
                 }
                 ForEach(files) { f in
-                    Label(f.name, systemImage: "doc").font(.caption).lineLimit(1).padding(8).card(Theme.surface2, radius: 8)
+                    AttachmentPreview(name: f.name, size: (try? f.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, cacheKey: f.id.uuidString, side: 52, fileURL: f.url)
                         .overlay(alignment: .topTrailing) { removeX { files.removeAll { $0.id == f.id } } }
                 }
             }.padding(.horizontal, 12)
