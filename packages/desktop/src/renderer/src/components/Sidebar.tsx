@@ -8,7 +8,7 @@ import { on } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
-import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
@@ -109,6 +109,7 @@ export function Sidebar() {
   const [naming, setNaming] = useState<string[] | null>(null)
   const [collapsed, setCollapsed] = useState<Group[]>(loadCollapsed)
   const [benchOpen, setBenchOpen] = useState(false)
+  const [hiddenOpen, setHiddenOpen] = useState(false)
   const [dialog, setDialog] = useState<{ kind: 'archive' | 'merge'; agent: Agent } | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<{ id: string; zone: Zone | 'pin' } | null>(null)
@@ -146,6 +147,10 @@ export function Sidebar() {
   const bringBack = (a: Agent) => {
     api.archiveAgent(a.id, false).then(() => { setToast(`Brought back ${a.name}.`); void refreshAgents() }).catch((e) => setToast(errText(e)))
   }
+
+  const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(() => {})
+  /** Click: hidden Bots unhide, archived ones come back (no Bench without Dev mode), the rest just open. */
+  const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : select(a.id)
 
   // ---- drag and drop ----
   const zoneOf = (e: DragEvent, el: HTMLElement): Zone => {
@@ -193,7 +198,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === a.id
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden ? ' hidden-bot' : ''}`} onClick={() => select(a.id)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
         <Avatar agent={a} size={38} />
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
@@ -208,9 +213,9 @@ export function Sidebar() {
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
       <Tip key={a.id} label={state(a)} side="right">
-        <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
+        <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           draggable={!a.isMain} onDragStart={a.isMain ? undefined : (e) => { startDrag(e, id); dragFor(id)?.start() }} onDragEnd={a.isMain ? undefined : () => dragFor(id)?.end()}
-          onClick={() => select(a.id)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
+          onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
             <Avatar agent={a} size={38} />
             {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
@@ -295,7 +300,7 @@ export function Sidebar() {
       newChat,
       ...copyId,
       'sep',
-      { label: a.hidden ? 'Show in sidebar' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(() => {}) } },
+      { label: a.hidden ? 'Unhide' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(() => {}) } },
       ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive…', icon: 'x' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
       { label: 'Replace…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
       'sep',
@@ -335,6 +340,8 @@ export function Sidebar() {
   const wide = rail.size >= RAIL_SNAP
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
+  const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
+  const hiddenHead = (cls: string) => <button className={cls} aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((o) => !o)}>Hidden ({unlisted.length})</button>
   const kbd = /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
   // Main Bot stays out of the layout (the server rejects it there) and renders with the other ungrouped Bots.
   const recentIds = home ? [home.id, ...model.recent] : model.recent
@@ -394,6 +401,12 @@ export function Sidebar() {
               {sec.ids.map(row)}
             </section>
           ))}
+          {unlisted.length > 0 && (
+            <section className="rail-sec">
+              <Tip label="Hidden Bots" side="right">{hiddenHead('rail-sec-head')}</Tip>
+              {hiddenOpen && unlisted.map((a) => row(a.id))}
+            </section>
+          )}
         </div>
       ) : (
       <div className="rail-scroll" onKeyDown={arrows}>
@@ -407,6 +420,12 @@ export function Sidebar() {
         {isOpen('crews') && model.crews.map((t) => crewTile(t.crew, t.memberIds))}
         {recentIds.length > 0 && head('recent', recentIds.length)}
         {isOpen('recent') && recentIds.map((id) => item(id, 'rail'))}
+        {unlisted.length > 0 && (
+          <Tile id="hidden" label={`Hidden, ${unlisted.length}`} tip={`Hidden · ${unlisted.length} Bots (click to ${hiddenOpen ? 'collapse' : 'expand'})`} active={hiddenOpen} className="rail-bench" onClick={() => setHiddenOpen((o) => !o)}>
+            <span className="bench-n tnum">{unlisted.length}</span>
+          </Tile>
+        )}
+        {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}
         {devMode && benchAgents.length > 0 && head('bench', benchAgents.length)}
         {devMode && benchAgents.length > 0 && isOpen('bench') && (
           <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
