@@ -3,7 +3,7 @@ import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import { cachedShare, contextTiles, groupManifest, isOn, pickTile, rowId, switchPatch, targetOf, windowUsed, type MapTile, type ScopeKey } from '../lib/ctxpanel'
+import { contextTiles, groupManifest, isOn, legendRows, pickTile, rowId, switchPatch, targetOf, windowUsed, type MapTile, type ScopeKey } from '../lib/ctxpanel'
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
@@ -77,7 +77,6 @@ export function ContextMeter({ ctx, selected, onSelect, block }: {
   if (!ctx.sources) return <section className="pane-section"><h3 className="pane-title">Context window</h3><EmptyState title="The server did not send a breakdown" /></section>
   const tiles = contextTiles(ctx)
   const open = new Set(tiles.find((t) => t.id === selected)?.rows ?? [])
-  const cache = cachedShare(ctx.sources)
   return (
     <section className="pane-section">
       <h3 className="pane-title">Context window</h3>
@@ -85,7 +84,11 @@ export function ContextMeter({ ctx, selected, onSelect, block }: {
       <p className="hint tnum">{ctx.model} · {tok(ctx.used)} used</p>
       <div className="cm-map" role="group" aria-label="Context window">
         {tiles.map((t) => {
-          const style = { left: pct(t.x), top: pct(t.y), width: pct(t.w), height: pct(t.h) }
+          // Inset interior edges by half the gutter so neighbours sit a full gutter apart; outer edges stay flush.
+          const h = 'var(--cm-gap-h)'
+          const [l, r, tp, b] = [t.x > 0.01, t.x + t.w < 99.99, t.y > 0.01, t.y + t.h < 99.99].map((f) => (f ? h : '0px'))
+          const style = { left: `calc(${pct(t.x)} + ${l})`, top: `calc(${pct(t.y)} + ${tp})`, width: `calc(${pct(t.w)} - ${l} - ${r})`, height: `calc(${pct(t.h)} - ${tp} - ${b})` }
+          const tiny = t.w < 15 || t.h < 12
           const card = (
             <span className="cm-card" role="tooltip">
               <span>{t.label}</span>
@@ -94,9 +97,9 @@ export function ContextMeter({ ctx, selected, onSelect, block }: {
             </span>
           )
           const mark = t.tokens > 0 && t.cachedTokens > 0 ? <span className="cm-cache" style={{ width: pct(Math.min(100, (t.cachedTokens / t.tokens) * 100)) }} /> : null
-          if (t.kind === 'free') return <div key={t.id} className="cm-tile k-free" style={style}>{card}</div>
+          if (t.kind === 'free') return <div key={t.id} className={`cm-tile k-free${tiny ? ' tiny' : ''}`} style={style}>{card}</div>
           return (
-            <button key={t.id} type="button" className={`cm-tile k-${t.kind}${selected === t.id ? ' on' : ''}`} style={style}
+            <button key={t.id} type="button" className={`cm-tile k-${t.kind}${selected === t.id ? ' on' : ''}${tiny ? ' tiny' : ''}`} style={style}
               data-row={t.rows[0] ? rowId(t.rows[0]) : undefined} data-block={t.blockId} aria-pressed={selected === t.id} onClick={() => onSelect?.(t)}>
               <span className="cm-label">{t.label}</span>
               {mark}{card}
@@ -114,23 +117,21 @@ export function ContextMeter({ ctx, selected, onSelect, block }: {
         </div>
       )}
       <ul className="cp-legend">
-        {ctx.sources.filter((s) => s.tokens > 0).map((s) => (
-          <li key={s.id} id={rowId(s.id)} data-selected={open.has(s.id) ? 'true' : undefined} className={open.has(s.id) ? 'cp-on' : undefined}>
+        {legendRows(ctx.sources).map((s) => {
+          const on = s.ids.some((i) => open.has(i))
+          return (
+          <li key={s.id} id={rowId(s.id)} data-selected={on ? 'true' : undefined} className={on ? 'cp-on' : undefined}>
             <span className={`cp-dot g-${s.group} k-${s.kind}`} aria-hidden="true" />
             <span className="grow truncate" title={s.label}>{s.label}</span>
             <span className="tnum">{tok(s.tokens)}</span>
-            <span className={`cp-cache ${s.cachedTokens >= s.tokens ? 'yes' : s.cachedTokens > 0 ? 'part' : ''}`} title={ctx.breakpoints?.includes(s.id) ? 'Cache breakpoint after this block' : undefined}>
-              {s.cachedTokens >= s.tokens ? 'cached' : s.cachedTokens > 0 ? 'partly' : 'new'}{ctx.breakpoints?.includes(s.id) ? ' ⟂' : ''}
+            <span className={`cp-cache ${s.cachedTokens >= s.tokens ? 'yes' : s.cachedTokens > 0 ? 'part' : ''}`}>
+              {s.cachedTokens >= s.tokens ? 'cached' : s.cachedTokens > 0 ? 'partly' : 'new'}
             </span>
           </li>
-        ))}
+          )
+        })}
         <li><span className="cp-dot g-free" aria-hidden="true" /><span className="grow">Free space</span><span className="tnum">{tok(ctx.free ?? 0)}</span><span /></li>
       </ul>
-      <p className="hint tnum">
-        Cached prefix: {tok(cache.cached)} of {tok(cache.total)} ({cache.pct}%).
-        {ctx.lastTurn ? ` Last request read ${tok(ctx.lastTurn.cacheRead)} and wrote ${tok(ctx.lastTurn.cacheWrite)} to the cache; ${tok(ctx.lastTurn.input)} input, ${tok(ctx.lastTurn.output)} output.` : ' No request yet in this chat.'}
-        {ctx.deferredTools ? ` ${ctx.deferredTools} more tools wait behind tool search (not counted).` : ''} Sizes are estimates (about 4 characters a token); ⟂ marks a cache breakpoint.
-      </p>
     </section>
   )
 }
@@ -252,8 +253,6 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
           </select>
         </li>
       </ul>
-      {/* Compaction is automatic (Anthropic server-side); there is no manual trigger to offer. */}
-      <p className="hint">Old tool results are cleared and long chats are compacted automatically; there is nothing to compact by hand.</p>
     </section>
   )
 }

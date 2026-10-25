@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ContextResponse } from '@boathouse/protocol'
 import { ContextMeter } from '../renderer/src/components/ContextPanel'
-import { cachedShare, contextTiles, groupManifest, isOn, pickTile, switchPatch, targetOf, windowUsed } from '../renderer/src/lib/ctxpanel'
+import { contextTiles, groupManifest, isOn, legendRows, pickTile, switchPatch, targetOf, windowUsed } from '../renderer/src/lib/ctxpanel'
 
 const src = (id: string, tokens: number, cachedTokens = 0) => ({ id, label: id, group: 'plugin' as const, kind: 'system' as const, tokens, cachedTokens })
 
@@ -58,9 +58,11 @@ test('a small context share is the whole map, labeled against the window', () =>
   assert.equal(tiles.length, 1)
   assert.ok(Math.abs(tiles[0]!.w * tiles[0]!.h - 10_000) < 1)
 })
-test('cachedShare', () => {
-  assert.deepEqual(cachedShare([src('a', 100, 100), src('b', 100, 50)]), { cached: 150, total: 200, pct: 75 })
-  assert.equal(cachedShare(undefined).pct, 0)
+test('legendRows: memory and tools collapse to one row each, others stay per source', () => {
+  const k = (id: string, kind: 'memory' | 'tools' | 'files', tokens: number, cachedTokens = 0) => ({ ...src(id, tokens, cachedTokens), kind })
+  const rows = legendRows([k('m1', 'memory', 10, 10), k('f1', 'files', 5), k('m2', 'memory', 20, 5), k('t1', 'tools', 7), k('t2', 'tools', 3), k('z', 'files', 0)])
+  assert.deepEqual(rows.map((r) => [r.id, r.label, r.tokens, r.cachedTokens]), [['m1', 'Memories', 30, 15], ['f1', 'f1', 5, 0], ['t1', 'Tools', 10, 0]])
+  assert.deepEqual(rows[0]!.ids, ['m1', 'm2'])
 })
 test('targetOf: files and canvases open beside, memory goes to Details, searches go nowhere', () => {
   const it = (kind: string) => ({ kind, id: '1', label: 'L', how: 'opened' as const })
