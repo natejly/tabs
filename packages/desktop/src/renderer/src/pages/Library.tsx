@@ -67,7 +67,7 @@ export function Library() {
       <li key={key(i)} className={`interactive row${on ? ' on' : ''}`}>
         <button className="doc-item" onClick={() => open(i)} title={i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined}>
           <span className="row gap">
-            <FileThumb preview={i.preview ?? i.match} title={i.title} image={i.open?.fileKind === 'image'} id={i.open?.type === 'file' ? i.open.id : undefined} />
+            <FileThumb preview={i.preview ?? i.match} title={i.title} kind={i.open?.fileKind} id={i.open?.type === 'file' ? i.open.id : undefined} />
             <span className="truncate item-title grow">{i.title}</span>
             {a && <Avatar agent={a} size="sm" />}
           </span>

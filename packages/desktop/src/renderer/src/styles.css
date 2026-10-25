@@ -1843,3 +1843,5 @@ button.reaction-pill { cursor: pointer; }
 .routine-row:hover .routine-actions, .routine-row:focus-within .routine-actions { opacity: 1; }
 .routine-row .switch[aria-checked='true'] { background: var(--ok); border-color: var(--ok); }
 .routine-row .switch[aria-checked='true']::after { background: #fff; }
+.file-thumb-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 100%; color: var(--text-2); }
+.file-thumb-icon small { font-size: 7px; line-height: 1; text-transform: uppercase; }
