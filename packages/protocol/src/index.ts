@@ -1391,6 +1391,8 @@ export interface DesktopApi {
     openMicSettings(): Promise<void>
     /** Speaks with local `say`; resolves when the utterance finished OR was stopped (never rejects). */
     say(text: string): Promise<void>
+    /** Local speech rendered to WAV bytes for in-page playback (echo-cancellable); null when unavailable. */
+    sayAudio?(text: string): Promise<Uint8Array | null>
     stopSaying(): Promise<void>
     listVoices(): Promise<{ name: string; lang: string }[]>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
