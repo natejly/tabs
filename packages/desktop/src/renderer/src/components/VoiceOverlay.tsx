@@ -2,7 +2,7 @@ import type { VoiceOverlayState } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { Icon } from './icons'
 import { BoathouseMark } from '../ui'
-import { useVoiceThread, VoiceThreadButton } from './VoicePanel'
+import { useVoiceThread, VoiceLog, VoiceThreadButton } from './VoicePanel'
 
 const ow = () => window.desktop.voice.overlayWindow!
 
@@ -34,11 +34,7 @@ export function VoiceOverlay() {
           <button type="button" className="btn icon end-call" aria-label="End call" onClick={() => void ow().command('end')}><Icon name="x" size={18} /></button>
         </div>
       </div>
-      {thread && <div className="vover-log" aria-live="polite">
-        {s.lines.map((l) => l.who === 'status'
-          ? <p key={l.id} className="vover-status hint">{l.text}</p>
-          : <div key={l.id} className={l.who === 'user' ? 'vover-user' : 'vover-bot'}><span className={l.who === 'user' ? 'bubble user' : 'bubble'}>{l.text}</span></div>)}
-      </div>}
+      {thread && <VoiceLog lines={s.lines} />}
     </div>
   )
 }

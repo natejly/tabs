@@ -1,6 +1,6 @@
 import { canSpeculate } from './endpoint'
 
-export interface EarlyResult { said: string; handoff: boolean }
+export interface EarlyResult { said: string; handoff: boolean; end?: boolean }
 export interface EarlySpeak {
   /** Abort the committed turn (barge-in). A later `note` does not. */
   stop(): void
