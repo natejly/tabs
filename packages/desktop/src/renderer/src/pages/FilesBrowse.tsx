@@ -131,14 +131,9 @@ export function FilesBrowse({ q }: { q: string }) {
     return loc.file ?? loc.dir
   }
   const reveal = async () => { if (!selected) return; try { await window.desktop.revealPath(await place(selected.item.id)) } catch (e) { setToast(errText(e)) } }
-  const openApp = async () => {
-    if (!selected) return
-    try { if (!(await window.desktop.openPath(await place(selected.item.id)))) setToast('Could not open that file.') } catch (e) { setToast(errText(e)) }
-  }
   const actions: ReactNode = selected && (
     <>
       {canDesktop() && <>
-        <button type="button" className="btn sm ghost" onClick={() => void openApp()}>Open in default app</button>
         <button type="button" className="btn sm ghost" onClick={() => void reveal()}>Reveal in Finder</button>
       </>}
     </>
