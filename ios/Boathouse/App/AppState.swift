@@ -366,7 +366,7 @@ final class AppState {
                 return
             } catch let e as APIError where !e.isTransient {
                 if e == .unauthorized { unauthorized = true; recomputeBanner() }
-                show(e.localizedDescription)
+                show(Visibility.surfaceError(e.localizedDescription))
                 return
             } catch { /* fall through to the outbox */ }
         }
@@ -383,7 +383,7 @@ final class AppState {
     func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); outbox = await outboxStore.items() }
 
     func interrupt(_ agentId: String, messageId: String? = nil) async {
-        do { _ = try await api?.interrupt(agentId: agentId, messageId: messageId) } catch { show(error.localizedDescription) }
+        do { _ = try await api?.interrupt(agentId: agentId, messageId: messageId) } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func loadFloor(_ crewId: String) async {
@@ -391,25 +391,25 @@ final class AppState {
     }
 
     func stopCrew(_ crewId: String) async {
-        do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(error.localizedDescription) }
+        do { _ = try await api?.stopCrew(crewId); show("Crew stopped.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func stopAll() async {
-        do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on your Mac.") } catch { show(error.localizedDescription) }
+        do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on your Mac.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
         guard let api else { return }
         do { try await api.resolveApproval(a.approvalId, r); Haptics.nudge() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
-        catch { show(error.localizedDescription) }
+        catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {
         guard let api else { return }
         do { _ = try await api.makeRule(approvalId: a.approvalId); show("Rule saved."); await loadTranscript(agentId) }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
-        catch { show(error.localizedDescription) }
+        catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func show(_ message: String) {

@@ -104,11 +104,9 @@ struct ComposerView: View {
             Button { Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } } } label: { circle(icon: "stop", Theme.bad) }
                 .accessibilityLabel("Stop")
         } else if busy {
-            // Tap steers; long-press offers "Queue for after" (queue: true).
-            Menu {
-                Button("Queue for after") { submit(.queue) }
-            } label: { circle(icon: "send", Theme.accent) } primaryAction: { submit(.steer) }
-            .disabled(state.halted)
+            // Tap steers. "Queue for after" is Tweaker-only on the desktop.
+            Button { submit(.steer) } label: { circle(icon: "send", Theme.accent) }
+                .disabled(state.halted)
             .accessibilityLabel("Steer")
         } else if hasContent {
             Button { submit(.send) } label: { circle(icon: "send", Theme.accent) }
