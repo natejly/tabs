@@ -16,6 +16,7 @@ function mk(reviewer: ConstructorParameters<typeof FakeClaude>[1] = () => { thro
   return { ...m, claude, app, post }
 }
 const roleOf = (m: ReturnType<typeof mk>, id: string) => m.ctx.agents.get(id)!.role
+const roleReviews = (m: ReturnType<typeof mk>) => m.claude.reviews.filter((r) => /"role"/.test(r.system) && !/avatar/.test(r.system)).length
 
 test('new Bot gets a look and a fallback role; a second Bot gets a different look', () => {
   const m = mk()
@@ -57,14 +58,14 @@ test('cheap model refines the role; clamped; trivial edit does not regenerate, m
   const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning and flag urgent mail from clients.' })
   await identityIdle(m.ctx)
   assert.ok(roleOf(m, a.id)!.length <= 32 && /triage/i.test(roleOf(m, a.id)!))
-  assert.equal(m.claude.reviews.length, 1)
+  assert.equal(roleReviews(m), 1)
   m.ctx.agents.update(a.id, { instructions: 'Triage my inbox every morning and flag urgent mail from clients!' })
   await identityIdle(m.ctx)
-  assert.equal(m.claude.reviews.length, 1)
+  assert.equal(roleReviews(m), 1)
   m.ctx.agents.update(a.id, { instructions: 'Plan weekly dinner menus, grocery lists and budgets for the household.' })
   await identityIdle(m.ctx)
-  assert.equal(m.claude.reviews.length, 2)
-  assert.match(m.claude.reviews[1]!.user, /dinner/)
+  assert.equal(roleReviews(m), 2)
+  assert.match(m.claude.reviews.filter((r) => !/avatar/.test(r.system))[1]!.user, /dinner/)
   m.cleanup()
 })
 
@@ -170,13 +171,13 @@ test('role refinement: booked as source botid, plain one-line capped output, rat
   tune.minGapMs = 300_000
   m.ctx.agents.update(a.id, { instructions: 'Plan weekly dinner menus, grocery lists and budgets for the household.' })
   await identityIdle(m.ctx)
-  assert.equal(m.claude.reviews.length, 1, 'second refinement inside the gap is skipped')
+  assert.equal(roleReviews(m), 1, 'second refinement inside the gap is skipped')
   tune.minGapMs = 0
   const b = m.ctx.agents.create({ name: 'Trips', instructions: 'Plan trips.', role: 'Trip planner', roleBy: 'auto', blade: 'checks' })
   await identityIdle(m.ctx)
   assert.equal(roleOf(m, b.id), 'Trip planner')
   assert.equal(m.ctx.agents.get(b.id)!.blade, 'checks', 'create keeps the chosen look')
-  assert.equal(m.claude.reviews.length, 1, 'a suggested role is kept without another model call')
+  assert.equal(roleReviews(m), 1, 'a suggested role is kept without another model call')
   m.cleanup()
 })
 
@@ -197,5 +198,78 @@ test('a chosen color is kept; only the pattern is auto-picked', () => {
   const gb = m.ctx.agents.get(b.id)!
   assert.equal(gb.color, '#2BB3A3')
   assert.ok(gb.blade && gb.blade !== m.ctx.agents.list().find((x) => x.name === 'A')!.blade)
+  m.cleanup()
+})
+
+const GOOD = { glyph: 'chart', hat: 'none', eyewear: 'round', accessory: 'none', colors: { accent: 'blue' } }
+const avOf = (m: ReturnType<typeof mk>, id: string) => m.ctx.agents.get(id)!
+const mkOwner = (m: ReturnType<typeof mk>) => m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning.' })
+
+test('avatar: new Bot gets a fallback avatar; main Bot gets none', () => {
+  const m = mk()
+  const a = m.ctx.agents.create({ name: 'Recruiting', instructions: 'Screen candidates.' })
+  const g = avOf(m, a.id)
+  assert.equal(g.avatar?.glyph, 'briefcase')
+  assert.equal(g.avatarBy, 'auto')
+  assert.ok(g.avatarFrom)
+  assert.equal(m.ctx.agents.ensureMain().avatar, undefined)
+  assert.ok(m.ctx.agents.list().find((x) => x.id === a.id)!.avatar, 'GET /api/agents data carries it')
+  m.cleanup()
+})
+
+test('avatar: model reply applied after idle; invalid reply keeps the fallback', async () => {
+  let reply: unknown = GOOD
+  const m = mk((r) => (/avatar/.test(r.system) ? reply : { role: 'Role' }))
+  const a = mkOwner(m)
+  await identityIdle(m.ctx)
+  assert.deepEqual(avOf(m, a.id).avatar, GOOD)
+  assert.match(m.claude.reviews.find((r) => /avatar/.test(r.system))!.user, /inbox/)
+  reply = { glyph: 'nonsense' }
+  const b = m.ctx.agents.create({ name: 'Other', instructions: 'Water the plants.' })
+  const before = avOf(m, b.id).avatar
+  await identityIdle(m.ctx)
+  assert.deepEqual(avOf(m, b.id).avatar, before)
+  m.cleanup()
+})
+
+test('avatar: owner avatar is never overwritten', async () => {
+  const m = mk((r) => (/avatar/.test(r.system) ? GOOD : { role: 'Role' }))
+  const a = mkOwner(m)
+  await identityIdle(m.ctx)
+  const mine = { glyph: 'star', hat: 'crown', eyewear: 'none', accessory: 'none', colors: { accent: 'gold' } }
+  m.ctx.agents.update(a.id, { avatar: mine as never, avatarBy: 'owner' })
+  m.ctx.agents.update(a.id, { instructions: 'Totally different: manage the garden watering schedule and compost.' })
+  await identityIdle(m.ctx)
+  assert.deepEqual(avOf(m, a.id).avatar, mine)
+  m.cleanup()
+})
+
+test('avatar: regenerate route uses the model, falls back on error, rejects the main Bot', async () => {
+  let fail = false
+  const m = mk((r) => { if (/avatar/.test(r.system)) { if (fail) throw new Error('down'); return GOOD } return { role: 'Role' } })
+  const a = mkOwner(m)
+  m.ctx.agents.update(a.id, { avatar: { ...GOOD, glyph: 'star' } as never, avatarBy: 'owner' })
+  let r = await (await m.post(`/api/botid/avatar/${a.id}`, {})).json() as any
+  assert.deepEqual(r.avatar, GOOD); assert.equal(r.avatarBy, 'auto')
+  fail = true
+  r = await (await m.post(`/api/botid/avatar/${a.id}`, {})).json() as any
+  assert.equal(r.avatar.glyph, 'envelope')
+  assert.equal((await m.post(`/api/botid/avatar/${m.ctx.agents.ensureMain().id}`, {})).status, 400)
+  assert.equal((await m.post('/api/botid/avatar/nope', {})).status, 400)
+  m.cleanup()
+})
+
+test('avatar: boot backfill refines more than 4 Bots; PATCH rejects an invalid part', async () => {
+  const m = mk((r) => (/avatar/.test(r.system) ? GOOD : { role: 'Role' }))
+  m.ctx.plugins.stop()
+  const ids = Array.from({ length: 7 }, (_, i) => m.ctx.agents.create({ name: `Bot ${i}`, instructions: `Job number ${i}.` }).id)
+  migrateIdentity(m.ctx)
+  await identityIdle(m.ctx)
+  for (const id of ids) assert.deepEqual(avOf(m, id).avatar, GOOD)
+  const bad = await m.app.request(`/api/agents/${ids[0]}`, { method: 'PATCH', headers: H, body: JSON.stringify({ avatar: { ...GOOD, hat: 'sombrero' }, avatarBy: 'owner' }) })
+  assert.equal(bad.status, 400)
+  const ok = await m.app.request(`/api/agents/${ids[0]}`, { method: 'PATCH', headers: H, body: JSON.stringify({ avatar: { ...GOOD, hat: 'crown' }, avatarBy: 'owner' }) })
+  assert.equal(ok.status, 200)
+  assert.equal(avOf(m, ids[0]).avatarBy, 'owner')
   m.cleanup()
 })
