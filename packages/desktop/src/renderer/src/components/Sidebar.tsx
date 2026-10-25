@@ -9,7 +9,7 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
 import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unpin, type DropTarget, type RailSection, type Zone } from '../lib/rail'
-import { Avatar, ContextMenu, Tip, type MenuItem } from '../ui'
+import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
@@ -235,7 +235,7 @@ export function Sidebar() {
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
-          <span className="folder-ico"><Icon name="folder" size={22} /></span>
+          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={34} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>
