@@ -137,3 +137,10 @@ test('Coding list shows the row and opens a Claude Code session on click', () =>
   assert.doesNotMatch(html, /New session|Start session|<form|<textarea/i)
   assert.equal(opened, '')
 })
+
+test('codex runs become Codex rows, found by handle or by the .codex worktree', () => {
+  const t = (id: string, over: Partial<Task>) => ({ id, agentId: 'a', kind: 'cli', title: id, status: 'running', startedAt: 1, ...over }) as Task
+  const rows = codingRows([], [t('h', { handle: 'codex:h' }), t('w', { cwd: '/r/.codex/worktrees/x' }), t('c', { handle: 'cursor:c' })], [], 'a')
+  assert.deepEqual(rows.filter((r) => r.cli === 'Codex').map((r) => r.id).sort(), ['h', 'w'])
+  assert.equal(rows.filter((r) => r.cli === 'Cursor').length, 1)
+})

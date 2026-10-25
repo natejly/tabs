@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { spawnTmux, termAppend, termRegister, termSource, type PtyProc } from '../claude-code/term.js'
+import { spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from '../claude-code/term.js'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
@@ -96,7 +96,7 @@ export function reportInteractive(exitCode: number, gitFiles: string[]): string 
   ].join('\n')
 }
 
-interface Proc {
+export interface Proc {
   pid?: number
   stdout: NodeJS.ReadableStream | null
   stderr: NodeJS.ReadableStream | null
@@ -145,11 +145,11 @@ const remembered = new Map<string, string>()
 export const hooks: Hooks = {
   // ponytail: stdin stays closed. cursor-agent -p takes the prompt as an argument and would block if stdin were a pipe. Owner text is queued and started with --resume after this process exits.
   // ponytail: tmux+script when tmux exists (real pty, pane log). Otherwise a pipe; the caller tees it to the same log.
-  spawn: (cmd, args, cwd, term) => spawnTmux(cmd, args, cwd, term?.cols, term?.rows) ?? (spawn(cmd, args, {
+  spawn: (cmd, args, cwd, term) => spawnPtyAny(cmd, args, cwd, term?.cols, term?.rows) ?? (spawn(cmd, args, {
     cwd, stdio: ['ignore', 'pipe', 'pipe'],
     ...(term ? { env: { ...process.env, COLUMNS: String(term.cols), LINES: String(term.rows) } } : {}),
   }) as ChildProcess),
-  spawnPty: (cmd, args, cwd, term) => (process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? null : spawnTmux(cmd, args, cwd, term?.cols, term?.rows)), // tests never open a real TUI
+  spawnPty: (cmd, args, cwd, term) => (process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? null : spawnPtyAny(cmd, args, cwd, term?.cols, term?.rows)), // tests never open a real TUI
   worktree: async (repo, name) => (await addWorktree(repo, name, 'HEAD', '.cursor')).path,
   gitFiles: async (cwd) => (await git(cwd, ['status', '--porcelain'])).split('\n').map((l) => l.slice(3).trim()).filter(Boolean),
   cwdFor: (id) => remembered.get(id),

@@ -15,9 +15,9 @@ const MAX_LINES = 24
 const keyOf = (id: string) => `voice.thread.${id}`
 // ponytail: calendar reads only. Add a name when another quick lookup is still taking the main-chat path.
 const LOOKUP_TOOLS = new Set(['calendar_events', 'calendar_freebusy'])
-const REAL_WORK = /\b(send|create|book|delete|move|reschedule|invite|draft|write|email|e-mail|add|cancel|remind|run|execute|launch|install|terminal|command|commands|cli|shell|script|build|deploy|git|npm|pnpm|cursor)\b/i
+const REAL_WORK = /\b(send|create|book|delete|move|reschedule|invite|draft|write|email|e-mail|add|cancel|remind|run|execute|launch|install|terminal|command|commands|cli|shell|script|build|deploy|git|npm|pnpm|cursor|codex)\b/i
 /** A spoken request to run something on a computer. */
-const COMMAND = /\b(run|execute|launch|install|terminal|command|commands|cli|shell|script|git|npm|pnpm|cursor-agent)\b/i
+const COMMAND = /\b(run|execute|launch|install|terminal|command|commands|cli|shell|script|git|npm|pnpm|cursor-agent|codex)\b/i
 const LOOKUP_Q = /\b(what'?s on|what is on|calendar|schedule|free\s?busy|am i free)\b/i
 
 export interface VoiceLine { role: 'user' | 'assistant'; text: string }
@@ -206,7 +206,7 @@ export function oneLine(task: string): string {
 /** What the main chat gets for a voice task. A command request says which computer and how to report back. */
 export function handoffPrompt(task: string, heard = task): string {
   if (!COMMAND.test(task) && !COMMAND.test(heard)) return task
-  return `${task}\n\n(Asked by voice. This note overrides any where-or-how wording in the task above. "The terminal", "my computer" or "my Mac" means the owner's Mac: run commands there with the host shell tools, under the normal approval rules, not on your box unless the owner said the box. Start CLI agents through their own tools so they open live in the terminal view on the Mac: cursor-agent with cursor_run, claude with Claude Code. Run it now rather than explaining limits, then reply with the result in one plain sentence, since it is read aloud.)`
+  return `${task}\n\n(Asked by voice. This note overrides any where-or-how wording in the task above. "The terminal", "my computer" or "my Mac" means the owner's Mac: run commands there with the host shell tools, under the normal approval rules, not on your box unless the owner said the box. Start CLI agents through their own tools so they open live in the terminal view on the Mac: cursor-agent with cursor_run, codex with codex_run, claude with Claude Code. Run it now rather than explaining limits, then reply with the result in one plain sentence, since it is read aloud.)`
 }
 
 /** Calendar-style lookup: the tool, then a streamed answer. Not a main-chat task. */

@@ -16,7 +16,7 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     const s = await page.evaluate(() => ({
-      working: document.querySelectorAll('.working-mark').length > 0,
+      working: document.querySelectorAll('.typing-row').length > 0,
       status: (document.querySelector('.activity-line')?.textContent ?? '').replace(/\s+/g, ' ').trim(),
       texts: [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
     }))
@@ -27,7 +27,7 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   return samples
 }
 
-test('normal chat shows the boat until the reply and no stock status line', async ({ page }) => {
+test('normal chat shows the status line until the reply and no stock status line', async ({ page }) => {
   await page.evaluate(() => window.desktop.setDevMode(false))
   await page.reload()
   await page.locator('.rail').waitFor()
@@ -36,16 +36,16 @@ test('normal chat shows the boat until the reply and no stock status line', asyn
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()
   await expect(page.locator('.assistant')).toContainText('You were just', { timeout: 20_000 })
-  await expect(page.locator('.working-mark')).toHaveCount(0)
+  await expect(page.locator('.typing-row')).toHaveCount(0)
 
   const marker = 'ackfix-marker'
   await send(page, marker)
   const samples = await watch(page, (s) => s.texts.some((t) => t.includes(marker)))
   const seen = samples.findIndex((s) => s.texts.some((t) => t.includes(marker)))
   expect(seen, `the reply shows up ${JSON.stringify(samples.at(-1))}`).toBeGreaterThanOrEqual(0)
-  expect(samples.slice(0, seen).some((s) => s.working), 'the boat shows before the reply').toBe(true)
+  expect(samples.slice(0, seen).some((s) => s.working), 'the status line shows before the reply').toBe(true)
   expect(samples.every((s) => !STOCK.test(s.status))).toBe(true)
   expect(samples.every((s) => !s.texts.some((t) => STOCK.test(t)))).toBe(true)
-  await expect(page.locator('.working-mark')).toHaveCount(0)
+  await expect(page.locator('.typing-row')).toHaveCount(0)
   await expect(page.locator('.transcript')).toContainText(marker)
 })

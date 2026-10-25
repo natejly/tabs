@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, expectInside, test } from './fixtures'
 
-/** Cmd-K, sidebar icons, the rowing status, the Coding tab, the Details panel, and the chat mic. */
+/** Cmd-K, sidebar icons, the shimmer status indicator, the Coding tab, the Details panel, and the chat mic. */
 
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
@@ -53,67 +53,26 @@ test('sidebar: each agent row shows its icon', async ({ page }) => {
   await expect(row.locator('.pb')).toBeVisible()
 })
 
-type Sample = { working: boolean; boat: boolean; rowing: boolean; reply: boolean }
-
-/** Polls until the fake model echoes `token`, so a short busy state is caught. */
-async function watch(page: Page, token: string): Promise<Sample[]> {
-  const samples: Sample[] = []
+test('status indicator: shimmer text while active, no boat animation', async ({ page }) => {
+  await openBot(page, 'Bot 01')
+  await send(page, 'shimmer-probe-status')
   const deadline = Date.now() + 20_000
+  let sawShimmer = false
+  let sawDots = false
   while (Date.now() < deadline) {
-    const s = await page.evaluate((token) => {
-      const hit = (sel: string) => [...document.querySelectorAll(sel)].some((el) => (el.textContent ?? '').includes('working…'))
-      const mark = document.querySelector('.working-mark')
-      return {
-        working: hit('.activity-line') || hit('.crew-thinking'),
-        boat: !!mark,
-        rowing: !!mark?.classList.contains('rowing'),
-        reply: [...document.querySelectorAll('.assistant .md')].some((el) => (el.textContent ?? '').includes(token)),
-      }
-    }, token)
-    samples.push(s)
-    if (s.reply) return samples
+    const s = await page.evaluate((token) => ({
+      shimmer: !!document.querySelector('.typing-row .activity-line.shimmer'),
+      dots: !!document.querySelector('.typing-row .typing-bubble'),
+      reply: [...document.querySelectorAll('.assistant .md')].some((el) => (el.textContent ?? '').includes(token)),
+      boat: !!document.querySelector('.working-mark'),
+    }), 'shimmer-probe-status')
+    if (s.shimmer) sawShimmer = true
+    if (s.dots) sawDots = true
+    expect(s.boat, 'no working-mark boat').toBe(false)
+    if (s.reply) break
     await new Promise((r) => setTimeout(r, 25))
   }
-  return samples
-}
-
-test('rowing: a busy chat shows the boat instead of working…', async ({ page }) => {
-  await openBot(page, 'Bot 01')
-  await send(page, 'boat-probe-status')
-  const samples = await watch(page, 'boat-probe-status')
-  const flags = samples.map((s) => `${s.working ? 'W' : '.'}${s.boat ? 'B' : '.'}${s.rowing ? 'R' : '.'}`).join('')
-  expect(samples.some((s) => s.reply), 'the reply arrived').toBe(true)
-  expect.soft(samples.some((s) => s.boat), `boat missing (${flags})`).toBe(true)
-  expect.soft(samples.some((s) => s.working), `working… still shown (${flags})`).toBe(false)
-})
-
-test('rowing: Settings Rowing animation toggle', async ({ page }) => {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.locator('.settings')).toBeVisible()
-  await page.getByRole('tab', { name: 'General' }).click()
-  const toggle = page.getByRole('switch', { name: 'Rowing animation' })
-  await expect(toggle).toBeVisible()
-  const show = async () => {
-    if (!(await page.locator('.settings').isVisible())) await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('tab', { name: 'General' }).click()
-    await expect(toggle).toBeVisible()
-  }
-
-  const check = async (on: boolean, token: string) => {
-    await show()
-    if ((await toggle.getAttribute('aria-checked')) !== String(on)) await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-checked', String(on))
-    await openBot(page, 'Bot 01')
-    await send(page, token)
-    const samples = await watch(page, token)
-    const flags = samples.map((s) => `${s.working ? 'W' : '.'}${s.boat ? 'B' : '.'}${s.rowing ? 'R' : '.'}`).join('')
-    expect(samples.some((s) => s.reply), token).toBe(true)
-    expect(samples.some((s) => s.working), `${token} still says working… (${flags})`).toBe(false)
-    expect(samples.some((s) => s.boat), `${token} boat missing (${flags})`).toBe(true)
-    expect(samples.some((s) => s.rowing), `${token} rowing class (${flags})`).toBe(on)
-  }
-  await check(true, 'boat-probe-on')
-  await check(false, 'boat-probe-off')
+  expect.soft(sawShimmer || sawDots, 'some indicator showed').toBe(true)
 })
 
 function script(file: string, extra: Record<string, { match: string; tool: string; input: Record<string, unknown> }>) {
