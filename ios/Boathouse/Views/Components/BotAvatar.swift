@@ -112,55 +112,21 @@ struct BoathouseMark: View {
     var size: CGFloat = 36
     var body: some View {
         ZStack {
-            SVGShape(d: "M50,10 C68,10 90,32 90,50 C90,68 68,90 50,90 C32,90 10,68 10,50 C10,32 32,10 50,10 Z", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
-            SVGShape(d: "M33 47q5-5 10 0M57 47q5-5 10 0", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+            SVGShape(d: "M50,10 C68,10 90,32 90,50 C90,68 68,90 50,90 C32,90 10,68 10,50 C10,32 32,10 50,10 Z", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
+            SVGShape(d: "M33 47q5-5 10 0M57 47q5-5 10 0", box: 100).stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.05, lineCap: .round))
         }
         .frame(width: size, height: size).accessibilityLabel("Boathouse")
     }
 }
 
-/// Port of botid.ts `badgeFor` (override, then name/role keywords, then plugins, then instruction keywords).
-enum RoleBadgeID {
-    static let table: [(id: String, plugins: [String], re: String, icon: String)] = [
-        ("money", [], "\\b(invoices?|budgets?|bank(ing)?|money|financ\\w*|expenses?|payments?|accounting|bookkeeping|taxes)\\b", "money"),
-        ("meetings", ["voice"], "\\b(meetings?|minutes|transcripts?|standups?)\\b", "mic"),
-        ("imessage", [], "\\b(imessage|text messages?|sms|texts)\\b", "chat"),
-        ("mail", ["google"], "\\b(e-?mails?|inbox|gmail|newsletters?)\\b", "mail"),
-        ("calendar", ["google"], "\\b(calendar|schedul\\w*|appointments?|agenda)\\b", "calendar"),
-        ("research", ["web"], "\\b(research\\w*|web search|look ?up)\\b", "search"),
-        ("code", ["code"], "\\b(code|coding|programming|developer|typescript|python|bugs?)\\b", "code"),
-        ("files", ["files"], "\\b(files?|documents?|spreadsheets?|pdfs?)\\b", "folder"),
-        ("computer", ["computer", "mac"], "\\b(computer|terminal|shell)\\b", "computer"),
-    ]
-    private static func hit(_ re: String, _ s: String) -> Bool { s.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil }
-
-    /// Icon name for the corner badge, or nil.
-    static func icon(for a: Agent) -> String? {
-        if a.badge == "none" || a.isMain == true { return nil }
-        if let b = a.badge, let t = table.first(where: { $0.id == b }) { return t.icon }
-        let head = "\(a.name) \(a.role ?? "")", plugins = a.plugins ?? []
-        return (table.first { hit($0.re, head) } ?? table.first { $0.plugins.contains { plugins.contains($0) } } ?? table.first { hit($0.re, a.instructions ?? "") })?.icon
-    }
-}
-
-/// Bot avatar: Pebble (or the Boathouse mark for the main Bot) with its corner role badge at 24pt and up.
+/// Bot avatar: Pebble (or the Boathouse mark for the main Bot).
 struct BotAvatar: View {
     let agent: Agent?
     var size: CGFloat = 32
-    var badge = true
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        Group {
             if agent?.isMain == true { BoathouseMark(size: size) } else { Pebble(agent: agent, status: agent?.status ?? .idle, size: size) }
-            if badge, size >= 24, let a = agent, let icon = RoleBadgeID.icon(for: a) {
-                let d = min(22, max(14, (size * 0.42).rounded()))
-                ZStack {
-                    Circle().fill(Theme.surface2)
-                    Circle().strokeBorder(Theme.borderStrong, lineWidth: 1)
-                    BHIcon(name: icon, size: (d * 0.68).rounded()).foregroundStyle(Theme.text2)
-                }
-                .frame(width: d, height: d).offset(x: -3, y: 3)
-            }
         }
         .frame(width: size, height: size)
     }

@@ -96,7 +96,7 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver('') }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
         <button type="button" className="ftree-main" aria-expanded={open} onClick={onToggle}>
           <span className={`ftree-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
-          {owner.agent ? <span aria-hidden="true"><Avatar agent={owner.agent} size={16} badge={false} /></span> : <Icon name="usersGroup" size={13} />}
+          {owner.agent ? <span aria-hidden="true"><Avatar agent={owner.agent} size={16} /></span> : <Icon name="usersGroup" size={13} />}
           <span className="truncate item-title grow">{owner.name}</span>
         </button>
       </div>

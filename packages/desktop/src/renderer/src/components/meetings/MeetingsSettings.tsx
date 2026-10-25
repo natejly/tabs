@@ -74,7 +74,7 @@ export function MeetingsSettings() {
           <div className="row gap-3">
             <div className="grow stack">
               <span className="item-title">{s.label}</span>
-              {s.hint && <span className="hint">{s.hint}</span>}
+              {s.hint && <span className="hint desc">{s.hint}</span>}
             </div>
             <Switch checked={mp[s.key]} label={s.label} onChange={(v) => void savePrefs({ [s.key]: v })} />
           </div>
@@ -84,7 +84,7 @@ export function MeetingsSettings() {
         {(id) => (
           <>
             <select id={id} value={mp.fastSilenceMs} onChange={(e) => void savePrefs({ fastSilenceMs: Number(e.target.value) })}>{PAUSES.map((n) => <option key={n} value={n}>{n} ms</option>)}</select>
-            <span className="hint">How long the other side must pause before the overlay hears a question. Lower is faster but cuts more mid-sentence. Applies from the next meeting.</span>
+            <span className="hint desc">How long the other side must pause before the overlay hears a question. Lower is faster but cuts more mid-sentence. Applies from the next meeting.</span>
           </>
         )}
       </Field>
@@ -96,7 +96,7 @@ export function MeetingsSettings() {
               <option value="local">On this Mac</option>
               <option value="openai">OpenAI (higher accuracy)</option>
             </select>
-            <span className="hint">{mp.questionCheck === 'openai' ? 'Sends the question line and the line before it to OpenAI. Needs an OpenAI key; without one, no check runs.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : 'Every line that looks like a question gets an answer.'}</span>
+            <span className="hint desc">{mp.questionCheck === 'openai' ? 'Sends the question line and the line before it to OpenAI. Needs an OpenAI key; without one, no check runs.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : 'Every line that looks like a question gets an answer.'}</span>
           </>
         )}
       </Field>
@@ -121,17 +121,17 @@ export function MeetingsSettings() {
       )}
       <Field label="Microphone">{dev(mic, setMic, 'meetings.micDevice', 'Default microphone')}</Field>
       <Field label="System audio device">{dev(sys, setSys, 'meetings.systemDevice', 'None')}</Field>
-      <p className="hint">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Boathouse installs nothing.</p>
+      <p className="hint desc">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Boathouse installs nothing.</p>
       <div className="field">
         <div className="row gap-3">
           <div className="grow stack">
             <span className="item-title">Suggest taking notes</span>
-            <span className="hint">Shows a banner when a calendar meeting is about to start. It never records by itself.</span>
+            <span className="hint desc">Shows a banner when a calendar meeting is about to start. It never records by itself.</span>
           </div>
           <Switch checked={suggest} label="Suggest taking notes" onChange={(v) => { setSuggest(v); prefs.setSuggest(v) }} />
         </div>
       </div>
-      <p className="hint">Audio goes to the transcription engine chosen in Settings (local whisper.cpp by default, OpenAI if you pick it) and transcripts are stored on the server host.</p>
+      <p className="hint desc">Audio goes to the transcription engine chosen in Settings (local whisper.cpp by default, OpenAI if you pick it) and transcripts are stored on the server host.</p>
     </Sec>
   )
 }

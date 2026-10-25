@@ -140,6 +140,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [advancedMode, setAdvancedModeState] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
@@ -174,6 +176,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [error, load])
 
   useEffect(() => { window.desktop.getAdvancedMode?.().then(setAdvancedModeState).catch(() => {}) }, [])
+  // Global switch for CSS: `.desc` helper text is hidden unless Tweaker mode is on (see styles.css).
+  useEffect(() => { document.documentElement.toggleAttribute('data-tweaker', advancedMode) }, [advancedMode])
   const setAdvancedMode = useCallback(async (on: boolean) => {
     setAdvancedModeState(on)
     try { await window.desktop.setAdvancedMode(on) } catch (e) { setAdvancedModeState(!on); throw e }
@@ -281,11 +285,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   advRef.current = advancedMode
   const setAdvRef = useRef(setAdvancedMode)
   setAdvRef.current = setAdvancedMode
+  // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'tweaker:toggle') and /tweaker.
+  const toggleTweaker = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => setToast(on ? 'Tweaker mode on' : 'Tweaker mode off')).catch(() => {}) }
+  const toggleRef = useRef(toggleTweaker)
+  toggleRef.current = toggleTweaker
+  useEffect(() => {
+    const off = on('toggle-tweaker', () => toggleRef.current())
+    window.desktop.onNavigate?.((v) => { if (v === 'tweaker:toggle') toggleRef.current() })
+    return off
+  }, [])
   useEffect(() => {
     if (!ready) return
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); void setAdvRef.current(!advRef.current).catch(() => {}); return }
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleTweaker(); return }
       if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       if (e.key === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
       else if (e.key === 'n') {
@@ -379,6 +392,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />

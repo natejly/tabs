@@ -1,6 +1,5 @@
 import type { AgentStatus } from '@boathouse/protocol'
 import { Pebble } from './components/Pebble'
-import { badgeOf, RoleBadge } from './components/RoleBadge'
 import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
@@ -12,7 +11,7 @@ const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 /** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: thinking leans, working drives, waiting holds with a ripple. */
 export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip' }) => (
   <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
-    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
+    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="5" aria-hidden="true">
       <g className="bhm-body">
         <path d="M50,10 C68,10 90,32 90,50 C90,68 68,90 50,90 C32,90 10,68 10,50 C10,32 32,10 50,10 Z" />
         <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
@@ -34,17 +33,13 @@ export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
   </span>
 )
 
-/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. Bots with a role badge (auto or chosen) get it in the corner at 24px and up. */
-export function Avatar({ agent, size = 'sm', badge = true }: {
-  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string } & Parameters<typeof badgeOf>[0]
+/** Pebble agent icon; the main Bot (Boathouse) shows the mark instead. */
+export function Avatar({ agent, size = 'sm' }: {
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string }
   size?: keyof typeof AVATAR_PX | number
-  badge?: boolean
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  const face = agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
-  const id = badge && px >= 24 && !agent.isMain ? badgeOf(agent) : null
-  if (!id) return face
-  return <span className="av-wrap">{face}<span className="av-badge"><RoleBadge id={id} size={Math.min(22, Math.max(14, Math.round(px * .42)))} /></span></span>
+  return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
