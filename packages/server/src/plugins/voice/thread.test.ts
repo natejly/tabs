@@ -4,7 +4,7 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { TurnRequest } from '../../claude.js'
 import type { PluginManifest } from '../types.js'
 import { makeVoice } from './index.js'
-import { isDelegation, isQuickLookup, runVoiceTurn, setVoiceLive, voiceHistory } from './thread.js'
+import { handoffPrompt, isDelegation, isQuickLookup, noteVoiceApproval, runVoiceTurn, setVoiceLive, voiceHistory } from './thread.js'
 
 const LONG_REPLY = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
 
@@ -198,5 +198,42 @@ test('while a call is open, a main-chat update is handed back to the voice threa
     assert.equal(JSON.stringify(main(ctx, agent.id, agent.currentSessionId)).includes('Still checking'), false)
     setVoiceLive(agent.id, false)
     assert.match(await tool.run({ text: 'Nope.' }, { ctx, t: { agent } } as never), /No voice call/)
+  } finally { cleanup() }
+})
+
+test('a spoken command is real work: it goes to the main chat with where to run it and how to report back', async () => {
+  const reply = (req: TurnRequest) => voiceCall(req)
+    ? [toolUse('h1', 'voice_task', { task: 'Run git status in the terminal' })]
+    : [text('Clean working tree.')]
+  const claude = new FakeClaude([reply, reply])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    assert.equal(isDelegation('run git status in the terminal'), true)
+    assert.equal(isDelegation('can you execute the build script'), true)
+    assert.equal(isQuickLookup('what is on my calendar'), true)
+    const agent = ctx.agents.ensureMain()
+    const r = await runVoiceTurn(ctx, agent, 'run git status in the terminal', () => {})
+    assert.equal(r.handoff, true)
+    assert.match(sys(claude.calls[0]!), /never say you cannot run commands/)
+    await ctx.loop.idle(agent.id)
+    const mainReq = claude.calls.find((c) => !voiceCall(c))!
+    const asked = JSON.stringify(mainReq.messages)
+    assert.match(asked, /Run git status in the terminal/)
+    assert.match(asked, /owner's Mac/)
+    assert.match(asked, /normal approval rules/)
+    assert.equal(handoffPrompt('Draft the email'), 'Draft the email')
+  } finally { cleanup() }
+})
+
+test('a pending approval during a call is spoken; with no call nothing is said', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    noteVoiceApproval(ctx, agent.id, 'Run on your Mac')
+    assert.equal(voiceHistory(ctx, agent.id).length, 0)
+    setVoiceLive(agent.id, true)
+    noteVoiceApproval(ctx, agent.id, 'Run on your Mac')
+    assert.deepEqual(voiceHistory(ctx, agent.id).map((l) => l.text), ['I need your approval on screen for Run on your Mac.'])
+    setVoiceLive(agent.id, false)
   } finally { cleanup() }
 })
