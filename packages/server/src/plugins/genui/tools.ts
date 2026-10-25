@@ -53,7 +53,7 @@ export const genuiTools: ToolDef[] = [
   {
     name: 'ui_render',
     streamInput: true,
-    description: 'Show the owner an interactive UI in the chat: a form, calculator, dashboard, table, chart, tabs or inputs that update live. Pass the spec text (see ui_components) and optional JSON data. Returns its id; change it later with ui_edit.',
+    description: 'Show the owner an interactive UI in the chat: a small in-chat widget: a form, calculator, quick table or chart, tabs or inputs that update live. Dashboards, trackers, live views and pages are canvases (canvas_create), not this. Pass the spec text (see ui_components) and optional JSON data. Returns its id; change it later with ui_edit.',
     properties: { title: S('UI title'), spec: S('Spec text, one statement per line, with a root'), data: { type: 'object', description: 'Optional JSON object the spec reads as data' } },
     required: ['title', 'spec'],
     auditRedact: ['spec', 'data'],
@@ -107,7 +107,7 @@ export const genuiTools: ToolDef[] = [
   },
   {
     name: 'ui_set_data',
-    description: 'Replace only the JSON data of a UI (dashboard, table, chart) to refresh it; the spec stays. Bumps the version.',
+    description: 'Replace only the JSON data of a UI (table, chart) to refresh it; the spec stays. Bumps the version.',
     properties: { id: S('UI id'), data: { type: 'object', description: 'New JSON data object' } },
     required: ['id', 'data'],
     auditRedact: ['data'],
