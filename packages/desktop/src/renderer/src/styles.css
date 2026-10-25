@@ -1831,3 +1831,15 @@ button.reaction-pill { cursor: pointer; }
 .vover-bot { display: flex; justify-content: flex-start; }
 .vover-bot .bubble { background: var(--bg); border: 1px solid var(--border); border-radius: 18px 18px 18px 6px; padding: var(--s-2) var(--s-4); max-width: 82%; }
 .vover-status { margin: 0; text-align: center; }
+
+/* routines: one grouped card, name + muted subtitle, green switch, hover actions */
+.routine-card { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
+.routine-row { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); }
+.routine-row + .routine-row { border-top: 1px solid var(--border); }
+.routine-row .row { align-items: center; }
+.routine-main { min-width: 0; gap: 2px; }
+.routine-main .hint { color: var(--text-3); }
+.routine-actions { width: auto !important; flex: none; opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+.routine-row:hover .routine-actions, .routine-row:focus-within .routine-actions { opacity: 1; }
+.routine-row .switch[aria-checked='true'] { background: var(--ok); border-color: var(--ok); }
+.routine-row .switch[aria-checked='true']::after { background: #fff; }

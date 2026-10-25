@@ -22,6 +22,7 @@ import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_STOP_FAIL, RESET_CONFIRM } from '../lib/screen'
 import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
+import { visibleTasks } from '../lib/tasks'
 import { ScreenCard } from './ScreenCard'
 
 const TodoGraph = lazy(() => import('./TodoGraph'))
@@ -116,13 +117,13 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const { tasks, routines, advancedMode } = useApp()
   const work = tasks.filter((t) => t.agentId === agent.id)
   const codingOn = useDesktopPlugins().enabled.includes('coding')
-  const jobs = work.filter((t) => t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
+  const jobs = visibleTasks(work).filter((t) => t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const mine = routines.filter((r) => r.agentId === agent.id)
   const [view, setView] = useState(todoView)
   const pick = (v: 'list' | 'graph') => { setView(v); try { localStorage.setItem('boathouse.todoView', v) } catch { /* private mode */ } }
   return (
     <>
-      {!!plan?.length && (
+      {!!plan?.some((p) => p.status !== 'cancelled') && (
         <section className="pane-section">
           <div className="row gap">
             <h3 className="pane-title grow">Todo</h3>

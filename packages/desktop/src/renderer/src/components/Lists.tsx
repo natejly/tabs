@@ -4,9 +4,10 @@ import { api, getConnection } from '../api'
 import { useApp } from '../context'
 import { formatRelative } from '../lib/format'
 import { subagentRows } from '../lib/subagents'
+import { visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../lib/routineSplit'
 import { Icon } from './icons'
-import { maskUrl, statusLine, webhookUrl } from '../lib/routines'
+import { maskUrl, routineSubtitle, webhookUrl } from '../lib/routines'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
@@ -67,6 +68,7 @@ export function TaskList({ tasks, showAgent, empty = 'No tasks' }: { tasks: Task
   const { agentName } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const now = useNow(30_000)
+  tasks = visibleTasks(tasks)
   if (tasks.length === 0) {
     return <EmptyState title={empty} />
   }
@@ -110,7 +112,7 @@ function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: u
 
 export function RoutineList({ routines, tasks = [], showAgent }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean }) {
   const { agentName, advancedMode } = useApp()
-  const runs = advancedMode ? tasks : []
+  const runs = advancedMode ? visibleTasks(tasks) : []
   const [err, setErr] = useState<unknown>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -123,6 +125,9 @@ export function RoutineList({ routines, tasks = [], showAgent }: { routines: Rou
   }
   const target = [...shown, ...completed].find((r) => r.id === menu?.id)
   const items = (r: Routine): MenuItem[] => [
+    { label: 'Run now', icon: 'play' as const, onSelect: () => void run(api.runRoutine(r.id)) },
+    { label: 'Delete', icon: 'trash' as const, onSelect: () => del(r) },
+    'sep' as const,
     ...(r.trigger.kind === 'webhook'
       ? [{ label: 'Copy webhook URL', icon: 'copy' as const, onSelect: () => void run(copyWebhook(r.id)) }, { label: 'Regenerate secret', onSelect: () => { if (confirm('Regenerate the secret? The old URL stops working.')) void run(api.regenerateWebhook(r.id)) } }, 'sep' as const]
       : []),
@@ -131,31 +136,26 @@ export function RoutineList({ routines, tasks = [], showAgent }: { routines: Rou
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="list compact task-list">
+      <ul className="list routine-card">
         {[...shown, ...(showDone ? completed : [])].map((r) => (
-          <li key={r.id} id={`routine-${r.id}`} className="item-col">
+          <li key={r.id} id={`routine-${r.id}`} className="routine-row" onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}>
             <div className="row gap">
-              <span className="grow item-title wrap-any">{r.name}</span>
-              <span className="badge">{r.trigger.kind === 'once' ? 'Task' : 'Recurring'}</span>
-              {r.until && <span className="badge info">Watch</span>}
-              {r.state === 'done' ? <span className="badge">Done</span> : <Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={() => run(api.setRoutinePaused(r.id, r.state === 'active'))} />}
+              <div className="grow stack routine-main">
+                <span className="item-title wrap-any">{r.name}</span>
+                <span className="hint">{routineSubtitle(r)}{showAgent ? ` · ${agentName(r.agentId)}` : ''}</span>
+              </div>
+              <span className="routine-actions row">
+                <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={() => run(api.runRoutine(r.id))}><Icon name="play" /></button>
+                <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={() => del(r)}><Icon name="trash" /></button>
+              </span>
+              {r.state !== 'done' && <Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={() => run(api.setRoutinePaused(r.id, r.state === 'active'))} />}
             </div>
-            <div className="hint">
-              {r.trigger.kind === 'cron' && <><span className="mono">{r.cron}</span> · {r.timezone}</>}{showAgent ? `${r.trigger.kind === 'cron' ? ' · ' : ''}${agentName(r.agentId)}` : ''}
-            </div>
-            <div className="hint">{statusLine(r, now)}</div>
             {r.reminder && <ReminderRow routine={r} onError={setErr} />}
             {r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
-            <div className="row gap">
-              <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={() => run(api.runRoutine(r.id))}><Icon name="play" /></button>
-              <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={() => del(r)}><Icon name="trash" /></button>
-              <span className="spacer" />
-              {r.trigger.kind === 'webhook' && <button className="btn sm ghost" aria-haspopup="menu" aria-label={`More actions for ${r.name}`} onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); setMenu({ id: r.id, x: b.left, y: b.bottom + 4 }) }}>More</button>}
-            </div>
           </li>
         ))}
-        {runs.map((t) => <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />)}
       </ul>
+      {runs.length > 0 && <ul className="list compact task-list">{runs.map((t) => <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />)}</ul>}
       {completed.length > 0 && <button className="btn sm ghost" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({completed.length})</button>}
       {menu && target && <ContextMenu x={menu.x} y={menu.y} items={items(target)} onClose={() => setMenu(null)} />}
     </>
