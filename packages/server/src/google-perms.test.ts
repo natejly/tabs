@@ -97,11 +97,10 @@ test('gate: account "all" skips accounts below Read and reports them; trusted cl
   s.cleanup()
 })
 
-test('destructive: calendar_delete always, gmail_modify only when adding TRASH or SPAM', () => {
+test('destructive: nothing in Google is (Trash and Calendar deletes are recoverable)', () => {
   const s = mk()
-  assert.equal(s.tool('calendar_delete').destructive?.({ id: 'e' }), true)
-  const d = s.tool('gmail_modify').destructive!
-  assert.deepEqual([d({ ids: ['m'], add: ['TRASH'] }), d({ ids: ['m'], add: ['spam'] }), d({ ids: ['m'], add: ['STARRED'], archive: true }), d({ ids: ['m'] })], [true, true, false, false])
+  assert.equal(s.tool('calendar_delete').destructive, undefined)
+  assert.equal(s.tool('gmail_modify').destructive, undefined)
   s.cleanup()
 })
 

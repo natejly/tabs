@@ -64,7 +64,7 @@ export function cleanLine(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined
   // eslint-disable-next-line no-control-regex
   const words = raw.split('\n')[0]!.replace(/[\x00-\x1f\x7f"“”`*<>]/g, '').replace(/[.…]+$/, '').trim().split(/\s+/).filter(Boolean)
-  const line = words.length ? `${words.slice(0, MAX_WORDS).join(' ').slice(0, MAX_LINE)}…` : undefined
+  const line = words.length ? words.slice(0, MAX_WORDS).join(' ').slice(0, MAX_LINE) : undefined
   return line && !/[/\\]/.test(line) ? line : undefined
 }
 

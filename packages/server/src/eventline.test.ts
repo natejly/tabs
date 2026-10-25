@@ -69,6 +69,38 @@ test('agent routine, watch, todo, and subagent actions persist event lines and n
   }
 })
 
+test('todo_write does not re-emit "Added N tasks" when a continuation turn replans with identical tasks', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const mkCtx = (turn: object) =>
+      ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const plan = planTools[0]!
+    const tasks = {
+      todos: [
+        { id: 's1', content: 'Find promotional mail', status: 'pending' },
+        { id: 's2', content: 'Confirm candidates', status: 'pending' },
+        { id: 's3', content: 'Archive approved messages', status: 'pending' },
+      ],
+    }
+    const chat = () => ctx.tx.page(agent.id)
+    const added = (es: ReturnType<typeof chat>) => es.filter((e) => e.body.kind === 'event_line' && e.body.kind === 'event_line' && e.body.text.startsWith('Added 3'))
+
+    // Turn 1: plan is created; checkpoint saved
+    const turn1 = { quiet: false, tainted: false, sources: new Set(), source: 'user' }
+    await plan.run(tasks, mkCtx(turn1))
+    assert.equal(added(chat()).length, 1)
+
+    // Turn 2: continuation — fresh TurnState with no planEntryId.
+    // Identical tasks should NOT emit a second "Added 3 tasks".
+    const turn2 = { quiet: false, tainted: false, sources: new Set(), source: 'user' }
+    await plan.run(tasks, mkCtx(turn2))
+    assert.equal(added(chat()).length, 1, 'duplicate "Added 3 tasks" must not appear on continuation turn')
+  } finally {
+    cleanup()
+  }
+})
+
 test('a saved memory is an event line on the tool card close, never an assistant message', async () => {
   const claude = new FakeClaude([
     [toolUse('n1', 'memory_note', { text: 'allergic to peanuts' })],

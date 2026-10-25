@@ -28,7 +28,7 @@ function cleanProactivity(p: Proactivity): Proactivity {
 
 /** Identity fields (look, role, badge) are stored as given; the logic lives in plugins/agents/botid.ts. Badge 'auto' clears the override. */
 function applyIdentity(to: Agent, patch: AgentInput): void {
-  for (const k of ['blade', 'role', 'roleBy', 'roleFrom', 'badge'] as const) if (patch[k] !== undefined) (to as unknown as Record<string, unknown>)[k] = patch[k]
+  for (const k of ['blade', 'role', 'roleBy', 'roleFrom', 'badge', 'avatar', 'avatarBy', 'avatarFrom'] as const) if (patch[k] !== undefined) (to as unknown as Record<string, unknown>)[k] = patch[k]
   if (patch.badge === 'auto') delete to.badge
 }
 
@@ -71,6 +71,7 @@ export class Agents {
     if (input.skills) agent.skills = this.cleanSkills(input.skills)
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     applyIdentity(agent, input)
+    if (input.ambition) agent.ambition = input.ambition
     if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
@@ -98,6 +99,7 @@ export class Agents {
     if (a.kind === 'bot') applyIdentity(next, patch)
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
     if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)
+    if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)

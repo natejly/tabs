@@ -119,6 +119,8 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func agentPreviews() async throws -> [String: String] { try await call("GET", "/api/agents/previews") }
     public func createAgent(_ input: AgentPatch) async throws -> Agent { try await call("POST", "/api/agents", body: input) }
     public func updateAgent(_ id: String, _ patch: AgentPatch) async throws -> Agent { try await call("PATCH", "/api/agents/\(id)", body: patch) }
+    /// POST /api/botid/avatar/:id: regenerates the auto avatar and returns the Agent.
+    public func regenerateAvatar(_ id: String) async throws -> Agent { try await call("POST", "/api/botid/avatar/\(id)") }
     /// DELETE /api/agents/:id (400 for the main Bot).
     public func deleteAgent(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(id)") }
     /// POST /api/agents/:id/archive {archived}.
@@ -156,6 +158,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     /// One JPEG from the frame stream. `pace` is `full` or `slow` (smaller frames). The caller pauses instead of calling this in the background.
     public func displayFrame(_ id: String, pace: String) async throws -> Data {
         try await perform(request("GET", "/api/agents/\(id)/display/frames", query: ["n": "1", "pace": pace]))
+    }
+    /// One small JPEG snapshot (the handoff card's thumbnail). The server allows one per second and answers 429 beyond that.
+    public func displayShot(_ id: String) async throws -> Data {
+        try await perform(request("GET", "/api/agents/\(id)/display/screenshot", timeout: 8))
     }
     /// True when this finished sentence is the owner hanging up.
     public func voiceEnding(_ text: String) async -> Bool {

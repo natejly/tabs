@@ -159,7 +159,11 @@ function secretExfil(cmd: string, blob: string): boolean {
   return SECRET.test(blob) && EGRESS.test(cmd)
 }
 
-export interface DangerOpts { outbound?: boolean; cwd?: string }
+const VAULT_NAME = /^vault_(request|http|use|reveal)/
+const ACCOUNT_NAME = /(^|_)(device|devices)_(pair|revoke)|(^|_)(change|reset|set)_(password|passcode|2fa)|(^|_)(revoke|rotate)_(token|key|access)/i
+
+/** `irreversible`: the tool itself says this call cannot be undone (`ToolDef.irreversible`). */
+export interface DangerOpts { outbound?: boolean; cwd?: string; irreversible?: boolean }
 
 /** First enabled danger rule this call matches. */
 export function dangerHit(name: string, input: Record<string, unknown>, enabled: readonly string[], o: DangerOpts = {}): DangerId | undefined {
@@ -170,7 +174,9 @@ export function dangerHit(name: string, input: Record<string, unknown>, enabled:
   if (on('delete-outside') && deleteOutside(cmd, o.cwd ?? (name.startsWith('box_') ? '/home/box' : undefined))) return 'delete-outside'
   if (on('send') && (o.outbound || SEND_NAME.test(name) || SEND_CMD.test(cmd))) return 'send'
   if (on('payment') && PAY.test(blob)) return 'payment'
-  if (on('secrets') && secretExfil(cmd, blob)) return 'secrets'
+  if (on('secrets') && (VAULT_NAME.test(name) || secretExfil(cmd, blob))) return 'secrets'
+  if (on('permanent-delete') && o.irreversible) return 'permanent-delete'
+  if (on('account-security') && ACCOUNT_NAME.test(name)) return 'account-security'
   if (on('system') && SYSTEM.test(cmd)) return 'system'
   return undefined
 }

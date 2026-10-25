@@ -32,7 +32,7 @@ test('fallback labels are short phrases from the tool name, never its input', ()
 })
 
 test('cleanLine: one line, no quotes, at most 12 words', () => {
-  assert.equal(cleanLine('"Searching your inbox for the Acme invoice."\nextra'), 'Searching your inbox for the Acme invoice…')
+  assert.equal(cleanLine('"Searching your inbox for the Acme invoice."\nextra'), 'Searching your inbox for the Acme invoice')
   assert.equal(cleanLine('a b c d e f g h i j k l m n o')!.split(' ').length, 12)
   assert.equal(cleanLine('  '), undefined)
   assert.equal(cleanLine(5), undefined)
