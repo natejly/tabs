@@ -37,7 +37,7 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     const s = await page.evaluate(() => ({
-      working: document.querySelectorAll('.working-mark').length > 0,
+      working: document.querySelectorAll('.typing-row').length > 0,
       cursor: document.querySelectorAll('.md.streaming').length,
       texts: [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
     }))
@@ -111,7 +111,7 @@ test('simple mode shows the working mark and each bubble arrives complete, one a
   await simple(page)
   await openBot(page, 'Bot 01')
   await expect(page.locator('.assistant')).toContainText('You were just', { timeout: 20_000 })
-  await expect(page.locator('.working-mark')).toHaveCount(0)
+  await expect(page.locator('.typing-row')).toHaveCount(0)
   await expect(page.locator('.tool-line')).toHaveCount(0)
   const prior = new Set(await page.evaluate(() => [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)))
   const a = 'bubble-alpha-end'

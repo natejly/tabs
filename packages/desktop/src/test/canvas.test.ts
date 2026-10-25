@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CANVAS_CSP, canvasUrl, isKitUrl, KIT_URL, parseCanvasUrl, TSX_CSP, tsxShell } from '../main/canvas'
+import { CANVAS_CSP, canvasUrl, fileUrl, isKitUrl, KIT_URL, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell } from '../main/canvas'
 import { parseCanvasMsg } from '../renderer/src/lib/canvasState'
 
 test('parseCanvasUrl accepts only canvas://c/<id>/<version>', () => {
@@ -44,4 +44,11 @@ test('parseCanvasMsg validates frame messages', () => {
   assert.deepEqual(parseCanvasMsg({ t: 'canvas-ready' }), { t: 'canvas-ready' })
   assert.deepEqual(parseCanvasMsg({ t: 'canvas-set', key: 'k', value: [1] }), { t: 'canvas-set', key: 'k', value: [1] })
   for (const bad of [null, 'x', {}, { t: 'canvas-set' }, { t: 'canvas-set', key: '', value: 1 }, { t: 'canvas-set', key: 'a'.repeat(201), value: 1 }, { t: 'canvas-set', key: 5, value: 1 }, { t: 'nope' }]) assert.equal(parseCanvasMsg(bad), null)
+})
+
+test('file urls: canvas://f/<id>/<version> round-trips and is kept apart from canvases', () => {
+  assert.deepEqual(parseFileUrl(fileUrl('a-b_9', 4)), { id: 'a-b_9', version: 4 })
+  assert.equal(parseCanvasUrl(fileUrl('abc', 1)), null)
+  assert.equal(parseFileUrl(canvasUrl('abc', 1)), null)
+  for (const bad of ['canvas://f/../x/1', 'canvas://f/abc/0', 'canvas://f/abc', 'canvas://f/abc/1/', 'canvas://f/abc/1?x=1', 'canvas://f/abc/1#h', `canvas://f/${'a'.repeat(65)}/1`, 'canvas://f/a%2Fb/1']) assert.equal(parseFileUrl(bad), null, bad)
 })

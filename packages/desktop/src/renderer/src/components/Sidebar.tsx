@@ -236,7 +236,7 @@ export function Sidebar() {
     return (
       <Tip key={c.id} label={`${c.name} · ${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`} side="right">
         <button data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
-          draggable onDragStart={(e) => { startDrag(e, c.id); dragFor(c.id)?.start() }} onDragEnd={() => dragFor(c.id)?.end()}
+          draggable onDragStart={() => dragFor(c.id)?.start()} onDragEnd={() => dragFor(c.id)?.end()}
           onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined}>
           <span className="rail-row-av">
             <CrewAvatar members={members} size={38} />
@@ -255,7 +255,7 @@ export function Sidebar() {
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
         <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
-          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={34} /></span>
+          <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={46} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
         <span className="rail-label truncate" aria-hidden="true">{c.name}</span>

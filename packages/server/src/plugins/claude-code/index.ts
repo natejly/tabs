@@ -3,11 +3,13 @@ import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
+import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
 import { liveRec, recoverSessions, resume, steer, stop, tick } from './runner.js'
 import { config, merges, sessions } from './store.js'
 import { pickRepoWidget } from './pickrepo.js'
 import { codeTools } from './tools.js'
+import { termUpgrades } from './termroutes.js'
 
 const GUIDE = [
   'Claude Code is an app. You run its sessions yourself with the claude_code_* tools (start, status, steer, interrupt, note, wait, resume, logs, stop); the owner does not start them by hand.',
@@ -92,6 +94,8 @@ const plugin: PluginManifest = {
       await push(ctx, job.id)
     },
   },
+  publicRoutes: hookRoutes,
   routes: codeRoutes,
+  upgrades: termUpgrades,
 }
 export default plugin

@@ -1,36 +1,37 @@
 import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
-import { canvasUrl } from '../../lib/canvasUrl'
+import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
-import { markdownNotes } from '../../lib/uploads'
+import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
 import { Skeleton, useNow } from '../../ui'
 import { Markdown } from '../Markdown'
+import { Icon } from '../icons'
 import { FileBody } from './FileBody'
 import { FileEditor } from './FileEditor'
 
-/** File header: version, Edit, History, Close. No kind tag, reload, or copy. */
-export function FileToolbar({ title, version, editing, history, onEdit, onHistory, onClose, actions }: {
+/** File header: version chip, History, optional actions. Title row toggles body collapse. */
+export function FileToolbar({ title, version, history, collapsed, onToggle, onHistory, actions }: {
   title: string
   version?: number
-  editing: boolean
   history: boolean
-  onEdit(): void
+  collapsed: boolean
+  onToggle(): void
   onHistory(): void
-  onClose?: () => void
   actions?: ReactNode
 }) {
   return (
     <header className="viewer-head">
-      <strong className="truncate grow" title={title}>{title}</strong>
+      <button type="button" className="viewer-title" aria-expanded={!collapsed} onClick={onToggle}>
+        <span className={`ftree-chev${collapsed ? '' : ' open'}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
+        <span className="truncate" title={title}>{title}</span>
+      </button>
       {version !== undefined && <span className="badge tnum">v{version}</span>}
-      <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={onEdit} disabled={editing}>Edit</button>
       <button type="button" className="btn sm ghost" aria-pressed={history} onClick={onHistory}>History</button>
       {actions}
-      {onClose && <button type="button" className="btn sm ghost" onClick={onClose}>Close</button>}
     </header>
   )
 }
@@ -40,11 +41,12 @@ type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
 const who = (a: string) => (a === 'owner' ? 'You' : a === 'agent' || a === 'bot' ? 'The Bot' : a)
 
-export function DocCanvasView({ item, onClose, actions, startEditing = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean }) {
+export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
   const [editing, setEditing] = useState(startEditing)
+  const [collapsed, setCollapsed] = useState(false)
   const { panelDispatch, selectedId } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
@@ -94,9 +96,19 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
     try { await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view') } catch (e) { setErr(errText(e)) }
   }
 
+  const htmlFile = isFile && !!file && isHtmlName(file.name)
+  const canEditFile = isFile && !!file && !isBinaryFile(file.kind ?? '')
+  const editBtn = fullscreen && canEditFile && mode === 'view' && (
+    htmlFile
+      ? <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? 'Rendered' : 'Edit source'}</button>
+      : !editing
+        ? <button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit</button>
+        : null
+  )
   const fileBar = (
-    <FileToolbar title={title} version={curVersion} editing={editing} history={mode === 'history'} actions={actions} onClose={onClose}
-      onEdit={() => { setEditing(true); setMode('view') }} onHistory={() => toggle('history')} />
+    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
+      actions={<>{editBtn}{!fullscreen && htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}</>}
+      onHistory={() => toggle('history')} />
   )
   return (
     <div className="viewer">
@@ -116,32 +128,34 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
       </header>
       )}
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
-      <div className="viewer-body">
-        {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : editing && file && mode === 'view' ? (
-          <FileEditor key={file.id} file={file} title={title} onSaved={setFile} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
-        ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
-          : mode === 'history' ? (
-            <ul className="list viewer-history">
-              {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => (
-                <li key={v.version} className="row gap">
-                  <span className="tnum">v{v.version}</span>
-                  <span className="hint grow truncate">{who(v.author)} · {formatRelative(v.createdAt, now)}</span>
-                  {v.version === curVersion
-                    ? <span className="hint">Current</span>
-                    : <button className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}
-                </li>
-              ))}
-            </ul>
-          )
-          : isCanvas ? (canvas
-            ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
-            : !err && <Skeleton lines={6} />)
-          : isFile ? (file ? <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
-          : doc ? (doc.format === 'html'
-            ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
-            : <div className="viewer-doc"><Markdown text={doc.content} /></div>)
-          : !err && <Skeleton lines={6} />}
-      </div>
+      {!collapsed && (
+        <div className="viewer-body">
+          {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : editing && file && mode === 'view' ? (
+            <FileEditor key={file.id} file={file} title={title} onSaved={setFile} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
+          ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
+            : mode === 'history' ? (
+              <ul className="list viewer-history">
+                {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => (
+                  <li key={v.version} className="row gap">
+                    <span className="tnum">v{v.version}</span>
+                    <span className="hint grow truncate">{who(v.author)} · {formatRelative(v.createdAt, now)}</span>
+                    {v.version === curVersion
+                      ? <span className="hint">Current</span>
+                      : <button className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}
+                  </li>
+                ))}
+              </ul>
+            )
+            : isCanvas ? (canvas
+              ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
+              : !err && <Skeleton lines={6} />)
+            : isFile ? (file ? htmlFile ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
+            : doc ? (doc.format === 'html'
+              ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
+              : <div className="viewer-doc"><Markdown text={doc.content} /></div>)
+            : !err && <Skeleton lines={6} />}
+        </div>
+      )}
     </div>
   )
 }

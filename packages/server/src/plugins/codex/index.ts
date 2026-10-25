@@ -1,0 +1,127 @@
+import { eventLine, quoted } from '../../eventline.js'
+import { z } from 'zod'
+import type { Ctx } from '../../ctx.js'
+import { errMsg, HttpError, uid } from '../../util.js'
+import { S, str, type ToolDef } from '../../tools/types.js'
+import type { PluginManifest } from '../types.js'
+import { mem } from '../claude-code/memory.js'
+import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
+import { termRead, termReady, termSeed } from '../claude-code/term.js'
+import { config as codeConfig } from '../claude-code/store.js'
+import { beginRun, loginStatus, ownerInput, pauseLive, resolveCodexBin, runView, sandboxFor, type Job, type Sink } from './run.js'
+
+const Input = z.object({
+  text: z.string().max(4000).optional(),
+  cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
+}).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
+
+const GUIDE = 'codex_run codes in a git repo with the OpenAI Codex CLI (headless, new worktree, sandboxed to the worktree). Follow the codex_run rules in your instructions. A follow-up passes resume and is queued; do not paste into a terminal.'
+
+function sinkFor(ctx: Ctx, agentId: string, taskId: string, handle: string, title: string, signal: AbortSignal): Sink {
+  return {
+    signal,
+    progress: (line) => ctx.tasks.touchHandle(handle, line),
+    finish: (ok, summary) => {
+      ctx.tasks.finish(taskId, ok ? 'done' : 'failed', summary, false)
+      const verb = ok ? 'finished' : 'failed'
+      const text = `[Codex run "${title}" ${verb}]\n${summary}\n\nReply to the owner with the files and the run output above. Your message ends the turn. A follow-up is another codex_run with resume set to the session id above. Do not paste into a terminal, and do not claim a check the output does not show.`
+      void ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'task', why: `Codex run "${title}" ${verb}`, hidden: true, plain: true }).catch(() => {})
+    },
+  }
+}
+
+const FINISH = 'Finish protocol: commit, merge the latest integration branch, push (re-merge if rejected, never force), and report what git shows.'
+
+async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox'>): Promise<string> {
+  const sandbox = sandboxFor(codeConfig(ctx).permissions)
+  if (hasCodingSkill(ctx.agents.get(job.agentId))) {
+    const free = mem.level()
+    if (free < CODING_PAUSE_PCT && pauseLive(ctx, job.agentId)) throw new Error(`Paused the newest coding job; only ${Math.round(free)}% memory is free.`)
+    if (free < CODING_FREE_PCT) throw new Error(`Only ${Math.round(free)}% memory is free. Coding runs start at ${CODING_FREE_PCT}% or more.`)
+    // The workspace-write sandbox cannot write the main repo's .git or reach the network, so commit/push only makes sense without it.
+    if (sandbox === 'bypass') job = { ...job, prompt: `${job.prompt}\n\n${FINISH}` }
+  }
+  const { task, signal } = ctx.tasks.start(job.agentId, 'cli', job.title, undefined, {
+    sessionId: ctx.agents.get(job.agentId)?.currentSessionId, where: 'host', watchPid: false, cwd: job.repo,
+  })
+  const handle = `codex:${task.id}`
+  ctx.tasks.attach(task.id, { handle })
+  const sink = sinkFor(ctx, job.agentId, task.id, handle, job.title, signal)
+  let how: 'started' | 'queued'
+  try { how = await beginRun(ctx, { ...job, sandbox, interactive: codeConfig(ctx).interactive !== false, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
+  catch (e) { ctx.tasks.finish(task.id, 'failed', errMsg(e), false); throw e }
+  return how === 'queued'
+    ? `Queued a resumed codex run (${task.id}). It starts with exec resume when the current run exits. Do not type into a terminal, and do not claim it has started.`
+    : `Started codex (${task.id}) in a git worktree, sandbox ${sandbox === 'bypass' ? 'OFF (owner bypass)' : sandbox}. The result will list files from git status and the run output. Do not describe progress this result has not confirmed.`
+}
+
+const tools: ToolDef[] = [{
+  name: 'codex_run',
+  description: 'Start the OpenAI Codex CLI in a new git worktree (workspace-write sandbox). Follow the codex_run rules in your instructions. Pass resume (session id) to continue. Report only the files and output this call returns.',
+  parentOnly: true,
+  surface: 'host_shell',
+  properties: {
+    repo: S('Absolute path of the git repo'),
+    prompt: S('Self-contained instructions for this run'),
+    title: S('Short title for the task list'),
+    resume: S('Session id from an earlier codex_run result. Starts a new process with exec resume in the same worktree.'),
+    model: S('Optional Codex model id when the owner names one. Leave empty to use Codex\'s own default.'),
+  },
+  required: ['repo', 'prompt'],
+  summary: (i) => `Codex: ${String(i.title || i.prompt || '').slice(0, 80)}`,
+  async run(i, c) {
+    const repo = str(i.repo, 'repo').trim()
+    const prompt = str(i.prompt, 'prompt').trim()
+    if (!repo.startsWith('/') || prompt.length === 0) throw new Error('repo must be an absolute path and prompt must not be empty')
+    const model = typeof i.model === 'string' ? i.model.trim() : ''
+    if (model && !/^[\w.:-]{1,80}$/.test(model)) throw new Error('model must be a plain model id such as gpt-5-codex')
+    if (!resolveCodexBin()) throw new Error('The Codex CLI is not installed. Ask the owner to install it (brew install --cask codex, or the ChatGPT app) and run `codex login`.')
+    const st = await loginStatus()
+    if (st.installed && !st.loggedIn) throw new Error('Codex is not signed in. Ask the owner to run `codex login` in a terminal.')
+    const resume = typeof i.resume === 'string' && i.resume.trim() ? i.resume.trim() : undefined
+    const title = (typeof i.title === 'string' && i.title.trim() ? i.title.trim() : prompt).slice(0, 80)
+    const out = await go(c.ctx, { agentId: c.t.agent.id, repo, prompt, ...(model ? { model } : {}), title, resume })
+    if (out.startsWith('Started codex (')) {
+      const id = out.slice(out.indexOf('(') + 1, out.indexOf(')'))
+      eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(title)}`, { kind: 'code', id })
+    }
+    return out
+  },
+}]
+
+const plugin: PluginManifest = {
+  id: 'codex',
+  name: 'Codex',
+  icon: 'code',
+  version: '1.0.0',
+  app: true,
+  description: 'OpenAI Codex CLI runs in a git worktree, non-interactively',
+  tools,
+  hot: ['codex_run'],
+  outbound: [],
+  defaultEnabled: true,
+  guide: GUIDE,
+  routes(app, ctx) {
+    /** Installed + signed in, as yes/no and a method word. Never the CLI's raw output. */
+    app.get('/api/codex/status', async (c) => c.json(await loginStatus()))
+    app.get('/api/codex/runs/:taskId', (c) => c.json(runView(ctx, c.req.param('taskId'))))
+    app.get('/api/codex/runs/:taskId/term', (c) => {
+      const id = c.req.param('taskId')
+      if (!termReady(ctx, id)) {
+        const lines = runView(ctx, id).lines
+        termSeed(ctx, id, lines.length ? `${lines.join('\n')}\n` : '')
+      }
+      const q = Number(c.req.query('after'))
+      return c.json(termRead(ctx, id, Number.isFinite(q) && q > 0 ? Math.floor(q) : 0))
+    })
+    app.post('/api/codex/runs/:taskId/input', async (c) => {
+      if ((c as unknown as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
+      const p = Input.safeParse(await c.req.json().catch(() => null))
+      if (!p.success) throw new HttpError(400, 'Nothing to send')
+      const b = p.data
+      ownerInput(ctx, c.req.param('taskId'), b.text, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined)
+      return c.json({ ok: true })
+    })
+  },
+}
+export default plugin

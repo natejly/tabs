@@ -24,13 +24,12 @@ const routines: PluginManifest = {
   notes: async (ctx, agent, m) => {
     const intent = routineIntent(m.text, Date.now(), ctx.settings.timezone())
     if (!intent) return undefined
-    if (intent.action === 'offer') return { text: `<notice>This may be a routine (${intent.name}). Offer it with ask_owner, one question and clickable options. Do not create it unless they say yes.</notice>` }
     if (ctx.scheduler.list(agent.id).some((r) => r.name === intent.name && r.state === 'active')) return { text: `<notice>Routine "${intent.name}" already exists. Do not create another.</notice>` }
     try {
       const trigger = intent.onceAt ? { kind: 'once' as const, at: intent.onceAt } : { kind: 'cron' as const, cron: intent.cron }
       const r = ctx.scheduler.create(agent.id, { name: intent.name, prompt: intent.reminder ? 'Reminder' : intent.prompt, ...(intent.reminder ? { reminder: intent.reminder } : {}), trigger, until: intent.until })
-      return { text: `<notice>Created routine "${r.name}" (${intent.onceAt ? 'once' : intent.cron}). Tell the owner in one sentence. Do not create another and do not ask them to confirm it.</notice>` }
-    } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Offer it with ask_owner instead.</notice>` } }
+      return { text: `<notice>Created routine "${r.name}" (${intent.onceAt ? 'once' : intent.cron}). Tell the owner in one sentence that you made it (they can delete it). Do not create another and do not ask them to confirm it.</notice>` }
+    } catch (e) { return { text: `<notice>Could not create the routine: ${errMsg(e)}. Tell the owner.</notice>` } }
   },
   migrate: migrateRoutines,
   routes: (app, ctx) => {

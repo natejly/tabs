@@ -8,6 +8,8 @@ struct ViewerItem: Identifiable {
     let id = UUID()
     var kind: Kind
     var title: String
+    /// When set, X navigates to that agent's Files view instead of dismissing.
+    var agentId: String? = nil
 }
 
 struct ViewerSheet: View {
@@ -20,9 +22,12 @@ struct ViewerSheet: View {
     @State private var version: Int?
     @State private var fileId: String?
     @State private var canEdit = false
-    @State private var editing = false
+    @State private var editMode = false
+    @State private var saved = ""
+    @State private var collapsed = false
     @State private var conflict = false
     @State private var busy = false
+    @State private var htmlSource: String? // set for .html files: the toggle flips content between page and source
 
     var body: some View {
         NavigationStack {
@@ -32,13 +37,19 @@ struct ViewerSheet: View {
                 case .failed(let m): Text(m).foregroundStyle(Theme.text3).padding()
                 case .preview(let u): QuickLookView(url: u).ignoresSafeArea(edges: .bottom)
                 case .text(let t):
-                    if editing {
+                    if editMode {
                         TextEditor(text: $draft).font(.system(.body, design: .monospaced)).padding(8)
                             .accessibilityLabel("File text")
                     } else {
                         ScrollView { Text(t).font(.system(.body, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding().textSelection(.enabled) }
                     }
-                case .markdown(let t): ScrollView { MarkdownText(text: t).padding() }
+                case .markdown(let t):
+                    if editMode {
+                        TextEditor(text: $draft).font(.system(.body, design: .monospaced)).padding(8)
+                            .accessibilityLabel("Edit file")
+                    } else {
+                        ScrollView { MarkdownText(text: t).padding() }
+                    }
                 case .html(let h, let live):
                     VStack(spacing: 0) {
                         OfflineWebView(html: h)
@@ -48,14 +59,43 @@ struct ViewerSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.bg)
-            .navigationTitle(item.title).navigationBarTitleDisplayMode(.inline)
+            .opacity(collapsed ? 0 : 1).frame(maxHeight: collapsed ? 0 : .infinity)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") }
-                if canEdit {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                        if let aid = item.agentId { state.path = [.files(aid)] }
+                    } label: { Image(systemName: "xmark") }.accessibilityLabel("Close")
+                }
+                // Desktop parity: tapping the title collapses/expands the body.
+                ToolbarItem(placement: .principal) {
+                    Button { withAnimation { collapsed.toggle() } } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.right").font(.caption2).rotationEffect(.degrees(collapsed ? 0 : 90))
+                            Text(item.title).font(.headline).lineLimit(1)
+                        }
+                    }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityValue(collapsed ? "collapsed" : "expanded")
+                }
+                if let src = htmlSource {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button(editing ? "Save" : "Edit") { editing ? save() : (editing = true) }
-                            .disabled(busy || (editing && !state.canWrite))
-                            .accessibilityLabel(editing ? "Save file" : "Edit file")
+                        if case .html = content { Button("Source") { content = .text(src) } }
+                        else { Button("Page") { content = .html(src, live: false) } }
+                    }
+                }
+                // Edit button: shown in fullscreen (from Library/Files) for editable files; switches between rendered and editor views.
+                if canEdit && !editMode {
+                    ToolbarItem(placement: .topBarTrailing) { Button("Edit") { editMode = true } }
+                }
+                if canEdit && editMode {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Done") { editMode = false; content = .markdown(draft) }.accessibilityLabel("Back to preview")
+                    }
+                }
+                if canEdit && editMode && draft != saved {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Save") { save() }.disabled(busy || !state.canWrite).accessibilityLabel("Save file")
                     }
                 }
             }
@@ -75,8 +115,9 @@ struct ViewerSheet: View {
             do {
                 let next = try await state.api?.saveFile(fileId, baseVersion: version, text: draft)
                 self.version = next?.version ?? version
-                content = .text(draft)
-                editing = false
+                saved = draft
+                // Refresh the rendered preview with the latest text.
+                content = .markdown(draft)
             } catch {
                 if FileSaveRules.isConflict(error) { conflict = true }
                 else { state.show(error.localizedDescription) }
@@ -108,13 +149,17 @@ struct ViewerSheet: View {
             let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))
             try data.write(to: url)
             content = .preview(url)
+        } else if FileSaveRules.isHtml(name: f.name), let t = f.text {
+            htmlSource = t
+            content = .html(t, live: false)
         } else if FileSaveRules.editable(kind: f.kind) {
             canEdit = true
             fileId = f.id
             version = f.version
             draft = f.text ?? ""
-            editing = false
-            content = .text(draft)
+            saved = draft
+            // Show rendered preview first; Edit button activates the editor.
+            content = .markdown(draft)
         } else {
             content = .text(f.text ?? "")
         }

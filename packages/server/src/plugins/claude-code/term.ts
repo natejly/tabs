@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -17,8 +18,26 @@ const buf = (ctx: Ctx, id: string): Buf => of(ctx).get(id) ?? (of(ctx).set(id, {
 
 export const termReady = (ctx: Ctx, id: string): boolean => !!of(ctx).get(id)?.seeded
 
+/** A real pty owns this buffer: only its raw bytes may go in. */
+export const termIsPty = (ctx: Ctx, id: string): boolean => !!of(ctx).get(id)?.pty
+
 export function termSource(ctx: Ctx, id: string, source: 'pty' | 'log'): void {
   buf(ctx, id).pty = source === 'pty'
+}
+
+const listeners = new WeakMap<Ctx, Map<string, Set<(chunk: string) => void>>>()
+/** Live output as it is appended (the websocket). Returns the unsubscribe. */
+export function termSubscribe(ctx: Ctx, id: string, fn: (chunk: string) => void): () => void {
+  const m = listeners.get(ctx) ?? (listeners.set(ctx, new Map()), listeners.get(ctx)!)
+  const set = m.get(id) ?? (m.set(id, new Set()), m.get(id)!)
+  set.add(fn)
+  return () => { set.delete(fn) }
+}
+
+/** Replay for a new websocket: the whole buffer and the offset the next chunk continues from. */
+export function termSnapshot(ctx: Ctx, id: string): { text: string; next: number; pty: boolean } {
+  const b = of(ctx).get(id)
+  return { text: b?.text ?? '', next: b ? b.base + b.text.length : 0, pty: !!b?.pty }
 }
 
 /** Append bytes. Drops the front past TERM_CAP so a long session cannot grow without bound. */
@@ -26,6 +45,7 @@ export function termAppend(ctx: Ctx, id: string, chunk: string): void {
   if (!chunk) return
   const b = buf(ctx, id)
   b.seeded = true
+  for (const f of listeners.get(ctx)?.get(id) ?? []) f(chunk)
   if (chunk.length >= TERM_CAP) {
     b.base += b.text.length + (chunk.length - TERM_CAP)
     b.text = chunk.slice(-TERM_CAP)
@@ -112,6 +132,58 @@ export interface PtyProc {
   on(ev: 'close', fn: (code: number | null) => void): void
   on(ev: 'error', fn: (err: Error) => void): void
 }
+
+type NodePty = typeof import('node-pty')
+let nodePty: NodePty | null | undefined
+function loadNodePty(): NodePty | null {
+  if (nodePty !== undefined) return nodePty
+  try {
+    const req = createRequire(import.meta.url)
+    const mod = req('node-pty') as NodePty
+    // npm/electron-builder drop the exec bit on the prebuilt spawn-helper; without it every spawn fails with posix_spawnp.
+    const dir = path.dirname(req.resolve('node-pty/package.json'))
+    for (const d of ['build/Release', 'build/Debug', `prebuilds/${process.platform}-${process.arch}`]) {
+      try { fs.chmodSync(path.join(dir, d, 'spawn-helper'), 0o755) } catch { /* not in this layout */ }
+    }
+    nodePty = mod
+  } catch { nodePty = null }
+  return nodePty
+}
+
+/** A real pty via node-pty (N-API, so one binary serves Node and Electron). Null when it will not load or spawn; callers fall back to tmux. */
+export function spawnNodePty(cmd: string, args: string[], cwd: string, cols = 120, rows = 40): PtyProc | null {
+  const np = loadNodePty()
+  if (!np) return null
+  let p: import('node-pty').IPty
+  try {
+    p = np.spawn(cmd, args, { name: 'xterm-256color', cols, rows, cwd, env: { ...process.env, TERM: 'xterm-256color' } as Record<string, string> })
+  } catch { return null }
+  const stdout = new PassThrough()
+  const stderr = new PassThrough()
+  let ended = false
+  const closeFns: ((code: number | null) => void)[] = []
+  p.onData((d) => { if (!ended) stdout.write(d) })
+  p.onExit((e) => {
+    if (ended) return
+    ended = true
+    stdout.end()
+    for (const f of closeFns) f(e.signal ? null : e.exitCode)
+  })
+  return {
+    pid: p.pid, pty: true, stdout, stderr,
+    write(data) { if (!ended) try { p.write(data) } catch { /* gone */ } },
+    resize(c, r) { try { p.resize(c, r) } catch { /* gone */ } },
+    kill(signal) {
+      if (signal === 'SIGSTOP' || signal === 'SIGCONT') { try { process.kill(p.pid, signal); return true } catch { return false } }
+      try { p.kill(signal); return true } catch { return false }
+    },
+    on(ev, fn) { if (ev === 'close') closeFns.push(fn as (code: number | null) => void); else void fn },
+  }
+}
+
+/** node-pty first, tmux when it is unavailable. */
+export const spawnPtyAny = (cmd: string, args: string[], cwd: string, cols?: number, rows?: number): PtyProc | null =>
+  spawnNodePty(cmd, args, cwd, cols, rows) ?? spawnTmux(cmd, args, cwd, cols, rows)
 
 /**
  * Spawn under tmux when it is installed. Null falls back to a plain pipe (the caller tees that to the log).
@@ -201,6 +273,9 @@ export const termRegister = (ctx: Ctx, e: TermEntry): void => {
   const r = regOf(ctx)
   r.set(e.id, e)
   if (r.size > 40) for (const [k, v] of r) { if (r.size <= 40) break; if (!v.live()) r.delete(k) }
+  // Scrollback (up to TERM_CAP each) of ended sessions: keep the 20 newest buffers, oldest ended ones go first; a seed refills one that is read again.
+  const bufs = of(ctx)
+  if (bufs.size > 20) for (const k of bufs.keys()) { if (bufs.size <= 20) break; if (!r.get(k)?.live()) bufs.delete(k) }
 }
 export const termEntry = (ctx: Ctx, id: string): TermEntry | undefined => regOf(ctx).get(id)
 export const termList = (ctx: Ctx, agentId?: string): TermEntry[] => [...regOf(ctx).values()].filter((e) => !agentId || e.agentId === agentId).sort((a, b) => b.startedAt - a.startedAt)

@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { composerButtons, retryPayload, surfaceError } from '../renderer/src/lib/chatSend'
+import { composerButtons, isStopIntent, retryPayload, surfaceError } from '../renderer/src/lib/chatSend'
 import { PLAIN_ERROR } from '../renderer/src/lib/visibility'
 
-test('Stop stays while a reply is generating, including when the box has text', () => {
-  assert.deepEqual(composerButtons(true, false), { stop: true, send: false })
-  assert.deepEqual(composerButtons(true, true), { stop: true, send: true })
+test('Send always shows, stop never shows (send button is always Send)', () => {
+  assert.deepEqual(composerButtons(true, false), { stop: false, send: true })
+  assert.deepEqual(composerButtons(true, true), { stop: false, send: true })
   assert.deepEqual(composerButtons(false, true), { stop: false, send: true })
   assert.deepEqual(composerButtons(false, false), { stop: false, send: true })
+})
+
+test('isStopIntent detects clear stop/cancel phrases and nothing else', () => {
+  for (const t of ['stop', 'Stop', 'STOP', 'cancel', 'halt', 'abort', 'quit', 'nevermind', 'never mind', 'nvm', 'stop it', 'stop that', 'stop now', 'stop please', 'please stop', 'cancel it', 'cancel that']) {
+    assert.ok(isStopIntent(t), `expected stop intent: "${t}"`)
+  }
+  for (const t of ['', 'stop everything and restart', 'can you stop doing that and try again', 'cancel my flight', 'do not stop']) {
+    assert.ok(!isStopIntent(t), `expected NOT stop intent: "${t}"`)
+  }
 })
 
 test('retry resends the same prompt once and does not describe the box', () => {
@@ -25,4 +34,10 @@ test('send and load errors are a short sentence unless Dev mode is on', () => {
   assert.equal(surfaceError('No such session', false), PLAIN_ERROR)
   assert.equal(surfaceError('No such session', true), 'No such session')
   assert.equal(surfaceError('Stopped: the Bot repeated the same action', false), 'Stopped: the Bot repeated the same action')
+})
+
+test('trailing button is live voice while empty, Send once there is content', async () => {
+  const { trailingButton } = await import('../renderer/src/lib/chatSend')
+  assert.equal(trailingButton(false), 'voice')
+  assert.equal(trailingButton(true), 'send')
 })

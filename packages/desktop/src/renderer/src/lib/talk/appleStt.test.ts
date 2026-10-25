@@ -30,3 +30,16 @@ test('apple stt fails when the helper cannot open', async () => {
   await new Promise((r) => setTimeout(r, 0))
   assert.equal(why, 'unavailable')
 })
+test('apple stt keeps earlier text when the recognizer restarts after a pause', async () => {
+  const { mergeTranscript } = await import('./appleStt')
+  assert.deepEqual(mergeTranscript('', 'hello'), { committed: '', text: 'hello' })
+  assert.equal(mergeTranscript('hello there', 'hello there my friend').text, 'hello there my friend') // growing: replaced, not duplicated
+  assert.equal(mergeTranscript('hello there', 'my friend').text, 'hello there my friend') // restarted: appended
+  assert.equal(mergeTranscript('hello there', '').text, 'hello there')
+  const t = io(); const s = createAppleStt({ io: t.io, sampleRate: 16000 })
+  t.emit({ t: 'ready' }); s.push(frame); s.start(); s.push(frame)
+  t.emit({ t: 'partial', text: 'turn the lights' }); t.emit({ t: 'final', text: 'turn the lights' }) // mid-turn final
+  t.emit({ t: 'partial', text: 'off please' }); assert.equal(s.text, 'turn the lights off please')
+  const p = s.commit(); t.emit({ t: 'final', text: 'off please' })
+  assert.equal(await p, 'turn the lights off please')
+})

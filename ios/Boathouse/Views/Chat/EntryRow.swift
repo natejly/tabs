@@ -1,24 +1,33 @@
 import BoathouseKit
+import ImageIO
 import SwiftUI
 
 struct ReplyDraft: Equatable { var entryId: String; var quote: String }
 
-struct EntryRow: View {
+/// Rows take only value inputs (`quote`, `tag`, `stop` are precomputed by ChatView) and compare by entryId + updatedSeq,
+/// so a streamed token elsewhere in the transcript does not re-run every row's body.
+struct EntryRow: View, Equatable {
     let entry: Entry
     let agentId: String
-    var entries: [Entry] = []
-    var stopIds: Set<String> = []
+    var quote: String?
+    var tag: String?
+    var stop = false
     @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
     var scrollTo: (String) -> Void = { _ in }
 
+    static func == (a: EntryRow, b: EntryRow) -> Bool {
+        a.entry.entryId == b.entry.entryId && a.entry.updatedSeq == b.entry.updatedSeq && a.agentId == b.agentId
+            && a.quote == b.quote && a.tag == b.tag && a.stop == b.stop
+    }
+
     var body: some View {
         switch entry.body {
-        case .userMessage(let m): UserBubble(entry: entry, m: m, entries: entries, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
+        case .userMessage(let m): UserBubble(entry: entry, m: m, quote: quote, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !m.text.isEmpty {
-                AssistantBubble(entry: entry, m: m, entries: entries, stop: stopIds.contains(entry.entryId), reply: $reply, scrollTo: scrollTo)
+                AssistantBubble(entry: entry, m: m, stop: stop, reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
@@ -34,15 +43,15 @@ struct EntryRow: View {
                 } }
             } }
         case .notice(let n): Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
-        case .eventLine(let e): Text(e.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).multilineTextAlignment(.center)
+        case .eventLine(let e): EventLineRow(line: e)
         case .error(let e):
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
         case .document(let d):
-            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title) }
+            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
             OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized) {
-                viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title)
+                viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
             }
         case .outbox(let o):
             Card { VStack(alignment: .leading, spacing: 4) {
@@ -52,7 +61,7 @@ struct EntryRow: View {
         case .widget(let w):
             if w.type == "computer.handoff" { HandoffCard(widget: w, entryId: entry.entryId, agentId: agentId) }
             else if w.type == "google.event", !(w.state == nil || w.state == "active") || w.data?["myResponse"] == nil, let ev = ChatCards.event(w.data) {
-                EventResultCard(title: ev.title, when: ev.when, tag: ChatCards.approvedTag(toolUseId: w.toolUseId, title: ev.title, entries: entries))
+                EventResultCard(title: ev.title, when: ev.when, tag: tag)
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
             } else if let m = WidgetCards.model(type: w.type, data: w.data, state: w.state, fallback: w.fallback) {
@@ -61,7 +70,8 @@ struct EntryRow: View {
         case .suggestion(let s): SuggestionCard(s: s)
         case .toolCall(let t): BotCard(t: t)
         case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(10).card()
-        case .thinking, .plan, .routineEvent, .taskEvent: EmptyView()
+        case .plan(let p): PlanCardView(todos: p.todos)
+        case .thinking, .routineEvent, .taskEvent: EmptyView()
         }
     }
 }
@@ -79,6 +89,9 @@ struct HandoffCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(HandoffCopy.title(reason)).font(.subheadline.weight(.semibold))
                 Text(message).font(.subheadline)
+                if widget.state == nil || widget.state == "active" {
+                    HandoffShot(agentId: agentId) { state.takeScreen = true; state.screen = ScreenRoute(id: agentId) }
+                }
                 if widget.state != "done" {
                     HStack(spacing: 8) {
                         Button("Open screen") { state.screen = ScreenRoute(id: agentId) }.buttonStyle(AccentButtonStyle())
@@ -87,6 +100,29 @@ struct HandoffCard: View {
                             .font(.subheadline).foregroundStyle(Theme.text2)
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The bot's screen while the handoff is pending: a snapshot every 3 s, the last image kept on any error (a 429 included). The task ends with the view.
+struct HandoffShot: View {
+    @Environment(AppState.self) private var state
+    let agentId: String
+    let open: () -> Void
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Button(action: open) { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8)) }
+                    .buttonStyle(.plain).accessibilityLabel("Take control of the screen")
+            }
+        }
+        .task(id: agentId) {
+            while !Task.isCancelled {
+                if let d = try? await state.api?.displayShot(agentId), let ui = UIImage(data: d) { image = ui }
+                try? await Task.sleep(for: .seconds(3))
             }
         }
     }
@@ -119,7 +155,7 @@ struct TypingDots: View {
 struct UserBubble: View {
     let entry: Entry
     let m: UserMessageBody
-    var entries: [Entry]
+    var quote: String?
     @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
     var scrollTo: (String) -> Void
@@ -127,11 +163,9 @@ struct UserBubble: View {
         let fromBot = m.from
         VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 6) {
             if let f = fromBot { Text("From \(f.name)").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) }
-            QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
+            QuoteButton(quote: quote, replyTo: m.replyTo, scrollTo: scrollTo)
             ForEach(Array((m.images ?? []).enumerated()), id: \.offset) { _, img in
-                if let d = Data(base64Encoded: img.dataBase64), let ui = UIImage(data: d) {
-                    Image(uiImage: ui).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12))
-                }
+                InlineImage(base64: img.dataBase64)
             }
             ForEach(m.attachments ?? []) { a in
                 Button { viewing = ViewerItem(kind: .attachment(a.id), title: a.name) } label: {
@@ -152,11 +186,34 @@ struct UserBubble: View {
     }
 }
 
+/// Sent-image thumbnail: base64 is decoded and downsampled to 220 pt off the main thread, once per image.
+struct InlineImage: View {
+    let base64: String
+    @State private var image: UIImage?
+    private static let cache = NSCache<NSNumber, UIImage>()
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12)) }
+        }
+        .task(id: base64.count) {
+            let key = NSNumber(value: base64.hashValue)
+            if let hit = Self.cache.object(forKey: key) { image = hit; return }
+            let b64 = base64, px = 220 * UIScreen.main.scale
+            let ui = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard let d = Data(base64Encoded: b64), let src = CGImageSourceCreateWithData(d as CFData, nil),
+                      let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: px] as CFDictionary)
+                else { return nil }
+                return UIImage(cgImage: cg)
+            }.value
+            if let ui { Self.cache.setObject(ui, forKey: key); image = ui }
+        }
+    }
+}
+
 struct AssistantBubble: View {
     @Environment(AppState.self) private var state
     let entry: Entry
     let m: AssistantTextBody
-    var entries: [Entry]
     var stop: Bool
     @Binding var reply: ReplyDraft?
     var scrollTo: (String) -> Void
@@ -183,11 +240,11 @@ struct AssistantBubble: View {
 }
 
 struct QuoteButton: View {
-    var entries: [Entry]
+    var quote: String?
     var replyTo: String?
     var scrollTo: (String) -> Void
     var body: some View {
-        if let replyTo, let q = ChatParity.quote(of: entries, id: replyTo) {
+        if let replyTo, let q = quote {
             Button { scrollTo(replyTo) } label: {
                 Text(q).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
             }
@@ -332,9 +389,17 @@ struct ChoiceCardView: View {
 /// fenced code and `$$` math. Inline bold, italic, links and inline code go through AttributedString(markdown:).
 struct MarkdownText: View {
     let text: String
+    private final class Parsed { let blocks: [MarkdownBlock]; init(_ b: [MarkdownBlock]) { blocks = b } }
+    private static let cache: NSCache<NSString, Parsed> = { let c = NSCache<NSString, Parsed>(); c.countLimit = 300; return c }()
+    private var blocks: [MarkdownBlock] {
+        if let hit = Self.cache.object(forKey: text as NSString) { return hit.blocks }
+        let b = MarkdownBlocks.split(text)
+        Self.cache.setObject(Parsed(b), forKey: text as NSString)
+        return b
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(MarkdownBlocks.split(text).enumerated()), id: \.offset) { _, b in block(b) }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in block(b) }
         }
         .textSelection(.enabled)
     }
@@ -396,11 +461,20 @@ struct MarkdownText: View {
 struct Inline: View {
     let s: String
     init(_ s: String) { self.s = s }
+    private final class Box { let a: AttributedString?; init(_ a: AttributedString?) { self.a = a } }
+    private static let cache: NSCache<NSString, Box> = { let c = NSCache<NSString, Box>(); c.countLimit = 600; return c }()
+    private var parsed: AttributedString? {
+        if let hit = Self.cache.object(forKey: s as NSString) { return hit.a }
+        var out = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        if var a = out {
+            for r in a.runs where r.inlinePresentationIntent?.contains(.code) == true { a[r.range].backgroundColor = Theme.surface }
+            out = a
+        }
+        Self.cache.setObject(Box(out), forKey: s as NSString)
+        return out
+    }
     var body: some View {
-        if var a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            let _ = { for r in a.runs where r.inlinePresentationIntent?.contains(.code) == true { a[r.range].backgroundColor = Theme.surface } }()
-            Text(a).tint(Theme.accent)
-        } else { Text(s) }
+        if let a = parsed { Text(a).tint(Theme.accent) } else { Text(s) }
     }
 }
 
@@ -499,6 +573,33 @@ struct SuggestionCard: View {
     private func run(_ f: @escaping () async throws -> Void) {
         busy = true
         Task { defer { busy = false }; do { try await f() } catch { state.show(error.localizedDescription) } }
+    }
+}
+
+struct EventLineRow: View {
+    let line: EventLineBody
+    @State private var expanded = false
+    var base: some View { Text(line.text).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center) }
+    var body: some View {
+        if let items = line.items, !items.isEmpty {
+            VStack(spacing: 4) {
+                Button { expanded.toggle() } label: {
+                    HStack(spacing: 4) {
+                        base
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.text3)
+                    }.frame(maxWidth: .infinity)
+                }.buttonStyle(.plain)
+                if expanded {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(items, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.text2) }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        } else {
+            base.frame(maxWidth: .infinity)
+        }
     }
 }
 
