@@ -218,7 +218,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
     },
   }))
   return {
-    id: pluginId(id), name: rec.name, icon: 'plug', version: '1.0.0',
+    id: pluginId(id), name: rec.name, icon: 'plug', homepage: rec.url, version: '1.0.0',
     description: `Third-party MCP server at ${new URL(rec.url).host}`.slice(0, 100),
     tools, hot: [], outbound: [], untrusted: tools.map((t) => t.name),
     connection: { provider: 'mcp' }, defaultEnabled: false,

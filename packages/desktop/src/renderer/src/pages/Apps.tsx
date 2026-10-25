@@ -15,30 +15,18 @@ import { on } from '../lib/bus'
 import { pillOf } from '../lib/apps'
 import { groupPage } from '../lib/plugins'
 import { takeOpenApp } from '../lib/tour'
-import { Avatar, EmptyState, SkeletonList } from '../ui'
+import { EmptyState, SkeletonList } from '../ui'
 import { visibleSlots } from '../lib/capabilities'
 import { ErrorBanner } from './common'
 import { Catalog, Engines, PluginAdmin } from './SettingsPlugins'
 
 type Open = { type: 'app'; id: string; connect?: boolean } | { type: 'skill'; name: string } | null
 
-function Stack({ ids }: { ids: string[] }) {
-  const { agents } = useApp()
-  const list = ids.map((id) => agents.find((a) => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a)
-  if (!list.length) return null
-  return (
-    <span className="app-stack" aria-label={`Used by ${list.map((a) => a.name).join(', ')}`}>
-      {list.slice(0, 4).map((a) => <Avatar key={a.id} agent={a} size="sm" />)}
-      {list.length > 4 && <span className="hint">+{list.length - 4}</span>}
-    </span>
-  )
-}
-
-function Card({ icon, title, desc, pill, tone, users, sub, onClick, footer }: { sub?: string; icon: ReactNode; title: string; desc: string; pill: string; tone: string; users: string[]; onClick(): void; footer?: ReactNode }) {
+function Card({ icon, title, desc, pill, tone, sub, onClick, footer }: { sub?: string; icon: ReactNode; title: string; desc: string; pill: string; tone: string; onClick(): void; footer?: ReactNode }) {
   const card = (
     <button type="button" className="card interactive app-card" onClick={onClick}>
       <span className="row gap">{icon}<span className="grow stack app-card-text"><strong className="truncate">{title}</strong><span className="hint app-desc">{desc}</span></span></span>
-      <span className="row gap"><span className={`badge ${tone}`}>{pill}</span>{sub && <span className="hint truncate">{sub}</span>}<span className="spacer" /><Stack ids={users} /></span>
+      <span className="row gap">{pill && <span className={`badge ${tone}`}>{pill}</span>}{sub && <span className="hint truncate">{sub}</span>}</span>
     </button>
   )
   return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card // the Connect button is a sibling of the card button, never nested in it
@@ -54,7 +42,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 
 /** Settings > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
 export function Apps() {
-  const { agents, advancedMode } = useApp()
+  const { advancedMode } = useApp()
   const [rows, setRows] = useState<AppRow[] | null>(null)
   const [skills, setSkills] = useState<Skill[] | null>(null)
   const [slots, setSlots] = useState<CapabilitySlot[]>([])
@@ -87,10 +75,9 @@ export function Apps() {
   const g = groupPage(rows ?? [], q, advancedMode)
   const appCard = (r: AppRow) => {
     const p = pillOf(r)
-    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} users={r.usedBy} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
+    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
       footer={r.connect && r.state === 'needs_connection' ? <ConnectButton row={r} onChanged={load} onOpenApp={() => setOpen({ type: 'app', id: r.id })} /> : undefined} />
   }
-  const bots = agents.filter((a) => a.kind === 'bot')
   const mine = skills?.filter((s) => !q || `${s.name} ${s.description}`.toLowerCase().includes(q.toLowerCase().trim())) ?? []
   return (
     <div className="page">
@@ -105,8 +92,7 @@ export function Apps() {
           <Group title="Skills">
             {mine.map((s) => (
               <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={s.name} desc={s.description}
-                pill={s.status === 'ok' ? 'Ready' : 'Review changes'} tone={s.status === 'ok' ? 'ok' : 'warn'}
-                users={bots.filter((a) => a.skills?.includes(s.name)).map((a) => a.id)} onClick={() => setOpen({ type: 'skill', name: s.name })} />
+                pill={s.status === 'ok' ? '' : 'Review changes'} tone="warn" onClick={() => setOpen({ type: 'skill', name: s.name })} />
             ))}
             <AddCard label="Add skill" onClick={() => setDialog('skill')} />
           </Group>

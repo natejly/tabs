@@ -77,10 +77,10 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
     <div className="page app-detail">
       <Back onBack={onBack} />
       <div className="page-head">
-        <AppIcon icon={row.icon} name={row.name} size={52} />
+        <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
         <div className="grow">
           <h1 className="page-title">{row.name}</h1>
-          <div className="row gap wrap"><span className={`badge ${p.tone}`}>{p.label}</span>{row.account && <span className="hint">{row.account.label}</span>}</div>
+          <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>

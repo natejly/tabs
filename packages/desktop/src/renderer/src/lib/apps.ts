@@ -12,7 +12,7 @@ export function pillOf(r: AppRow): { label: string; tone: Tone } {
   if (r.state === 'error') return { label: 'Error', tone: 'bad' }
   if (r.state === 'needs_review') return { label: 'Review changes', tone: 'warn' }
   if (r.state === 'needs_connection') return { label: 'Connect', tone: 'warn' }
-  return r.usedBy.length || r.alwaysOn ? { label: 'Ready', tone: 'ok' } : { label: 'Off', tone: '' }
+  return r.usedBy.length || r.alwaysOn ? { label: '', tone: 'ok' } : { label: 'Off', tone: '' }
 }
 
 /** https is required except for localhost; null = fine. */
