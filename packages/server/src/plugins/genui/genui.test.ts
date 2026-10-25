@@ -107,6 +107,12 @@ test('state: only declared vars, lazily dropped when the spec stops declaring th
   assert.equal((await s.req('/api/genui/zzz/state')).status, 404)
 }))
 
+test('closing a UI only saves state: no agent turn is started', withS(async (s) => {
+  const id = await s.render()
+  await s.req(`/api/genui/${id}/state`, 'PUT', { state: { n: 4 } }) // the unmount flush
+  assert.equal(s.sent.length, 0)
+}))
+
 test('send: right session, only declared vars, clamped; 409 closed; 404 unknown', withS(async (s) => {
   const id = await s.render()
   const r = await s.req(`/api/genui/${id}/send`, 'POST', { label: 'Pick "this"', state: { n: 3, evil: 'x', big: 1 } })
