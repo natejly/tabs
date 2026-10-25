@@ -186,7 +186,8 @@ test('a passing Gmail check turns Google on for the main Bot', async () => {
   try {
     accounts(ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, perms: FULL_PERMS, granted: scopesFor(FULL_PERMS) })
     const main = ctx.agents.ensureMain()
-    assert.equal(main.plugins!.includes('google'), false)
+    ctx.agents.update(main.id, { plugins: main.plugins!.filter((p) => p !== 'google') }) // google is default-on
+    assert.equal(ctx.agents.get(main.id)!.plugins!.includes('google'), false)
     const e = await act((await start()).entryId, 'check')
     assert.equal(e.body.data.check, 'pass')
     assert.equal(ctx.agents.get(main.id)!.plugins!.includes('google'), true)

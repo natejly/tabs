@@ -15,6 +15,7 @@ test('health stays out of the inbox until something is broken, then leaves when 
   try {
     addMac(ctx)
     const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') }) // google is default-on; start without it
     publishHealth(ctx, collectHealth(ctx, bins))
     assert.equal(ctx.inbox.list().length, 0)
 
@@ -30,7 +31,7 @@ test('health stays out of the inbox until something is broken, then leaves when 
     publishHealth(ctx, collectHealth(ctx, bins))
     assert.equal(ctx.inbox.list().length, 0)
 
-    ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'google'] })
+    ctx.agents.update(main.id, { plugins: [...(ctx.agents.get(main.id)!.plugins ?? []), 'google'] })
     const noAcct = collectHealth(ctx, bins)
     assert.ok(noAcct.some((f) => f.id === 'gmail') && noAcct.some((f) => f.id === 'calendar'))
 
