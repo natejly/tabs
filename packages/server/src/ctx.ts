@@ -133,6 +133,7 @@ export async function recover(ctx: Ctx): Promise<void> {
       log.error('migrate', `[migrate] ${p.id}:`, { extra: errMsg(e) })
     }
   }
+  ctx.plugins.syncInstalled() // installed apps default to on for every Bot
   ctx.plugins.start()
   ctx.inbox.reconcile() // after start: sources have settled, re-publish what still waits and drop the stale
   ctx.agents.ensureMain()

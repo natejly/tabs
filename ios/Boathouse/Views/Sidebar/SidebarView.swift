@@ -6,6 +6,8 @@ struct SidebarView: View {
     @Environment(AppState.self) private var state
     @State private var showSettings = false
     @State private var showApps = false
+    @State private var showNewBot = false
+    @State private var showNewCrew = false
     @State private var query = ""
     @FocusState private var searching: Bool
     @State private var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "rail-collapsed") ?? [])
@@ -46,6 +48,8 @@ struct SidebarView: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await state.refresh() }
         .sheet(isPresented: $showSettings) { AppSettingsSheet() }
+        .sheet(isPresented: $showNewBot) { NewBotSheet() }
+        .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
         .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.medium]) }
     }
 
@@ -60,13 +64,12 @@ struct SidebarView: View {
                     }
                 }.buttonStyle(.plain)
                 Spacer()
-                if let crew {
-                    NavigationLink(value: NavDestination.crew(crew)) { BHIcon(name: "usersGroup", size: 18).foregroundStyle(Theme.text3) }
-                        .accessibilityLabel("Open \(title)")
-                }
             }
             .padding(.top, 22).padding(.bottom, 6)
-            if !collapsed.contains(key) { ForEach(bots) { BotRow(agent: $0) } }
+            if !collapsed.contains(key) {
+                if let c = crew.flatMap({ state.crew($0) }) { CrewRow(crew: c) }
+                ForEach(bots) { BotRow(agent: $0) }
+            }
         }
     }
 
@@ -81,12 +84,16 @@ struct SidebarView: View {
                 }
             }.accessibilityLabel("Settings")
             Spacer()
-            Button {
-                if let main = state.agents.first(where: { $0.isMain == true }) ?? state.agents.first { state.path.append(.chat(main.id)) }
+            Menu {
+                Button { showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
+                Button {
+                    if let main = state.agents.first(where: { $0.isMain == true }) ?? state.agents.first { state.path.append(.chat(main.id)) }
+                } label: { Label("New chat", systemImage: "square.and.pencil") }
+                Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
             } label: {
-                BHIcon(name: "newchat", size: 22).foregroundStyle(Theme.text).frame(width: 44, height: 44)
+                Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44)
                     .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
-            }.accessibilityLabel("New chat")
+            }.accessibilityLabel("New")
         }
         .padding(.horizontal, 20).padding(.vertical, 8).background(Theme.bg)
     }
@@ -190,24 +197,30 @@ enum RowTime {
     }
 }
 
-struct BotRow: View {
-    @Environment(AppState.self) private var state
-    let agent: Agent
+/// The home-list row layout, shared by Bots and Crews.
+struct ChatRow<Avatar: View>: View {
+    let dest: NavDestination
+    let name: String
+    let time: Double?
+    let subtitle: String
+    var waiting: AgentStatus? = nil
+    var unread = false
+    @ViewBuilder let avatar: Avatar
     var body: some View {
-        NavigationLink(value: NavDestination.chat(agent.id)) {
+        NavigationLink(value: dest) {
             HStack(spacing: 14) {
-                BotAvatar(agent: agent, size: 54)
+                avatar
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(agent.name).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(name).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 8)
-                        Text(RowTime.label(agent.lastActiveAt)).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
+                        Text(RowTime.label(time)).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        if agent.status == .waiting { StatusDot(status: agent.status) } // other states are Dev-only; the chat shows the working mark
+                        if let waiting { StatusDot(status: waiting) } // other states are Dev-only; the chat shows the working mark
                         Text(subtitle).font(.system(size: 15)).foregroundStyle(Theme.text3).lineLimit(1)
                         Spacer(minLength: 0)
-                        if state.unreadAgents.contains(agent.id) || agent.markedUnread == true { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
+                        if unread { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
                     }
                 }
             }
@@ -215,9 +228,150 @@ struct BotRow: View {
         }
         .buttonStyle(.plain)
     }
+}
+
+struct BotRow: View {
+    @Environment(AppState.self) private var state
+    let agent: Agent
+    var body: some View {
+        ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
+                waiting: agent.status == .waiting ? agent.status : nil,
+                unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true) { BotAvatar(agent: agent, size: 54) }
+    }
     private var subtitle: String {
         if agent.status == .waiting { return "Needs your OK" }
         if let p = state.previews[agent.id], !p.isEmpty { return RowTime.plain(p) }
         return agent.role ?? ""
+    }
+}
+
+/// A crew as a full row: folder avatar, name, newest crew-thread text, last activity.
+struct CrewRow: View {
+    @Environment(AppState.self) private var state
+    let crew: Crew
+    var body: some View {
+        let members = crew.memberIds.compactMap { state.agent($0) }
+        let p = state.previews[crew.id] ?? ""
+        ChatRow(dest: .crew(crew.id), name: crew.name, time: members.compactMap(\.lastActiveAt).max() ?? crew.createdAt,
+                subtitle: p.isEmpty ? "\(members.count) \(members.count == 1 ? "Bot" : "Bots")" : RowTime.plain(p),
+                unread: state.unreadAgents.contains(crew.id)) { CrewAvatar(members: members, size: 54) }
+    }
+}
+
+/// New Bot, as the desktop form with Dev mode off: name, instructions, color, pattern. Role and badge start on Auto.
+struct NewBotSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var instructions = ""
+    @State private var color = Bean.colors[0].hex
+    @State private var blade = "solid"
+    @State private var busy = false
+    @State private var error: String?
+    private static let patterns = [("solid", "Solid"), ("stripes", "Stripes"), ("hoops", "Hoops"), ("chevron", "Chevron"), ("quarters", "Quarters"), ("spots", "Spots"), ("cross", "Cross"), ("diagonal", "Diagonal"), ("checks", "Checks")]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") { TextField("Name", text: $name) }
+                Section("Instructions") { TextEditor(text: $instructions).frame(minHeight: 120) }
+                Section("Color") {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 10) {
+                        ForEach(Bean.colors, id: \.hex) { c in
+                            Button { color = c.hex } label: {
+                                Circle().fill(Bean.color(c.hex)).frame(width: 30, height: 30)
+                                    .overlay(Circle().strokeBorder(Theme.text, lineWidth: color == c.hex ? 2.5 : 0).padding(-3))
+                            }.buttonStyle(.plain).accessibilityLabel(c.name)
+                        }
+                    }.padding(.vertical, 4)
+                    Picker("Pattern", selection: $blade) { ForEach(Self.patterns, id: \.0) { Text($0.1).tag($0.0) } }
+                }
+                if let error { Section { Text(error).foregroundStyle(Theme.warn) } }
+            }
+            .navigationTitle("New Bot").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create") {
+                        busy = true
+                        Task {
+                            let hex = String(format: "#%06X", color)
+                            error = await state.create(bot: AgentPatch(name: name.trimmingCharacters(in: .whitespaces), color: hex, instructions: instructions, blade: blade))
+                            busy = false
+                            if error == nil { dismiss() }
+                        }
+                    }.disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+/// New crew (a group chat): a name, the Bots in it, and an optional purpose.
+struct NewCrewSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var purpose = ""
+    @State private var members: Set<String> = []
+    @State private var busy = false
+    @State private var error: String?
+    @FocusState private var nameFocused: Bool
+
+    private var bots: [Agent] { state.agents.filter { $0.kind == "bot" && $0.archived != true && $0.hidden != true } }
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Name") {
+                    TextField("Name", text: $name).focused($nameFocused).submitLabel(.done)
+                }
+                Section {
+                    ForEach(bots) { a in
+                        let isOn = members.contains(a.id)
+                        Button {
+                            if isOn { members.remove(a.id) } else { members.insert(a.id) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                BotAvatar(agent: a, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(a.name).font(.body).foregroundStyle(Theme.text).lineLimit(1)
+                                    Text(a.role ?? "").font(.subheadline).foregroundStyle(Theme.text3).lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isOn ? Theme.accent : Theme.text3)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                    }
+                } header: { Text("Bots") } footer: { if bots.isEmpty { Text("No Bots yet") } }
+                Section("Purpose") {
+                    TextField("Optional", text: $purpose, axis: .vertical).lineLimit(2...5)
+                }
+                if let error { Section { Text(error).foregroundStyle(Theme.warn) } }
+            }
+            .navigationTitle("New crew").navigationBarTitleDisplayMode(.inline)
+            .onAppear { nameFocused = true }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    if busy { ProgressView() } else {
+                        Button("Create") {
+                            busy = true
+                            let p = purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Task {
+                                error = await state.create(crew: CrewCreate(name: trimmedName, memberIds: Array(members), instructions: p.isEmpty ? nil : p))
+                                busy = false
+                                if error == nil { dismiss() }
+                            }
+                        }.disabled(trimmedName.isEmpty)
+                    }
+                }
+            }
+        }
     }
 }

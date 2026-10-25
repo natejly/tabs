@@ -8,6 +8,7 @@ import { tags as t } from '@lezer/highlight'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { autosave, decideRemote, lineDiff, resolveConflict } from '../../lib/editing'
+import { toLine, toPreview, type Anchor } from '../../lib/scrollSync'
 import { FileBody } from './FileBody'
 
 // Everything draws from the app's CSS tokens, so light and dark follow the theme with no second palette.
@@ -46,6 +47,8 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
   const [theirs, setTheirs] = useState<BotFile | null>(null)
   const host = useRef<HTMLDivElement>(null)
   const cm = useRef<EditorView | null>(null)
+  const prev = useRef<HTMLDivElement>(null)
+  const echo = useRef<'src' | 'prev' | null>(null) // the pane whose next scroll event is our own doing
   const base = useRef(file.version)
   const typedAt = useRef(0)
   const textRef = useRef(file.text)
@@ -79,6 +82,50 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
     setText(body)
     if (v && v.state.doc.toString() !== body) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: body } })
   }
+  // Split-view sync (markdown): rendered top-level blocks carry data-line; interpolate between them, in both directions.
+  const anchors = (): Anchor[] => {
+    const p = prev.current, v = cm.current
+    if (!p || !v) return []
+    const base = p.getBoundingClientRect().top - p.scrollTop
+    const a: Anchor[] = [...p.querySelectorAll<HTMLElement>('.md > [data-line]')].map((e) => ({ line: Number(e.dataset.line), top: e.getBoundingClientRect().top - base }))
+    return [{ line: 1, top: 0 }, ...a.filter((x) => x.line > 1), { line: v.state.doc.lines + 1, top: p.scrollHeight }]
+  }
+  const setScroll = (el: HTMLElement, y: number, who: 'src' | 'prev') => {
+    const before = el.scrollTop
+    el.scrollTop = y
+    if (el.scrollTop === before) return
+    echo.current = who
+    requestAnimationFrame(() => { echo.current = null }) // scroll events fire before the next frame's rAF
+  }
+  const srcLine = (v: EditorView) => {
+    const b = v.lineBlockAtHeight(Math.max(0, v.scrollDOM.scrollTop - v.documentPadding.top))
+    return v.state.doc.lineAt(b.from).number + Math.min(1, Math.max(0, (v.scrollDOM.scrollTop - v.documentPadding.top - b.top) / b.height))
+  }
+  const onSrcScroll = () => {
+    const v = cm.current, p = prev.current
+    if (!isMd || !v || !p) return
+    if (echo.current === 'src') return
+    setScroll(p, toPreview(anchors(), srcLine(v)), 'prev')
+  }
+  const onPrevScroll = () => {
+    const v = cm.current, p = prev.current
+    if (!isMd || !v || !p) return
+    if (echo.current === 'prev') return
+    const l = toLine(anchors(), p.scrollTop), n = Math.min(v.state.doc.lines, Math.floor(l))
+    const b = v.lineBlockAt(v.state.doc.line(n).from)
+    setScroll(v.scrollDOM, b.top + (l - n) * b.height + v.documentPadding.top, 'src')
+  }
+  const keepCaret = () => {
+    const v = cm.current, p = prev.current
+    if (!isMd || !v || !p) return
+    const y = toPreview(anchors(), v.state.doc.lineAt(v.state.selection.main.head).number)
+    if (y < p.scrollTop || y > p.scrollTop + p.clientHeight - 48) setScroll(p, y - p.clientHeight / 3, 'prev')
+  }
+  useEffect(keepCaret, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  const onSrcScrollRef = useRef(onSrcScroll)
+  onSrcScrollRef.current = onSrcScroll
+  const keepCaretRef = useRef(keepCaret)
+  keepCaretRef.current = keepCaret
   const warned = useRef(false)
   // Leaving flushes first. If that save fails (or the Bot's version is in the way) stay put once, so typed text is not lost silently.
   const exit = async () => {
@@ -100,6 +147,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
         ...defaultKeymap, ...historyKeymap,
       ]),
       EditorView.updateListener.of((u) => {
+        if (u.selectionSet && !u.docChanged) keepCaretRef.current()
         if (!u.docChanged) return
         const body = u.state.doc.toString()
         if (body === textRef.current) return // programmatic replace
@@ -114,6 +162,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
     const v = new EditorView({ state: EditorState.create({ doc: textRef.current, extensions: ext }), parent: host.current! })
     cm.current = v
     v.focus()
+    v.scrollDOM.addEventListener('scroll', () => onSrcScrollRef.current())
     const onLeave = (e: BeforeUnloadEvent) => { if (saver.dirty) { e.preventDefault(); e.returnValue = '' } }
     window.addEventListener('beforeunload', onLeave)
     return () => { window.removeEventListener('beforeunload', onLeave); void saver.flush(); v.destroy(); cm.current = null }
@@ -164,7 +213,7 @@ export function FileEditor({ file, title, onSaved, onExit, onSeen }: {
       )}
       <div className="editor-panes split">
         <div className="editor-src" ref={host} />
-        <div className="editor-prev" aria-label="Preview"><FileBody text={text} markdown={isMd} /></div>
+        <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} /></div>
       </div>
     </div>
   )

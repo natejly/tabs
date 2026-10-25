@@ -11,9 +11,9 @@ const AVATAR_PX = { sm: 28, md: 40, xl: 96 }
 /** The Boathouse mark (outline pebble); currentColor. With a status it moves like the Pebble: thinking leans, working drives, waiting holds with a ripple. */
 export const BoathouseMark = ({ size = 30, status = 'idle', motion }: { size?: number; status?: AgentStatus; motion?: 'launch' | 'dip' }) => (
   <span className="bhm" data-status={status} data-motion={motion} style={{ width: size, height: size }}>
-    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="5" aria-hidden="true">
+    <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
       <g className="bhm-body">
-        <path d="M50,10 C68,10 90,32 90,50 C90,68 68,90 50,90 C32,90 10,68 10,50 C10,32 32,10 50,10 Z" />
+        <path d="M50,10 C82,10 90,18 90,50 C90,82 82,90 50,90 C18,90 10,82 10,50 C10,18 18,10 50,10 Z" />
         <path className="bhm-eyes" d="M33 47q5-5 10 0M57 47q5-5 10 0" strokeLinecap="round" />
       </g>
     </svg>
@@ -40,6 +40,16 @@ export function Avatar({ agent, size = 'sm' }: {
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
   return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} />
+}
+
+/** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */
+export function CrewAvatar({ members, size = 32 }: { members: Parameters<typeof Avatar>[0]['agent'][]; size?: number }) {
+  const n = Math.min(members.length, 9), cols = n > 4 ? 3 : 2, pad = size * 0.14, gap = size * 0.06, cell = (size - 2 * pad - (cols - 1) * gap) / cols
+  return (
+    <span className="crew-ava" style={{ width: size, height: size, borderRadius: size * 0.24, padding: pad, gap, gridTemplateColumns: `repeat(${cols}, ${cell}px)`, gridAutoRows: `${cell}px` }} aria-hidden="true">
+      {n ? members.slice(0, 9).map((m, i) => <Avatar key={m.id ?? i} agent={m} size={cell} />) : <Icon name="folder" size={size * 0.5} />}
+    </span>
+  )
 }
 
 export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
@@ -301,7 +311,7 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
   )
 }
 
-export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; checked?: boolean; onSelect(): void }
+export type MenuLeaf = { label: string; icon?: IconName; keepOpen?: boolean; danger?: boolean; checked?: boolean; onSelect(): void }
 /** `sub` makes it a group that expands in place (Move to ▸, Color ▸). */
 export type MenuItem = 'sep' | MenuLeaf | { label: string; icon?: IconName; sub: MenuLeaf[] }
 
@@ -354,7 +364,7 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
           )}
         </div>
       ) : (
-        <button key={it.label} role="menuitem" className="ctx-item" onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+        <button key={it.label} role="menuitem" className={`ctx-item${it.danger ? ' danger' : ''}`} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
           {it.icon && <Icon name={it.icon} size={16} />}{it.label}{it.checked && <><span className="spacer" /><Icon name="check" size={13} /></>}
         </button>
       ))}

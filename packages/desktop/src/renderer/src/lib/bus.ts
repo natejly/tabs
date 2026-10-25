@@ -1,13 +1,14 @@
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert'
+/** 'dictate-insert' carries { agentId, text } (Fn-hold dictation: the composer inserts it at the cursor, no send). */
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
 /** 'chat-error' carries { agentId, message } (Chat shows it in its error banner). */
 /** 'meeting:open' / 'meeting:seek' carry { id, t } (a transcript link: open the meeting, then scroll to t ms). */
 /** 'apps:open': an app was queued with openAppNext while the Apps page is already showing; it takes it. */
 /** 'navigate' carries a navigate() target (for components that render outside the app context, e.g. Markdown links). */
-/** 'new-crew': the More menu asked to name a crew; the sidebar opens the name popover. */
+/** 'new-crew': the More menu asked for a new crew; the sidebar opens the New crew dialog. */
 /** 'show-side': open the chat's side panel. Chat is mounted, so the event is enough. */
 /** 'open-pane': open the Bot panel on a tab. `requestPane` sets this; Chat consumes it. */
 export type PaneRequest = { tab: string; focus?: string }

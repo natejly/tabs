@@ -15,10 +15,14 @@ test('box-display image: pinned base and packages, no published ports, VNC loopb
   assert.match(from, /^FROM node:20-bookworm@sha256:[0-9a-f]{64}$/)
   assert.ok(!/latest/.test(code))
   assert.ok(!/EXPOSE/.test(code))
-  const pkgs = code.match(/apt-get install[^&]*/)![0].split(/\s+/).filter((w) => /^[a-z0-9][a-z0-9.+-]*(=|$)/.test(w) && w !== 'apt-get' && w !== 'install' && w !== 'y')
+  const pkgs = code.match(/apt-get install[^&]*/)![0].split(/\s+/).filter((w) => /^[a-z0-9][a-z0-9.+-]*(=\S*)?$/.test(w) && w !== 'apt-get' && w !== 'install' && w !== 'y')
   assert.ok(pkgs.length >= 10)
-  for (const p of pkgs) assert.match(p, /^[a-z0-9.+-]+=\S+$/, `${p} needs an exact version`)
-  for (const need of ['xvfb', 'openbox', 'chromium', 'x11vnc', 'xdotool', 'scrot', 'imagemagick', 'socat']) assert.ok(pkgs.some((p) => p.startsWith(`${need}=`)), need)
+  // Policy: no apt package is version-pinned (Debian drops old versions on any update and a pin breaks the build); the base image digest is the anchor.
+  for (const p of pkgs) assert.match(p, /^[a-z0-9.+-]+$/, `${p} must not be pinned`)
+  for (const need of ['xvfb', 'openbox', 'chromium', 'x11vnc', 'xdotool', 'scrot', 'imagemagick', 'socat']) assert.ok(pkgs.includes(need), need)
+  assert.ok(!/chromium=/.test(code))
+  // The provision step must never chown a mount point (a host folder refuses it on Apple containers: "Operation not permitted" failed the wake).
+  assert.match(read('box-provision'), /-type d -exec mountpoint -q \{\} \\; -prune -o -exec chown/)
   assert.ok(!/CHANGEME|TODO|<digest>|placeholder/i.test(df))
   assert.match(code, /corepack enable/)
   const display = read('box-display')

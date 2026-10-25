@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { emit } from '../lib/bus'
+import { createDictateHold } from '../lib/dictateHold'
 import { api, transcribe, voiceEnding, voiceInfo } from '../api'
 import { useApp } from '../context'
 import { showHelp } from '../lib/helpme'
@@ -45,7 +47,7 @@ export function VoiceHost() {
       setPttRecording(true)
     } catch { setPttRecording(false) }
   }
-  const finish = async () => {
+  const finish = async (cancel = false) => {
     const id = agentId.current
     setPttRecording(false)
     const mr = rec.current
@@ -59,7 +61,7 @@ export function VoiceHost() {
         if (mr.state !== 'inactive') mr.stop(); else resolve(new Blob())
       })
     }
-    if (!id || !blob || !blob.size) return
+    if (cancel || !id || !blob || !blob.size) return
     const s = settingsRef.current
     const info = await voiceInfo().catch(() => null)
     const engine = dictationEngine(s?.stt ?? 'auto', !!info?.transcriber.openaiReady, !!info?.local.ready)
@@ -67,22 +69,16 @@ export function VoiceHost() {
     let text = ''
     try { text = (await transcribe(blob, { engine })).trim() } catch { return }
     if (!text) return
-    const fresh = !getPanel().active
-    patchPanel({ active: true, agentId: id, listen: 'ptt', phase: 'thinking', ...(fresh ? { lines: [] } : {}) })
-    pushLine('user', text)
-    if (await voiceEnding(text)) {
-      if (settingsRef.current && !getPanel().muted) await speak('Bye!', settingsRef.current)
-      patchPanel({ active: false, phase: 'listening', lines: [] })
-      return
-    }
-    const line = showHelp(text, place.current)
-    if (line) { if (settingsRef.current) void speak(line, settingsRef.current); return }
-    markTurn(id, 'ptt', text)
-    await api.sendPrompt(id, text, undefined, undefined, undefined, undefined, undefined, spokenVoice('ptt', text)).catch(() => {})
+    // Fn hold dictates into the focused composer; it never sends.
+    emit('dictate-insert', { agentId: id, text })
+    return
   }
 
   useEffect(() => {
-    const offPtt = vd().onPtt?.((phase) => { if (phase === 'down') void begin(); else void finish() })
+    const hold = createDictateHold({ start: () => void begin(), stop: () => void finish(), cancel: () => void finish(true) })
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Fn' && e.key !== 'Unidentified') hold.key() }
+    window.addEventListener('keydown', onKey, true)
+    const offPtt = vd().onPtt?.((phase) => { if (phase === 'down') hold.down(); else hold.up() })
     const offWake = vd().onWake?.(() => {
       const id = agentId.current
       if (!id || talkOn.current) return
@@ -92,7 +88,7 @@ export function VoiceHost() {
     const offState = vd().onWakeState?.((s) => setWakeArmed(s.armed))
     const w = window as Win
     w.__voice = { down: () => void begin(), up: () => void finish() }
-    return () => { offPtt?.(); offWake?.(); offState?.(); delete w.__voice; rec.current?.stream.getTracks().forEach((t) => t.stop()); setPttRecording(false) }
+    return () => { window.removeEventListener('keydown', onKey, true); offPtt?.(); offWake?.(); offState?.(); delete w.__voice; rec.current?.stream.getTracks().forEach((t) => t.stop()); setPttRecording(false) }
   }, [talk])
 
   useEvents({

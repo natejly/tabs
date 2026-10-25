@@ -235,3 +235,43 @@ test('boxPath: the browser profile (old and new location) can never be copied ou
   for (const p of ['/home/chrome/.chrome-profile/Default/Cookies', '.chrome-profile/Default/Cookies', '~/.chrome-profile', '/home/box/.chrome-profile/../.chrome-profile/Default', '/home/chrome']) assert.throws(() => boxPath(p), /browser|outside/, p)
   assert.equal(boxPath('/home/box/.chrome-profile2/x'), '/home/box/.chrome-profile2/x')
 })
+
+test('a box that fell back to the plain node image is replaced once the display image exists', async () => {
+  const calls: string[][] = []
+  let exists = true
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'No such object', code: 1 }
+    if (args[0] === 'inspect') return { ...ok, stdout: DEFAULT_BOX_IMAGE }
+    if (args[0] === 'top') return { ...ok, stdout: 'ARGS\nsleep infinity\n' }
+    if (args[0] === 'rm') exists = false
+    if (args[0] === 'run') exists = true
+    return ok
+  }
+  await createDockerBox(DEFAULT_BOX_IMAGE, { docker }).exec('a9', 'true')
+  assert.ok(calls.some((c) => c[0] === 'rm'), 'plain-image box replaced')
+  assert.ok(calls.some((c) => c[0] === 'run' && c.includes(DISPLAY_BOX_IMAGE)), 'recreated from the display image')
+})
+
+test('same tag, different image ID (the image was rebuilt): an idle box is replaced, volumes kept; same ID is left alone', async () => {
+  for (const [boxImg, replaced] of [['sha256:old', true], ['sha256:new', false]] as const) {
+    const calls: string[][] = []
+    let exists = true
+    const docker: DockerFn = async (args) => {
+      calls.push(args)
+      const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+      if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return exists ? { ...ok, stdout: 'true' } : { ...ok, stderr: 'No such object', code: 1 }
+      if (args[0] === 'inspect' && args[2] === '{{.Config.Image}}') return { ...ok, stdout: DISPLAY_BOX_IMAGE }
+      if (args[0] === 'inspect' && args[2] === '{{.Image}}') return { ...ok, stdout: boxImg }
+      if (args[0] === 'image' && args[1] === 'inspect') return { ...ok, stdout: 'sha256:new' }
+      if (args[0] === 'top') return { ...ok, stdout: 'ARGS\nsleep infinity\n' }
+      if (args[0] === 'rm') exists = false
+      if (args[0] === 'run') exists = true
+      return ok
+    }
+    await createDockerBox(DISPLAY_BOX_IMAGE, { docker }).exec('a8', 'true')
+    assert.equal(calls.some((c) => c[0] === 'rm'), replaced)
+    assert.ok(!calls.some((c) => c[0] === 'volume' && c[1] === 'rm'))
+  }
+})

@@ -160,3 +160,26 @@ test('apple live view: RFB and CDP still ride `container exec` socat to the same
   assert.deepEqual(children[0]!.args, ['container', 'exec', '-i', 'box-a', 'socat', '-', 'TCP:127.0.0.1:5900'])
   assert.deepEqual(children[1]!.args, ['container', 'exec', '-i', '-u', 'chrome', 'box-a', 'socat', '-', 'UNIX-CONNECT:/home/chrome/run/cdp.sock'])
 })
+
+test('apple wake: a provision failure is surfaced to the caller, not swallowed into "Asleep"', async () => {
+  const calls: string[][] = []
+  const docker: DockerFn = async (args) => {
+    calls.push(args)
+    if (args[0] === 'inspect') return { ...ok, stdout: JSON.stringify([{ configuration: { id: args[1], image: { reference: 'img' }, mounts: [], labels: {} }, status: { state: 'stopped' } }]) }
+    if (args[0] === 'ps' || args[0] === 'list') return { ...ok, stdout: '[]' }
+    if (args[0] === 'exec' && args.some((a) => a.includes('box-provision'))) return { ...ok, code: 1, stderr: "chown: changing ownership of '/home/box/files': Operation not permitted" }
+    return ok
+  }
+  const box = createDockerBox('img', { backend: appleBackend, docker, maxRunning: 2 })
+  const d = createDockerDisplay({ box, run: docker, name: (i) => `boathouse-box-${i}` })
+  await assert.rejects(() => d.ensure('a1'), /Could not prepare the computer: chown: changing ownership/)
+  assert.deepEqual(calls.find((c) => c[0] === 'start'), ['start', 'boathouse-box-a1'])
+})
+
+test('apple image IDs: container and `image inspect` both report the image descriptor digest', () => {
+  const digest = 'sha256:004efc'
+  const c = appleBackend.normalize(['inspect', '-f', '{{.Image}}', 'n'], { ...ok, stdout: JSON.stringify([{ configuration: { image: { reference: 'x', descriptor: { digest } } }, status: 'running' }]) })
+  const i = appleBackend.normalize(['image', 'inspect', '-f', '{{.Id}}', 'x'], { ...ok, stdout: JSON.stringify([{ configuration: { descriptor: { digest } } }]) })
+  assert.equal(c.stdout, digest)
+  assert.equal(i.stdout, digest)
+})
