@@ -20,7 +20,7 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
   try { account = m.account?.(ctx) } catch { /* shown without an account */ }
   const names = [...m.tools.map((t) => [t.name, t.description] as const), ...(m.serverTools ?? []).map((t) => [serverToolName(t), ''] as const)]
   return {
-    id: m.id, name: m.name, icon: m.icon, description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
+    id: m.id, name: m.name, icon: m.icon, ...(m.homepage ? { homepage: m.homepage } : {}), description: m.description, kind: kindOf(m), version: m.version, enabledGlobally: !ctx.plugins.isOff(m.id),
     ...(m.source ? { source: m.source } : {}), ...(m.connectFirst?.(ctx) ? { connectFirst: m.connectFirst(ctx) } : {}),
     state: st.state, ...(st.state === 'error' ? { error: st.error } : {}), ...(st.state === 'needs_connection' && st.hint ? { hint: st.hint } : {}), ...(account ? { account } : {}),
     ...(m.app ? { app: true } : {}), ...(st.state === 'needs_connection' && !ctx.plugins.isOff(m.id) ? { connect: ctx.plugins.connectVia(m) } : {}),
