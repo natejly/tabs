@@ -398,18 +398,18 @@ test('H2: the same call three times in a row stops the run before it executes ag
   })
 })
 
-test('H2: more than 25 calls to the same tool in one run stops it; the streak resets on different input', async () => {
-  const script: Script = Array.from({ length: 26 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
+test('H2: more than 40 calls to the same tool in one run stops it; the streak resets on different input', async () => {
+  const script: Script = Array.from({ length: 41 }, (_, i) => [toolUse(`t${i}`, 'memory_recall', { regex: `q${i}` })])
   await withCtx(script, async ({ ctx, claude, main }) => {
     await send(ctx, main.id, 'm', 'go')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 26)
-    assert.equal(toolCalls(ctx, main.id).length, 25)
+    assert.equal(claude.calls.length, 41)
+    assert.equal(toolCalls(ctx, main.id).length, 40)
     assert.deepEqual(errors(ctx, main.id), ['Stopped: the Bot repeated the same action'])
   })
 })
 
-test('H2: subagents are capped at 4 running per Bot and 15 rounds', async () => {
+test('H2: subagents are capped at 4 running per Bot and 30 rounds', async () => {
   await withCtx([[toolUse('s', 'spawn_subagent', { title: 'fourth', instructions: 'do it' })], [text('ok')]], async ({ ctx, main }) => {
     for (let i = 0; i < 4; i++) ctx.tasks.start(main.id, 'subagent', `job ${i}`)
     await send(ctx, main.id, 'm', 'spawn')
@@ -419,15 +419,15 @@ test('H2: subagents are capped at 4 running per Bot and 15 rounds', async () => 
     assert.match(t.output ?? '', /At most 4 workers/)
   })
 
-  const rounds: Script = Array.from({ length: 17 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { regex: `n${i}` })])
+  const rounds: Script = Array.from({ length: 32 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { regex: `n${i}` })])
   await withCtx(rounds, async ({ ctx, claude, main }) => {
     const mSessionId = 'sub:x'
     ctx.msgs.append(mSessionId, { role: 'user', content: 'job' })
     await assert.rejects(
       ctx.loop.runConversation({ t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId }, signal: new AbortController().signal, child: true, quiet: true, source: 'task' }),
-      /Stopped after 15 tool rounds/,
+      /Stopped after 30 tool rounds/,
     )
-    assert.equal(claude.calls.length, 15)
+    assert.equal(claude.calls.length, 30)
   })
 })
 
