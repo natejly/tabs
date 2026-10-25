@@ -14,7 +14,7 @@ import { FileBody } from './FileBody'
 import { FileEditor } from './FileEditor'
 
 /** File header: version chip, History, optional actions. Title row toggles body collapse. */
-export function FileToolbar({ title, version, history, collapsed, onToggle, onHistory, actions }: {
+export function FileToolbar({ title, version, history, collapsed, onToggle, onHistory, actions, onClose }: {
   title: string
   version?: number
   history: boolean
@@ -22,6 +22,8 @@ export function FileToolbar({ title, version, history, collapsed, onToggle, onHi
   onToggle(): void
   onHistory(): void
   actions?: ReactNode
+  /** Only where the card sits in a pane/side panel with no close of its own. */
+  onClose?: () => void
 }) {
   return (
     <header className="viewer-head">
@@ -32,6 +34,7 @@ export function FileToolbar({ title, version, history, collapsed, onToggle, onHi
       {version !== undefined && <span className="badge tnum">v{version}</span>}
       <button type="button" className="btn sm ghost" aria-pressed={history} onClick={onHistory}>History</button>
       {actions}
+      {onClose && <button type="button" className="btn icon sm ghost" aria-label="Close" onClick={onClose}><Icon name="x" size={12} /></button>}
     </header>
   )
 }
@@ -41,7 +44,7 @@ type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
 const who = (a: string) => (a === 'owner' ? 'You' : a === 'agent' || a === 'bot' ? 'The Bot' : a)
 
-export function DocCanvasView({ item, onClose, actions, startEditing = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean }) {
+export function DocCanvasView({ item, onClose, actions, startEditing = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Files open in the editor (markdown with its live preview): the toolbar has no Edit button. */ startEditing?: boolean }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
@@ -97,7 +100,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false }: 
   }
 
   const fileBar = (
-    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} actions={actions}
+    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} actions={actions} onClose={onClose}
       onHistory={() => toggle('history')} />
   )
   return (

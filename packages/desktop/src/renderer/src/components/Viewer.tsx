@@ -48,5 +48,5 @@ function FileSwitch(props: Props) {
   }, [item.id, item.kind])
   const shown = markdownNotes(kind, item.title) ? 'md' : kind
   if (!shown) return loading
-  return isBinaryFile(shown) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={shown !== 'md'} /></Suspense>
+  return isBinaryFile(shown) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing /></Suspense>
 }

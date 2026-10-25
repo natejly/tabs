@@ -51,7 +51,7 @@ test('single task in one turn still shows the original line format', async ({ pa
   }
   writeFileSync(env.fakeScript, JSON.stringify(script))
   try {
-    await page.locator('.rail-bot').first().click()
+    await page.locator('.rail-bot').nth(1).click() // another bot: the first test's summary line stays in bot 1's transcript
     const box = page.locator('.composer textarea')
     await box.fill('task-summary-single')
     await box.press('Enter')
