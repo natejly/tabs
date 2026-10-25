@@ -3,6 +3,7 @@ import { isWidgetUrl } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { FileThumb } from '../components/FileThumb'
+import { FullView } from '../components/FullView'
 import { Icon } from '../components/icons'
 import { Viewer } from '../components/Viewer'
 import { useApp } from '../context'
@@ -15,7 +16,7 @@ import { ErrorBanner } from './common'
 const key = (i: LibraryItem) => `${i.pluginId}:${i.id}`
 const PAGE = 100
 
-/** Browse (per Bot) and Recent (one list). A click opens the file beside the list. */
+/** Browse (per Bot) and Recent (one list). A click opens the file full screen. */
 export function Library() {
   const { openBeside, agents, subscribeCanvas } = useApp()
   const [page, setPage] = useState<LibraryPage | null>(null)
@@ -26,6 +27,7 @@ export function Library() {
   const [err, setErr] = useState<unknown>(null)
   const [tab, setTab] = useState<'browse' | 'recent'>('browse')
   const [sel, setSel] = useState<{ item: PanelItem; agentId?: string } | null>(null)
+  const [full, setFull] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>()
 
   useEffect(() => { const t = setTimeout(() => setTerm(q), 250); return () => clearTimeout(t) }, [q])
@@ -56,7 +58,7 @@ export function Library() {
   }
   const open = (i: LibraryItem) => {
     const p = panelItemOf(i)
-    if (p) setSel({ item: p, agentId: i.agentId })
+    if (p) { setSel({ item: p, agentId: i.agentId }); setFull(true) }
     else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
 
@@ -82,10 +84,6 @@ export function Library() {
     )
   }
 
-  const recentMain = sel && (
-    <Viewer item={sel.item} actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(sel.item, sel.agentId)}>Open in chat</button>} />
-  )
-
   return (
     <div className="page files-page">
       <div className="files-wrap">
@@ -101,7 +99,7 @@ export function Library() {
                 {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 && <ul className="list doc-list">{page.items.map(row)}</ul>}
                 {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
               </div>
-              <div className="files-main">{recentMain}</div>
+              {full && sel && <FullView onClose={() => setFull(false)}><Viewer item={sel.item} actions={<button type="button" className="btn sm ghost" onClick={() => openBeside(sel.item, sel.agentId)}>Open in chat</button>} /></FullView>}
             </>
           )}
         </div>
