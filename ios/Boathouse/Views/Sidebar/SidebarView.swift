@@ -279,47 +279,69 @@ struct NewBotSheet: View {
     }
 }
 
-/// New crew (a group chat): a name and the Bots in it.
+/// New crew (a group chat): a name, the Bots in it, and an optional purpose.
 struct NewCrewSheet: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var purpose = ""
     @State private var members: Set<String> = []
     @State private var busy = false
     @State private var error: String?
+    @FocusState private var nameFocused: Bool
+
+    private var bots: [Agent] { state.agents.filter { $0.kind == "bot" && $0.archived != true && $0.hidden != true } }
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Crew name") { TextField("Name", text: $name) }
-                Section("Bots") {
-                    ForEach(state.agents.filter { $0.kind == "bot" && $0.archived != true && $0.hidden != true }) { a in
+                Section("Name") {
+                    TextField("Name", text: $name).focused($nameFocused).submitLabel(.done)
+                }
+                Section {
+                    ForEach(bots) { a in
+                        let isOn = members.contains(a.id)
                         Button {
-                            if members.contains(a.id) { members.remove(a.id) } else { members.insert(a.id) }
+                            if isOn { members.remove(a.id) } else { members.insert(a.id) }
                         } label: {
-                            HStack {
-                                BotAvatar(agent: a, size: 28)
-                                Text(a.name).foregroundStyle(Theme.text)
-                                Spacer()
-                                if members.contains(a.id) { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                            HStack(spacing: 12) {
+                                BotAvatar(agent: a, size: 36)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(a.name).font(.body).foregroundStyle(Theme.text).lineLimit(1)
+                                    Text(a.role ?? "").font(.subheadline).foregroundStyle(Theme.text3).lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(isOn ? Theme.accent : Theme.text3)
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
+                } header: { Text("Bots") } footer: { if bots.isEmpty { Text("No Bots yet") } }
+                Section("Purpose") {
+                    TextField("Optional", text: $purpose, axis: .vertical).lineLimit(2...5)
                 }
                 if let error { Section { Text(error).foregroundStyle(Theme.warn) } }
             }
             .navigationTitle("New crew").navigationBarTitleDisplayMode(.inline)
+            .onAppear { nameFocused = true }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        busy = true
-                        Task {
-                            error = await state.create(crew: CrewCreate(name: name.trimmingCharacters(in: .whitespaces), memberIds: Array(members)))
-                            busy = false
-                            if error == nil { dismiss() }
-                        }
-                    }.disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if busy { ProgressView() } else {
+                        Button("Create") {
+                            busy = true
+                            let p = purpose.trimmingCharacters(in: .whitespacesAndNewlines)
+                            Task {
+                                error = await state.create(crew: CrewCreate(name: trimmedName, memberIds: Array(members), instructions: p.isEmpty ? nil : p))
+                                busy = false
+                                if error == nil { dismiss() }
+                            }
+                        }.disabled(trimmedName.isEmpty)
+                    }
                 }
             }
         }
