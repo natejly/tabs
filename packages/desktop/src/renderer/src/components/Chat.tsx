@@ -28,10 +28,9 @@ import { stoppable } from '../lib/replies'
 import { describeTool } from './entries/ToolCard'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
-import { TypingIndicator } from './TypingIndicator'
-import { typingBots } from '../lib/typing'
+import { StatusIndicator, TypingIndicator } from './TypingIndicator'
+import { statusBots, typingBots } from '../lib/typing'
 import { ScreenThumb } from './ScreenCard'
-import { WorkingMark } from './WorkingMark'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
@@ -47,7 +46,7 @@ const PAGE = 100
  * and may swap the transcript + composer for `view`.
  */
 export function Chat({ header: crewHeader, view }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const agentId = (crew ?? agent)!.id
@@ -310,9 +309,10 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
-  // Plain mode: three dots per active Bot until its reply text starts streaming.
+  // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) ? [agent.id] : []
   const typing = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
+  const statusing = devMode ? [] : statusBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
   const toggle = (
@@ -391,8 +391,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} />}
           {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
+          {statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} />)}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
-          {crew && !devMode && typing.length === 0 && (busy || pending) && !drafting && <WorkingMark />}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>

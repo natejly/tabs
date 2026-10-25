@@ -34,7 +34,7 @@ struct EntryRow: View {
                 } }
             } }
         case .notice(let n): Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
-        case .eventLine(let e): EventLineRow(body: e)
+        case .eventLine(let e): EventLineRow(line: e)
         case .error(let e):
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
@@ -503,11 +503,11 @@ struct SuggestionCard: View {
 }
 
 struct EventLineRow: View {
-    let body: EventLineBody
+    let line: EventLineBody
     @State private var expanded = false
-    var base: some View { Text(body.text).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center) }
+    var base: some View { Text(line.text).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center) }
     var body: some View {
-        if let items = body.items, !items.isEmpty {
+        if let items = line.items, !items.isEmpty {
             VStack(spacing: 4) {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 4) {
