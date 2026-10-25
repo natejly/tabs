@@ -72,11 +72,22 @@ export class LlamaServer {
   private tail: string[] = []
   private crashes: number[] = []
   private stopping = false
+  private idle?: NodeJS.Timeout
+  /** Stop after this long without an ensure(); the next ensure() starts it again. */
+  idleMs = 600_000
   /** `args` pick the model and mode (the rest of the command line is fixed). */
   constructor(private args: () => string[], private timeoutMs = 600_000, private o?: ServerOpts) {}
   state(): LlamaState { return this.st }
 
+  /** Every request calls ensure() first, so that is the "last used" mark. ponytail: a single request longer than idleMs would be cut off; track in-flight calls if one ever runs that long. */
+  private touch(): void {
+    clearTimeout(this.idle)
+    this.idle = setTimeout(() => (this.st === 'ready' ? this.stop() : this.st === 'starting' || this.st === 'downloading' ? this.touch() : undefined), this.idleMs)
+    this.idle.unref()
+  }
+
   ensure(): Promise<{ port: number }> {
+    this.touch()
     if (this.p) return this.p
     const bin = this.o ? this.o.bin() : llamaPath()
     if (!bin) return Promise.reject(new Error(this.o?.missing ?? noLlamaHint()))
@@ -120,6 +131,7 @@ export class LlamaServer {
 
   private why = () => (this.tail.filter((l) => / E /.test(l)).slice(-3).concat(this.tail.slice(-2)).join(' | '))
   stop(): void {
+    clearTimeout(this.idle)
     this.stopping = true
     const c = this.child
     this.child = undefined; this.p = undefined; this.st = 'off'

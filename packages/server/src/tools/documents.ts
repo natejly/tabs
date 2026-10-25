@@ -14,7 +14,7 @@ export const documentTools: ToolDef[] = [
   {
     name: 'write_document',
     description:
-      "Write a document (report, notes, a small interactive page). Markdown becomes one of your Bot files; tsx becomes a canvas. Either opens beside the chat and the owner can edit it with you. Pass documentId (the file or canvas id) to replace one you wrote earlier. Use for deliverables longer than a chat reply.",
+      "Write a document (report, notes) or a canvas (dashboard, tracker, live view, interactive page). Markdown becomes one of your Bot files; tsx becomes a canvas. For anything interactive, visual, or dashboard-like, use tsx. Either opens beside the chat and the owner can edit it with you. Pass documentId (the file or canvas id) to replace one you wrote earlier. Use for deliverables longer than a chat reply.",
     properties: {
       title: S('Document title'),
       format: { type: 'string', enum: ['markdown', 'tsx'], description: 'markdown, or a TSX canvas module (see the canvas guide)' },

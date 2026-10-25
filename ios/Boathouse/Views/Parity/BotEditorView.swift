@@ -6,6 +6,9 @@ struct BotEditorView: View {
     @Environment(AppState.self) private var state
     let id: String
     @State private var workerTasks: [TaskItem] = []
+    @State private var agentRoutines: [Routine] = []
+    @State private var look = AvatarSpec()
+    @State private var busy = false
 
     private var agent: Agent? { state.agent(id) }
     private var otherTasks: [TaskItem] { PlanOrder.visibleTasks(workerTasks).filter { !runningWorkers.contains($0) } }
@@ -23,6 +26,7 @@ struct BotEditorView: View {
                         LabeledContent("Pinned", value: profile.pinned ? "Yes" : "No")
                         LabeledContent("Crews", value: profile.crews.isEmpty ? "None" : profile.crews.joined(separator: ", "))
                     }
+                    lookSection(agent)
                     Section("Instructions") {
                         Text(profile.instructions.isEmpty ? "None" : profile.instructions).font(.body).textSelection(.enabled)
                     }
@@ -41,6 +45,15 @@ struct BotEditorView: View {
                             }
                         }
                     }
+                    if !agentRoutines.isEmpty {
+                        Section("Routines") {
+                            ForEach(agentRoutines) { r in RoutineRowView(routine: r) }
+                        }
+                    } else {
+                        Section("Routines") {
+                            Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3)
+                        }
+                    }
                     Section { Text("Ask this Bot in chat to change these.").font(.footnote).foregroundStyle(Theme.text3) }
                 }
             } else {
@@ -49,8 +62,47 @@ struct BotEditorView: View {
         }
         .parityChrome(agent?.name ?? "Bot")
         .task(id: id) {
-            workerTasks = (try? await state.api?.tasks(agentId: id)) ?? []
+            async let t = state.api?.tasks(agentId: id)
+            async let r = state.api?.routines(agentId: id)
+            workerTasks = (try? await t) ?? []
+            agentRoutines = (try? await r) ?? []
         }
+        .onAppear { look = agent?.avatar ?? AvatarSpec() }
+    }
+
+    private func pick(_ title: String, _ ids: [String], _ kp: WritableKeyPath<AvatarSpec, String>) -> some View {
+        Picker(title, selection: Binding(get: { look[keyPath: kp] }, set: { look[keyPath: kp] = $0 })) {
+            ForEach(ids, id: \.self) { Text(AvatarSpec.label($0)).tag($0) }
+        }
+        .pickerStyle(.menu)
+    }
+
+    @ViewBuilder private func lookSection(_ agent: Agent) -> some View {
+        if agent.isMain != true {
+            Section("Look") {
+                HStack { Spacer(); BotAvatar(agent: preview(agent), size: 96); Spacer() }
+                pick("Glyph", AvatarSpec.glyphs, \.glyph)
+                pick("Hat", AvatarSpec.hats, \.hat)
+                pick("Eyewear", AvatarSpec.eyewears, \.eyewear)
+                pick("Accessory", AvatarSpec.accessories, \.accessory)
+                pick("Accent", AvatarSpec.accents.map(\.id), \.accent)
+                Button("Save look") { Task { await save(agent) } }.disabled(busy || look == (agent.avatar ?? AvatarSpec()))
+                Button("Regenerate") { Task { await regenerate() } }.disabled(busy)
+            }
+        }
+    }
+
+    /// The Bot as it will look with the unsaved picks.
+    private func preview(_ a: Agent) -> Agent { var p = a; p.avatar = look; return p }
+
+    private func save(_ a: Agent) async {
+        busy = true; defer { busy = false }
+        if let u = try? await state.api?.updateAgent(id, AgentPatch(avatar: look, avatarBy: "owner")) { state.applyAgent(u); look = u.avatar ?? look }
+    }
+
+    private func regenerate() async {
+        busy = true; defer { busy = false }
+        if let u = try? await state.api?.regenerateAvatar(id) { state.applyAgent(u); look = u.avatar ?? AvatarSpec() }
     }
 }
 

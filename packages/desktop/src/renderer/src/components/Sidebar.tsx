@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type Reac
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
 import { useApp, type View } from '../context'
-import { on } from '../lib/bus'
+import { on, requestPane } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
@@ -144,6 +144,8 @@ export function Sidebar() {
     setMenu({ kind: 'crew', crew: c, x: e.clientX, y: e.clientY, confirm: null })
     api.files(c.id).then((l) => setMenu((m) => (m?.kind === 'crew' && m.crew.id === c.id ? { ...m, files: l.length } : m))).catch(() => {})
   }
+  /** Opens the Details pane. Switching chats remounts Chat, which consumes the request on mount; emitting then would hand it to the outgoing chat. */
+  const showDetails = (id: string) => requestPane('Details', undefined, view === 'chat' && selectedId === id)
   const bringBack = (a: Agent) => {
     api.archiveAgent(a.id, false).then(() => { setToast(`Brought back ${a.name}.`); void refreshAgents() }).catch((e) => setToast(errText(e)))
   }
@@ -236,8 +238,8 @@ export function Sidebar() {
     return (
       <Tip key={c.id} label={`${c.name} · ${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`} side="right">
         <button data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
-          draggable onDragStart={(e) => { startDrag(e, c.id); dragFor(c.id)?.start() }} onDragEnd={() => dragFor(c.id)?.end()}
-          onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined}>
+          draggable onDragStart={() => dragFor(c.id)?.start()} onDragEnd={() => dragFor(c.id)?.end()}
+          onClick={() => select(c.id)} onContextMenu={crewCtx(c)}>
           <span className="rail-row-av">
             <CrewAvatar members={members} size={38} />
             {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
@@ -254,7 +256,7 @@ export function Sidebar() {
     const active = view === 'chat' && selectedId === c.id
     return (
       <div key={c.id} className="rail-section" style={{ '--sec': `var(--sec-${c.color})` } as React.CSSProperties}>
-        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={devMode ? crewCtx(c) : undefined} drag={dragFor(c.id)}>
+        <Tile id={c.id} list="rail" label={c.name} tip={`${c.name} · ${memberIds.length} ${memberIds.length === 1 ? 'Bot' : 'Bots'}`} active={active} className="rail-folder" onClick={() => select(c.id)} onContextMenu={crewCtx(c)} drag={dragFor(c.id)}>
           <span className="folder-ico"><CrewAvatar members={memberIds.flatMap((id) => byId.get(id) ?? [])} size={46} /></span>
           {unread.has(c.id) && !active && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         </Tile>
@@ -301,13 +303,15 @@ export function Sidebar() {
     const edit: MenuItem = { label: 'Edit', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
     const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }
     const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
-    if (isHome) return [edit, unread, newChat, ...copyId]
+    const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
+    if (isHome) return [details, edit, unread, newChat, ...copyId]
     const pinned = layout.pins.includes(a.id)
     const mine = a.homeCrewId && crewIds.includes(a.homeCrewId) ? a.homeCrewId : undefined
     const remove: MenuItem = m.del
       ? { label: `Delete ${a.name}? Click to confirm`, icon: 'check', danger: true, onSelect: () => { api.deleteAgent(a.id).then(() => { if (selectedId === a.id) navigate('chat'); resync() }).catch(resync) } }
       : { label: 'Delete', icon: 'x', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, del: true }) }
     return [
+      details,
       edit,
       unread,
       { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
@@ -346,6 +350,7 @@ export function Sidebar() {
       ? { danger: true, label: `Delete crew${n ? ` and ${n} file${n === 1 ? '' : 's'}` : ''}? Click to confirm`, icon: 'check', onSelect: () => { api.deleteCrew(c.id, true).then(() => { if (selectedId === c.id) navigate('chat'); resync() }).catch(resync) } }
       : { label: 'Delete crew', icon: 'x', danger: true, keepOpen: true, onSelect: () => setMenu({ ...m, confirm: 'delete' }) }
     return [
+      { label: 'Details', icon: 'info', onSelect: () => { select(c.id); showDetails(c.id) } },
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(c.id) },
       { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(() => {}) } })) },
       { label: 'Crew settings…', icon: 'settings', onSelect: () => setSettingsId(c.id) },

@@ -14,7 +14,7 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
   'core.choice', 'core.confirm', 'google.draft', 'google.event',
-  'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'meetings.card',
+  'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'meetings.card', 'ambition.plan',
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
 
@@ -71,12 +71,12 @@ export function isStockAck(text: string): boolean {
   return parts.length > 0 && parts.every((p) => STOCK_ACK.has(p))
 }
 
-/** Shimmer status line. Blank or stock activity returns null; callers fall back to "Thinking…". */
+/** Shimmer status line. Blank or stock activity returns null; callers fall back to "Thinking". */
 export function presenceLine(busy: boolean, activity?: string): string | null {
   if (!busy) return null
   const line = activity?.trim()
   if (!line || isStockAck(line)) return null
-  return line
+  return line.replace(/[.…]{3}$|…$/u, '').trimEnd()
 }
 
 /** Voice status text. Normal mode drops a stock line; the status line already shows the wait. */
@@ -133,11 +133,11 @@ export function costLabel(usd: number, priced: number, unpriced: number): string
 }
 
 export interface ThinkingView { label: string; preview: string; expandable: boolean }
-/** Collapsed thinking row: the first non-empty line as the preview; no readable text (redacted/omitted) keeps a bare "Thinking…". */
+/** Collapsed thinking row: the first non-empty line as the preview; no readable text (redacted/omitted) keeps a bare "Thinking". */
 export function thinkingView(summary: string, streaming: boolean): ThinkingView {
   const text = summary.trim()
-  if (!text) return { label: 'Thinking…', preview: '', expandable: false }
-  return { label: streaming ? 'Thinking…' : 'Thinking', preview: text.split('\n').find((l) => l.trim())!.trim(), expandable: true }
+  if (!text) return { label: 'Thinking', preview: '', expandable: false }
+  return { label: 'Thinking', preview: text.split('\n').find((l) => l.trim())!.trim(), expandable: true }
 }
 
 type Proactive = { source: string; why: string } | undefined

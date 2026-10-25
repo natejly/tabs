@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SURFACES, type Mode } from '@boathouse/protocol'
-import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
+import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
+import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, displayedAutonomy, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
@@ -20,13 +20,13 @@ test('deep links map to settings pages', () => {
 })
 
 test('retired page ids alias to their new home', () => {
-  for (const [old, now] of [['plugins', 'apps'], ['providers', 'models'], ['crew', 'limits'], ['server', 'system'], ['computers', 'system'], ['tasks', 'routines']] as const) {
+  for (const [old, now] of [['plugins', 'apps'], ['providers', 'models'], ['crew', 'limits'], ['server', 'system'], ['computers', 'system'], ['tasks', 'routines'], ['approvals', 'autonomy']] as const) {
     assert.equal(settingsPage(`settings:${old}`), now)
     assert.equal(resolvePage(old), now)
   }
   assert.equal(resolvePage('apps'), 'apps')
-  assert.deepEqual([...ADVANCED_PAGES], ['context', 'approvals', 'limits', 'loop'])
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'appearance', 'apps', 'devices', 'usage', 'models', 'system'])
+  assert.deepEqual([...ADVANCED_PAGES], ['context', 'limits', 'loop'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
   assert.ok(visibleSettingsPages(true).includes('computer'))
   assert.ok(visibleSettingsPages(true).includes('memory'))
   assert.ok(visibleSettingsPages(true).includes('appearance'))
@@ -44,4 +44,13 @@ test('inbox is a navigable view', () => {
   assert.ok(!(VIEWS as readonly string[]).includes('apps'))
   assert.ok(!(VIEWS as readonly string[]).includes('tasks'))
   assert.ok(!(VIEWS as readonly string[]).includes('routines'))
+})
+
+test('displayed level is Custom once modes drift from the preset', () => {
+  for (const l of ['high', 'balanced', 'careful'] as const) {
+    const p = autonomyPatch(l)
+    assert.equal(displayedAutonomy(p), l)
+    assert.equal(displayedAutonomy({ ...p, assistant: { decide: !p.assistant.decide } }), 'custom')
+    assert.equal(displayedAutonomy({ ...p, approvalModes: { ...p.approvalModes, host_shell: p.approvalModes.host_shell === 'blocked' ? 'always-allow' : 'blocked' } }), 'custom')
+  }
 })

@@ -159,7 +159,7 @@ struct TalkView: View {
         if hands.muted { return "Muted" }
         switch hands.machine.phase {
         case .listening: return hands.heardNow.isEmpty ? (hands.ptt ? "Hold to talk" : nil) : hands.heardNow
-        case .thinking: return "Thinking…"
+        case .thinking: return "Thinking"
         case .speaking: return "Tap to stop"
         case .waiting: return "Waiting for your OK on screen"
         case .ending: return "Ending our call"

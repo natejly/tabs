@@ -28,6 +28,12 @@ final class HandsFree {
     private var engine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    /// Text kept across Apple recognition-task resets (final, error, ~1 min limit), so earlier words are never dropped.
+    private var merge = TranscriptMerge()
+    private var taskSeq = 0
+    private var recognizerRef: SFSpeechRecognizer?
+    /// The tap (audio thread) appends to whichever request is current.
+    private let reqBox = RequestBox()
     private var silence: Task<Void, Never>?
     /// When the current playback began, for the barge-in grace window.
     private var playStart: Date?
@@ -334,6 +340,7 @@ final class HandsFree {
         let kept = heardNow
         listen()
         heardNow = kept
+        merge = TranscriptMerge(committed: kept)
     }
 
     private func listen() {
@@ -350,8 +357,10 @@ final class HandsFree {
         req.shouldReportPartialResults = true
         if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
         let input = audio.inputNode
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self, weak req] buffer, _ in
-            req?.append(buffer)
+        reqBox.set(req)
+        let box = reqBox
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
+            box.append(buffer)
             let level = Self.rms(buffer)
             let ms = buffer.format.sampleRate > 0 ? Double(buffer.frameLength) / buffer.format.sampleRate * 1000 : 0
             Task { @MainActor in self?.micLevel = level; self?.bargeFrame(level, ms) }
@@ -362,12 +371,37 @@ final class HandsFree {
         request = req
         generation += 1
         let gen = generation
-        task = recognizer.recognitionTask(with: req) { [weak self] result, _ in
-            guard let result else { return }
-            let text = result.bestTranscription.formattedString.trimmingCharacters(in: .whitespacesAndNewlines)
-            let final = result.isFinal
-            Task { @MainActor in self?.heard(text, final: final, gen: gen) }
+        merge = TranscriptMerge()
+        recognizerRef = recognizer
+        startTask(req, gen: gen)
+    }
+
+    /// One Apple recognition task. When it ends (final, error, the ~1 min limit) its text is committed and a fresh task
+    /// continues on the same mic tap, so the transcript keeps growing and nothing is sent just because the task ended.
+    private func startTask(_ req: SFSpeechAudioBufferRecognitionRequest, gen: Int) {
+        taskSeq += 1
+        let seq = taskSeq
+        task = recognizerRef?.recognitionTask(with: req) { [weak self] result, error in
+            let text = result?.bestTranscription.formattedString
+            let ended = (result?.isFinal ?? false) || error != nil
+            Task { @MainActor in self?.appleResult(text, ended: ended, gen: gen, seq: seq) }
         }
+    }
+
+    private func appleResult(_ text: String?, ended: Bool, gen: Int, seq: Int) {
+        guard gen == generation, seq == taskSeq, !stopped else { return }
+        if let text { merge.update(text) }
+        if ended {
+            merge.commit()
+            let req = SFSpeechAudioBufferRecognitionRequest()
+            req.shouldReportPartialResults = true
+            if recognizerRef?.supportsOnDeviceRecognition == true { req.requiresOnDeviceRecognition = true }
+            let old = request
+            reqBox.set(req); request = req
+            old?.endAudio()
+            startTask(req, gen: gen)
+        }
+        heard(merge.full, final: false, gen: gen)
     }
 
     /// Same mic tap, but the audio streams to gpt-live-transcribe; its deltas drive `heard` like Apple's partials.
@@ -473,6 +507,8 @@ final class HandsFree {
         task = nil
         request?.endAudio()
         request = nil
+        reqBox.set(nil)
+        merge = TranscriptMerge()
         engine?.inputNode.removeTap(onBus: 0) // the shared engine keeps running for playback
         engine = nil
         if cloudTurn { cloud?.discard(); cloud?.onDelta = { _ in } }
@@ -691,4 +727,12 @@ private final class BytePipe: @unchecked Sendable {
             }
         }
     }
+}
+
+/// Hands the current speech request to the audio-thread tap.
+private final class RequestBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var req: SFSpeechAudioBufferRecognitionRequest?
+    func set(_ r: SFSpeechAudioBufferRecognitionRequest?) { lock.lock(); req = r; lock.unlock() }
+    func append(_ b: AVAudioPCMBuffer) { lock.lock(); let r = req; lock.unlock(); r?.append(b) }
 }

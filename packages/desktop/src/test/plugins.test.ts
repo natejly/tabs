@@ -50,15 +50,15 @@ test('moreEntries: installed plugins, then New bot and New crew', () => {
     row({ id: 'pkg:off', name: 'Offpack', enabledGlobally: false }),
   ]
   const labels = (q = '', dev = false) => moreEntries(rows, q, dev).map((e) => e.label)
-  assert.deepEqual(labels(), ['Memory', 'New bot', 'New crew'])
-  assert.deepEqual(labels('', true), ['Memory', 'New bot', 'New crew'])
+  assert.deepEqual(labels(), ['Memory', 'New bot', 'New crew', 'Routines', 'New routine'])
+  assert.deepEqual(labels('', true), ['Memory', 'New bot', 'New crew', 'Routines', 'New routine'])
   assert.deepEqual(labels('e', true).slice(0, 3), ['Meetings', 'Memory', 'Acme'])
   assert.ok(labels('off', true).includes('Offpack'))
-  assert.deepEqual(moreEntries(rows, '', false, [{ id: 'voice', label: 'Voice' }]).map((e) => e.id), ['memory', 'new-bot', 'new-crew'])
+  assert.deepEqual(moreEntries(rows, '', false, [{ id: 'voice', label: 'Voice' }]).map((e) => e.id), ['memory', 'new-bot', 'new-crew', 'routines', 'new-routine'])
   assert.deepEqual(moreEntries(rows, 'voi', false, [{ id: 'voice', label: 'Voice' }]).map((e) => e.id), ['voice'])
   assert.deepEqual(labels('meet'), ['Meetings'])
-  assert.deepEqual(labels('new'), ['New bot', 'New crew'])
-  assert.deepEqual(moreEntries([]).map((e) => e.id), ['new-bot', 'new-crew'])
+  assert.deepEqual(labels('new'), ['New bot', 'New crew', 'New routine'])
+  assert.deepEqual(moreEntries([]).map((e) => e.id), ['new-bot', 'new-crew', 'routines', 'new-routine'])
   assert.equal(moreEntries(rows, 'meet').find((e) => e.pluginId === 'meetings')?.pluginId, 'meetings')
 })
 

@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, DANGER_IDS, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES } from '@boathouse/protocol'
-import type { Agent, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode } from '@boathouse/protocol'
+import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import type { Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { HttpError } from './util.js'
@@ -37,6 +37,7 @@ const patchSchema = z
       .partial(),
     taskLocation: z.enum(['host', 'box']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
+    autonomy: z.enum(AUTONOMY_LEVELS as unknown as [Autonomy, ...Autonomy[]]),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
     allowWebhooks: z.boolean(),
@@ -72,6 +73,7 @@ const patchSchema = z
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),
+        persistence: z.enum(PERSISTENCE as [Persistence, ...Persistence[]]),
         jobStallMin: z.number().int().min(1).max(240),
         profile: z.string().max(20_000), // cap enforced in put() so an oversized pre-migration value can still round-trip
         /** Old name of `profile`, still accepted from old clients. */
@@ -109,6 +111,15 @@ export class SettingsStore {
         if (s.crew?.costCapUsd === 0.5) kvSet(db, 'settings', JSON.stringify({ ...s, crew: { ...s.crew, costCapUsd: 1 } }))
       }
       kvSet(db, 'settings_crew_cap_migrated', '1')
+    }
+    // Round limits raised (40 -> 60, 15 -> 30): bump stored values still at the old defaults.
+    if (!kvGet(db, 'settings_loop_rounds_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.loop?.maxRounds === 40 || s.loop?.subagentMaxRounds === 15) kvSet(db, 'settings', JSON.stringify({ ...s, loop: { ...s.loop, ...(s.loop.maxRounds === 40 ? { maxRounds: 60 } : {}), ...(s.loop.subagentMaxRounds === 15 ? { subagentMaxRounds: 30 } : {}) } }))
+      }
+      kvSet(db, 'settings_loop_rounds_migrated', '1')
     }
   }
 
@@ -164,17 +175,19 @@ export class SettingsStore {
     const np = loop.profile ?? old
     if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
     const p = { ...r.data, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
+    // A level applies its preset only when it changes (clients PUT the whole object back); explicit modes/decide in the same patch win.
+    const lvl = p.autonomy && p.autonomy !== cur.autonomy ? autonomyPatch(p.autonomy) : undefined
     const next: Settings = {
       ...cur,
       ...p,
       autoReview: { ...cur.autoReview, ...p.autoReview },
-      approvalModes: { ...cur.approvalModes, ...p.approvalModes },
+      approvalModes: { ...cur.approvalModes, ...lvl?.approvalModes, ...p.approvalModes },
       budget: { ...cur.budget, ...p.budget },
       loop: { ...cur.loop, ...p.loop },
       context: { ...cur.context, ...p.context },
       crew: { ...cur.crew, ...p.crew },
       activity: { ...cur.activity, ...p.activity },
-      assistant: { ...cur.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
+      assistant: { ...cur.assistant, ...lvl?.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
       quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
       planFallback: p.planFallback ?? cur.planFallback,
       rerank: p.rerank ?? cur.rerank,

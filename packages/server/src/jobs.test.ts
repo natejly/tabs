@@ -42,6 +42,12 @@ test('job wake is only supervisor facts', () => {
   assert.match(jobWake({ kind: 'subagent', title: 'bg', status: 'done', worker: 'w1', result: 'ok' }), /Background subagent task "bg" finished[\s\S]*task \{worker: "w1"\}/)
 })
 
+test('failed subagent wake asks for one other approach', () => {
+  const text = jobWake({ kind: 'subagent', title: 'bg', status: 'failed', worker: 'w1', result: 'boom' })
+  assert.match(text, /one other approach[\s\S]*task \{worker: "w1"\}/)
+  assert.doesNotMatch(text, /Reply to the owner/)
+})
+
 test('box probe checks the stored pid and never searches by name', () => {
   const cmd = boxProbeScript(4321, '/tmp/bh-0123456789abcdef.log')
   assert.match(cmd, /kill -0 4321/)

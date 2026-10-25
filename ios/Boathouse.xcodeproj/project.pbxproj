@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A1CREWDET0000000000B001 /* CrewDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CREWDET0000000000F001 /* CrewDetailsView.swift */; };
 		A1CONTEXTV0000000000B001 /* ContextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CONTEXTV0000000000F001 /* ContextView.swift */; };
 		A1PLANCARD0000000000B001 /* PlanCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1PLANCARD0000000000F001 /* PlanCardView.swift */; };
 		007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */; };
@@ -54,6 +55,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A1CREWDET0000000000F001 /* CrewDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewDetailsView.swift; sourceTree = "<group>"; };
 		A1CONTEXTV0000000000F001 /* ContextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextView.swift; sourceTree = "<group>"; };
 		A1PLANCARD0000000000F001 /* PlanCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCardView.swift; sourceTree = "<group>"; };
 		01251DA2E716F8C738B963D5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
@@ -285,6 +287,7 @@
 				5141832205748EA8E95495E2 /* AppsView.swift */,
 				3D48C066798403A29145FBCF /* BotEditorView.swift */,
 				A1CONTEXTV0000000000F001 /* ContextView.swift */,
+				A1CREWDET0000000000F001 /* CrewDetailsView.swift */,
 				58CF760F204812DB14313A2C /* CrewView.swift */,
 				F11E0001A1B2C3D4E5F60718 /* FilesView.swift */,
 				A1B6972135E9E9AA1725F38B /* InboxView.swift */,
@@ -423,6 +426,7 @@
 				C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */,
 				5CE0E7F34BF2EA61F6536273 /* BoathouseApp.swift in Sources */,
 				4FD67E7F19E1F7C544CEFDB3 /* BotEditorView.swift in Sources */,
+				A1CREWDET0000000000B001 /* CrewDetailsView.swift in Sources */,
 				A1CONTEXTV0000000000B001 /* ContextView.swift in Sources */,
 				6D4A85E33B0AD58761B7374B /* CameraPicker.swift in Sources */,
 				AA11000000000000000000A1 /* ThumbnailCache.swift in Sources */,

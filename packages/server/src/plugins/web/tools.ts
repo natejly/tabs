@@ -118,6 +118,8 @@ export const webFetchTool: ToolDef = {
   properties: { url: S('Full http(s) URL') },
   required: ['url'],
   outboundWhenTainted: true,
+  // ponytail: only a query string or fragment can carry data out; a path segment could too (ceiling: gate on host allow-list if that is abused)
+  taintGate: (i) => { try { const u = new URL(String(i.url ?? '')); return !!(u.search || u.hash || u.username || u.password) } catch { return true } },
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
   run: async (i) => fetchPage(str(i.url, 'url')),

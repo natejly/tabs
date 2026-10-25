@@ -52,6 +52,7 @@ test('an agent-started coding session takes owner text and adds no controls', as
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.click()
     const panel = page.locator('.side-panel')
+    await panel.getByRole('radio', { name: 'Summary' }).click() // Terminal is the default view
     const box = panel.getByRole('textbox', { name: 'Message this session' })
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
     await expect(box).toBeEnabled()
@@ -61,10 +62,10 @@ test('an agent-started coding session takes owner text and adds no controls', as
     }
     await box.fill('hello from me')
     await box.press('Enter')
-    await expect(panel.locator('.bub-user', { hasText: 'hello from me' })).toBeVisible({ timeout: 10_000 })
+    await expect(panel.locator('.bubble.user', { hasText: 'hello from me' })).toBeVisible({ timeout: 10_000 })
     await expect(panel.getByText(/^Owner:/)).toHaveCount(0)
     await box.fill('pasted line')
     await box.press('Enter')
-    await expect(panel.locator('.bub-user', { hasText: 'pasted line' })).toBeVisible()
+    await expect(panel.locator('.bubble.user', { hasText: 'pasted line' })).toBeVisible()
   } finally { restore() }
 })

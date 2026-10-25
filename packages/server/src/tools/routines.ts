@@ -31,11 +31,16 @@ export const routineTools: ToolDef[] = [
     properties: { name: S('Short name'), prompt: S('What to do each time (omit for a plain reminder)'), reminder: S('Plain reminder only: the exact message to send the owner when it fires, written now ("Time to look for jobs."). Nothing runs at fire time; no prompt needed.'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), trigger: TRIGGER, until: UNTIL, timezone: TZ },
     required: ['name'],
     surface: 'automation_write',
+    gateWhenTainted: true,
     summary: (i) => {
       const k = (i.trigger as { kind?: string } | undefined)?.kind ?? 'cron'
       return `Create routine "${i.name}" (${k === 'cron' ? (i.cron ?? (i.trigger as { cron?: string } | undefined)?.cron ?? 'cron') : `${k} trigger`})`
     },
     present: presentRoutineCreate,
+    undo(_i, output) {
+      const id = /^Created routine (\S+?)\./.exec(output)?.[1]
+      return id ? { label: 'Delete this routine', tool: 'routine_delete', input: { id } } : undefined
+    },
     detail: (i) => `${i.name}\ntrigger: ${JSON.stringify(i.trigger ?? { kind: 'cron', cron: i.cron })}${i.until ? ' (watch until done)' : ''}${i.timezone ? ` (${i.timezone})` : ''}\n\n${i.reminder ? `reminder: ${i.reminder}` : i.prompt}`,
     async run(i, c) {
       const reminder = typeof i.reminder === 'string' && i.reminder.trim() ? i.reminder.trim().slice(0, 500) : undefined
@@ -56,7 +61,10 @@ export const routineTools: ToolDef[] = [
     },
     required: ['id'],
     surface: 'automation_write',
+    gateWhenTainted: true,
     present: presentRoutineUpdate,
+    // ponytail: only pause/resume is cheap to reverse; other edits have no prior-state snapshot.
+    undo: (i) => typeof i.paused === 'boolean' && Object.keys(i).every((k) => k === 'id' || k === 'paused') ? { label: i.paused ? 'Resume routine' : 'Pause routine', tool: 'routine_update', input: { id: i.id, paused: !i.paused } } : undefined,
     summary: (i) => `Update routine ${i.id}`,
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))

@@ -48,10 +48,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'ownerprofile']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'codex', 'ownerprofile']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'briefings', 'capture', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
@@ -65,7 +65,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     delete old.plugins
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), ['core', 'botintro', 'ctxtree', ...LEGACY_PLUGINS.slice(1)]) // legacy view before migrating; always-on plugins stay on
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), ['core', 'botintro', 'ctxtree', 'ambition', ...LEGACY_PLUGINS.slice(1)]) // legacy view before migrating; always-on plugins stay on
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 
@@ -155,7 +155,7 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     assert.equal(eager.at(-1)!.cache_control !== undefined, true)
     assert.equal(tools.filter((t) => t.cache_control).length, 1)
     const eagerNames = eager.map((t) => (t as { name: string }).name)
-    assert.deepEqual(eagerNames.slice(0, 4), ['load_tools', 'box_list_directory', 'box_read_file', 'box_shell']) // load_tools, then plugin "computer" before "core"
+    assert.deepEqual(eagerNames.slice(0, 4), ['load_tools', 'ambition_plan', 'box_list_directory', 'box_read_file']) // load_tools, then plugin "ambition" (always on) and "computer" before "core"
   })
 })
 
@@ -782,11 +782,11 @@ test('L9: a follow-up with `worker` reuses the worker\'s session; follow-ups byp
 test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
   await withCtx([], async ({ ctx }) => {
     const d = ctx.settings.get().loop
-    assert.equal(d.maxRounds, 40)
+    assert.equal(d.maxRounds, 60)
     assert.equal(d.spillChars, 25_000)
     assert.equal(d.toolSearch, 'auto')
     assert.equal(d.subagentMaxConcurrent, 4)
-    assert.equal(d.subagentMaxRounds, 15)
+    assert.equal(d.subagentMaxRounds, 30)
     const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } })
     assert.equal(next.loop.maxRounds, 10)
     assert.equal(next.loop.spillChars, 25_000)

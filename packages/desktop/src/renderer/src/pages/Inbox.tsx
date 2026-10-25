@@ -40,7 +40,7 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
             {item.actions?.map((a, i) => (
               <button
                 key={`${a.id}-${i}`} className={`btn sm${a.style ? ` ${a.style}` : ''}`} disabled={busy !== null} aria-busy={busy === `${a.id}-${i}`}
-                onClick={() => run(`${a.id}-${i}`, () => api.inboxAction(item.id, a.id))}
+                onClick={() => run(`${a.id}-${i}`, () => (a.url ? window.desktop.openExternal(a.url) : api.inboxAction(item.id, a.id)))}
               >{a.label}</button>
             ))}
             {!item.actions && <span className="hint">Open to review</span>}

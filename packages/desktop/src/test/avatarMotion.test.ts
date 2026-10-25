@@ -41,3 +41,13 @@ test('styles: every motion is CSS-driven and reduced motion stills icons', () =>
   assert.match(css, /\.bhm\[data-anim="blink"\] \.bhm-eyes/)
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.pb \*, \.pb::before, \.bhm \* \{ animation: none !important; scale: none !important; \}/)
 })
+
+test('idle CPU: blurred windows pause animations, reduced motion stops idle avatar loops, old transcript rows skip rendering', () => {
+  const css = readFileSync(new URL('../renderer/src/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /html\.blurred \*[^{]*\{ animation-play-state: paused !important/)
+  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\.pb \.eyes[^}]*\.rower\.st-idle \.boat[^}]*animation: none/)
+  assert.match(css, /\.entry-row \{ content-visibility: auto; contain-intrinsic-size: auto 120px/)
+  const app = readFileSync(new URL('../renderer/src/App.tsx', import.meta.url), 'utf8')
+  assert.match(app, /classList\.toggle\('blurred'/)
+  assert.match(readFileSync(new URL('../renderer/src/components/Chat.tsx', import.meta.url), 'utf8'), /i < items\.length - 3 \? 'entry-row'/)
+})
