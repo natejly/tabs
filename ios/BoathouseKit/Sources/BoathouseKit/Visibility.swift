@@ -57,15 +57,16 @@ public enum Visibility {
         }
     }
 
-    /// The status line under a Bot's name while it works; blank for a stock line so "Thinking…" shows instead (`presenceLine`).
+    /// The status line under a Bot's name while it works; blank for a stock line so "Thinking" shows instead (`presenceLine`).
     public static func presenceLine(_ activity: String?) -> String? {
         let t = activity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return t.isEmpty || isStockAck(t) ? nil : t
+        if t.isEmpty || isStockAck(t) { return nil }
+        return t.hasSuffix("…") ? String(t.dropLast()).trimmingCharacters(in: .whitespaces) : t
     }
 
     private static let decisionWidgets: Set<String> = [
         "core.choice", "core.confirm", "google.draft", "google.event", "computer.newfiles", "computer.handoff",
-        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "meetings.card",
+        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "meetings.card", "ambition.plan",
     ]
     /// Cards the owner approves, edits, or sends (`decisionWidget`).
     public static func isDecisionWidget(_ type: String) -> Bool {

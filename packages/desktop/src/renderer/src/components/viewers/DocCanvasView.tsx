@@ -19,16 +19,19 @@ export function FileToolbar({ title, version, history, collapsed, onToggle, onHi
   version?: number
   history: boolean
   collapsed: boolean
-  onToggle(): void
+  /** Omitted: the title is plain text, with no collapse arrow (fullscreen). */
+  onToggle?(): void
   onHistory(): void
   actions?: ReactNode
 }) {
   return (
     <header className="viewer-head">
-      <button type="button" className="viewer-title" aria-expanded={!collapsed} onClick={onToggle}>
-        <span className={`ftree-chev${collapsed ? '' : ' open'}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
-        <span className="truncate" title={title}>{title}</span>
-      </button>
+      {onToggle ? (
+        <button type="button" className="viewer-title" aria-expanded={!collapsed} onClick={onToggle}>
+          <span className={`ftree-chev${collapsed ? '' : ' open'}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
+          <span className="truncate" title={title}>{title}</span>
+        </button>
+      ) : <span className="viewer-title truncate" title={title}>{title}</span>}
       {version !== undefined && <span className="badge tnum">v{version}</span>}
       <button type="button" className="btn sm ghost" aria-pressed={history} onClick={onHistory}>History</button>
       {actions}
@@ -41,7 +44,7 @@ type Versions = Pick<CanvasVersion, 'version' | 'createdAt' | 'author'>[]
 /** Canvas frame, doc or text file with versions, edit and header actions (the original Viewer, unchanged). */
 const who = (a: string) => (a === 'owner' ? 'You' : a === 'agent' || a === 'bot' ? 'The Bot' : a)
 
-export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen = false }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean }) {
+export function DocCanvasView({ item, onClose, actions, startEditing = false, fullscreen }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; /** Plain text opens in the editor; markdown opens as a preview until Edit. */ startEditing?: boolean; fullscreen?: boolean }) {
   const [canvas, setCanvas] = useState<Canvas | null>(null)
   const [doc, setDoc] = useState<LibraryDocument | null>(null)
   const [file, setFile] = useState<BotFile | null>(null)
@@ -101,13 +104,11 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const editBtn = fullscreen && canEditFile && mode === 'view' && (
     htmlFile
       ? <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>{editing ? 'Rendered' : 'Edit source'}</button>
-      : !editing
-        ? <button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit</button>
-        : null
+      : !editing ? <button type="button" className="btn sm ghost" onClick={() => setEditing(true)}>Edit</button> : null
   )
   const fileBar = (
-    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
-      actions={<>{editBtn}{!fullscreen && htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}</>}
+    <FileToolbar title={title} version={curVersion} history={mode === 'history'} collapsed={!fullscreen && collapsed} onToggle={fullscreen ? undefined : () => setCollapsed((c) => !c)}
+      actions={<>{editBtn}{!fullscreen && htmlFile && <button type="button" className="btn sm ghost" aria-pressed={editing} onClick={() => setEditing((e) => !e)}>View source</button>}{actions}{onClose && <button className="btn sm ghost" onClick={onClose}>Close</button>}</>}
       onHistory={() => toggle('history')} />
   )
   return (
@@ -128,7 +129,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
       </header>
       )}
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
-      {!collapsed && (
+      {!(collapsed && !fullscreen) && (
         <div className="viewer-body">
           {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : editing && file && mode === 'view' ? (
             <FileEditor key={file.id} file={file} title={title} onSaved={setFile} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} />

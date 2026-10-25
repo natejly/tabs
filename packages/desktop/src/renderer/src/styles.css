@@ -214,6 +214,9 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .doc-list > li.on { background: var(--accent-soft); }
 .pane-file { height: 60vh; min-height: 280px; display: flex; flex-direction: column; }
 .pane-file > .viewer { flex: 1; min-height: 0; }
+.pane-doc { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.pane-doc-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; }
+.pane-doc > .viewer { flex: 1; min-height: 0; }
 .chunk-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ftree-row.on { background: var(--accent-soft); }
 .pad { padding: var(--s-2) var(--s-3); }
@@ -620,8 +623,8 @@ button.sysline:hover { color: var(--text-2); }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
-.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer 2.2s linear infinite; }
-@keyframes shimmer { to { background-position: 0 0; } }
+.shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2.2s linear infinite; }
+@keyframes shimmer-text { to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
 .presence.out { opacity: 0; }
 .subagent-log { max-height: min(520px, 62vh); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; overflow-wrap: anywhere; }
@@ -849,10 +852,6 @@ button.sysline:hover { color: var(--text-2); }
 .screen-frame:fullscreen { border-radius: 0; width: 100%; height: 100%; aspect-ratio: auto; background: #000; }
 .screen-exit { position: absolute; top: var(--s-3); right: var(--s-3); z-index: 2; opacity: 0.35; transition: opacity 0.15s; }
 .screen-frame:hover .screen-exit, .screen-exit:focus-visible { opacity: 1; }
-.screen-zoom { position: absolute; bottom: var(--s-2); right: var(--s-2); z-index: 2; opacity: 0; transition: opacity 0.15s; font-size: 15px; line-height: 1; padding: 2px 4px; }
-.screen-frame:hover .screen-zoom, .screen-zoom:focus-visible { opacity: 0.7; }
-.screen-zoom:hover { opacity: 1 !important; }
-.screen-host canvas { image-rendering: auto; }
 .screen-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); padding: var(--s-4); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-2); text-align: center; }
 .screen-chip { position: absolute; top: var(--s-2); left: var(--s-2); height: 22px; padding: 0 var(--s-2); display: inline-flex; align-items: center; border-radius: var(--radius-full); font-size: 12px; font-weight: 500; pointer-events: none; background: var(--surface); color: var(--text-2); border: 1px solid var(--border-strong); }
 .screen-control-bar { width: 100%; font-size: 12px; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); margin-bottom: var(--s-2); }

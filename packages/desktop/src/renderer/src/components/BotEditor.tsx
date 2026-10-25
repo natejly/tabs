@@ -1,4 +1,4 @@
-import { AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AvatarSpec, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type AvatarSpec, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
@@ -81,6 +81,7 @@ export function BotEditor() {
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
+  const [ambition, setAmbition] = useState<AmbitionLevel>(existing?.ambition ?? 'high')
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
   const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
   const [hbMin, setHbMin] = useState(initialPro.heartbeat.everyMinutes)
@@ -163,9 +164,9 @@ export function BotEditor() {
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ ...input, ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(editor.homeCrewId ? { homeCrewId: editor.homeCrewId } : {}) })
         const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
         if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
@@ -366,6 +367,7 @@ export function BotEditor() {
               </div>
             </fieldset>
             <Field label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
+            <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
             {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
             {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
           </>

@@ -100,7 +100,7 @@ struct ChatView: View {
         .task {
             guard ProcessInfo.processInfo.arguments.contains("-uiPreviewViewer"), let a = list.compactMap({ e -> AttachmentRef? in if case .userMessage(let m) = e.body { return m.attachments?.first }; return nil }).first else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
-            viewing = ViewerItem(kind: .attachment(a.id), title: a.name)
+            viewing = ViewerItem(kind: .attachment(a.id), title: a.name, agentId: id)
         }
         #endif
     }
@@ -136,7 +136,7 @@ struct ChatView: View {
 
     @ViewBuilder
     private func statusRow(_ who: String) -> some View {
-        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking\u{2026}"
+        let text = Visibility.presenceLine(state.activity[who]) ?? "Thinking"
         let rowAgent = state.agent(who)
         Group {
             if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
@@ -215,7 +215,6 @@ struct ChatView: View {
             Menu {
                 if !isCrew {
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
-                    NavigationLink(value: NavDestination.context(id)) { Label("Context window", systemImage: "memorychip") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }
                     Button { state.terminals = ScreenRoute(id: id) } label: { Label("Terminals", systemImage: "terminal") }

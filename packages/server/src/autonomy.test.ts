@@ -117,6 +117,7 @@ const CASES: Case[] = [
   { name: 'web_fetch', input: { url: 'https://example.com/?q=1' }, taint: false, ask: false, why: 'untainted turn' },
   { name: 'web_search', input: { query: 'safe ways to clean Downloads' }, taint: true, ask: true, why: 'search text can carry data out' },
   { name: 'routine_create', input: { name: 'Reminder', prompt: '[prompt]', cron: '48 19 20 10 *', timezone: 'America/New_York' }, ask: false, why: 'routine create (23 created, no asks)' },
+  { name: 'routine_create', input: { name: 'Reminder', prompt: '[prompt]', cron: '0 9 * * *' }, taint: true, ask: true, why: 'a routine is persistent prompt injection' },
   { name: 'routine_update', input: { id: 'r1', prompt: '[prompt]' }, ask: false, why: 'routine edit' },
   { name: 'routine_delete', input: { id: 'r1' }, ask: false, why: 'routine delete' },
   { name: 'notify', input: { title: 'Done', body: 'Build finished' }, ask: false, why: 'push to his own phone' },

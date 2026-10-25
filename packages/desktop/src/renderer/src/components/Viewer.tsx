@@ -48,7 +48,6 @@ function FileSwitch(props: Props) {
   }, [item.id, item.kind])
   const shown = markdownNotes(kind, item.title) ? 'md' : kind
   if (!shown) return loading
-  // In fullscreen, always show rendered view first; Edit button activates the editor.
   const startEditing = props.fullscreen ? false : (shown !== 'md' && !isHtmlName(item.title))
   return isBinaryFile(shown) ? <Suspense fallback={loading}><FileViewer {...props} /></Suspense> : <Suspense fallback={loading}><DocCanvasView {...props} startEditing={startEditing} fullscreen={props.fullscreen} /></Suspense>
 }

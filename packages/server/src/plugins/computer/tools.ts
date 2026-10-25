@@ -12,7 +12,7 @@ export function showWrap(command: string): string {
   const b64 = Buffer.from(command).toString('base64')
   return [
     'LOG=/tmp/box-shell.log',
-    `pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup xterm -T 'Bot shell' -fa Monospace -fs 10 -bg '#1e1e1e' -fg '#dddddd' -e tail -n 200 -F "$LOG" >/dev/null 2>&1 &)`,
+    `pgrep -r R,S,D -u box -f '[t]ail -n 200 -F /tmp/box-shell.log' >/dev/null || (DISPLAY=:1 setsid nohup sh -c 'command -v lxterminal >/dev/null && exec lxterminal --no-remote -t "Bot shell" -e tail -n 200 -F "$1" || exec xterm -T "Bot shell" -fa Monospace -fs 10 -bg "#1e1e1e" -fg "#dddddd" -e tail -n 200 -F "$1"' sh "$LOG" >/dev/null 2>&1 &)`,
     `C=$(printf %s '${b64}' | base64 -d)`,
     'printf \'\\n$ %s\\n\' "$(printf %s "$C" | head -n1)" >>"$LOG"',
     'set -o pipefail; bash -c "$C" 2>&1 | tee -a "$LOG"',
