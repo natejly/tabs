@@ -68,10 +68,11 @@ export function codeEventText(e: Pick<CodeEvent, 'kind'> & { text?: string; name
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
-/** tmux new-session argv. `script -q -F` is the pty; the log is the pane from byte 0. */
+/** tmux new-session argv (then status off). `script -q -F` is the pty; the log is the pane from byte 0. */
 export function tmuxArgs(name: string, cwd: string, log: string, cmd: string, args: string[], cols: number, rows: number): string[] {
   const line = ['script', '-q', '-F', log, cmd, ...args].map(q).join(' ')
-  return ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(cols), '-y', String(rows), line]
+  // No tmux status row: the pane is the whole window, so the TUI's rows match the xterm's after a resize.
+  return ['new-session', '-d', '-s', name, '-c', cwd, '-x', String(cols), '-y', String(rows), line, ';', 'set-option', '-t', name, 'status', 'off']
 }
 
 const SPECIAL: Record<string, string> = {
