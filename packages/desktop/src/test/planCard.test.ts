@@ -18,7 +18,7 @@ test('plan rows show dependency names and waiting status', () => {
   assert.match(h, /Child/)
   assert.match(h, /Waiting/)
   assert.doesNotMatch(h, /Blocked/)
-  assert.match(h, /after Root/)
+  assert.match(h, /after: Root/)
   assert.match(h, /waiting on a/)
   assert.match(h, /Failed/)
   assert.match(h, /blocked by b \(failed\)/)
@@ -36,7 +36,7 @@ test('a pending item with an unfinished dependency is waiting even without a sto
   }))
   assert.match(h, /Waiting/)
   assert.doesNotMatch(h, /Blocked/)
-  assert.match(h, /after Root/)
+  assert.match(h, /after: Root/)
   assert.equal(h.includes('plan-graph'), false)
 })
 
@@ -47,6 +47,13 @@ test('dev mode adds the dependency graph', () => {
   assert.match(h, /b → c/)
   assert.match(h, /plan-id/)
   assert.match(h, /c failed because b/)
+})
+
+test('done items collapse behind a count toggle', () => {
+  const h = renderToStaticMarkup(createElement(PlanCard, { dev: false, todos: [{ id: 'a', content: 'Finished', status: 'completed' }, { id: 'b', content: 'Next', status: 'pending' }] }))
+  assert.match(h, /1 done/)
+  assert.doesNotMatch(h, /Finished/)
+  assert.match(h, /Next/)
 })
 
 test('Blocked is only the label for a real blocker', () => {
