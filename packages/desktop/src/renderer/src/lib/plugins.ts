@@ -39,12 +39,12 @@ export function rowsForMore(rows: AppRow[], registered: readonly string[], enabl
   return rows.filter((r) => !desk.has(r.id) || on.has(r.id))
 }
 
-/** More menu rows: installed plugins (same list as Settings > Apps), then a desktop plugin's own row while it is enabled, then New bot and New crew. */
+/** More menu rows: installed plugins (same list as Settings > Apps), then a desktop plugin's own row while it is enabled, then New bot and New crew. With no query only Memory, New bot and New crew show. */
 export function moreEntries(rows: AppRow[], query = '', tweaker = false, extra: MoreRow[] = []): MoreRow[] {
   const q = query.trim().toLowerCase()
-  const plugins = groupPage(rows, query, tweaker).plugins.map((r) => ({ id: r.id, label: r.name, pluginId: r.id }))
+  const plugins = groupPage(rows, query, tweaker).plugins.filter((r) => q || r.id === 'memory').map((r) => ({ id: r.id, label: r.name, pluginId: r.id }))
   const have = new Set(plugins.map((p) => p.id))
-  const added = extra.filter((e) => !have.has(e.id) && (!q || e.label.toLowerCase().includes(q)))
+  const added = extra.filter((e) => q && !have.has(e.id) && (e.label.toLowerCase().includes(q)))
   const actions = MORE_ACTIONS.filter((a) => !q || a.label.toLowerCase().includes(q)).map((a) => ({ id: a.id, label: a.label }))
   return [...plugins, ...added, ...actions]
 }
