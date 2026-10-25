@@ -9,7 +9,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const wc = win.webContents
-  const setTheme = (t: string) => wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${t}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ({ system: 'Auto', light: 'Light', dark: 'Dark', cream: 'Cream' })['${t}'])?.click()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'approvals') {
     await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Dev mode
@@ -143,12 +143,12 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     return
   }
   for (const theme of ['light', 'dark'] as const) {
-    // Drive the real Theme <select> in Settings (saves the setting, applies data-theme, sets nativeTheme).
+    // Drive the real Theme picker in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
     await sleep(1200)
     await wc.executeJavaScript(`[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'General')?.click()`)
     await sleep(500)
-    await wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, '${theme}'); sel.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+    await setTheme(theme)
     await sleep(500)
     for (const view of ['chat', 'library', 'settings']) {
       wc.send('desktop:navigate', view)

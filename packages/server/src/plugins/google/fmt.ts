@@ -21,10 +21,16 @@ export function fmtWhen(s: string | undefined, tz: string): string {
   return p.allDay ? f('UTC', DAY, p.d) : `${f(tz, DAY, p.d)}, ${f(tz, TIME, p.d)}`
 }
 
-/** "Wed, Oct 21, 2:00 PM – 3:00 PM" on one day, both full times otherwise. */
+const SHORT: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
+const nodots = (t: string) => t.replace(/\s/g, ' ').replace(':00', '')
+
+/** "Wed Oct 21 · 2–3 PM" (one AM/PM when shared, minutes only when non-zero), "Wed Oct 21 · All day", "Oct 21 – Oct 23" across days. */
 export function fmtRange(a: string | undefined, b: string | undefined, tz: string): string {
   const x = parse(a, tz), y = parse(b, tz)
-  if (!x || !y) return [fmtWhen(a, tz), fmtWhen(b, tz)].filter(Boolean).join(' – ')
-  if (x.allDay || y.allDay) return fmtWhen(a, tz)
-  return f(tz, DAY, x.d) === f(tz, DAY, y.d) ? `${fmtWhen(a, tz)} – ${f(tz, TIME, y.d)}` : `${fmtWhen(a, tz)} – ${fmtWhen(b, tz)}`
+  if (!x || !y) return [fmtWhen(a, tz), fmtWhen(b, tz)].filter(Boolean).join(' \u2013 ')
+  const day = (p: { d: Date; allDay: boolean }) => f(p.allDay ? 'UTC' : tz, DAY, p.d).replace(',', '')
+  if (x.allDay || y.allDay) return `${day(x)} \u00b7 All day`
+  if (f(tz, DAY, x.d) !== f(tz, DAY, y.d)) return `${f(tz, SHORT, x.d)} \u2013 ${f(tz, SHORT, y.d)}`
+  const [s, e] = [nodots(f(tz, TIME, x.d)), nodots(f(tz, TIME, y.d))]
+  return `${day(x)} \u00b7 ${s.slice(-2) === e.slice(-2) ? s.slice(0, -3) : s}\u2013${e}`
 }

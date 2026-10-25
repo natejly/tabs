@@ -23,7 +23,12 @@ const patchSchema = z
     reviewerModel: z.string().min(1).max(200),
     effort: z.enum(['low', 'medium', 'high']),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['dark', 'light', 'system']),
+    theme: z.enum(['dark', 'light', 'system', 'cream']),
+    fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
+    density: z.enum(['compact', 'default', 'comfortable']),
+    accent: z.enum(['default', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'graphite']),
+    radius: z.enum(['default', 'sharp', 'round']),
+    chatWidth: z.enum(['narrow', 'default', 'wide']),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),
@@ -31,7 +36,6 @@ const patchSchema = z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
     taskLocation: z.enum(['host', 'box']),
-    webPages: z.enum(['screenshots', 'map']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
@@ -104,12 +108,12 @@ export class SettingsStore {
 
   get(): Settings {
     const raw = kvGet(this.db, 'settings')
-    const s = raw ? (JSON.parse(raw) as Partial<Settings>) : {}
+    // `webPages` was a screenshots-only vs page-map choice; page maps are always on now, so a saved value is dropped.
+    const { webPages: _gone, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown }
     const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     return {
       ...DEFAULT_SETTINGS,
       ...s,
-      webPages: s.webPages === 'map' ? 'map' : 'screenshots',
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
       reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
       autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
@@ -142,7 +146,8 @@ export class SettingsStore {
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   put(patch: unknown): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
-    const { halted: _halted, ...rest } = (patch ?? {}) as Record<string, unknown>
+    // webPages was removed (page maps are always on); an older client still sending it is accepted and ignored.
+    const { halted: _halted, webPages: _webPages, ...rest } = (patch ?? {}) as Record<string, unknown>
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()

@@ -4,6 +4,7 @@ import { api, errText, getConnection } from './api'
 import { emit, on, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
+import { appearanceVars, themeAttrs } from './lib/appearance'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
@@ -11,6 +12,8 @@ import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKe
 import { VIEWS, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
+
+let appliedVars: string[] = []
 
 export type { View }
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
@@ -187,12 +190,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     window.desktop.setTheme?.(settings.theme).catch(() => {})
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => { document.documentElement.dataset.theme = settings.theme === 'system' ? (mq.matches ? 'dark' : 'light') : settings.theme }
+    const root = document.documentElement
+    const apply = () => {
+      const t = themeAttrs(settings.theme, mq.matches)
+      root.dataset.theme = t.theme
+      if (t.tone) root.dataset.tone = t.tone; else delete root.dataset.tone
+      const vars = appearanceVars(settings, t.theme === 'dark')
+      for (const k of appliedVars) if (!(k in vars)) root.style.removeProperty(k)
+      for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val)
+      appliedVars = Object.keys(vars)
+    }
     apply()
     if (settings.theme !== 'system') return
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
-  }, [settings.theme])
+  }, [settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()

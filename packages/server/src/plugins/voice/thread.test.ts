@@ -45,7 +45,7 @@ test('when you ask something quick, it answers you right there in voice', async 
 
 test('when you ask for real work, it posts a task into the main chat and keeps talking while the main chat does the work', async () => {
   const reply = (req: TurnRequest) => voiceCall(req)
-    ? [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+    ? [toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
     : [text('Nothing tomorrow.')]
   const claude = new FakeClaude([reply, reply])
   const { ctx, cleanup } = makeCtx(claude)
@@ -53,9 +53,9 @@ test('when you ask for real work, it posts a task into the main chat and keeps t
     const agent = ctx.agents.ensureMain()
     const deltas: string[] = []
     const r = await runVoiceTurn(ctx, agent, 'Please check the calendar and send the note', (d) => deltas.push(d))
-    assert.equal(r.said, 'Okay, on it.')
+    assert.equal(r.said, '')
     assert.equal(r.handoff, true)
-    assert.ok(deltas.some((d) => d.startsWith('Okay, on it')))
+    assert.deepEqual(deltas, [])
     await ctx.loop.idle(agent.id)
     const bodies = main(ctx, agent.id, agent.currentSessionId).map((e) => e.body)
     assert.equal(bodies.filter((b) => b.kind === 'user_message').length, 0)
@@ -66,7 +66,7 @@ test('when you ask for real work, it posts a task into the main chat and keeps t
 
 test('when that work finishes, voice gets a short summary, and the main chat never sees the voice back-and-forth', async () => {
   const reply = (req: TurnRequest) => voiceCall(req)
-    ? [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+    ? [toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
     : [text('Nothing tomorrow.')]
   const claude = new FakeClaude([reply, reply])
   const { ctx, cleanup } = makeCtx(claude)
@@ -81,21 +81,22 @@ test('when that work finishes, voice gets a short summary, and the main chat nev
     assert.ok(raw.includes('Task from voice: Check the calendar'))
     const lines = voiceHistory(ctx, agent.id)
     assert.ok(lines.some((l) => l.role === 'user' && l.text.startsWith('Please check')))
-    assert.ok(lines.some((l) => l.text === 'Okay, on it.'))
     assert.ok(lines.some((l) => l.text === 'Nothing tomorrow.'))
   } finally { cleanup() }
 })
 
-test('a spoken reply is one idea even when the model keeps going, and the prompt says so', async () => {
+test('a spoken reply keeps every fact, only a runaway reply is capped, and the prompt says so', async () => {
   const claude = new FakeClaude([() => [text(LONG_REPLY)]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const agent = ctx.agents.ensureMain()
     const r = await runVoiceTurn(ctx, agent, 'what does the afternoon look like', () => {})
-    assert.equal(r.said, 'Sure, I can help with that. The afternoon is open, so you could move the call.')
-    assert.ok(r.said.split(/\s+/).length <= 40)
-    assert.match(sys(claude.calls[0]!), /one or two short sentences/)
+    assert.equal(r.said, LONG_REPLY)
+    assert.match(sys(claude.calls[0]!), /never drop key information/)
     assert.match(sys(claude.calls[0]!), /no markdown/)
+    assert.match(sys(claude.calls[0]!), /Never use filler/)
+    assert.match(sys(claude.calls[0]!), /proactive/)
+    assert.ok(JSON.stringify(claude.calls[0]!.tools).includes('read_app_settings'))
   } finally { cleanup() }
 })
 
@@ -103,7 +104,7 @@ test('aborting a voice turn saves nothing and does not hand the task off', async
   const ac = new AbortController()
   const claude = new FakeClaude([() => {
     ac.abort()
-    return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+    return [toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
   }])
   const { ctx, cleanup } = makeCtx(claude)
   try {
@@ -121,7 +122,7 @@ const calPlugin = (run: PluginManifest['tools'][number]['run']): PluginManifest 
   tools: [{ name: 'calendar_events', description: 'List events', properties: { from: { type: 'string' }, to: { type: 'string' } }, required: ['from', 'to'], summary: () => 'events', run }],
 })
 
-test('a handoff is spoken before the model names the task, on the small model', async () => {
+test('a handoff speaks no acknowledgement, on the small model', async () => {
   const order: string[] = []
   const claude = new FakeClaude([(req) => {
     order.push('model')
@@ -132,16 +133,16 @@ test('a handoff is spoken before the model names the task, on the small model', 
   try {
     const agent = ctx.agents.ensureMain()
     const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => { if (d.startsWith('Okay')) order.push('ack') })
-    assert.deepEqual(order, ['ack', 'model'])
+    assert.deepEqual(order, ['model'])
     assert.equal(r.handoff, true)
-    assert.equal(r.said, 'Okay, on it.')
+    assert.equal(r.said, '')
     assert.equal(isDelegation('draft an email to Sam and send it'), true)
     assert.equal(isDelegation('hey how are you'), false)
     await ctx.loop.idle(agent.id)
   } finally { cleanup() }
 })
 
-test('a calendar lookup is answered in the voice thread, with a filler before the tool, and is not handed to the main chat', async () => {
+test('a calendar lookup is answered in the voice thread, and is not handed to the main chat', async () => {
   const order: string[] = []
   const claude = new FakeClaude([(req) => {
     order.push('model')
@@ -152,13 +153,11 @@ test('a calendar lookup is answered in the voice thread, with a filler before th
   const { ctx, cleanup } = makeCtx(claude, undefined, [calPlugin(async () => { order.push('tool'); return '[{"title":"Meeting"}]' })])
   try {
     const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 'cal'] })
-    const r = await runVoiceTurn(ctx, agent, "what's on my calendar", (d) => { if (d.startsWith('Let me check')) order.push('filler') })
+    const r = await runVoiceTurn(ctx, agent, "what's on my calendar", () => {})
     assert.equal(r.handoff, false)
     assert.equal(r.end, false)
-    assert.equal(order[0], 'filler')
-    assert.ok(order.indexOf('filler') < order.indexOf('tool'))
     assert.ok(order.indexOf('tool') < order.indexOf('model'))
-    assert.match(r.said, /Let me check/)
+    assert.doesNotMatch(r.said, /Let me check/)
     assert.match(r.said, /meeting at three/)
     assert.equal(main(ctx, agent.id, agent.currentSessionId).filter((e) => e.body.kind === 'user_message' || e.body.kind === 'event_line').length, 0)
     assert.equal(isQuickLookup('Please check the calendar and send the note'), false)

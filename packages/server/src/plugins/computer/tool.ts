@@ -103,9 +103,8 @@ async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; hei
   return { ...full, kept: true }
 }
 
-/** Page map for the focused Chromium window, when that setting is on. '' keeps the shot pixel-only. */
+/** Page map for the focused Chromium window. '' when it is not a browser or the map fails. */
 async function maybeMap(c: ToolCtx, sb: Sandbox): Promise<string> {
-  if (c.ctx.settings.get().webPages !== 'map') return ''
   const id = c.t.agent.id
   let info = ''
   try { info = (await sb.exec(id, 'DISPLAY=:1 xdotool getactivewindow getwindowclassname getwindowname', { timeoutSec: 5 })).output } catch { /* not a browser window */ }
@@ -148,7 +147,7 @@ export const computerTool: ToolDef = {
   // Login, payment and send clicks still ask even when the surface is set to always-allow. Best-effort: only when the browser can see the control.
   prepare: async (input, c) => {
     let next = input
-    if ((next.action === 'click_element' || next.action === 'type_element') && c.ctx.settings.get().webPages === 'map') {
+    if ((next.action === 'click_element' || next.action === 'type_element')) {
       const n = optNum(next.element)
       const at = n !== undefined && Number.isInteger(n) ? elementCenter(c.t.agent.id, n) : undefined
       if (at) next = { ...next, coordinate: at }
@@ -179,7 +178,6 @@ export const computerTool: ToolDef = {
     if (control.blocksBot(id)) return held(c, action)
     if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to run "pnpm box:build" and reset your computer in Settings.')
     if (action === 'click_element' || action === 'type_element') {
-      if (ctx.settings.get().webPages !== 'map') throw new Error('Page map is off. Click with coordinates, or choose Screenshots + page map in Settings.')
       const n = optNum(i.element)
       if (n === undefined || !Number.isInteger(n)) throw new Error('"element" must be the [n] from the page map')
       const at = rawCoord(i) ?? elementCenter(id, n)

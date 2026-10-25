@@ -151,7 +151,6 @@ struct UserBubble: View {
 struct AssistantBubble: View {
     @Environment(AppState.self) private var state
     @Environment(VoiceSession.self) private var voice
-    @State private var why = false
     let entry: Entry
     let m: AssistantTextBody
     var entries: [Entry]
@@ -167,11 +166,6 @@ struct AssistantBubble: View {
             }
             QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
-            if let p = m.proactive, p.source != "routine" { // routine plumbing is Dev-only
-                Button { why = true } label: { Text("Why you're seeing this").font(.caption).foregroundStyle(Theme.accent) }
-                    .accessibilityLabel("Why you're seeing this")
-                    .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }
-            }
             Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
                 .font(.system(size: 17))
             if m.streaming != true && !m.text.isEmpty {

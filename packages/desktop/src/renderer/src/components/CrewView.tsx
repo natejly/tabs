@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { roleLine } from '../lib/crew'
-import { Avatar, Tip } from '../ui'
+import { Avatar, CrewAvatar, Tip } from '../ui'
 import { BotMessages } from './BotMessages'
 import { Chat } from './Chat'
 import { CrewSettings } from './CrewSettings'
@@ -26,7 +26,7 @@ export function CrewView() {
         header={(toggle) => (
           <>
             <header className="chat-head crew-head">
-              <span className="crew-swatch" aria-hidden="true"><Icon name="folder" size={18} /></span>
+              <CrewAvatar members={members} size={36} />
               <div className="chat-title">
                 <h1 className="truncate">{crew.name}</h1>
                 <span className="status">Crew · {members.length} {members.length === 1 ? 'Bot' : 'Bots'}</span>
