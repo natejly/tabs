@@ -1063,7 +1063,7 @@ export interface CredentialResponse { credential: string }
 // ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
 export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
 /** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
-export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string> }
+export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string }
 export interface InboxItem {
   /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
   id: string
