@@ -57,9 +57,60 @@ extension AppState {
         entries["recruit"]! += [
             entry(11, #"{"kind":"user_message","initiator":"user","text":"Here is the trip pack","images":[{"mediaType":"image/png","dataBase64":"\#(png)"}],"attachments":[{"id":"att-pdf","name":"trip-itinerary.pdf","kind":"pdf","size":20480,"pages":3},{"id":"att-img","name":"boarding-pass.png","kind":"image","size":48211},{"id":"att-xlsx","name":"budget-2026-q4-final-reviewed-by-everyone.xlsx","kind":"xlsx","size":88123},{"id":"att-docx","name":"notes.docx","kind":"docx","size":1536000},{"id":"att-txt","name":"readme.txt","kind":"text"}]}"#),
         ]
+        if Fixtures.longHistory {
+            entries["recruit"] = Fixtures.history("recruit", 1...100, now: Date(), last: false)
+            entries["c1"] = Fixtures.history("c1", 1...40, now: Date(), last: false)
+        }
+        if ProcessInfo.processInfo.arguments.contains("-uiPreviewTyping") {
+            crewFloors["c1"] = decode(#"{"crewId":"c1","running":true,"thinking":["cc","cursor"]}"#)
+        }
         if ProcessInfo.processInfo.arguments.contains("-uiPreviewAttachOnly") { entries["recruit"] = Array(entries["recruit"]!.suffix(1)) }
         unreadAgents = ["cursor"]
         phase = .ready; locked = false
+    }
+}
+#endif
+
+#if DEBUG
+/// `-uiPreviewLongHistory`: a long chat that loads like the real app, a cached page first, then a later network page
+/// with images and long markdown, so opening a chat must still land on the newest message.
+enum Fixtures {
+    static var longHistory: Bool { ProcessInfo.processInfo.arguments.contains("-uiPreviewLongHistory") }
+    static let lastText = "LATEST-MESSAGE-MARKER: this is the newest message."
+
+    static func history(_ agentId: String, _ range: ClosedRange<Int>, now: Date, last: Bool) -> [Entry] {
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 900)).pngData { c in
+            UIColor.systemIndigo.setFill(); c.fill(CGRect(x: 0, y: 0, width: 600, height: 900))
+        }.base64EncodedString()
+        let md = String(repeating: "## Section\n\nA long paragraph of markdown that wraps across many lines on a phone screen, with **bold**, `code` and a list:\n\n- one\n- two\n- three\n\n", count: 3)
+        func enc(_ s: String) -> String { String(data: try! JSONEncoder().encode(s), encoding: .utf8)! }
+        let ms = now.timeIntervalSince1970 * 1000
+        return range.map { i in
+            let body: String
+            if last && i == range.upperBound { body = #"{"kind":"assistant_text","text":\#(enc(lastText))}"# }
+            else if i % 9 == 0 { body = #"{"kind":"user_message","initiator":"user","text":"photo \#(i)","images":[{"mediaType":"image/png","dataBase64":"\#(png)"}]}"# }
+            else if i % 2 == 0 { body = #"{"kind":"user_message","initiator":"user","text":"question \#(i)"}"# }
+            else { body = #"{"kind":"assistant_text","text":\#(enc("Reply \(i).\n\n" + md))}"# }
+            let author = agentId == "c1" ? #","authorAgentId":"\#((i / 3) % 2 == 0 ? "cc" : "cursor")""# : ""
+            let json = #"{"seq":\#(1000 + i),"entryId":"h\#(agentId)\#(i)","agentId":"\#(agentId)"\#(author),"createdAt":\#(ms - Double(200 - i) * 60_000),"body":\#(body)}"#
+            return try! JSONDecoder().decode(Entry.self, from: Data(json.utf8))
+        }
+    }
+
+    /// Reply 119 again, much longer: a row above the newest message that grows after the first layout.
+    static func grown(_ id: String, now: Date) -> Entry? {
+        guard longHistory, id == "recruit" || id == "c1" else { return nil }
+        let text = String(repeating: "This reply grew after it first rendered, like an image or a long table finishing its layout. ", count: 30)
+        let enc = String(data: try! JSONEncoder().encode(text), encoding: .utf8)!
+        let author = id == "c1" ? #","authorAgentId":"cursor""# : ""
+        let json = #"{"seq":1119,"updatedSeq":5000,"entryId":"h\#(id)119","agentId":"\#(id)"\#(author),"createdAt":\#(now.timeIntervalSince1970 * 1000),"body":{"kind":"assistant_text","text":\#(enc)}}"#
+        return try? JSONDecoder().decode(Entry.self, from: Data(json.utf8))
+    }
+
+    /// The "network" page that arrives after the cache, for the long-history fixture.
+    static func lateHistory(_ id: String, now: Date) -> [Entry]? {
+        guard longHistory, id == "recruit" || id == "c1" else { return nil }
+        return history(id, id == "recruit" ? 101...120 : 41...120, now: now, last: true)
     }
 }
 #endif
