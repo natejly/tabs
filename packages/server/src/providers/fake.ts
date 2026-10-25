@@ -48,7 +48,7 @@ export function createFakeClaude(): ClaudeClient {
           return msg(req, [{ type: 'tool_use', id, name: e.tool, input: e.input }], 'tool_use', 50)
         }
       }
-      const words = `Mock reply: ${lastUserText(req.messages).trim().slice(0, 200)}`.split(' ')
+      const words = `Mock reply: ${lastUserText(req.messages).trim().slice(0, 1000)}`.split(' ')
       h.start('text')
       for (const w of words) {
         h.delta('text', w + ' ')

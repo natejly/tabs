@@ -12,10 +12,11 @@ function noteTodos(c: ToolCtx, prev: { id?: string; content: string; status: str
   const session = c.t.tSessionId || c.t.agent.currentSessionId
   const created: string[] = []
   const completed: string[] = []
+  const known = new Set((prev ?? []).map((t) => t.content))
   for (const t of next) {
-    const old = before.get(t.id)
-    if (!old) created.push(t.content)
-    else if (old.status !== 'completed' && t.status === 'completed') completed.push(t.content)
+    const old = before.get(t.id) ?? (prev ?? []).find((p) => p.content === t.content)
+    if (!known.has(t.content)) created.push(t.content)
+    else if (old && old.status !== 'completed' && t.status === 'completed') completed.push(t.content)
   }
   const emit = (items: string[], singular: (s: string) => string, plural: (n: number, first: string) => string) => {
     if (!items.length) return

@@ -21,6 +21,6 @@ test('composer: "+" Attach files button, no mic, no read-aloud control, no attac
 
 test('composer: trailing live-voice button when empty, Send when there is content', () => {
   assert.match(src, /trailingButton\(hasContent\) === 'voice'/)
-  assert.match(src, /aria-label="Start live voice"[^>]*onClick=\{\(\) => \{ if \(!push\) emit\('talk:toggle', agentId\) \}\}/)
+  assert.match(src, /aria-label="Start live voice"[\s\S]*?onPointerDown=\{\(\) => \{ if \(!push\) return; talk\.hold\(true\)[\s\S]*?onPointerUp=\{\(\) => \{ if \(push\) talk\.hold\(false\)[\s\S]*?onClick=\{\(\) => \{ if \(!push\) emit\('talk:toggle', agentId\) \}\}/)
   assert.match(src, /<Icon name="wave" \/>/)
 })

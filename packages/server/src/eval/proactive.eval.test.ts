@@ -53,7 +53,7 @@ test('eval: one grounded next step, and a morning with nothing posts nothing', (
 test('eval: the coding skill and the context guidance name these behaviors', () => {
   assert.match(PRODUCT_PROMPT, /No filler updates/)
   assert.match(PRODUCT_PROMPT, /scheduled follow-up/)
-  assert.match(PRODUCT_PROMPT, /wait for a yes/)
+  assert.match(PRODUCT_PROMPT, /create the routine and say so/)
   assert.match(codingBody(), /end condition and check interval/)
   assert.match(codingBody(), /wait for a yes/)
   assert.match(guideText(), /morning digest/i)

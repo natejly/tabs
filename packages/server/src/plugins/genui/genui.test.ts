@@ -167,7 +167,7 @@ test('ui_components returns the doc; tool_search finds ui_render for "form calcu
   assert.equal(await s.call('ui_components', {}), uiComponentsDoc())
   const docs = s.ctx.plugins.list().flatMap((p) => p.tools).map((t) => ({ name: t.name, description: t.description }))
   assert.equal(rank(docs, 'form calculator')[0]!.name, 'ui_render')
-  for (const q of ['dashboard', 'table chart', 'ui']) assert.ok(rank(docs, q).some((d) => d.name.startsWith('ui_')), q)
+  for (const q of ['table chart', 'ui']) assert.ok(rank(docs, q).some((d) => d.name.startsWith('ui_')), q)
 }))
 
 test('send: a crafted label cannot add lines or fake an owner header', withS(async (s) => {

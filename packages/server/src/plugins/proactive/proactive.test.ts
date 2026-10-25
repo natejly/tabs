@@ -48,7 +48,7 @@ test('a routine watch pauses when the routine pauses and deletes when it is done
   } finally { cleanup() }
 })
 
-test('remind me creates one routine; a fuzzy remind does not; a promise becomes one follow-up', async () => {
+test('remind me creates one routine; a fuzzy remind creates one too (act, then tell); a promise becomes one follow-up', async () => {
   const claude = new FakeClaude([[text('Noted.')], [text('Ok.')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
@@ -61,7 +61,7 @@ test('remind me creates one routine; a fuzzy remind does not; a promise becomes 
     assert.match(made[0]!.reminder ?? '', /call the bank/)
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'maybe remind me at 9am to stretch' })
     await ctx.loop.idle(main.id)
-    assert.equal(ctx.scheduler.list(main.id).length, 1)
+    assert.equal(ctx.scheduler.list(main.id).length, 2) // #208: acts first, tells after (autonomy-audit B4)
     proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: "I'll check back when the PR lands", messageId: 'm3', messageText: 'ship the PR' })
     proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: "I'll check back when the PR lands", messageId: 'm4', messageText: 'ship the PR' })
     const follow = ctx.scheduler.list(main.id).filter((r) => r.name.startsWith('Follow up:'))
