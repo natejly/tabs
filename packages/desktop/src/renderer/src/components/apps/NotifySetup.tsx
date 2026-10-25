@@ -31,14 +31,14 @@ export function NotifySetup({ onChanged }: { onChanged(): void }) {
       <ol className="stack steps">
         <li className="stack">
           <strong>1. Install ntfy on your phone</strong>
-          <span className="hint">ntfy is a free notification app. No account needed.</span>
+          <span className="hint desc">ntfy is a free notification app. No account needed.</span>
           <span className="row gap"><button className="btn sm" onClick={() => open(IOS)}>App Store</button><button className="btn sm" onClick={() => open(ANDROID)}>Google Play</button></span>
         </li>
         <li className="stack">
           <strong>2. Pick your private topic</strong>
           {!cfg?.configured ? (
             <>
-              <span className="hint">We generate a long random topic only you know. In ntfy, tap + and subscribe to it.</span>
+              <span className="hint desc">We generate a long random topic only you know. In ntfy, tap + and subscribe to it.</span>
               <span className="row"><button className="btn primary" disabled={busy || !cfg} aria-busy={busy} onClick={() => save({})}>Generate a topic</button></span>
             </>
           ) : (

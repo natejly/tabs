@@ -119,48 +119,14 @@ struct BoathouseMark: View {
     }
 }
 
-/// Port of botid.ts `badgeFor` (override, then name/role keywords, then plugins, then instruction keywords).
-enum RoleBadgeID {
-    static let table: [(id: String, plugins: [String], re: String, icon: String)] = [
-        ("money", [], "\\b(invoices?|budgets?|bank(ing)?|money|financ\\w*|expenses?|payments?|accounting|bookkeeping|taxes)\\b", "money"),
-        ("meetings", ["voice"], "\\b(meetings?|minutes|transcripts?|standups?)\\b", "mic"),
-        ("imessage", [], "\\b(imessage|text messages?|sms|texts)\\b", "chat"),
-        ("mail", ["google"], "\\b(e-?mails?|inbox|gmail|newsletters?)\\b", "mail"),
-        ("calendar", ["google"], "\\b(calendar|schedul\\w*|appointments?|agenda)\\b", "calendar"),
-        ("research", ["web"], "\\b(research\\w*|web search|look ?up)\\b", "search"),
-        ("code", ["code"], "\\b(code|coding|programming|developer|typescript|python|bugs?)\\b", "code"),
-        ("files", ["files"], "\\b(files?|documents?|spreadsheets?|pdfs?)\\b", "folder"),
-        ("computer", ["computer", "mac"], "\\b(computer|terminal|shell)\\b", "computer"),
-    ]
-    private static func hit(_ re: String, _ s: String) -> Bool { s.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil }
-
-    /// Icon name for the corner badge, or nil.
-    static func icon(for a: Agent) -> String? {
-        if a.badge == "none" || a.isMain == true { return nil }
-        if let b = a.badge, let t = table.first(where: { $0.id == b }) { return t.icon }
-        let head = "\(a.name) \(a.role ?? "")", plugins = a.plugins ?? []
-        return (table.first { hit($0.re, head) } ?? table.first { $0.plugins.contains { plugins.contains($0) } } ?? table.first { hit($0.re, a.instructions ?? "") })?.icon
-    }
-}
-
-/// Bot avatar: Pebble (or the Boathouse mark for the main Bot) with its corner role badge at 24pt and up.
+/// Bot avatar: Pebble (or the Boathouse mark for the main Bot).
 struct BotAvatar: View {
     let agent: Agent?
     var size: CGFloat = 32
-    var badge = true
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        Group {
             if agent?.isMain == true { BoathouseMark(size: size) } else { Pebble(agent: agent, status: agent?.status ?? .idle, size: size) }
-            if badge, size >= 24, let a = agent, let icon = RoleBadgeID.icon(for: a) {
-                let d = min(22, max(14, (size * 0.42).rounded()))
-                ZStack {
-                    Circle().fill(Theme.surface2)
-                    Circle().strokeBorder(Theme.borderStrong, lineWidth: 1)
-                    BHIcon(name: icon, size: (d * 0.68).rounded()).foregroundStyle(Theme.text2)
-                }
-                .frame(width: d, height: d).offset(x: -3, y: 3)
-            }
         }
         .frame(width: size, height: size)
     }
