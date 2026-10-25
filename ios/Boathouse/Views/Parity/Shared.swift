@@ -34,7 +34,7 @@ struct LoadNote: View {
     var body: some View {
         if let error {
             VStack(spacing: 6) {
-                Text(error).font(.footnote).foregroundStyle(Theme.bad).multilineTextAlignment(.center)
+                Text(Visibility.surfaceError(error)).font(.footnote).foregroundStyle(Theme.bad).multilineTextAlignment(.center)
                 if let retry { Button("Try again", action: retry).font(.footnote.weight(.semibold)) }
             }.frame(maxWidth: .infinity).padding(.vertical, 12)
         } else if let empty {

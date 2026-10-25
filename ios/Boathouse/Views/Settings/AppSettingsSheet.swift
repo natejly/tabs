@@ -60,7 +60,6 @@ struct VoiceSettingsSection: View {
 
     var body: some View {
         Section {
-            LabeledContent("Engine", value: VoicePick.engine(info))
             Picker("Voice", selection: $picked) {
                 Text("System").tag("device:")
                 ForEach(deviceVoices, id: \.identifier) { v in Text(v.name).tag("device:\(v.identifier)") }

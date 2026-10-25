@@ -52,9 +52,9 @@ final class ParityTests: XCTestCase {
 
     func testSettingsPagesHaveNoTweakerPage() {
         let shown = Set(SettingsPage.allCases.map(\.rawValue))
-        XCTAssertEqual(shown, ["general", "plugins", "usage", "activity"])
+        XCTAssertEqual(shown, ["general", "plugins"])
         XCTAssertTrue(shown.isDisjoint(with: SettingsPage.neverShown))
-        for p in ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers", "voice"] { XCTAssertFalse(shown.contains(p), p) }
+        for p in ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
     }
 
     // MARK: request bodies
