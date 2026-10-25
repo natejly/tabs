@@ -54,7 +54,9 @@ test('landing preview follows the nearest edge, drops build 2 then 3 tiles, each
     await dragOnto(page, 'Bot 02', await edgePoint(area(page), edge), false)
     await expect(preview(page)).toHaveAttribute('data-zone', edge)
     await expect(page.locator('.chat-area.drop-target')).toBeVisible()
-    const a = await boxOf(area(page)), p = await boxOf(preview(page))
+    // offsetWidth ignores the entrance scale (transform), which shrinks the bounding box for ~480ms
+    const a = await area(page).evaluate((el) => ({ width: el.offsetWidth, height: el.offsetHeight }))
+    const p = await preview(page).evaluate((el) => ({ width: el.offsetWidth, height: el.offsetHeight }))
     expect(edge === 'left' || edge === 'right' ? p.width : p.height).toBeCloseTo((edge === 'left' || edge === 'right' ? a.width : a.height) / 2, -1)
     await endDrag(page, 'Bot 02')
     await expect(preview(page)).toHaveCount(0)
@@ -86,7 +88,8 @@ test('six tiles rebalance, and every close button matches', async ({ page, env }
   await env.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setContentSize(1600, 1000))
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1600)
   await drop(page, 'Bot 02', 'right')
-  for (const name of ['Bot 05', 'Bot 06', 'Bot 07', 'Bot 08']) await drop(page, name, 'right', 'Bot 01')
+  // Bot 06–09 live in the seed crew, so they are a folder, not rail tiles.
+  for (const name of ['Bot 05', 'Bot 10', 'Bot 11', 'Bot 12']) await drop(page, name, 'right', 'Bot 01')
   await expect(page.locator('.tile')).toHaveCount(6)
   await expect.poll(() => page.locator('.tile-stage').getAttribute('data-shape')).toMatch(/^[2-9]x[2-9]$/)
   const sixth = await page.locator('.tile').nth(5).getAttribute('data-bot')
@@ -104,9 +107,18 @@ test('six tiles rebalance, and every close button matches', async ({ page, env }
   await first.hover()
   await expect.poll(() => first.evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe(idle)
   await expect(page.locator('.tip', { hasText: 'Close tile' })).toBeVisible()
-  await first.focus()
-  await first.evaluate((e) => { (e as HTMLElement).focus({ focusVisible: true } as FocusOptions) })
+  // element.focus({ focusVisible }) is ignored in this Electron, so Tab from the button just before it.
+  await first.evaluate((e) => {
+    const start = document.createElement('button')
+    start.type = 'button'
+    start.className = 'qa-focus-start'
+    start.tabIndex = 0
+    e.before(start)
+    start.focus()
+  })
+  await page.keyboard.press('Tab')
   await expect.poll(() => first.evaluate((e) => e.matches(':focus-visible') && getComputedStyle(e).outlineStyle !== 'none')).toBe(true)
+  await page.evaluate(() => document.querySelector('.qa-focus-start')?.remove())
 })
 
 test('minimize and restore collapse a tile to a chip and bring it back', async ({ page }) => {
