@@ -17,7 +17,7 @@ import { useTile } from '../lib/tileContext'
 import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { showHelp } from '../lib/helpme'
-import { composerButtons, retryPayload, surfaceError } from '../lib/chatSend'
+import { composerButtons, trailingButton, retryPayload, surfaceError } from '../lib/chatSend'
 import { useVoiceSettings } from '../lib/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
@@ -395,7 +395,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               <Icon name="stop" size={14} />
             </button></Tip>
           )}
-          {actions.send && (
+          {!actions.stop && trailingButton(hasContent) === 'voice' && voiceOn && !isCrew && (
+            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send" aria-label="Start live voice" disabled={halted} onClick={() => { if (!push) emit('talk:toggle', agentId) }}>
+              <Icon name="wave" />
+            </button></Tip>
+          )}
+          {actions.send && (voiceOn && !isCrew ? trailingButton(hasContent) === 'send' : true) && (
             <Tip label={busy && devMode ? 'Enter steers the running turn. Alt+Enter queues this for after it.' : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send" disabled={sending || halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />

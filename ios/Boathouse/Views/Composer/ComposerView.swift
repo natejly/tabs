@@ -92,13 +92,14 @@ struct ComposerView: View {
             .foregroundStyle(voice.recording ? Theme.bad : Theme.text3)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold() }.onEnded { _ in Task { await finishTalk() } })
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }.onEnded { _ in Task { await finishTalk() } })
             .accessibilityLabel("Hold to talk")
             .disabled(state.halted)
     }
 
     private func finishTalk() async {
         guard let data = voice.endHold(), !data.isEmpty else { return }
+        // Dictation only fills the box; the owner sends.
         let heard: String?
         if let api = state.api, state.canWrite, let t = try? await api.transcribe(data), !t.isEmpty { heard = t }
         else { heard = await VoiceSession.deviceTranscript(data) }

@@ -17,22 +17,33 @@ test('endpoint: completeness reads punctuation and trailing connectors', () => {
   assert.equal(completeness('I want to go to the'), 'open')
   assert.equal(completeness('Remind me about the dentist'), 'neutral')
 })
-test('endpoint: hold is 300 for a finished sentence, the ceiling for a trailing-off one, clamped to the setting', () => {
+test('endpoint: hold is the floor for a finished sentence, longer when trailing off, scales with length', () => {
+  assert.ok(MIN_HOLD_MS >= 1200) // a brief mid-thought pause must not end the turn
   assert.equal(holdFor({ text: 'Okay, thanks.', maxMs: 1000 }), MIN_HOLD_MS)
-  assert.equal(holdFor({ text: 'what time is it', maxMs: 500 }), MIN_HOLD_MS) // short and not trailing off
-  assert.equal(holdFor({ text: 'and then', maxMs: 700 }), 700)
-  assert.equal(holdFor({ text: 'and then', maxMs: 1500 }), 1500)
-  assert.equal(holdFor({ maxMs: 700 }), 500) // no transcript yet: the middle
-  assert.equal(holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700 }), 500)
-  assert.equal(holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700, tailDrop: true }), 400)
-  assert.equal(holdFor({ text: 'Done.', maxMs: 300 }), 300)
-  assert.equal(holdFor({ text: 'x.', maxMs: 100 }), 300) // never below the floor
+  assert.equal(holdFor({ text: 'and then', maxMs: 700 }), MIN_HOLD_MS * 1.5) // open: the ceiling, never below 1.5x floor
+  assert.equal(holdFor({ text: 'and then', maxMs: 3000 }), 3000)
+  assert.equal(holdFor({ maxMs: 700 }), Math.round((MIN_HOLD_MS + MIN_HOLD_MS * 1.5) / 2)) // no transcript yet: the middle
+  assert.ok(holdFor({ text: 'remind me about the dentist', maxMs: 700 }) > MIN_HOLD_MS) // unfinished wording waits longer
+  const short = holdFor({ text: 'remind me about the dentist', maxMs: 700 })
+  const long = holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700 })
+  assert.ok(long > short) // adaptive: more said, more pause allowed
+  assert.equal(holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700, tailDrop: true }), long - 100)
+  assert.equal(holdFor({ text: 'x.', maxMs: 100 }), MIN_HOLD_MS) // never below the floor
+})
+test('endpoint: a 600ms pause does not end the turn, a long one does', () => {
+  const ends: number[] = []
+  const seg = createSegmenter({ sampleRate: 1000, minSpeechMs: 50, prerollMs: 0, silenceMs: () => holdFor({ text: 'so I was thinking about the trip', maxMs: 700 }), onUtterance: (_p, ms) => ends.push(ms) })
+  const run = (ms: number, amp: number) => { for (let i = 0; i < ms; i += 10) seg.push(new Float32Array(10).fill(amp)) }
+  run(500, 0.3); run(600, 0); run(500, 0.3); run(600, 0)
+  assert.equal(ends.length, 0) // two brief pauses: still one turn
+  run(2000, 0)
+  assert.equal(ends.length, 1)
 })
 test('endpoint: a finished phrase starts the model before the hold ends', () => {
   assert.equal(canSpeculate('what time is it'), true)
   assert.equal(canSpeculate('and then'), false)
-  assert.equal(firstAudioMs({ text: 'what time is it', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), 620)
-  assert.equal(firstAudioMs({ text: 'and then', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), 860)
+  assert.equal(firstAudioMs({ text: 'what time is it', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), holdFor({ text: 'what time is it', maxMs: 500 })) // hold dominates
+  assert.equal(firstAudioMs({ text: 'and then', maxMs: 500, sttMs: 180, ttftMs: 220, ttsMs: 140 }), 1800 + 260 + 220 + 140 - 260) // open line: waits the full hold, then speaks
 })
 
 // ---- segmenter: adaptive hold, quiet, progress, tail ----

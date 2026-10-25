@@ -14,7 +14,8 @@ export interface HoldInput {
   tailDrop?: boolean
 }
 
-export const MIN_HOLD_MS = 300
+/** Floor for the end-of-turn silence. Natural mid-sentence pauses run 0.5-1s, so anything shorter cuts people off. */
+export const MIN_HOLD_MS = 1200
 /** First quiet that starts a speculative transcript. Not the end of the turn. */
 export const QUIET_MS = 80
 const SHORT_WORDS = 12
@@ -44,17 +45,15 @@ export function canSpeculate(text?: string): boolean {
 
 export function holdFor(o: HoldInput): number {
   const min = o.minMs ?? MIN_HOLD_MS
-  const max = Math.max(min, o.maxMs)
-  const mid = Math.round((min + max) / 2)
+  const max = Math.max(o.maxMs, min * 1.5)
+  const n = wordsOf(o.text)
   let ms: number
   switch (completeness(o.text)) {
     case 'complete': ms = min; break
     case 'open': ms = max; break
-    default: {
-      const n = wordsOf(o.text)
-      ms = n >= 2 && n <= SHORT_WORDS ? min : mid
-      break
-    }
+    // Mid-thought wording: the longer the utterance so far, the more pause it is given.
+    case 'neutral': ms = min + Math.min(n * 40, 600); break
+    default: ms = Math.round((min + max) / 2)
   }
   if (o.tailDrop && ms > min) ms -= 100
   return Math.min(max, Math.max(min, ms))
