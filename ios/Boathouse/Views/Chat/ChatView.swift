@@ -10,6 +10,10 @@ struct ChatView: View {
     @State private var reply: ReplyDraft?
     @State private var voice = VoiceSession()
     @State private var atBottom = true
+    /// Follow the newest message until the owner drags the list; reaching the bottom again re-pins.
+    @State private var pinned = true
+    @State private var revealed = false
+    @State private var settle: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @State private var confirmStop = false
@@ -21,24 +25,24 @@ struct ChatView: View {
         let raw = state.entries[id] ?? []
         let list = state.shown(id)
         let queued = state.outbox.filter { $0.agentId == id }
+        let visible: [Entry] = list.filter { !Typing.hidden($0) }
+        let marks: [String: SpeakerRuns.Mark] = isCrew ? SpeakerRuns.marks(visible) : [:]
+        let typers: [String] = typing(list)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
                         if !(state.entries[id] ?? []).isEmpty {
-                            Button("Load earlier messages") { Task { await state.loadOlder(id) } }
+                            Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
-                        ForEach(list) { e in
-                            EntryRow(entry: e, agentId: id, entries: raw, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
-                                withAnimation { proxy.scrollTo(entryId, anchor: .center) }
-                            }
-                            .id(e.entryId)
+                        ForEach(visible) { e in
+                            entryRow(e, raw: raw, list: list, marks: marks, proxy: proxy).id(e.entryId)
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
-                        if working(list) { WorkingMark().frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4) }
+                        ForEach(typers, id: \.self) { who in typingRow(who) }
                         Color.clear.frame(height: 1).id("bottom")
-                            .onAppear { atBottom = true }.onDisappear { atBottom = false }
+                            .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
                     }
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
@@ -46,11 +50,17 @@ struct ChatView: View {
                 // Open at the newest message, and stay pinned there as late messages and images grow the content.
                 .defaultScrollAnchor(.bottom)
                 .modifier(PinBottomOnResize())
-                .opacity(didInitialScroll || list.isEmpty ? 1 : 0)
-                .onChange(of: list.last?.updatedSeq) { _, _ in if state.focusEntry == nil && atBottom { proxy.scrollTo("bottom", anchor: .bottom) } }
-                .onChange(of: queued.count) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list) }
-                .onAppear { focusIfNeeded(proxy, list) }
+                .opacity(revealed || list.isEmpty ? 1 : 0)
+                .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { _ in pin(false) })
+                .onChange(of: list.last?.updatedSeq) { _, _ in follow(proxy) }
+                // Any row edited above the newest one (a streamed or grown reply) can push the bottom down.
+                .onChange(of: list.map(\.updatedSeq).max()) { _, _ in follow(proxy) }
+                .modifier(OnContentHeight { follow(proxy) })
+                .onChange(of: queued.count) { _, _ in pinned = true; follow(proxy) }
+                .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list); follow(proxy) }
+                .onChange(of: state.transcriptLoads[id]) { _, _ in follow(proxy) }
+                .onAppear { focusIfNeeded(proxy, list); follow(proxy) }
+                .onDisappear { settle?.cancel() }
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
                         Button { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } label: {
@@ -90,17 +100,63 @@ struct ChatView: View {
     }
 
     /// Same busy condition as the composer; the typing dots cover the streaming case.
+    @ViewBuilder
+    private func entryRow(_ e: Entry, raw: [Entry], list: [Entry], marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
+        let row = EntryRow(entry: e, agentId: id, entries: raw, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
+            withAnimation { proxy.scrollTo(entryId, anchor: .center) }
+        }
+        if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row }
+    }
+
+    @ViewBuilder
+    private func typingRow(_ who: String) -> some View {
+        Group {
+            if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { TypingBubble() } }
+            else { TypingBubble() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Bots typing with no text yet: one set of dots per bot.
+    private func typing(_ list: [Entry]) -> [String] {
+        if isCrew {
+            guard let f = state.crewFloors[id], f.running else { return [] }
+            return Typing.crew(thinking: f.thinking, list: list)
+        }
+        return Typing.bot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
+    }
+
     private func working(_ list: [Entry]) -> Bool {
         let busy = isCrew ? state.crewFloors[id]?.running == true : (agent?.status ?? .idle) != .idle
         if case .assistantText(let m) = list.last?.body, m.streaming == true { return false }
         return busy
     }
 
+    private func pin(_ on: Bool) { pinned = on; if !on { settle?.cancel(); revealed = true } }
+
+    /// Jump to the bottom while pinned, then again after LazyVStack measures real row heights and images or
+    /// markdown finish laying out: one `scrollTo` lands short on estimated heights. Reveal after the last jump.
+    private func follow(_ proxy: ScrollViewProxy) {
+        guard pinned, state.focusEntry == nil, !(state.entries[id] ?? []).isEmpty else { return }
+        proxy.scrollTo("bottom", anchor: .bottom)
+        settle?.cancel()
+        settle = Task { @MainActor in
+            for ms in [16, 60, 150, 300, 600, 1000] {
+                try? await Task.sleep(for: .milliseconds(ms))
+                guard !Task.isCancelled, pinned else { return }
+                var t = Transaction(); t.disablesAnimations = true
+                withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
+                if ms >= 150 { revealed = true }
+            }
+        }
+    }
+
     private func focusIfNeeded(_ proxy: ScrollViewProxy, _ list: [Entry]) {
         if let f = state.focusEntry, list.contains(where: { $0.entryId == f }) {
+            pinned = false; settle?.cancel()
             withAnimation { proxy.scrollTo(f, anchor: .center) }
             state.focusEntry = nil
-            didInitialScroll = true
+            didInitialScroll = true; revealed = true
         } else if !didInitialScroll, !list.isEmpty, state.focusEntry == nil {
             proxy.scrollTo("bottom", anchor: .bottom)
             didInitialScroll = true
@@ -173,6 +229,42 @@ struct ChatView: View {
     }
 }
 
+/// Group chats: the sender's name over the first bubble of a run, their avatar at the bottom-left of the last.
+private struct SpeakerRow<Content: View>: View {
+    let mark: SpeakerRuns.Mark
+    let agent: Agent?
+    @ViewBuilder var content: Content
+    private let size: CGFloat = 26
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            Group {
+                if mark.last { BotAvatar(agent: agent, size: size).accessibilityIdentifier("speakerAvatar") }
+                else { Color.clear }
+            }
+            .frame(width: size, height: size)
+            VStack(alignment: .leading, spacing: 2) {
+                if mark.first, let agent {
+                    Text(agent.name).font(.caption2).foregroundStyle(Theme.text3).padding(.leading, 12)
+                        .accessibilityIdentifier("speakerName")
+                }
+                content
+            }
+        }
+    }
+}
+
+/// iOS 18+: content height changes (images decoding, markdown and widgets laying out) re-pin while following.
+private struct OnContentHeight: ViewModifier {
+    var changed: () -> Void
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentSize.height }) { old, new in
+                if abs(new - old) > 1 { changed() }
+            }
+        } else { content }
+    }
+}
+
 /// iOS 18+: keep the bottom anchored when content changes size (images, late messages).
 private struct PinBottomOnResize: ViewModifier {
     func body(content: Content) -> some View {
@@ -199,6 +291,26 @@ struct OutboxBubble: View {
 }
 
 /// Small boat bobbing over a ripple while a Bot or crew is working (mirrors the desktop WorkingMark).
+/// iMessage-style typing indicator: three dots in a small grey bubble. Static dots with Reduce Motion.
+struct TypingBubble: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 4) {
+                ForEach(0..<3, id: \.self) { i in
+                    let phase = reduceMotion ? 0 : max(0, sin((t * 2 * .pi / 1.2) - Double(i) * 0.7))
+                    Circle().fill(Theme.text3).frame(width: 7, height: 7)
+                        .opacity(0.45 + 0.55 * phase).offset(y: -2 * phase)
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+        .accessibilityElement().accessibilityLabel("Typing").accessibilityIdentifier("typingIndicator")
+    }
+}
+
 struct WorkingMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var up = false
