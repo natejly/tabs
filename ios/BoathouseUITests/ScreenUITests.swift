@@ -70,6 +70,59 @@ final class ScreenUITests: XCTestCase {
             app.terminate()
         }
     }
+
+
+    /// Long history opened from the chat list, like the phone: a cached page, then a later page with images and long
+    /// markdown, during the push animation. The newest message must be on screen.
+    func testLongHistoryOpensAtLatest() {
+        for row in ["Recruiting,", "coding,"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-uiPreviewFixtures", "-uiPreviewLongHistory", "-uiPreviewHome"]
+            app.launch()
+            let cell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            XCTAssertTrue(cell.waitForExistence(timeout: 8), row)
+            for _ in 0..<4 where !cell.isHittable { app.swipeUp() }
+            cell.tap()
+            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5), row)
+            sleep(4) // the late page lands at ~1.2 s, then images and markdown lay out
+            let last = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'LATEST-MESSAGE-MARKER'")).firstMatch
+            XCTAssertTrue(last.exists, "newest message not rendered: \(row)")
+            XCTAssertTrue(last.exists && last.isHittable, "newest message not on screen: \(row)")
+            XCTAssertFalse(app.buttons["Scroll to latest"].exists, "not at bottom: \(row)")
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "long-\(row)"; shot.lifetime = .keepAlways; add(shot)
+            app.terminate()
+        }
+    }
+
+    /// Typing dots: one in a busy bot's chat, one per thinking bot in a crew.
+    func testTypingIndicator() {
+        for (row, n) in [("Claude Code,", 1), ("coding,", 2)] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-uiPreviewFixtures", "-uiPreviewTyping", "-uiPreviewHome"]
+            app.launch()
+            let cell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            XCTAssertTrue(cell.waitForExistence(timeout: 8), row)
+            for _ in 0..<4 where !cell.isHittable { app.swipeUp() }
+            cell.tap()
+            XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5), row)
+            let dots = app.descendants(matching: .any).matching(identifier: "typingIndicator")
+            XCTAssertTrue(dots.firstMatch.waitForExistence(timeout: 4), row)
+            XCTAssertEqual(dots.count, n, row)
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "typing-\(row)"; shot.lifetime = .keepAlways; add(shot)
+            app.terminate()
+        }
+    }
+
+    func testCrewSpeakerAvatars() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiPreviewFixtures", "-uiPreviewLongHistory", "-uiPreviewCrew"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 8))
+        sleep(4)
+        XCTAssertTrue(app.descendants(matching: .any)["speakerAvatar"].firstMatch.exists, "no sender avatar")
+        XCTAssertTrue(app.staticTexts.matching(identifier: "speakerName").firstMatch.exists, "no sender name")
+        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "crew-speakers"; shot.lifetime = .keepAlways; add(shot)
+    }
 }
 
 final class TerminalUITests: XCTestCase {
