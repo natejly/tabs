@@ -21,6 +21,7 @@ struct FilesView: View {
                     viewing = ViewerItem(kind: .file(f.id), title: f.label)
                 } label: {
                     HStack {
+                        Image(systemName: AttachmentKind(kind: f.kind, name: f.label).symbol).foregroundStyle(Theme.text2).frame(width: 24)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(f.label).font(.subheadline).lineLimit(2)
                             Text(meta(f)).font(.caption).foregroundStyle(Theme.text3)
