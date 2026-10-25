@@ -118,7 +118,7 @@ struct ScreenView: View {
                 info = d
                 if d.display == "ready" {
                     let data = try await api.displayFrame(agentId, pace: pace)
-                    if let jpeg = JpegFrames.latest(data), let img = UIImage(data: jpeg) { image = img; misses = 0; err = nil }
+                    if let img = await Task.detached(priority: .userInitiated, operation: { JpegFrames.latest(data).flatMap { UIImage(data: $0)?.preparingForDisplay() } }).value { image = img; misses = 0; err = nil }
                     else { misses += 1; if misses >= 10 { err = "The Bot's computer isn't sending a picture. Try again, or reset it in Settings." } }
                 }
             } catch { if !Task.isCancelled { err = error.localizedDescription } }
