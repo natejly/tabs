@@ -11,28 +11,23 @@ export function shown(t: PlanItem, todos: PlanItem[]): string {
   return unmet.some((d) => by.get(d)?.status === 'failed' || by.get(d)?.status === 'cancelled') ? 'failed' : 'waiting'
 }
 
-export type DagNode = { id: string; label: string; state: string; depth: number }
+export type PlanRow = { id: string; item: PlanItem; state: string }
 
-/** Todos as a DAG. Edges to unknown ids are dropped; depth = longest path from a root, cycles cut. */
-export function buildTodoDag(todos: PlanItem[]): { nodes: DagNode[]; edges: { from: string; to: string }[] } {
-  const ids = todos.map((t, i) => t.id ?? String(i + 1))
-  const known = new Set(ids)
-  const deps = new Map(todos.map((t, i) => [ids[i], (t.dependsOn ?? []).filter((d) => known.has(d) && d !== ids[i])]))
-  const memo = new Map<string, number>()
-  const depth = (id: string, path: Set<string>): number => {
-    const m = memo.get(id)
-    if (m !== undefined) return m
-    path.add(id)
-    let d = 0
-    for (const p of deps.get(id)!) if (!path.has(p)) d = Math.max(d, depth(p, path) + 1)
-    path.delete(id)
-    memo.set(id, d)
-    return d
+/** Visible plan rows in dependency order (ties and cycles keep list order); completed ones split off. Cancelled are dropped. */
+export function orderPlan(todos: PlanItem[]): { open: PlanRow[]; done: PlanRow[] } {
+  const rows = todos.map((item, i) => ({ id: item.id ?? String(i + 1), item, state: shown(item, todos) }))
+  const known = new Set(rows.map((r) => r.id))
+  const placed = new Set<string>()
+  const out: PlanRow[] = []
+  let left = rows
+  while (left.length) {
+    // ponytail: O(n^2) repeated scan, fine for plan-sized lists
+    const next = left.filter((r) => (r.item.dependsOn ?? []).every((d) => !known.has(d) || d === r.id || placed.has(d)))
+    const take = next.length ? next : [left[0]] // cycle: fall back to list order
+    const first = left.filter((r) => take.includes(r))
+    for (const r of first) { out.push(r); placed.add(r.id) }
+    left = left.filter((r) => !placed.has(r.id))
   }
-  // cancelled items are hidden, but ids, depth and dependents' state come from the full list
-  const gone = new Set(ids.filter((_, i) => todos[i].status === 'cancelled'))
-  return {
-    nodes: todos.map((t, i) => ({ id: ids[i], label: t.content, state: shown(t, todos), depth: depth(ids[i], new Set()) })).filter((n) => !gone.has(n.id)),
-    edges: ids.flatMap((id) => deps.get(id)!.map((from) => ({ from, to: id }))).filter((e) => !gone.has(e.from) && !gone.has(e.to)),
-  }
+  const vis = out.filter((r) => r.item.status !== 'cancelled')
+  return { open: vis.filter((r) => r.state !== 'completed'), done: vis.filter((r) => r.state === 'completed') }
 }
