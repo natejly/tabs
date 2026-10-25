@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings, VoiceOverlayState } from '@boathouse/protocol'
+import type { DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -94,14 +94,6 @@ const api: DesktopApi = {
     openInputSettings: () => ipcRenderer.invoke('voice:openInputSettings'),
     onWake: (cb) => sub('voice:wake', () => cb()),
     onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
-    overlay: {
-      sync: (state) => ipcRenderer.invoke('voice-overlay:sync', state),
-      onCommand: (cb) => sub('voice-overlay:cmd', (c: 'settings' | 'mute' | 'end') => { if (c === 'settings' || c === 'mute' || c === 'end') cb(c) }),
-    },
-    overlayWindow: {
-      onState: (cb) => sub('voice-overlay:state', (s: VoiceOverlayState) => cb(s)),
-      command: (cmd) => ipcRenderer.invoke('voice-overlay:cmd', cmd),
-    },
     quickEntry: {
       hide: () => ipcRenderer.invoke('quick:hide'),
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),

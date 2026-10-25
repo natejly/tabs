@@ -2,7 +2,7 @@ export type Stop = () => void
 
 export interface ScreenContribution {
   id: string
-  /** `panel` mounts in a slot. `route` is a window hash (`voice` is `#/voice`). */
+  /** `panel` mounts in a slot. `route` is a window hash (`overlay` is `#/overlay`). */
   kind: 'route' | 'panel'
   slot: string
 }
@@ -127,7 +127,6 @@ export const voiceDesktop: DesktopPlugin = {
   screens: [
     { id: 'host', kind: 'panel', slot: 'shell' },
     { id: 'widget', kind: 'panel', slot: 'chat' },
-    { id: 'overlay', kind: 'route', slot: 'voice' },
   ],
   settings: [
     { id: 'voice', title: 'Voice', place: 'general' },

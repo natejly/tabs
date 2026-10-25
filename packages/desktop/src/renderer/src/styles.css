@@ -811,6 +811,8 @@ button.sysline:hover { color: var(--text-2); }
 .screen-thumb { position: relative; display: block; width: 168px; aspect-ratio: 16 / 10; margin: var(--s-2) 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: #000; color: var(--text-2); cursor: pointer; }
 .screen-thumb .screen-slot { position: absolute; inset: 0; }
 .screen-frame:fullscreen { border-radius: 0; width: 100%; height: 100%; aspect-ratio: auto; background: #000; }
+.screen-exit { position: absolute; top: var(--s-3); right: var(--s-3); z-index: 2; opacity: 0.35; transition: opacity 0.15s; }
+.screen-frame:hover .screen-exit, .screen-exit:focus-visible { opacity: 1; }
 .screen-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-2); padding: var(--s-4); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-2); text-align: center; }
 .screen-chip { position: absolute; top: var(--s-2); left: var(--s-2); height: 22px; padding: 0 var(--s-2); display: inline-flex; align-items: center; border-radius: var(--radius-full); font-size: 12px; font-weight: 500; pointer-events: none; background: var(--surface); color: var(--text-2); border: 1px solid var(--border-strong); }
 .screen-control-bar { width: 100%; font-size: 12px; padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); margin-bottom: var(--s-2); }
@@ -1461,9 +1463,6 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .dock-settings > summary { cursor: pointer; color: var(--text-2); }
 .dock-settings-body { margin-top: var(--s-3); max-height: 50vh; overflow-y: auto; }
 @media (prefers-reduced-motion: reduce) { .dock-dot { animation: none; } }
-.talk-lat { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.talk-level { --lvl: 0; width: 56px; height: 6px; border-radius: 3px; background: var(--surface-hover); overflow: hidden; }
-.talk-level > i { display: block; height: 100%; width: calc(var(--lvl) * 100%); background: var(--st-working); border-radius: 3px; transition: width 60ms linear; }
 
 /* Context panel (Tweaker mode) */
 .cm-head { margin: 0; color: var(--text); }
@@ -1816,17 +1815,22 @@ button.reaction-pill { cursor: pointer; }
 
 /* floating voice panel (#/voice) */
 .vover { height: 100vh; display: flex; flex-direction: column; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; }
-.vover-dock { position: absolute; z-index: 4; top: var(--s-3); right: var(--s-3); width: 320px; height: auto; max-height: calc(100% - var(--s-6)); }
+.vover-dock { -webkit-app-region: no-drag; position: absolute; z-index: 4; top: var(--s-3); right: var(--s-3); width: 320px; height: auto; max-height: calc(100% - var(--s-6)); }
 .vover-set { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); border-bottom: 1px solid var(--border); }
 .vover-set .field { display: flex; flex-direction: column; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-2); }
 .vover-set input[type='range'] { width: 100%; accent-color: var(--text); }
 .vover-top { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); }
-.vover-mode { flex: 1; min-width: 0; color: var(--text-2); font-size: var(--fs-2); }
-.vover-actions { display: flex; gap: var(--s-2); }
-.vover .btn.icon { width: 44px; height: 44px; border-radius: var(--radius-full); }
+.vover-mode { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); font-size: var(--fs-2); overflow: hidden; }
+.vover-wave { display: flex; align-items: flex-end; gap: 2px; width: 22px; height: 14px; flex: none; }
+.vover-wave i { flex: 1; height: 100%; border-radius: 1px; background: var(--text-3); transform: scaleY(0.2); transform-origin: center bottom; }
+.vover-wave[data-source='user'] i { background: var(--accent); }
+.vover-wave[data-source='agent'] i { background: var(--ok); }
+.vover-actions { display: flex; align-items: center; gap: var(--s-2); }
+.vover-actions .btn { -webkit-app-region: no-drag; }
+.vover .btn.icon { display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; transform: none; border-radius: var(--radius-full); }
 .vover .btn[aria-pressed='true'] { background: var(--surface-hover); color: var(--bad); }
 .vover .end-call { background: var(--bad); border-color: var(--bad); color: var(--accent-fg); }
-.vover-log { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
+.vover-log { flex: none; min-height: 0; max-height: calc(4 * (var(--lh-3) + 2 * var(--s-2)) + 3 * var(--s-2) + var(--s-3)); overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
 .vover-user { display: flex; justify-content: flex-end; }
 .vover-bot { display: flex; justify-content: flex-start; }
 .vover-bot .bubble { background: var(--bg); border: 1px solid var(--border); border-radius: 18px 18px 18px 6px; padding: var(--s-2) var(--s-4); max-width: 82%; }
