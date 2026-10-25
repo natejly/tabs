@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { blockDelegatedCli } from '../coding/gate.js'
 import plugin from './index.js'
-import { beginRun, codexArgs, ingest, ownerInput, reportOf, resolveCodexBin, sandboxFor, type Job, type Parsed, type Sink } from './run.js'
+import { beginRun, codexArgs, ingest, loginStatus, ownerInput, reportOf, resolveCodexBin, sandboxFor, type Job, type Parsed, type Sink } from './run.js'
 
 const fold = (lines: object[]): Parsed => lines.reduce<Parsed>((p, l) => ingest(p, JSON.stringify(l)), { files: [], lines: [] })
 
@@ -148,4 +148,24 @@ test('a follow-up is a new exec resume process with stdin never touched; the bin
   procs[1]!.close(1)
   await new Promise((r) => setImmediate(r))
   assert.match(done[1]!, /^t2:false:/)
+})
+
+test('not signed in: loginStatus says so for exit 1 and for "Not logged in" on exit 0, and codex_run refuses with a clear message', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-stub-'))
+  const stub = (name: string, body: string) => { const p = path.join(dir, name); fs.writeFileSync(p, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return p }
+  try {
+    const out1 = stub('exit1', 'echo "Not logged in" >&2; exit 1')
+    const out0 = stub('exit0', 'echo "Not logged in"; exit 0')
+    const yes = stub('yes', 'echo "Logged in using ChatGPT"')
+    assert.deepEqual(await loginStatus(out1), { installed: true, loggedIn: false })
+    assert.equal((await loginStatus(out0)).loggedIn, false)
+    assert.deepEqual(await loginStatus(yes), { installed: true, loggedIn: true, method: 'ChatGPT' })
+    const prev = process.env.BOATHOUSE_CODEX_BIN
+    process.env.BOATHOUSE_CODEX_BIN = out1
+    try {
+      const tool = plugin.tools.find((t) => t.name === 'codex_run')!
+      await assert.rejects(tool.run({ repo: '/tmp', prompt: 'x' }, { ctx: {} as Ctx, t: { agent: { id: 'a' } } } as never), /not signed in.*codex login/i)
+    } finally { if (prev === undefined) delete process.env.BOATHOUSE_CODEX_BIN; else process.env.BOATHOUSE_CODEX_BIN = prev }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
