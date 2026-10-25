@@ -2,7 +2,7 @@ import { CORE_PLUGIN } from '@boathouse/protocol'
 import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
 import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
-import { COLLS, SCHEMA } from '../db.js'
+import { COLLS, kvGet, kvSet, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
 import { checkProvisions, SLOTS } from '../slots.js'
 import { log } from '../log.js'
@@ -35,6 +35,10 @@ type Factory = (id: string) => PluginManifest | undefined
 /** Provider-only plugins (engines with nothing to show) never appear as apps or suggestions. */
 export const providerOnly = (m: PluginManifest): boolean => !!m.provides?.length && !m.tools.length && !m.consumes?.length
 export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggestable === false || providerOnly(m)
+
+const SEEN_KEY = 'plugins.installedSeen'
+/** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
+const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
@@ -72,9 +76,42 @@ export class Plugins {
   register(m: PluginManifest): void {
     checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
+    if (this.seen && installable(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); this.enableForAll(m) }
   }
   unregister(id: string): void {
     this.map.delete(id)
+    if (this.seen?.delete(id)) this.saveSeen()
+  }
+
+  /**
+   * Installed apps (accounts, MCP servers, packages) are on for every Bot. Storage stays an allowlist (`agent.plugins`), so an
+   * explicit per-Bot disable is simply absence. To tell "never chosen" from "chose off", a kv set of installable ids already
+   * seen is kept: an id is auto-enabled only the first time it appears. The first boot with no set seeds it from what is
+   * installed now and enables them only for Bots still on the exact old default list (anything else may be an explicit choice).
+   * Call once after boot registration (recover()); later register() calls handle live installs.
+   */
+  syncInstalled(): void {
+    const raw = kvGet(this.ctx.db, SEEN_KEY)
+    const prev = new Set<string>(raw ? (JSON.parse(raw) as string[]) : [])
+    this.seen = prev
+    // First boot: a Bot whose list is exactly the old built-in defaults was never customized, so it gets installed apps; others are left alone.
+    const old = new Set(this.list().filter((m) => m.defaultEnabled && m.id !== CORE_PLUGIN).map((m) => m.id))
+    const isOld = (a: Agent) => !!a.plugins && a.plugins.filter((i) => i !== CORE_PLUGIN).length === old.size && a.plugins.every((i) => i === CORE_PLUGIN || old.has(i))
+    const untouched = new Set(raw ? [] : this.ctx.agents.list().filter(isOld).map((a) => a.id)) // decided before any list changes
+    for (const m of this.list()) if (installable(m) && !prev.has(m.id)) { prev.add(m.id); this.enableForAll(m, raw ? undefined : (a) => untouched.has(a.id)) }
+    this.saveSeen()
+  }
+  private seen?: Set<string>
+  private saveSeen(): void { kvSet(this.ctx.db, SEEN_KEY, JSON.stringify([...this.seen!])) }
+  /** Add `m` (and the plugins/skills it bundles) to every Bot's allowlist. */
+  enableForAll(m: PluginManifest, only?: (a: Agent) => boolean): void {
+    const b = m.bundle?.(this.ctx) ?? {}
+    const ids = [m.id, ...(b.plugins ?? [])]
+    for (const a of this.ctx.agents.list()) {
+      if (a.kind !== 'bot' || (only && !only(a))) continue
+      const cur = this.idsFor(a)
+      this.ctx.agents.update(a.id, { plugins: [...new Set([...cur, ...ids])], ...(b.skills ? { skills: [...new Set([...(a.skills ?? []), ...b.skills])] } : {}) })
+    }
   }
   /** Resolve unknown ids that start with `<prefix>:` through `fn` (result is cached by `register`). */
   addFactory(prefix: string, fn: Factory): void {
@@ -145,7 +182,7 @@ export class Plugins {
   }
 
   defaultIds(): string[] {
-    return this.list().filter((m) => m.defaultEnabled).map((m) => m.id)
+    return this.list().filter((m) => m.defaultEnabled || installable(m)).map((m) => m.id)
   }
 
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */

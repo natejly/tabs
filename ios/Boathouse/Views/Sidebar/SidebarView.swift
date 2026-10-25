@@ -65,7 +65,7 @@ struct SidebarView: View {
                 }.buttonStyle(.plain)
                 Spacer()
                 if let crew {
-                    NavigationLink(value: NavDestination.crew(crew)) { BHIcon(name: "usersGroup", size: 18).foregroundStyle(Theme.text3) }
+                    NavigationLink(value: NavDestination.crew(crew)) { CrewAvatar(members: (state.crew(crew)?.memberIds ?? []).compactMap { state.agent($0) }, size: 30) }
                         .accessibilityLabel("Open \(title)")
                 }
             }

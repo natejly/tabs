@@ -29,19 +29,6 @@ export function ComputerRuntime({ value, appleAvailable, note, onChange }: {
   )
 }
 
-export function WebPagesField({ value, onChange }: { value: Settings['webPages']; onChange(v: Settings['webPages']): void }) {
-  return (
-    <Field label="How the bot sees web pages">
-      {(id) => (
-        <select id={id} value={value} onChange={(e) => onChange(e.target.value as Settings['webPages'])}>
-          <option value="screenshots">Screenshots only</option>
-          <option value="map">Screenshots + page map</option>
-        </select>
-      )}
-    </Field>
-  )
-}
-
 export function ComputerSettings() {
   const { settings, patchSettings } = useApp()
   const [slot, setSlot] = useState<CapabilitySlot | null>(null)
@@ -67,13 +54,6 @@ export function ComputerSettings() {
           }}
         />
       )}
-      <WebPagesField
-        value={settings.webPages === 'map' ? 'map' : 'screenshots'}
-        onChange={(webPages) => {
-          setErr(null)
-          patchSettings({ webPages }).catch((e) => setErr(errText(e)))
-        }}
-      />
     </Sec>
   )
 }

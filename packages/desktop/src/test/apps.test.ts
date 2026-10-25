@@ -10,8 +10,8 @@ test('groupApps splits by kind and keeps order', () => {
   assert.deepEqual([g.accounts, g.mcp, g.builtin].map((l) => l.map((r) => r.id)), [['b', 'e'], ['a', 'd'], ['c']])
 })
 
-test('pillOf: Ready, Connect, Error, Review changes, Off', () => {
-  assert.equal(pillOf(row({})).label, 'Ready')
+test('pillOf: no pill when ready, Connect, Error, Review changes, Off', () => {
+  assert.equal(pillOf(row({})).label, '')
   assert.equal(pillOf(row({ usedBy: [] })).label, 'Off')
   assert.equal(pillOf(row({ enabledGlobally: false })).label, 'Off')
   assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Connect')

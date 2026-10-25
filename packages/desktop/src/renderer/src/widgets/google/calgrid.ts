@@ -146,3 +146,16 @@ export const clockLabel = (min: number): string => {
   const h = Math.floor(min / 60) % 24
   return `${h % 12 || 12}${min % 60 ? `:${String(min % 60).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`
 }
+
+/** "Tue Oct 28 · 3–4 PM" from two local `YYYY-MM-DDTHH:mm` strings (or dates when all-day). Different days: both ends in full. */
+export function eventLine(start: string, end: string, allDay: boolean): string {
+  const day = (s: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${s.slice(0, 10)}T12:00:00Z`)).replace(',', '')
+  if (allDay) return `${day(start)} \u00b7 All day`
+  const clock = (s: string) => clockLabel(Number(s.slice(11, 13)) * 60 + Number(s.slice(14, 16)))
+  const [a, b] = [clock(start), clock(end)]
+  if (end.slice(0, 10) !== start.slice(0, 10)) return `${day(start)} ${a} \u2013 ${day(end)} ${b}`
+  return `${day(start)} \u00b7 ${a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a}\u2013${b}`
+}
+
+/** "a@x.co, b@x.co +3": the first two, then a count. */
+export const shortList = (xs: string[]): string => (xs.length > 2 ? `${xs.slice(0, 2).join(', ')} +${xs.length - 2}` : xs.join(', '))
