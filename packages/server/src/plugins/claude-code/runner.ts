@@ -66,6 +66,8 @@ interface Live {
   rows?: number
   /** Interactive mode: the real `claude` TUI in a pty. `query` is a stub, so there are no events, no canUseTool gating and no turn-end signal (see spawnInteractive). */
   pty?: PtyProc
+  /** Interactive mode: clears the hooks tail and the startup timer. */
+  unwatch?: () => void
 }
 const livesByCtx = new WeakMap<Ctx, Map<string, Live>>()
 /** The live session's shared record, if it is running. */
@@ -145,6 +147,7 @@ export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, str
   const e: Record<string, string | undefined> = { ...process.env }
   delete e.ANTHROPIC_API_KEY
   delete e.CLAUDE_KEY
+  for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_PID|CLAUDE_JOB_DIR|AI_AGENT|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|EXECPATH|REMOTE_SESSION_ID|CONTAINER_ID|MESSAGING_.*))$/.test(k)) delete e[k] // a parent Claude Code session's identity; CLAUDE_CODE_CHILD_SESSION stops the child persisting its transcript, so --resume fails
   for (const k of Object.keys(e)) if (/(KEY|TOKEN|SECRET|PASSWORD|PASSWD)/i.test(k)) delete e[k] // the session's shell must not inherit Boathouse's credentials
   if (auth === 'apiKey') {
     const k = resolveKey(ctx, 'anthropic')
@@ -302,6 +305,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
   s.live = false
   s.endedAt = clock.now()
+  l.unwatch?.()
   denyWaiting(ctx, s)
   delete s.step
   if (state === 'failed' && error) {
@@ -397,23 +401,147 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   if (!live.pty) void pump(ctx, live)
 }
 
+/** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
+export const STARTUP_MS = 45_000
+export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150 }
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
+// eslint-disable-next-line no-control-regex
+/** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
+const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').replace(/\x1b[_P][^\x1b]*(?:\x1b\\|$)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '').replace(/[ \t]+/g, ' ')
+
+/** One Claude Code hook payload (a JSON line from the hooks file) -> session state. */
+function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
+  const s = l.rec
+  const ev = h.hook_event_name
+  if (l.done) return
+  const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
+  if (ev === 'SessionStart') {
+    if (typeof h.session_id === 'string') s.sdkSessionId = h.session_id
+    if (typeof h.model === 'string') s.model = h.model
+    s.step = 'Thinking'
+    delete s.error
+    if (s.state === 'waiting') setState(ctx, s, 'running') // the trust prompt was answered
+    else save(ctx, s, true)
+  } else if (ev === 'UserPromptSubmit') {
+    delete s.error
+    s.step = 'Thinking'
+    running()
+    save(ctx, s, true)
+  } else if (ev === 'PreToolUse' && typeof h.tool_name === 'string') {
+    const input = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
+    s.step = stepOf(s.cwd, h.tool_name, input)
+    const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
+    if (p) addFile(s, p)
+    running()
+    save(ctx, s, true)
+  } else if (ev === 'PostToolUse') {
+    if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
+  } else if (ev === 'Notification') {
+    if (h.notification_type !== 'permission_prompt') return
+    s.step = 'Needs your approval in the terminal'
+    setState(ctx, s, 'waiting')
+    env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
+  } else if (ev === 'Stop') {
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
+      s.lastText = h.last_assistant_message.slice(0, 2048)
+      addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
+    }
+    delete s.step
+    l.idleAt = clock.now()
+    setState(ctx, s, 'idle')
+    env.report(ctx, s, 'finished its turn')
+  } else if (ev === 'StopFailure') {
+    const err = typeof h.error === 'string' ? h.error : 'unknown error'
+    const detail = (typeof h.error_details === 'string' && h.error_details) || err
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = h.last_assistant_message.slice(0, 2048)
+    s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
+    note(ctx, s, s.error)
+    delete s.step
+    l.idleAt = clock.now()
+    setState(ctx, s, 'idle')
+    env.report(ctx, s, `failed: ${s.error}`)
+  }
+}
+
 /**
  * Default (auth 'cli', unless interactive is false): the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
- * Tradeoffs, all deliberate: the CLI gates its own tools in the terminal (no canUseTool, no 'waiting' state or approval card), there are no events
- * or file list, and no turn-end signal, so the session stays 'running' until the CLI exits (claude_code_wait returns then). Steering types into the pty.
+ * Tradeoffs, all deliberate: the CLI gates its own tools in the terminal (no canUseTool, no approval card). Claude Code hooks (--settings) append each
+ * event to a jsonl file we tail: SessionStart = ready, Stop = turn end (idle), Notification = waiting in the terminal. Steering types into the pty.
  * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
  */
 function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined): Live | undefined {
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId })
+  const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
+  const settings = path.join(jobs, `claude-${s.id}.settings.json`)
+  const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
+  const cmd = `/usr/bin/tr '\\n' ' ' >> '${hooksFile.replace(/'/g, `'\\''`)}'; echo >> '${hooksFile.replace(/'/g, `'\\''`)}'`
+  try {
+    fs.mkdirSync(jobs, { recursive: true })
+    fs.writeFileSync(hooksFile, '')
+    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: cmd }] }]])) }))
+  } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
   termSource(ctx, s.id, 'pty')
-  proc.stdout.on('data', (b: Buffer) => termAppend(ctx, s.id, b.toString()))
+  let ready = false
+  let trust = false
+  let seen = ''
+  const signedOut = (): boolean => /choose the text style|syntax theme|login method|not logged in|please run \/login|\/login|invalid api key|sign in/i.test(seen)
+  const SIGN_IN = "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, finish setup and sign-in, then Resume this session."
+  /** Last ~300 chars of the output, minus blank lines and box-drawing art. */
+  const tail = (): string => seen.split('\n').map((x) => x.trim()).filter((x) => x && !/^[\s─-╿]+$/.test(x)).join('\n').slice(-300)
+  proc.stdout.on('data', (b: Buffer) => {
+    const d = b.toString()
+    termAppend(ctx, s.id, d)
+    seen = (seen + stripAnsi(d)).slice(-2000)
+    if (ready || trust || !/trust\s*this\s*folder/i.test(seen)) return
+    trust = true
+    s.error = `Claude Code is asking whether to trust ${s.cwd}. Open this session's terminal in the Coding tab and choose \u201cYes, I trust this folder\u201d, then it starts.`
+    s.step = 'Needs you: trust this folder in the terminal'
+    note(ctx, s, s.error)
+    setState(ctx, s, 'waiting')
+    env.report(ctx, s, 'is waiting for the owner to trust the folder in its terminal')
+  })
   const l: Live = { query: { interrupt: async () => proc.write('\x1b'), close: () => void proc.kill() } as unknown as Query, input: new PushQueue<SDKUserMessage>(), abort: new AbortController(), rec: s, resumed: false, done: false, pty: proc }
+  let off = 0
+  let buf = ''
+  const poll = setInterval(() => {
+    try {
+      const fd = fs.openSync(hooksFile, 'r')
+      try {
+        const n = fs.fstatSync(fd).size
+        if (n <= off) return
+        const chunk = Buffer.alloc(n - off)
+        fs.readSync(fd, chunk, 0, chunk.length, off)
+        off = n
+        buf += chunk.toString()
+      } finally { fs.closeSync(fd) }
+    } catch { return } // not created yet
+    const lines = buf.split('\n')
+    buf = lines.pop()!
+    for (const ln of lines) {
+      let h: Record<string, unknown>
+      try { h = JSON.parse(ln) } catch { continue }
+      if (h.hook_event_name === 'SessionStart') (ready = true, startup && clearTimeout(startup))
+      try { onHook(ctx, l, h) } catch (err) { log.error('claude-code', '[claude-code] hook failed:', { extra: errMsg(err) }) }
+    }
+  }, timing.pollMs)
+  poll.unref()
+  const startup: NodeJS.Timeout | undefined = setTimeout(() => {
+    if (ready || trust || l.done) return
+    const last = tail()
+    s.error = signedOut() ? SIGN_IN : `Claude Code didn't start within ${Math.round(timing.startupMs / 1000)}s. ${last ? `Last terminal output: ${last}` : 'No terminal output. Check that `claude` is signed in by running it once in Terminal.'}`
+    s.step = 'Not responding'
+    note(ctx, s, s.error)
+    save(ctx, s, true)
+    env.report(ctx, s, `failed to start: ${s.error}`)
+  }, timing.startupMs)
+  startup.unref()
+  l.unwatch = () => (clearInterval(poll), clearTimeout(startup))
   proc.on('close', (code) => {
     if (l.done) return
-    if (code) finish(ctx, l, 'failed', `claude exited with status ${code}`)
+    if (code) { const out = tail(); finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `claude exited with status ${code}${out ? `: ${out}` : ''}`) }
     else { finish(ctx, l, 'idle'); env.report(ctx, s, 'ended its terminal session') }
   })
   return l
@@ -479,7 +607,9 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   if (l.pty) {
-    l.pty.write(`${text}\r`) // typed into the TUI; it decides whether that queues or interrupts
+    l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
+    await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
+    l.pty.write('\r')
     return note(ctx, s, `Owner: ${text.slice(0, 500)}`)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
