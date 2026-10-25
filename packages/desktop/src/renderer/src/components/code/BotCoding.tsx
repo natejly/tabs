@@ -34,23 +34,25 @@ export function CodingSessionList({ rows, focus, onOpen }: { rows: CodingRow[]; 
   useEffect(() => { if (focus) document.getElementById(`coding-${focus}`)?.scrollIntoView({ block: 'nearest' }) }, [focus, rows])
   if (rows.length === 0) return <EmptyState title="No coding sessions" />
   return (
-    <ul className="list compact">
-      {rows.map((r) => {
-        const on = focus === r.id
-        const body = (
-          <>
+    <div className="stack gap-3">
+      {rows.map((r) => (
+        <button
+          key={r.id}
+          id={`coding-${r.id}`}
+          type="button"
+          className="session-card"
+          aria-current={focus === r.id ? 'true' : undefined}
+          data-testid="coding-session"
+          onClick={() => onOpen(r)}
+        >
+          <div className="row gap">
             <span className="grow truncate item-title" title={r.title}>{r.title}</span>
             <span className="badge">{r.cli}</span>
             {r.status && <span className={`badge ${tone[r.status] ?? ''}`}>{r.status}</span>}
-          </>
-        )
-        return (
-          <li key={r.id} id={`coding-${r.id}`} className="item-col" data-testid="coding-session">
-            <button type="button" className="pane-row" aria-current={on ? 'true' : undefined} onClick={() => onOpen(r)}>{body}</button>
-            <span className="hint truncate">{r.place}{r.activity ? ` · ${r.activity}` : ''}{r.commit ? ` · ${r.commit}` : ''}</span>
-          </li>
-        )
-      })}
-    </ul>
+          </div>
+          <span className="hint truncate">{r.place}{r.activity ? ` · ${r.activity}` : ''}{r.commit ? ` · ${r.commit}` : ''}</span>
+        </button>
+      ))}
+    </div>
   )
 }
