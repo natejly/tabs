@@ -71,3 +71,8 @@ export async function shouldEndCall(text: string, confirm: (question: string, in
 export async function voiceTurn(text: string, confirm: (question: string, input: string) => Promise<number | null>): Promise<'end' | 'send'> {
   return (await shouldEndCall(text, confirm)) ? 'end' : 'send'
 }
+
+/** The voice agent asked to hang up, or the utterance is a parting line. Same end as the hang-up button, after the goodbye is spoken. */
+export function hangUpAfterTurn(r: { end?: boolean }, text: string): boolean {
+  return r.end === true || partingPrefilter(text)
+}

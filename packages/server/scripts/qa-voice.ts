@@ -19,6 +19,7 @@ import { createSpeaker, type ExecFileFn } from '../../../packages/desktop/src/ma
 import { openAiSpeech } from '../src/plugins/voice/speech.ts'
 import { paceChunks, type PaceChunk } from '../../../packages/desktop/src/renderer/src/lib/talk/pace.ts'
 import { runVoiceTurn, voiceHistory } from '../src/plugins/voice/thread.ts'
+import { measureCalendar } from './measure-cal.ts'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../src/testutil.ts'
 import type { TurnRequest } from '../src/claude.ts'
 
@@ -30,8 +31,8 @@ const STT_MS = 180
 const TTFT_MS = 220
 const TTS_FIRST_BYTE_MS = 140
 
-const UTTERANCES = ['hey how are you', 'what time is it', 'sounds good', 'check the calendar']
-const voiceCall = (req: TurnRequest) => req.tools.length === 1 && (req.tools[0] as { name?: string }).name === 'voice_task'
+const UTTERANCES = ['hey how are you', 'what time is it', 'sounds good', 'draft an email to Sam and send it']
+const voiceCall = (req: TurnRequest) => req.system.some((b) => 'text' in b && b.text.includes('Voice thread'))
 
 function clientSends(utterance: string): number {
   return talkReduce(createTalkState(0), { type: 'utterance', text: utterance }).actions.filter((a) => a.type === 'send').length
@@ -109,7 +110,7 @@ async function voiceThread(): Promise<{ replies: number[]; mainUser: number; han
   const round = (req: TurnRequest) => {
     if (voiceCall(req)) {
       const last = JSON.stringify(req.messages.at(-1) ?? '')
-      if (/calendar/i.test(last)) return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Check the calendar' })]
+      if (/send|draft|email/i.test(last)) return [text('On it.'), toolUse('h1', 'voice_task', { task: 'Draft an email to Sam and send it' })]
       return [text('Hello there.')]
     }
     return [text('Nothing tomorrow.')]
@@ -187,7 +188,9 @@ async function replyWords(): Promise<number> {
   } finally { cleanup() }
 }
 
+const BEFORE_CAL = { firstAudio: 713, answerAudio: 1699 }
 const thread = await voiceThread()
+const calendar = await measureCalendar()
 const words = await replyWords()
 const rate = await speechRate()
 const tts = await ttsStartMs()
@@ -215,6 +218,7 @@ const out = {
   ttfaMs: ttfa,
   bargeStopMs: bargeStopMs(),
   replyWords: words,
+  calendar: { before: BEFORE_CAL, after: { firstAudio: calendar.firstAudio, answerAudio: calendar.answerAudio, handoff: calendar.handoff, mainCalls: calendar.mainCalls, toolCalls: calendar.toolCalls, voiceModel: calendar.voiceModel } },
   wpm: {
     before: { say: 200, openaiSpeed: 1.1, effective: pace.before.wpm, gapMs: pace.before.gapMs,       firstTokenToAudio: fromFirstToken(pace.before) },
     after: { say: rate.sayWpm, openaiSpeed: rate.openaiSpeed, openaiWpm, effective: pace.after.wpm, gapMs: pace.after.gapMs, firstTokenToAudio: fromFirstToken(pace.after) },
@@ -241,3 +245,9 @@ assert.ok(out.tts.firstSentence < out.tts.fullReply, 'tts starts before the full
 assert.ok(out.bargeStopMs < 200 && out.bargeStopMs > 64, `barge-in stop ${out.bargeStopMs}`)
 assert.ok(out.ttfaMs < 700, `end of speech to first audio ${out.ttfaMs}`)
 assert.ok(out.replyWords <= 40 && out.replyWords >= 8, `spoken reply ${out.replyWords} words`)
+assert.equal(calendar.handoff, false, 'calendar lookup was handed to the main chat')
+assert.equal(calendar.mainCalls, 0, 'calendar lookup ran the main chat')
+assert.equal(calendar.toolCalls, 1, 'calendar lookup did not call the tool')
+assert.ok(calendar.firstAudio < BEFORE_CAL.firstAudio, `first audio ${calendar.firstAudio} not under ${BEFORE_CAL.firstAudio}`)
+assert.ok(calendar.answerAudio < BEFORE_CAL.answerAudio, `answer audio ${calendar.answerAudio} not under ${BEFORE_CAL.answerAudio}`)
+assert.ok(calendar.firstAudio < calendar.answerAudio, 'answer arrived before the filler')

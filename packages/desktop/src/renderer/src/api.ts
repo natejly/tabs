@@ -105,14 +105,19 @@ export async function speakResponse(text: string, voice: string, signal?: AbortS
 }
 
 /** One voice-thread turn. Deltas arrive as the model writes; the main chat is not involved. */
-export async function voiceTurn(agentId: string, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean }> {
+export function voiceLive(agentId: string, on: boolean): void {
+  void rawFetch('/api/voice/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, on }) }).catch(() => {})
+}
+
+export async function voiceTurn(agentId: string, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean; end: boolean }> {
   const res = await rawOk(await rawFetch('/api/voice/turn', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, text }), signal }))
   const reader = res.body?.getReader()
-  if (!reader) return { said: '', handoff: false }
+  if (!reader) return { said: '', handoff: false, end: false }
   const dec = new TextDecoder()
   let buf = ''
   let said = ''
   let handoff = false
+  let end = false
   for (;;) {
     const { done, value } = await reader.read()
     if (value) buf += dec.decode(value, { stream: !done })
@@ -122,14 +127,14 @@ export async function voiceTurn(agentId: string, text: string, onDelta: (d: stri
       buf = buf.slice(i + 1)
       i = buf.indexOf('\n')
       if (!line) continue
-      const j = JSON.parse(line) as { t?: string; done?: boolean; said?: string; handoff?: boolean; error?: string }
+      const j = JSON.parse(line) as { t?: string; done?: boolean; said?: string; handoff?: boolean; end?: boolean; error?: string }
       if (j.error) throw new Error(j.error)
       if (typeof j.t === 'string') { said += j.t; onDelta(j.t) }
-      if (j.done) { handoff = !!j.handoff; if (typeof j.said === 'string') said = j.said }
+      if (j.done) { handoff = !!j.handoff; end = !!j.end; if (typeof j.said === 'string') said = j.said }
     }
     if (done) break
   }
-  return { said, handoff }
+  return { said, handoff, end }
 }
 
 export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {

@@ -7,7 +7,7 @@ import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
 import { shouldEndCall } from '../../../../desktop/src/renderer/src/lib/talk/endCall.js'
 import { OPENAI_VOICES, speechFor } from './speech.js'
-import { clearVoiceThread, noteVoiceSummary, runVoiceTurn } from './thread.js'
+import { clearVoiceThread, noteVoiceSummary, pushVoiceSummary, runVoiceTurn, setVoiceLive, voiceCallLive } from './thread.js'
 import { triage } from '../../decisions.js'
 import { openAiFor, type Deps } from './transcriber.js'
 import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
@@ -26,7 +26,23 @@ export function transcriberFor(ctx: Ctx, deps: Deps = {}) {
 const TYPES = ['audio/webm', 'audio/mp4', 'audio/ogg', 'audio/wav']
 const MAX_BYTES = 10 * 1024 * 1024
 const MAX_CHARS = 4000
-const GUIDE = `Voice: a voice conversation is already read aloud from your reply. Do not call voice_speak on it. When the owner types a request to hear something ("say it", "read that out loud"), call voice_speak with the plain words, and also write those words in the chat.`
+const GUIDE = `Voice: a voice conversation is already read aloud from your reply. Do not call voice_speak on it. When the owner types a request to hear something ("say it", "read that out loud"), call voice_speak with the plain words, and also write those words in the chat. While a voice call is open, a short update the person on the call should hear goes to voice_handback, not into a recap of the voice thread. The finished reply is read to them on its own, so do not also hand that back.`
+
+const handbackTool: ToolDef = {
+  name: 'voice_handback',
+  description: 'Tell the person on the live voice call one short update while you are still working. One or two spoken sentences. The finished reply is read to them automatically, so do not also send that.',
+  properties: { text: S('The words to say, one or two sentences') },
+  required: ['text'],
+  summary: () => 'Update the voice call',
+  async run(i, c) {
+    const text = str(i.text, 'text').trim()
+    if (!text) throw new Error('Nothing to say.')
+    if (!voiceCallLive(c.t.agent.id)) return 'No voice call is active.'
+    const summary = pushVoiceSummary(c.ctx, c.t.agent.id, text)
+    c.ctx.hub.publish('voice', { type: 'summary', agentId: c.t.agent.id, text: summary })
+    return 'The voice call will say that at the next pause.'
+  },
+}
 
 const speakTool: ToolDef = {
   name: 'voice_speak',
@@ -55,7 +71,7 @@ function tinyWav(): Buffer {
   return b
 }
 
-/** The voice plugin. Dictation and speech only: no Bot tools, so nothing here is policy-gated or suggested. */
+/** The voice plugin. Dictation, speech, and a short hand-back into a live call. Not suggested. */
 export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}): PluginManifest {
   return {
     id: 'voice',
@@ -63,7 +79,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     icon: 'mic',
     version: '1.0.0',
     description: 'Dictation and voice calls',
-    tools: [speakTool],
+    tools: [speakTool, handbackTool],
     guide: GUIDE,
     hot: [],
     outbound: [],
@@ -82,7 +98,10 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     },
     turnDone: (ctx, e) => {
       const n = noteVoiceSummary(ctx, e.messageId, e.text)
-      if (n) ctx.hub.publish('voice', { type: 'summary', agentId: n.agentId, text: n.summary })
+      if (n) { ctx.hub.publish('voice', { type: 'summary', agentId: n.agentId, text: n.summary }); return }
+      if (e.source !== 'user' || !e.text.trim() || !voiceCallLive(e.agentId)) return
+      const summary = pushVoiceSummary(ctx, e.agentId, e.text)
+      ctx.hub.publish('voice', { type: 'summary', agentId: e.agentId, text: summary })
     },
     onAgentDelete: (ctx, id) => clearVoiceThread(ctx, id),
     routes: (app, ctx) => {
@@ -102,6 +121,14 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const effective = st.state === 'ready' ? st.provider : !ctx.settings.get().capabilities.transcriber && has ? 'openai' : undefined
         const dictation = effective ? { available: true } : { available: false, reason: chosen === 'openai' ? 'no_key' : 'not_installed' }
         return c.json({ dictation, openaiVoices: has ? OPENAI_VOICES : [], transcriber: { chosen, effective, openaiReady: has }, local: localStatus(ctx), realtime: { available: has } })
+      })
+
+      app.post('/api/voice/live', async (c) => {
+        const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; on?: unknown }
+        const id = typeof b.agentId === 'string' ? b.agentId : ''
+        if (!id || !ctx.agents.get(id)) return c.json({ error: 'no_agent', message: 'No such Bot.' }, 404)
+        setVoiceLive(id, b.on !== false)
+        return c.json({ ok: true })
       })
 
       app.post('/api/voice/end-check', async (c) => {
@@ -173,7 +200,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
             try {
               const r = await runVoiceTurn(ctx, agent, text, (d) => { if (!c.req.raw.signal.aborted) send({ t: d }) }, c.req.raw.signal)
               if (c.req.raw.signal.aborted) return
-              send({ done: true, said: r.said, handoff: r.handoff })
+              send({ done: true, said: r.said, handoff: r.handoff, end: r.end })
             } catch (e) {
               send({ error: e instanceof Error ? e.message : 'Voice failed.' })
             } finally { controller.close() }
