@@ -258,7 +258,8 @@ export function createDockerBox(image: string, o: { idleMs?: number; docker?: Do
       if (isDisplay(want)) {
         const have = await run(['inspect', '-f', '{{.Config.Image}}', name])
         const got = have.stdout.trim()
-        if (have.code === 0 && isDisplay(got) && got !== want) {
+        // (also a box that fell back to the plain node image before the display image was built: it never gets a screen otherwise)
+        if (have.code === 0 && got && got !== want) {
           if (s === 'running' && (await running(name))) { stale.add(agentId); iso.delete(agentId); return }
           await run(['rm', '-f', name]); s = 'absent'; iso.delete(agentId)
         }

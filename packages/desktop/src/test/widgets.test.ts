@@ -163,7 +163,9 @@ import { reviews } from '../renderer/src/widgets/google'
 const NY = 'America/New_York'
 const ge = (id: string, title: string, start: string, end: string, o: object = {}) => ({ id, title, start, end, allDay: false, ...o })
 const day = [ge('a', 'Standup', '2026-10-21T10:00:00-04:00', '2026-10-21T10:30:00-04:00', { color: '#fa573c', calendar: 'Work' }), ge('b', 'Holiday', '2026-10-21', '2026-10-22', { allDay: true })]
-const review = (mode = 'create', pending = true) => renderToStaticMarkup(createElement(reviews['google.eventReview']!, {
+import { EventEditor } from '../renderer/src/widgets/google/review'
+import { eventLine, shortList } from '../renderer/src/widgets/google/calgrid'
+const review = (mode = 'create', pending = true) => renderToStaticMarkup(createElement(EventEditor, {
   pending, onEdits() {},
   data: { mode, tz: NY, date: '2026-10-21', proposed: { title: 'Sync', start: '2026-10-21T10:15:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: ['a@b.co'], calendarId: 'primary', meet: false }, events: day, calendars: [{ id: 'primary', name: 'Me' }, { id: 'w', name: 'Work' }], locked: {} },
 }))
@@ -198,12 +200,22 @@ test('review: proposed event is dashed and badged New, the overlap is named, the
   assert.match(out, /movable event/)
   assert.match(out, /value="2026-10-21T10:15"/)
 })
+test('review: default is a compact summary with an Edit button; resolved has none', () => {
+  const lite = renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, proposed: { title: 'Sync', start: '2026-10-21T10:15:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: ['a@b.co'], calendarId: 'primary' } } }))
+  assert.match(lite, /Sync/); assert.match(lite, /Wed Oct 21 · 10:15–11 AM/); assert.match(lite, />Edit</); assert.doesNotMatch(lite, /<input|<select/)
+})
+test('eventLine and shortList', () => {
+  assert.equal(eventLine('2026-10-28T15:00', '2026-10-28T16:00', false), 'Wed Oct 28 · 3–4 PM')
+  assert.equal(eventLine('2026-10-28T11:30', '2026-10-28T13:00', false), 'Wed Oct 28 · 11:30 AM–1 PM')
+  assert.equal(eventLine('2026-10-28', '2026-10-29', true), 'Wed Oct 28 · All day')
+  assert.equal(shortList(['a', 'b', 'c', 'd', 'e']), 'a, b +3')
+})
 test('review: not pending means read only (no drag, no remove buttons, inputs disabled)', () => {
   const out = review('create', false)
   assert.doesNotMatch(out, /movable event/); assert.doesNotMatch(out, /Remove a@b.co/); assert.match(out, /disabled/)
 })
 test('review: hostile title is text', () => {
-  const out = renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, date: '2026-10-21', proposed: { title: evil, start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: [], calendarId: 'primary', meet: false }, events: [ge('x', evil, '2026-10-21T10:00:00-04:00', '2026-10-21T11:00:00-04:00')] } }))
+  const out = renderToStaticMarkup(createElement(EventEditor, { pending: true, onEdits() {}, data: { mode: 'create', tz: NY, date: '2026-10-21', proposed: { title: evil, start: '2026-10-21T10:00:00-04:00', end: '2026-10-21T11:00:00-04:00', allDay: false, attendees: [], calendarId: 'primary', meet: false }, events: [ge('x', evil, '2026-10-21T10:00:00-04:00', '2026-10-21T11:00:00-04:00')] } }))
   assert.ok(!out.includes('<script'))
   assert.doesNotThrow(() => renderToStaticMarkup(createElement(reviews['google.eventReview']!, { pending: true, onEdits() {}, data: {} })))
 })

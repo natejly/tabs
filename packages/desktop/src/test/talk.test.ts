@@ -4,7 +4,6 @@ import { createSegmenter } from '../renderer/src/lib/talk/vad'
 import { encodeWav } from '../renderer/src/lib/talk/wav'
 import { chunkSentences, createSentenceChunker } from '../renderer/src/lib/talk/chunk'
 import { createSpeechQueue } from '../renderer/src/lib/talk/queue'
-import { createFillerGate, fillerFor } from '../renderer/src/lib/talk/filler'
 import { formatElapsed, pillLabel } from '../renderer/src/lib/talk/pill'
 import { createTalkState, talkReduce, type TalkEvent, type TalkState } from '../renderer/src/lib/talk/machine'
 import { findCommand, matchCommands, type CommandEnv } from '../renderer/src/lib/commands'
@@ -220,7 +219,7 @@ test('machine: a pending approval pauses the call (nothing sent) until it resolv
   assert.deepEqual(run(r.s, { type: 'utterance', text: 'hi' }).actions, ['send'])
 })
 
-test('machine: a tool starting is activity but says nothing itself (the filler scheduler decides)', () => {
+test('machine: a tool starting is activity but says nothing itself', () => {
   const r = run(createTalkState(0), { type: 'toolStart', name: 'calendar_events' }, { type: 'toolStart', name: 'web_search' })
   assert.deepEqual(r.actions, [])
 })
@@ -239,20 +238,6 @@ test('machine: 5 minutes of silence ends the call; activity and busy defer it', 
 test('machine: manual end stops speech and ends once', () => {
   const r = run(createTalkState(0), { type: 'end', reason: 'user' }, { type: 'end', reason: 'user' })
   assert.deepEqual(r.actions, ['stopSpeech', 'end'])
-})
-
-test('filler: names map, default, gate with fake clock', () => {
-  assert.equal(fillerFor('calendar_events'), 'Checking your calendar')
-  assert.equal(fillerFor('web_search'), 'Searching the web')
-  assert.equal(fillerFor('file_read'), 'Looking at your files')
-  assert.equal(fillerFor('gmail_search'), 'Checking your email')
-  assert.equal(fillerFor('memory_note'), 'Working on that')
-  assert.equal(fillerFor('mystery'), 'Working on that')
-  let t = 0
-  const g = createFillerGate(4000, () => t)
-  assert.deepEqual([g.allow(), g.allow()], [true, false])
-  t = 4000
-  assert.equal(g.allow(), true)
 })
 
 test('pill: elapsed and label', () => {
