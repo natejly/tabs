@@ -69,5 +69,5 @@ test('creative: bye hangs up, silence ends the call, a pending card swallows spe
   assert.deepEqual(held.actions, [])
   assert.equal(completeness('Bye.'), 'complete')
   assert.equal(holdFor({ text: 'Bye.', maxMs: 1000 }), MIN_HOLD_MS)
-  assert.equal(holdFor({ text: 'and then', maxMs: 1000 }), 1000)
+  assert.equal(holdFor({ text: 'and then', maxMs: 1000 }), MIN_HOLD_MS * 1.5) // cap is never below 1.5x the floor
 })
