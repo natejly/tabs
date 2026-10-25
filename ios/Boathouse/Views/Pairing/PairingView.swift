@@ -2,9 +2,8 @@ import BoathouseKit
 import SwiftUI
 
 struct PairingView: View {
-    /// Shown over the app (re-pair or add a server) instead of full screen.
-    var asSheet = false
     @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
     @State private var url = ""
     @State private var code = ""
     @State private var busy = false
@@ -46,9 +45,9 @@ struct PairingView: View {
             .padding(20)
         }
         .overlay(alignment: .topTrailing) {
-            if asSheet { Button("Cancel") { state.showPairing = false }.padding() }
+            Button("Cancel") { dismiss() }.padding()
         }
-        .onAppear { if asSheet && url.isEmpty { url = state.creds?.url.absoluteString ?? "" }; takePending() }
+        .onAppear { if url.isEmpty { url = state.creds?.url.absoluteString ?? "" }; takePending() }
         .onChange(of: state.pendingPair?.1) { _, _ in takePending() }
         .fullScreenCover(isPresented: $scanning) {
             QRScannerView { text in
@@ -74,6 +73,6 @@ struct PairingView: View {
         error = nil
         guard let u = PairingInput.normalizeURL(url) else { error = "That address does not look right."; return }
         busy = true; defer { busy = false }
-        do { try await state.pair(url: u, code: code) } catch { self.error = error.localizedDescription }
+        do { try await state.pair(url: u, code: code); dismiss() } catch { self.error = error.localizedDescription }
     }
 }
