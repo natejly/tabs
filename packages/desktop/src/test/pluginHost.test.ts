@@ -144,7 +144,7 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
 test('More menu lists a plugin contribution only while it is enabled', () => {
   const rows = [row({ id: 'meetings', name: 'Meetings' })]
   const voice = { id: 'voice', label: 'Voice', pluginId: 'voice', to: 'settings:general' }
-  assert.deepEqual(moreEntries(rows, 'e', false, [voice]).map((e) => e.label), ['Meetings', 'Voice', 'New bot', 'New crew'])
-  assert.deepEqual(moreEntries(rows, 'e').map((e) => e.label), ['Meetings', 'New bot', 'New crew'])
+  assert.deepEqual(moreEntries(rows, 'e', false, [voice]).map((e) => e.label), ['Meetings', 'Voice', 'New bot', 'New crew', 'Routines', 'New routine'])
+  assert.deepEqual(moreEntries(rows, 'e').map((e) => e.label), ['Meetings', 'New bot', 'New crew', 'Routines', 'New routine'])
   assert.equal(moreEntries(rows, 'voi', false, [voice])[0]?.label, 'Voice')
 })

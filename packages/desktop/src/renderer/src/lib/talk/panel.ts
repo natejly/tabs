@@ -23,5 +23,5 @@ export function pushLine(who: VoiceOverlayState['lines'][number]['who'], text: s
   emit()
 }
 export function usePanel(): VoiceOverlayState {
-  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, getPanel)
+  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, getPanel, getPanel)
 }
