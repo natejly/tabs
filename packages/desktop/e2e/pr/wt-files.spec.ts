@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 
-test('files: browse and recent share a search, and a file opens beside the list', async ({ page }) => {
+test('files: browse and recent share a search, and a file opens full screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   await expect(page.locator('h1.page-title', { hasText: 'Files' })).toHaveCount(0)
   await expect(page.getByText('Mine · Bots')).toHaveCount(0)
@@ -18,7 +18,7 @@ test('files: browse and recent share a search, and a file opens beside the list'
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
   await tree.getByRole('button', { name: 'notes.md' }).click()
-  const main = page.locator('.files-main')
+  const main = page.locator('.fullview')
   await expect(main.getByRole('button', { name: 'Open in chat' })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Reload' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0)
@@ -29,6 +29,9 @@ test('files: browse and recent share a search, and a file opens beside the list'
   await editor.click()
   await page.keyboard.type('SPLIT-LIVE')
   await expect(main.getByLabel('Preview')).toContainText('SPLIT-LIVE')
+  await page.keyboard.press('Escape') // leaves the editor
+  await page.keyboard.press('Escape')
+  await expect(main).toHaveCount(0)
   await expect(search).toBeVisible()
 
   await page.getByRole('radio', { name: 'Recent' }).click()

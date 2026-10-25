@@ -17,6 +17,7 @@ public enum Visibility {
             if botToolKind(name: t.name, input: t.input) != nil { return t.via == nil }
             return false
         case .userMessage(let m):
+            if isCardAnswer(m.text) { return false } // the answer sits on the question card
             return m.initiator == "user" || m.from != nil // "Routine fired" prompts are noise
         case .assistantText(let m):
             if m.streaming != true && m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false } // a dropped narration
@@ -40,6 +41,20 @@ public enum Visibility {
             .components(separatedBy: CharacterSet(charactersIn: ".!")).flatMap { $0.components(separatedBy: "…") }
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         return !parts.isEmpty && parts.allSatisfy(stockAcks.contains)
+    }
+
+    /// A tap on an ask/choice card. The card shows the pick; this bubble does not.
+    public static func isCardAnswer(_ text: String) -> Bool {
+        text.hasPrefix("[Answered \"") && text.contains("\"]")
+    }
+
+    /// Shown rows, minus a create/update approval that already has its event card.
+    public static func feed(_ entries: [Entry]) -> [Entry] {
+        entries.filter { e in
+            guard isShown(e) else { return false }
+            if case .approval(let a) = e.body { return !ChatCards.folded(a, in: entries) }
+            return true
+        }
     }
 
     /// The status line under a Bot's name while it works; blank for a stock line so the working mark shows alone (`presenceLine`).

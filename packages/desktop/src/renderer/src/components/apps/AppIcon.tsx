@@ -1,14 +1,16 @@
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../icons'
+import { useLinkIcon } from '../LinkIcon'
 
 const MAP: Record<string, IconName> = { brain: 'brain', globe: 'globe', file: 'file', terminal: 'terminal', layout: 'panel', tool: 'tool', routines: 'routines', library: 'library', sparkle: 'sparkle', book: 'library', plug: 'tool', lock: 'lock', archive: 'lock', bell: 'info', message: 'send' }
 
-/** The plugin icon on a soft tile (not a Pebble). Unknown icon names fall back to the first letter. */
-export function AppIcon({ icon, name, size = 40 }: { icon: string; name: string; size?: number }): ReactNode {
+/** The service's brand icon (from its homepage) or the plugin icon on a soft tile (not a Pebble). Unknown icon names fall back to the first letter. */
+export function AppIcon({ icon, name, size = 40, homepage }: { icon: string; name: string; size?: number; homepage?: string }): ReactNode {
   const known = MAP[icon]
+  const brand = useLinkIcon(homepage) // the service's bundled mark or favicon; the glyph below stays when there is none
   return (
     <span className="app-tile" style={{ width: size, height: size }} aria-hidden="true">
-      {known ? <Icon name={known} size={Math.round(size * 0.46)} /> : <span>{name.slice(0, 1).toUpperCase()}</span>}
+      {brand ? <img src={brand} alt="" width={Math.round(size * 0.6)} height={Math.round(size * 0.6)} /> : known ? <Icon name={known} size={Math.round(size * 0.46)} /> : <span>{name.slice(0, 1).toUpperCase()}</span>}
     </span>
   )
 }

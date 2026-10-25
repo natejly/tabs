@@ -37,6 +37,7 @@ struct CrewView: View {
         let members = crew.memberIds.compactMap { state.agent($0) }
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
+                CrewAvatar(members: members, size: 36)
                 Text("Crew · \(members.count) \(members.count == 1 ? "Bot" : "Bots")").font(.caption).foregroundStyle(Theme.text3)
                 if running { Pill(text: "Drive", tone: .ok) }
                 if let p = state.crewFloors[id]?.paused { Text(p).font(.caption).foregroundStyle(Theme.warn).lineLimit(1) }

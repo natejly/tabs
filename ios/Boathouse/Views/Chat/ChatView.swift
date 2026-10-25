@@ -15,6 +15,7 @@ struct ChatView: View {
     private var agent: Agent? { state.agent(id) }
 
     var body: some View {
+        let raw = state.entries[id] ?? []
         let list = state.shown(id)
         let queued = state.outbox.filter { $0.agentId == id }
         VStack(spacing: 0) {
@@ -26,12 +27,13 @@ struct ChatView: View {
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
                         ForEach(list) { e in
-                            EntryRow(entry: e, agentId: id, entries: list, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
+                            EntryRow(entry: e, agentId: id, entries: raw, stopIds: ChatParity.stoppable(list), reply: $reply, viewing: $viewing) { entryId in
                                 withAnimation { proxy.scrollTo(entryId, anchor: .center) }
                             }
                             .id(e.entryId)
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
+                        if working(list) { WorkingMark().frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4) }
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { atBottom = true }.onDisappear { atBottom = false }
                     }
@@ -73,6 +75,13 @@ struct ChatView: View {
             viewing = ViewerItem(kind: .attachment(a.id), title: a.name)
         }
         #endif
+    }
+
+    /// Same busy condition as the composer; the typing dots cover the streaming case.
+    private func working(_ list: [Entry]) -> Bool {
+        let busy = isCrew ? state.crewFloors[id]?.running == true : (agent?.status ?? .idle) != .idle
+        if case .assistantText(let m) = list.last?.body, m.streaming == true { return false }
+        return busy
     }
 
     private func focusIfNeeded(_ proxy: ScrollViewProxy, _ list: [Entry]) {
@@ -141,5 +150,22 @@ struct OutboxBubble: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// Small boat bobbing over a ripple while a Bot or crew is working (mirrors the desktop WorkingMark).
+struct WorkingMark: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var up = false
+
+    var body: some View {
+        ZStack {
+            SVGPath.parse("M4 23c5 2.2 9-2.2 14 0s9 2.2 14 0 9-2.2 14 0 9 2.2 10 0")
+                .stroke(Theme.text2, style: StrokeStyle(lineWidth: 1.4, lineCap: .round)).opacity(up ? 0.35 : 0.8)
+            SVGPath.parse("M16 14h24l-3.5 6H19.5z").fill(Theme.text2).offset(y: up ? -1.5 : 0)
+        }
+        .frame(width: 56, height: 28)
+        .onAppear { if !reduceMotion { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { up = true } } }
+        .accessibilityElement().accessibilityLabel("Working")
     }
 }

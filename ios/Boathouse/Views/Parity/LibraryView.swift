@@ -39,7 +39,7 @@ struct LibraryView: View {
             try? await Task.sleep(nanoseconds: 250_000_000)
             if !Task.isCancelled { limit = 100; await load() }
         }
-        .sheet(item: $viewing) { ViewerSheet(item: $0) }
+        .fullScreenCover(item: $viewing) { ViewerSheet(item: $0) }
     }
 
     private func row(_ i: BoathouseKit.LibraryItem) -> some View {

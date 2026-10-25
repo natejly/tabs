@@ -51,7 +51,9 @@ struct EntryRow: View {
             } }
         case .widget(let w):
             if w.type == "computer.handoff" { HandoffCard(widget: w, entryId: entry.entryId, agentId: agentId) }
-            else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
+            else if w.type == "google.event", let ev = ChatCards.event(w.data) {
+                EventResultCard(title: ev.title, when: ev.when, tag: ChatCards.approvedTag(toolUseId: w.toolUseId, title: ev.title, entries: entries))
+            } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
             } else { Card { Text(w.fallback).font(.subheadline) } }
         case .suggestion(let s): SuggestionCard(s: s)
@@ -151,7 +153,6 @@ struct UserBubble: View {
 struct AssistantBubble: View {
     @Environment(AppState.self) private var state
     @Environment(VoiceSession.self) private var voice
-    @State private var why = false
     let entry: Entry
     let m: AssistantTextBody
     var entries: [Entry]
@@ -167,11 +168,6 @@ struct AssistantBubble: View {
             }
             QuoteButton(entries: entries, replyTo: m.replyTo, scrollTo: scrollTo)
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
-            if let p = m.proactive, p.source != "routine" { // routine plumbing is Dev-only
-                Button { why = true } label: { Text("Why you're seeing this").font(.caption).foregroundStyle(Theme.accent) }
-                    .accessibilityLabel("Why you're seeing this")
-                    .alert("Why you're seeing this", isPresented: $why) { Button("OK", role: .cancel) {} } message: { Text(p.why) }
-            }
             Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
                 .font(.system(size: 17))
             if m.streaming != true && !m.text.isEmpty {
@@ -252,6 +248,26 @@ struct ReactionMenu: View {
     }
 }
 
+struct EventResultCard: View {
+    let title: String
+    let when: String
+    let tag: String?
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    if let tag {
+                        Spacer(minLength: 4)
+                        Text(tag).font(.caption).foregroundStyle(Theme.ok)
+                    }
+                }
+                if !when.isEmpty { Text(when).font(.footnote).foregroundStyle(Theme.text3) }
+            }
+        }
+    }
+}
+
 struct ChoiceCardView: View {
     @Environment(AppState.self) private var state
     let entryId: String
@@ -293,7 +309,12 @@ struct ChoiceCardView: View {
                     }
                     Button("Dismiss") { act("dismiss") }.font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
                         .accessibilityLabel("Dismiss")
-                } else if let note { Text(note).font(.caption).foregroundStyle(Theme.text3) }
+                } else if let note, !note.isEmpty {
+                    HStack(spacing: 6) {
+                        BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok)
+                        Text(note).font(.subheadline)
+                    }
+                }
             }
         }
     }

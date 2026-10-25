@@ -54,7 +54,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
     >
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="row gap">
-        <AppIcon icon={p.icon} name={p.name} size={44} />
+        <AppIcon icon={p.icon} name={p.name} size={44} homepage={p.homepage} />
         <div className="grow stack">
           <strong>{p.name} <span className="hint">v{p.version}{p.author ? ` by ${p.author}` : ''}</span></strong>
           <span className="hint">{p.description}</span>

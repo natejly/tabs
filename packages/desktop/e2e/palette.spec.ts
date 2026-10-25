@@ -62,5 +62,5 @@ test('palette: ArrowUp from the top wraps to the last item, scrolled into view',
   await expect(sel).toContainText('New crew')
   await expectInside(sel, page.locator('.palette-list'), 'last row scrolled into view')
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Name the crew' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
 })

@@ -68,6 +68,7 @@ final class AppState {
     private var stream: EventStream?
     private var healthTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
+    private var statusRefresh: Task<Void, Never>?
     private var dirty = Set<String>()
     private let monitor = NWPathMonitor()
     private var pathOK = true
@@ -140,8 +141,9 @@ final class AppState {
 
     private func startStream() {
         guard let api, stream == nil else { return }
+        let ordered = OrderedTasks()
         let s = EventStream(api: api, since: { [weak self] in self?.sinceSnapshot ?? 0 },
-                            onEvent: { [weak self] e in Task { @MainActor in self?.handle(e) } },
+                            onEvent: { [weak self] e in ordered.add { self?.handle(e) } },
                             onState: { [weak self] st in Task { @MainActor in self?.streamState(st) } })
         stream = s
         s.start()
@@ -153,7 +155,7 @@ final class AppState {
     private func streamState(_ s: EventStream.State) {
         switch s {
         case .connected: streamConnected = true; healthOK = true; hostReachable = true; unauthorized = false
-            Task { await replayOutbox() }
+            Task { await refresh(); await replayOutbox() }
         case .unauthorized: streamConnected = false; unauthorized = true
         case .connecting, .disconnected: streamConnected = false; if s == .disconnected { Task { await probe() } }
         }
@@ -319,6 +321,7 @@ final class AppState {
             async let s = api.settings()
             let (agents, crews, settings) = try await (a, c, s)
             self.agents = agents; self.crews = crews
+            for a in agents where a.status == .idle { activity[a.id] = nil }
             halted = settings["halted"]?.boolValue ?? false
             cache.saveAgents(agents); cache.saveCrews(crews)
             if let inbox = try? await api.inbox() { applyInbox(inbox) }
@@ -371,7 +374,10 @@ final class AppState {
             merge([en], into: en.agentId)
             switch en.body {
             case .userMessage(let m) where !m.text.isEmpty: previews[en.agentId] = String(m.text.prefix(400))
-            case .assistantText(let m) where !m.text.isEmpty && m.held != true: previews[en.agentId] = String(m.text.prefix(400))
+            case .assistantText(let m) where !m.text.isEmpty && m.held != true:
+                previews[en.agentId] = String(m.text.prefix(400))
+                if m.streaming != true, (agent(en.agentId)?.status ?? .idle) != .idle { scheduleStatusRefresh() }
+            case .error where (agent(en.agentId)?.status ?? .idle) != .idle: scheduleStatusRefresh()
             default: break
             }
             if fresh && ChatParity.wantsHaptic(en) { Haptics.nudge() }
@@ -379,11 +385,15 @@ final class AppState {
         case "agent":
             guard let a = try? dec.decode(Agent.self, from: d) else { return }
             if let i = agents.firstIndex(where: { $0.id == a.id }) { agents[i] = a } else { agents.append(a) }
+            if a.status == .idle { activity[a.id] = nil }
             cache.saveAgents(agents)
         case "activity":
-            if let o = try? dec.decode(JSONValue.self, from: d), let id = o["agentId"]?.stringValue {
-                activity[id] = o["line"]?.stringValue
-            }
+            guard let frame = try? dec.decode(LiveSync.Activity.self, from: d) else { return }
+            let step = LiveSync.activity(frame.line)
+            if step.idle {
+                activity[frame.agentId] = nil
+                if let i = agents.firstIndex(where: { $0.id == frame.agentId }) { agents[i].status = .idle }
+            } else { activity[frame.agentId] = step.text }
         case "crews":
             if let c = try? dec.decode(CrewsState.self, from: d) { crews = c; cache.saveCrews(c) }
         case "crewfloor":
@@ -489,7 +499,17 @@ final class AppState {
     func crew(_ id: String) -> Crew? { crews.crews.first { $0.id == id } }
     func name(of id: String) -> String { agent(id)?.name ?? crew(id)?.name ?? "Bot" }
     /// Shown entries only (simple mode).
-    func shown(_ id: String) -> [Entry] { (entries[id] ?? []).filter(Visibility.isShown) }
+    func shown(_ id: String) -> [Entry] { Visibility.feed(entries[id] ?? []) }
+
+    /// A finished reply with no idle frame: ask the server, which is already idle.
+    private func scheduleStatusRefresh() {
+        statusRefresh?.cancel()
+        statusRefresh = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.refresh()
+        }
+    }
     func pendingApprovals() -> Int {
         entries.values.reduce(0) { n, l in n + l.filter { if case .approval(let a) = $0.body { return a.status == .pending }; return false }.count }
     }
