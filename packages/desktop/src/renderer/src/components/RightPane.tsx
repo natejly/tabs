@@ -119,11 +119,16 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const jobs = visibleTasks(work).filter((t) => t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
   const mine = routines.filter((r) => r.agentId === agent.id)
+  const showPlan = !!plan?.some((p) => p.status !== 'cancelled')
+  const showWorkers = work.some((t) => t.status === 'running' && t.kind !== 'subagent' && (codingOn || t.kind !== 'cli'))
+  const showTasks = advancedMode && jobs.length > 0
+  const showRoutines = advancedMode && mine.length > 0
   const [view, setView] = useState(todoView)
   const pick = (v: 'list' | 'graph') => { setView(v); try { localStorage.setItem('boathouse.todoView', v) } catch { /* private mode */ } }
+  if (!showPlan && !showWorkers && !showTasks && !showRoutines) return <div className="empty-state">Nothing here for now</div>
   return (
     <>
-      {!!plan?.some((p) => p.status !== 'cancelled') && (
+      {plan && showPlan && (
         <section className="pane-section">
           <div className="row gap">
             <h3 className="pane-title grow">Todo</h3>
@@ -135,13 +140,13 @@ function Details({ agent, plan }: { agent: Agent; plan?: PlanItem[] }) {
         </section>
       )}
       <BackgroundWorkers agentId={agent.id} variant="pane" />
-      {advancedMode && jobs.length > 0 && (
+      {showTasks && (
         <section className="pane-section">
           <h3 className="pane-title">Tasks</h3>
           <TaskList tasks={jobs} />
         </section>
       )}
-      {advancedMode && mine.length > 0 && (
+      {showRoutines && (
         <section className="pane-section">
           <h3 className="pane-title">Routines</h3>
           <RoutineList routines={mine} />
