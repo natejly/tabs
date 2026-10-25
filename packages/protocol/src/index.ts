@@ -172,12 +172,16 @@ export interface LoopSettings {
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
+  /** How hard a Bot tries other routes before it gives up (global). */
+  persistence: Persistence
   /** Wake the owning Bot when a background job's log has not grown for this many minutes. */
   jobStallMin: number
   /** "About you": owner facts shown to every Bot (<= PROFILE_MAX chars). Migrated from the old globalInstructions. */
   profile: string
 }
 export const PROFILE_MAX = 2000
+export type Persistence = 'low' | 'normal' | 'high'
+export const PERSISTENCE: Persistence[] = ['low', 'normal', 'high']
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
 export const TOOL_SEARCH_MODES: ToolSearchMode[] = ['auto', 'native', 'local', 'off']
 /** The knobs of Dev mode › Context. The first seven live in `Settings.context`; the last three stay in `Settings.loop`. */
@@ -220,7 +224,7 @@ export const CONTEXT_PRESETS: Record<ContextPresetId, ResolvedContext> = {
 }
 export const DEFAULT_LOOP: LoopSettings = {
   thinkingDisplay: 'summarized',
-  maxRounds: 40,
+  maxRounds: 60,
   toolSearch: 'auto',
   spillChars: 25_000,
   contextEditing: true,
@@ -228,7 +232,8 @@ export const DEFAULT_LOOP: LoopSettings = {
   ctxtree: false,
   codeMode: true,
   subagentMaxConcurrent: 4,
-  subagentMaxRounds: 15,
+  subagentMaxRounds: 30,
+  persistence: 'high',
   jobStallMin: 10,
   profile: '',
 }
