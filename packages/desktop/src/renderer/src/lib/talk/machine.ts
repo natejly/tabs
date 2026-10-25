@@ -10,8 +10,8 @@ export interface TalkState {
   /** Approvals on screen that are still undecided: the call is paused (utterances are not sent) until they resolve. */
   pending: string[]
 }
-export interface TalkCfg { bargeLevel: number; idleEndMs: number; fillerGapMs: number }
-export const DEFAULT_TALK_CFG: TalkCfg = { bargeLevel: 0.04, idleEndMs: 5 * 60_000, fillerGapMs: 4000 }
+export interface TalkCfg { bargeLevel: number; idleEndMs: number }
+export const DEFAULT_TALK_CFG: TalkCfg = { bargeLevel: 0.04, idleEndMs: 5 * 60_000 }
 
 export type TalkEvent =
   | { type: 'speechStart'; level: number; ttsPlaying: boolean }
@@ -65,7 +65,7 @@ export function talkReduce(s: TalkState, e: TalkEvent, cfg: TalkCfg = DEFAULT_TA
     case 'botText': return { state: touch(s), actions: [] }
     case 'botBusy': return { state: settle(touch({ ...s, busy: e.busy, pending: e.busy ? s.pending : [] })), actions: [] }
     case 'tts': return { state: settle(touch({ ...s, ttsPlaying: e.playing })), actions: [] }
-    case 'toolStart': return { state: touch(s), actions: [] } // the spoken filler is the scheduler's (filler.ts): only after 1.2 s of silence
+    case 'toolStart': return { state: touch(s), actions: [] }
     case 'approvalPending': {
       if (s.announced.includes(e.id)) return none
       return { state: settle(touch({ ...s, announced: [...s.announced, e.id], pending: [...s.pending, e.id] })), actions: [{ type: 'say', text: 'I need your OK on screen' }] }

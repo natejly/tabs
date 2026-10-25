@@ -4,7 +4,6 @@ import { canSpeculate, completeness, firstAudioMs, holdFor, MIN_HOLD_MS } from '
 import { createSegmenter } from '../renderer/src/lib/talk/vad'
 import { createBargeIn } from '../renderer/src/lib/talk/bargein'
 import { createEarlyTurn } from '../renderer/src/lib/talk/early'
-import { fillerFor, createFillerScheduler } from '../renderer/src/lib/talk/filler'
 import { createLatencyTracker, fmtLatency } from '../renderer/src/lib/talk/latency'
 import { chunkSentences, createSentenceChunker } from '../renderer/src/lib/talk/chunk'
 
@@ -157,54 +156,6 @@ test('barge-in: nothing happens while we are silent, and a new chunk restores a 
   assert.deepEqual(log, ['duck', 'restore'])
   b.playbackStopped(); b.frame(0.5, 64)
   assert.deepEqual(log, ['duck', 'restore'])
-})
-
-// ---- filler scheduler (fake clock) ----
-function fakeFiller(gapMs = 4000) {
-  let t = 0
-  const timers: { at: number; fn: () => void; dead: boolean }[] = []
-  const said: string[] = []
-  const s = createFillerScheduler({
-    gapMs, now: () => t, say: (x) => said.push(x),
-    after: (ms, fn) => { const k = { at: t + ms, fn, dead: false }; timers.push(k); return () => { k.dead = true } },
-  })
-  const advance = (ms: number) => { t += ms; for (const k of timers) if (!k.dead && k.at <= t) { k.dead = true; k.fn() } }
-  return { s, said, advance }
-}
-test('filler: silence for 1.2 s after a send says one sec', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(1100); assert.deepEqual(said, [])
-  advance(100); assert.deepEqual(said, ['One sec'])
-})
-test('filler: audio before the deadline cancels it', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(800); s.audio(); advance(2000)
-  assert.deepEqual(said, [])
-})
-test('filler: a running tool is named, from the tool, never invented', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); s.toolStarted('calendar_events'); advance(1200)
-  assert.deepEqual(said, ['Checking your calendar'])
-})
-test('filler: tools that write or send are never named as checking something', () => {
-  assert.equal(fillerFor('calendar_create'), 'Working on that')
-  assert.equal(fillerFor('gmail_send'), 'Working on that')
-  assert.equal(fillerFor('memory_note'), 'Working on that')
-  assert.equal(fillerFor('gmail_search'), 'Checking your email')
-})
-test('filler: at most one per 4 s across turns', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(1200)
-  s.turnSent(); advance(1200) // 2.4 s since the first: blocked
-  assert.equal(said.length, 1)
-  advance(2000); s.turnSent(); advance(1200)
-  assert.equal(said.length, 2)
-})
-test('filler: a new send re-arms rather than stacking', () => {
-  const { s, said, advance } = fakeFiller()
-  s.turnSent(); advance(600); s.turnSent(); advance(1100)
-  assert.deepEqual(said, [])
-  advance(100); assert.equal(said.length, 1)
 })
 
 test('stt: partials are capped per call; stop() ends partials and speculation but a final still completes', async () => {
