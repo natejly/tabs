@@ -55,6 +55,20 @@ export interface Sandbox {
   reset(agentId: string): Promise<void>
   /** Stop the sandbox without erasing it; a later call starts it again. */
   stop?(agentId: string): Promise<void>
+  /** Snapshot, then recreate the container from the current image and limits on next start; volumes (files, logins) are kept. */
+  update?(agentId: string): Promise<void>
+  /** Stop the box and copy its home and browser volumes into snapshot volumes. */
+  snapshot?(agentId: string): Promise<void>
+  /** Put the snapshot back over the live volumes. Throws when there is no snapshot. */
+  restore?(agentId: string): Promise<void>
+  /** Resource use of a running box (never starts it); undefined when not running. */
+  stats?(agentId: string): Promise<{ cpuPct?: number; memBytes?: number; memLimitBytes?: number; diskBytes?: number } | undefined>
+  /** Clear caches and /tmp inside a running box. */
+  cleanup?(agentId: string): Promise<{ freedBytes: number }>
+  /** Show or hide the dock (taskbar) of a running box. */
+  dock?(agentId: string, show: boolean): Promise<void>
+  /** Remove box volumes (including snapshots) whose Bot id is not in `keep`; returns the volume names removed. */
+  removeOrphans?(keep: Set<string>): Promise<string[]>
   /** Arm the idle stop for boxes already running (server restarted). */
   adoptRunning?(): Promise<void>
   /** Present when this kind of sandbox can have a screen. */
