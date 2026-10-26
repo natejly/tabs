@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Crew, CrewLayout, CrewsState } from '@boathouse/protocol'
-import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type RailSection } from '../renderer/src/lib/rail'
 
 const ag = (id: string, homeCrewId?: string, extra: object = {}) => ({ id, isMain: false, homeCrewId, ...extra })
 const sec = (id: string): Crew => ({ id, name: id, color: 'blue', collapsed: false, memberIds: [], instructions: '', threadSessionId: 't', createdAt: 1 })
@@ -129,4 +129,16 @@ test('wideRail: an expanded sidebar keeps each crew as one grouped row, never it
   assert.deepEqual(w.crews.map((c) => c.id), ['cr1'])
   assert.deepEqual(w.chats, ['c', 'd'])
   assert.ok(!w.chats.includes('a') && !w.chats.includes('b'))
+})
+
+test('rowZone + dropOn: expanded rows reorder by half, a Bot on a crew row joins it, a crew only reorders', () => {
+  const l: CrewLayout = { order: ['a', 'b', 'c', 'cr1'], pins: [], members: { cr1: [] } }
+  assert.equal(rowZone(l, 'a', 'c', 0.2), 'before')
+  assert.equal(rowZone(l, 'a', 'c', 0.8), 'after')
+  assert.equal(rowZone(l, 'a', 'cr1', 0.5), 'into')
+  assert.equal(rowZone(l, 'cr1', 'a', 0.9), 'after')
+  const r = dropOn(l, 'a', { id: 'c', zone: rowZone(l, 'a', 'c', 0.8) }) as { layout: CrewLayout }
+  assert.deepEqual(r.layout.order, ['b', 'c', 'a', 'cr1'])
+  const j = dropOn(l, 'a', { id: 'cr1', zone: 'into' }) as { layout: CrewLayout }
+  assert.deepEqual(j.layout.members.cr1, ['a'])
 })

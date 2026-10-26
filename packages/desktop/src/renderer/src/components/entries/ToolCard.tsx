@@ -1,4 +1,4 @@
-import type { EntryBody } from '@boathouse/protocol'
+import { toolWhere, WHERE_LABEL, type EntryBody } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
@@ -106,6 +106,7 @@ export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
   const [open, setOpen] = useState(false)
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
+  const where = toolWhere(tool.name)
   const device = str((tool.input as Record<string, unknown> | undefined)?.device)
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
@@ -114,6 +115,7 @@ export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
         <span className="tool-ico"><Icon name={toolIcon(tool.name)} size={14} /></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
+        {where && <span className="hint">{WHERE_LABEL[where]}</span>}
         {device && <span className="badge" title="Ran on">on {device}</span>}
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}

@@ -5,6 +5,24 @@ import type { Entry, Initiator } from '@boathouse/protocol'
 import { autoReview, decide } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import { HttpError } from './util.js'
+
+test('Mac grant is per chat; whereOverride notes grant or bar host tools for one turn', () => {
+  const { ctx } = makeCtx(new FakeClaude([]))
+  const a = ctx.approvals
+  assert.equal(a.macAllowed('s1'), false)
+  a.allowMac('s1')
+  assert.equal(a.macAllowed('s1'), true)
+  assert.equal(a.macAllowed('s2'), false) // other chats still ask
+  a.noteWhere('s2', 'mac')
+  assert.equal(a.macAllowed('s2'), true)
+  a.noteWhere('s3', 'box')
+  assert.equal(a.boxOnly('s3'), true)
+  assert.equal(a.macAllowed('s3'), false)
+  a.noteWhere('s3', undefined) // the next owner turn resets the bar
+  assert.equal(a.boxOnly('s3'), false)
+  a.noteWhere('s1', 'box') // a box turn does not revoke an earlier grant
+  assert.equal(a.macAllowed('s1'), true)
+})
 import type { Target } from './tools/types.js'
 
 test('decide() matrix', () => {
