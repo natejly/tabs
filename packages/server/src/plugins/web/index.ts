@@ -29,6 +29,7 @@ const web: PluginManifest = {
   description: 'Search the web and read pages',
   tools: [],
   serverTools: SERVER_TOOLS.anthropic,
+  collections: ['web_sites'],
   consumes: ['search'],
   provides: [
     { slot: 'search', id: 'model', label: "Model's own search, Brave fallback", description: 'Anthropic and OpenAI search with their built-in tools; other models use Brave Search when BRAVE_API_KEY is set', impl: ownSearch },
