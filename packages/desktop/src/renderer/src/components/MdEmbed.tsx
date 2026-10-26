@@ -84,13 +84,13 @@ const decode = (s: string) => { try { return decodeURIComponent(s) } catch { ret
 /** Live preview supplies this: an image dragged to a new width (px) is written back to the markdown. */
 export const ImgResizeCtx = createContext<((img: HTMLImageElement, w: number) => void) | null>(null)
 /** `img`: Obsidian sizing (`![alt|300](x.png)`); with embeds, an image whose src is a library .html file becomes a live frame. */
-export function MdImg({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
+export function MdImg({ src, alt, title, width, height }: { src?: string; alt?: string; title?: string; width?: string | number; height?: string | number }) {
   const ctx = useContext(EmbedCtx)
   const rz = useContext(ImgResizeCtx)
   const name = src ? decode(src) : ''
   if (ctx && name && isEmbedSrc(name)) return <Embed name={name} />
   const { alt: a, w, h } = imgSize(alt)
-  const img = <img src={src} alt={a} title={title} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
+  const img = <img src={src} alt={a} title={title} width={w ? undefined : width} height={w ? undefined : height} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
   return !rz ? img : (
     <span className="md-img">
       {img}
