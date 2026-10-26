@@ -296,8 +296,7 @@ export const fileTools: ToolDef[] = [
       const sec = shared ? scopeIds(c).active : undefined
       if (shared && !sec) throw new Error('This chat is not in a crew')
       const f = createFile(c.ctx, sec ?? c.t.agent.id, crewPath ? wanted.slice(SHARED_PREFIX.length) : wanted, str(i.text, 'text'), 'agent', [...c.turn.sources][0], sec ? 'crew' : undefined)
-      const e = card(c, f)
-      c.ctx.inbox.publish({ id: `file:${f.id}`, pluginId: 'files', agentId: c.t.agent.id, kind: 'file', title: f.name, summary: 'New file', actionable: false, href: `chat/${c.t.tAgentId}?entry=${e.entryId}` })
+      card(c, f)
       return `Created file ${f.id} (version 1)`
     },
   },
