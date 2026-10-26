@@ -1,5 +1,5 @@
 // Unsigned by default. Signing: CSC_LINK + CSC_KEY_PASSWORD (or a keychain identity via CSC_NAME). Notarizing: APPLE_ID,
-// APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID. scripts/package.mjs sets CSC_IDENTITY_AUTO_DISCOVERY=false when none is given.
+// APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID, or an App Store Connect API key: APPLE_API_KEY (path to the .p8), APPLE_API_KEY_ID, APPLE_API_ISSUER. scripts/package.mjs sets CSC_IDENTITY_AUTO_DISCOVERY=false when none is given.
 import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -30,14 +30,17 @@ export default {
   protocols: [{ name: 'Boathouse', schemes: ['boathouse', 'grokbot-clone'] }],
   afterPack: 'build/afterPack.mjs',
   mac: {
-    target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
+    target: [{ target: 'dmg', arch: ['arm64'] }, { target: 'zip', arch: ['arm64'] }, { target: 'dir', arch: ['arm64'] }],
     icon: 'build/icon.icns',
     category: 'public.app-category.productivity',
     hardenedRuntime: true,
     entitlements: 'build/entitlements.mac.plist',
     entitlementsInherit: 'build/entitlements.mac.plist',
     binaries,
-    notarize: Boolean(process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID),
+    notarize: Boolean(
+      (process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID) ||
+      (process.env.APPLE_API_KEY && process.env.APPLE_API_KEY_ID && process.env.APPLE_API_ISSUER),
+    ),
     extendInfo: {
       NSMicrophoneUsageDescription: 'Boathouse uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase.',
       NSSpeechRecognitionUsageDescription: 'Boathouse uses on-device speech recognition to notice the wake phrase Hey Boathouse. That audio stays on this Mac.',
@@ -45,6 +48,7 @@ export default {
       NSAppleEventsUsageDescription: 'Boathouse controls Messages to read and send iMessages on your behalf.',
     },
   },
+  // Update feed: electron-builder writes latest-mac.yml (or beta-mac.yml when the app version has a -beta.N suffix; the channel comes from the version) next to the zip. The zip target above is required by electron-updater's MacUpdater.
   // Private repo: the app reads releases with BOATHOUSE_GH_TOKEN (see src/main/updater.ts). electron-builder never publishes here
   // (publish: never is passed by `pnpm package`).
   publish: [{ provider: 'github', owner: 'natejly', repo: 'boathouse', private: true }],
