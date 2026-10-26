@@ -14,6 +14,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseExport } from './exportdoc'
+import { tsxShell } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
@@ -156,6 +157,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     writeFileSync(r.filePath, x.ext === 'pdf' ? await htmlToPdf(x.payload) : x.payload)
     return true
   })
+  handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
   handle('desktop:revealPath', (file) => {
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
