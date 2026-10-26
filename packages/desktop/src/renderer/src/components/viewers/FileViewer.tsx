@@ -15,7 +15,7 @@ interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: numbe
 const BADGE: Record<string, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Sheet', csv: 'CSV', image: 'Image', other: 'File', text: 'Text', md: 'Text', txt: 'Text', json: 'Text' }
 
 /** Read-only view of an uploaded original (Bot file or composer attachment). Rendering is bundled: PDF to canvas, sheets as text cells, images as <img>. */
-export default function FileViewer({ item, onClose, actions }: { item: PanelItem; onClose?: () => void; actions?: ReactNode }) {
+export default function FileViewer({ item, onClose, actions, lead }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; lead?: ReactNode }) {
   const [f, setF] = useState<Loaded | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
@@ -58,6 +58,7 @@ export default function FileViewer({ item, onClose, actions }: { item: PanelItem
 
   return (
     <div className="viewer">
+      {lead && <div className="pane-doc-bar">{lead}</div>}
       <header className="viewer-head">
         <strong className="truncate grow" title={f?.name ?? item.title}>{displayName(f?.name ?? item.title)}</strong>
         {f && <span className="badge">{BADGE[f.kind] ?? f.kind}</span>}
