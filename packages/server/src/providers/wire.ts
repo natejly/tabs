@@ -3,7 +3,18 @@ import type { Tokens } from '../usage.js'
 
 /** Non-Anthropic HTTP failure; `describeApiError` turns it into the transcript message. */
 export class ProviderError extends Error {
-  constructor(public provider: string, public status: number | undefined, message: string) { super(message) }
+  code?: string
+  requestId?: string
+  constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string }) { super(message); this.code = o?.code; this.requestId = o?.requestId }
+}
+
+export const requestIdOf = (res: Response): string | undefined => res.headers?.get('x-request-id') ?? res.headers?.get('request-id') ?? undefined
+/** A mid-stream `error` event (OpenAI Responses / chat-completions shapes) as a ProviderError; the raw event is the message when it carries none. */
+export function streamError(provider: string, d: any, res: Response): ProviderError {
+  const e = d?.error && typeof d.error === 'object' ? d.error : d
+  const code = [e?.code, d?.code, e?.type].find((x) => typeof x === 'string')
+  const msg = [e?.message, d?.message, d?.error].find((x) => typeof x === 'string') ?? `${provider} stream error ${JSON.stringify(d).slice(0, 300)}`
+  return new ProviderError(provider, undefined, msg, { code, requestId: requestIdOf(res) })
 }
 
 export interface Caps {
@@ -111,6 +122,7 @@ export async function postJson(provider: string, f: typeof fetch, url: string, k
 export async function failure(provider: string, res: Response): Promise<ProviderError> {
   const t = await res.text().catch(() => '')
   let msg = t.slice(0, 300)
-  try { const j = JSON.parse(t); msg = j.error?.message ?? j.error ?? j.message ?? msg } catch { /* plain text */ }
-  return new ProviderError(provider, res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
+  let code: unknown
+  try { const j = JSON.parse(t); msg = j.error?.message ?? j.error ?? j.message ?? msg; code = j.error?.code ?? j.error?.type } catch { /* plain text */ }
+  return new ProviderError(provider, res.status, typeof msg === 'string' ? msg : JSON.stringify(msg), { code: typeof code === 'string' ? code : undefined, requestId: requestIdOf(res) })
 }
