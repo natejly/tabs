@@ -1,7 +1,7 @@
 import type { ModelInfo } from '@boathouse/protocol'
 import type { BetaMessage, ClaudeClient, ReviewRequest, TurnRequest } from '../claude.js'
 import { describeModel, splitModel } from './models.js'
-import { failure, fnTools, parts, postJson, ProviderError, safeJson, sse, sysText, usageOf, type Caps } from './wire.js'
+import { failure, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_FIREWORKS_KEY = 'No Fireworks API key: add one in Settings → Providers'
 const BASE = 'https://api.fireworks.ai/inference/v1'
@@ -81,7 +81,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
       for await (const e of sse(res)) {
         if (e.data === '[DONE]') break
         const d = JSON.parse(e.data)
-        if (d.error) throw new ProviderError(name, undefined, d.error.message ?? 'Stream error')
+        if (d.error) throw streamError(name, d, res)
         acc.id ??= d.id
         acc.model ??= d.model
         if (d.usage) acc.usage = d.usage
