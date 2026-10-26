@@ -92,7 +92,7 @@ const selfimprove: PluginManifest = {
   name: 'Self-improvement',
   icon: 'sparkle',
   version: '1.0.0',
-  description: 'When a Bot cannot do what you ask, it logs the gap in the Library (self-improvement/) so you can hand it to a coding agent',
+  description: 'When a Bot cannot do what you ask, it logs the gap in the Library for you to hand to a coding agent',
   tools: [logTool, manageTool],
   hot: ['log_capability_gap'],
   outbound: [],
