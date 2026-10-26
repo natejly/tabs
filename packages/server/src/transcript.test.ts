@@ -71,3 +71,14 @@ test('lastTexts: newest owner/assistant text per agent, skipping tool noise, hel
   tx.add('b', 's', { kind: 'notice', text: 'only noise' })
   assert.deepEqual(tx.lastTexts(), { a: 'hello **there**' })
 })
+
+test('closeStreaming closes a reply left streaming by a crash: updatedSeq bumps and search finds the partial text', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  const e = tx.add('a', 's', { kind: 'assistant_text', text: 'partial zebra reply', streaming: true })
+  assert.equal(tx.closeStreaming(), 1)
+  const got = tx.get(e.entryId)!
+  assert.ok(got.updatedSeq > e.updatedSeq)
+  assert.equal((got.body as { streaming?: boolean }).streaming, false)
+  assert.equal(tx.search('a', 'zebra', 0).length, 1)
+  assert.equal(tx.closeStreaming(), 0)
+})
