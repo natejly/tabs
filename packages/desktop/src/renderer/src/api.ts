@@ -452,10 +452,10 @@ export const api = {
   saveLayout: (layout: CrewLayout) => req<CrewsState>('PUT', '/api/crews/layout', layout),
   /** 409 = changed since baseVersion. */
   /** `draft`: rewrite the current text in place (no version); `commitFile` ends the editing session with one. */
-  saveFile: (id: string, baseVersion: number, text: string, draft = false) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text, ...(draft ? { draft } : {}) }),
+  saveFile: (id: string, baseVersion: number, text: string, draft = false, baseRev?: number) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text, ...(draft ? { draft } : {}), ...(draft && baseRev !== undefined ? { baseRev } : {}) }),
   commitFile: (id: string) => req<BotFile>('POST', `/api/files/${id}/commit`, {}),
   /** Page is closing: fire-and-forget draft (if text is unsaved) and commit, kept alive past unload. */
-  commitOnUnload: (id: string, pending?: { baseVersion: number; text: string }) => void getConnection().then((conn) => {
+  commitOnUnload: (id: string, pending?: { baseVersion: number; text: string; baseRev?: number }) => void getConnection().then((conn) => {
     const go = (method: string, path: string, body: unknown) => void fetch(conn.url + path, { method, keepalive: true, headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/json', 'x-boathouse-client': window.desktop.environment.platform }, body: JSON.stringify(body) }).catch(() => {})
     if (pending) go('PUT', `/api/files/${id}`, { ...pending, draft: true })
     go('POST', `/api/files/${id}/commit`, {})
