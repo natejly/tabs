@@ -3,15 +3,12 @@ import type { UploadKind } from '@boathouse/protocol'
 import mammoth from 'mammoth'
 import { definePDFJSModule, extractText, getDocumentProxy } from 'unpdf'
 import * as XLSX from 'xlsx'
+import { ExtractError } from './errors.js'
 import { MAX_EXTRACT_CHARS, partialNote, SHEET } from './limits.js'
 
 export interface Extracted { text: string; pages?: number; sheets?: string[]; warnings: string[] }
 export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
-/** `limit`: the worker ran out of its heap cap; the file is fine, it is just too big to read here. */
-export type ErrCode = 'password' | 'timeout' | 'corrupt' | 'limit'
-export class ExtractError extends Error {
-  constructor(public code: ErrCode, message: string) { super(message) }
-}
+export { ExtractError, type ErrCode } from './errors.js'
 
 const cap = (t: string, max = MAX_EXTRACT_CHARS) => (t.length > max ? `${t.slice(0, max)}\n${partialNote(`the first ${max.toLocaleString('en-US')} characters`)}` : t)
 
