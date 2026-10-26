@@ -2,7 +2,7 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useActivePanelItem, useApp } from '../context'
-import { COMMANDS, findCommand, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
+import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -23,6 +23,8 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
+/** Chats (session ids) where the owner already confirmed Skip permissions this run. */
+const skipOk = new Set<string>()
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
@@ -140,9 +142,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   useEffect(() => { if (popup) document.getElementById(`slash-${idx}`)?.scrollIntoView?.({ block: 'nearest' }) }, [popup, idx])
   const listId = 'slash-list'
-  const planOn = !isCrew && agents.find((x) => x.id === agentId)?.planMode === true
-  const setPlan = async (on: boolean) => { await api.updateAgent(agentId, { planMode: on }); await refreshAgents() }
-  const togglePlan = () => { setPlan(!planOn).catch((e) => setError(errText(e))) }
+  const mode = isCrew ? 'normal' : composerMode(agents.find((x) => x.id === agentId))
+  const sessionId = agents.find((x) => x.id === agentId)?.currentSessionId ?? ''
+  const setMode = async (m: ComposerMode) => {
+    if (m === 'skip' && !skipOk.has(sessionId)) { if (!confirm('Skip permissions: this Bot will run tools without asking in this chat (risky actions and unattended runs still ask). Turn on?')) return; skipOk.add(sessionId) }
+    await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
+  }
+  const cycleMode = () => { setMode(nextComposerMode(mode)).catch((e) => setError(errText(e))) }
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
     try {
@@ -153,7 +159,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         toggleTalk: () => emit('talk:toggle', agentId),
         plan: async (t) => {
           if (isCrew) return setToast('Plan mode works in a Bot chat')
-          await setPlan(true)
+          await setMode('plan')
           if (t) void submit({ text: t, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false })
           else setToast('Plan mode on')
         },
@@ -328,7 +334,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       )}
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
       <form
-        className={`composer${dragging ? ' dragging' : ''}`}
+        className={`composer${dragging ? ' dragging' : ''}${mode !== 'normal' ? ` mode-${mode}` : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
       >
         {reply && (
@@ -378,7 +384,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               if (files.length) { e.preventDefault(); void addFiles(files) }
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Tab' && e.shiftKey && !isCrew) { e.preventDefault(); togglePlan(); return }
+              if (e.key === 'Tab' && e.shiftKey && !isCrew) { e.preventDefault(); cycleMode(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
@@ -389,9 +395,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {!isCrew && (
-            <Tip label="Plan first, then build (Shift+Tab)" side="top"><button type="button" className={`plan-pill${planOn ? ' on' : ''}`} aria-pressed={planOn} disabled={halted} onClick={togglePlan}>Plan</button></Tip>
-          )}
+          {mode !== 'normal' && <span className="mode-label" role="status">{MODE_LABEL[mode]}</span>}
           {devMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />
