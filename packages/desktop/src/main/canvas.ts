@@ -31,3 +31,7 @@ export const fileUrl = (id: string, version: number): string => `canvas://f/${id
 
 // The renderer needs the same one-liner (separate tsconfig); keep both in sync.
 export const canvasUrl = (id: string, version: number): string => `canvas://c/${id}/${version}`
+
+// Appended to served canvas pages so an embed host (a markdown doc) can size the frame; the renderer keeps a copy in lib/canvasUrl.ts.
+export const HEIGHT_SCRIPT =
+  "<script>(()=>{const s=()=>parent.postMessage({t:'canvas-height',h:Math.ceil(document.documentElement.getBoundingClientRect().height)},'*');new ResizeObserver(s).observe(document.documentElement);s()})()</script>"

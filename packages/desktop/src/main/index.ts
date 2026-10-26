@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol } from 'electron'
-import { CANVAS_CSP, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell } from './canvas'
+import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell } from './canvas'
 import { stopAll } from './control'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
@@ -82,7 +82,7 @@ async function serveCanvas(url: string): Promise<Response> {
       if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
       const { text } = (await res.json()) as { text?: unknown }
       if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
-      return new Response(text, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' } })
+      return new Response(text + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' } })
     } catch { return new Response('Unavailable', { status: 502 }) }
   }
   const c = parseCanvasUrl(url)
@@ -95,10 +95,10 @@ async function serveCanvas(url: string): Promise<Response> {
     const { html, format, js } = (await res.json()) as { html?: unknown; format?: unknown; js?: unknown }
     if (format === 'tsx') {
       if (typeof js !== 'string') return new Response('Bad canvas', { status: 502 })
-      return new Response(tsxShell(js), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
+      return new Response(tsxShell(js) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
     }
     if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
-    return new Response(html, {
+    return new Response(html + HEIGHT_SCRIPT, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
     })
   } catch {
