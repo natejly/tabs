@@ -177,6 +177,10 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 }
 
 /* ---------- layout ---------- */
+/* Window drag: a title-bar strip across the top of every main view. Later no-drag rules carve out the controls (Electron applies regions in DOM order). */
+.main-drag { position: absolute; top: 0; left: 0; right: 0; height: var(--s-12); -webkit-app-region: drag; }
+html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS swallows dragover inside drag regions */
+:where(button, a, input, select, textarea, summary, label, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='switch'], [role='checkbox'], [role='radio'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='slider'], [role='combobox'], [draggable='true'], [tabindex]:not([tabindex='-1']), [contenteditable]) { -webkit-app-region: no-drag; }
 .app { display: flex; height: 100%; background: var(--bg); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .row { display: flex; align-items: center; }
@@ -206,7 +210,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .files-grid > .files-tree { grid-column: 1 / -1; grid-row: 3; width: auto; min-height: 0; overflow: auto; }
 .files-tree { width: 280px; flex: none; overflow: auto; border-right: 1px solid var(--border); }
 .fullview { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: var(--bg); }
-.fullview-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; padding-top: 38px; -webkit-app-region: no-drag; }
+.fullview-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; padding-top: 38px; -webkit-app-region: drag; }
 .fullview .viewer-doc { width: 100%; max-width: 72ch; margin: 0 auto; box-sizing: border-box; }
 .file-thumb { width: 28px; height: 36px; flex: none; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
 .file-thumb-text { display: block; padding: 2px; font-size: 5px; line-height: 1.25; color: var(--text-2); overflow: hidden; white-space: pre-wrap; word-break: break-all; }
@@ -222,8 +226,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .chunk-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ftree-row.on { background: var(--accent-soft); }
 .pad { padding: var(--s-2) var(--s-3); }
-.page { -webkit-app-region: no-drag; }
-.page > * { -webkit-app-region: no-drag; width: 100%; max-width: 880px; margin-inline: auto; }
+.page > * { width: 100%; max-width: 880px; margin-inline: auto; }
 .page > * + * { margin-top: var(--s-8); }
 .page-head { display: flex; align-items: flex-start; gap: var(--s-4); }
 .page-head > :first-child { flex: 1; min-width: 0; }
@@ -506,8 +509,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-head { -webkit-app-region: drag; display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: var(--s-2) var(--s-5); border-bottom: 1px solid var(--border); flex: none; }
 .chat-head .btn { -webkit-app-region: no-drag; }
 .chat-head .btn.on { background: var(--surface-hover); color: var(--text); }
-/* Headerless Bot chat: thin window-drag strip, pane toggle floating top-right. */
-.chat-drag { position: absolute; z-index: 1; top: 0; left: 0; right: 0; height: 14px; -webkit-app-region: drag; }
+/* Headerless Bot chat: pane toggle floats top-right over the main-area drag strip; clear the strip. */
+.chat:has(.chat-float) .transcript { padding-top: var(--s-12); }
 .chat-float { position: absolute; z-index: 5; top: var(--s-2); right: var(--s-4); -webkit-app-region: no-drag; }
 .chat-float .btn { -webkit-app-region: no-drag; background: color-mix(in srgb, var(--surface) 88%, transparent); }
 .chat-float .btn.on { background: var(--surface-hover); color: var(--text); }
@@ -1173,15 +1176,14 @@ button.sysline:hover { color: var(--text-2); }
 /* ===== settings: sidebar + page ===== */
 .settings { flex: 1; min-height: 0; display: flex; }
 .set-nav-wrap { position: relative; flex: none; display: flex; min-width: 0; }
-.set-nav { -webkit-app-region: no-drag; width: 100%; flex: none; padding: var(--s-10) var(--s-3) var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
-.set-nav > * { -webkit-app-region: no-drag; }
+.set-nav { width: 100%; flex: none; padding: var(--s-10) var(--s-3) var(--s-6); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 .set-nav [role='tab'] { display: flex; align-items: center; gap: var(--s-2); height: 30px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-full); background: none; color: var(--text-3); font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .set-nav [role='tab']:hover { color: var(--text); }
 .set-nav [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
 .set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
 .set-dot { position: static; flex: none; box-shadow: none; }
-.settings-body { -webkit-app-region: no-drag; flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
-.settings-page { -webkit-app-region: no-drag; max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); container-type: inline-size; container-name: settings; }
+.settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
+.settings-page { max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }
 /* Descriptor/helper text: shown only in Dev mode (<html data-dev>, set from context). */
 html:not([data-dev]) .desc { display: none !important; }
