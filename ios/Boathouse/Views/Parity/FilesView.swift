@@ -50,7 +50,7 @@ struct FilesView: View {
 
     private func load() async {
         do { tree = try await state.api?.fileTree(agentId: agentId); error = nil }
-        catch { self.error = error.localizedDescription }
+        catch { self.error = Visibility.errorText(error.localizedDescription) }
     }
 }
 
@@ -238,7 +238,7 @@ private struct VersionList: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task {
-                do { versions = try await state.api?.fileVersions(fileId) ?? [] } catch { self.error = error.localizedDescription }
+                do { versions = try await state.api?.fileVersions(fileId) ?? [] } catch { self.error = Visibility.errorText(error.localizedDescription) }
             }
         }
     }

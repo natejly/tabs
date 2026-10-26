@@ -91,7 +91,7 @@ export function StartMeetingDialog({ init }: { init: DialogInit }) {
         <Field label="System audio device (BlackHole, Loopback)">
           {(id) => <select id={id} value={sys} onChange={(e) => setSys(e.target.value)}><option value="">None</option>{devices.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>}
         </Field>
-        {(err || r.error) && <div className="error-text" role="alert">{err ?? r.error}</div>}
+        {(err || r.error) && <div className="error-text" role="alert">{err ?? errText(r.error)}</div>}
       </div>
     </Modal>
   )
