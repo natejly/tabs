@@ -16,10 +16,10 @@ export function vaultTools(ctx: Ctx): { name: string; plugin: string; site: bool
 export const requests = new Map<string, { agentId: string; name: string; kind: SecretKind; note: string; tools: string[]; sites: string[]; saved: boolean }>()
 
 export const VAULT_GUIDE = `Vault: saved secrets you can use but never read.
-- Write {{vault:name}} exactly where the secret goes, in vault_http headers/body or a box_shell command. The server fills it in; you cannot see the value and should not ask the owner to type it in chat.
-- vault_list shows the names, what each is for and where it may be used. If you need one that is not listed, call vault_request: the owner types the value into a private card.
-- Logins, cards and contacts have fields: {{vault:name.field}} (password and card number are the default). To type one into the browser, call vault_fill (name, field, optionally the page-map ref); it types into the focused field and never shows you the value.
-- A secret only works on the tools and sites the owner allowed; the owner may be asked to approve each use.`
+- Write {{vault:name}} where the secret goes, in vault_http headers/body or a box_shell command; the server fills it in. Never ask the owner to type a secret in chat.
+- vault_list shows the names and where each may be used. If one is missing, call vault_request: the owner types it into a private card.
+- Logins, cards and contacts have fields: {{vault:name.field}} (password and card number by default). To type one into the browser, call vault_fill (name, field, optional page-map ref).
+- A secret only works on the tools and sites the owner allowed; each use may need approval.`
 
 /** The page the owner sees: first http(s) tab. ponytail: assumes one real tab; pick by focus if multi-tab filling matters. */
 async function pageOf(cdp: CdpClient): Promise<{ host: string; sid: string }> {

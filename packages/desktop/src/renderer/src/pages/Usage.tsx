@@ -16,7 +16,7 @@ const GROUPS: { value: UsageGroup; label: string }[] = [
   { value: 'bot', label: 'Bot' }, { value: 'feature', label: 'Feature' }, { value: 'chat', label: 'Chat' },
 ]
 const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', local: 'Local' }
-const REASONS: Record<string, string> = { image: 'Image in history', not_on_plan: 'Model not on plan', plan_limit: 'Plan limit reached', plan_signed_out: 'Plan signed out', no_plan: 'No plan signed in' }
+const REASONS: Record<string, string> = { image: 'Image in message', not_on_plan: 'Model not on plan', plan_limit: 'Plan limit reached', plan_signed_out: 'Plan signed out', no_plan: 'No plan signed in' }
 
 function Details({ data }: { data: UsageResponse }) {
   const { agents } = useApp()

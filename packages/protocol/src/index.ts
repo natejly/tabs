@@ -134,6 +134,8 @@ export interface Settings {
   quickChecks: QuickCheckSettings
   /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
   planFallback: boolean
+  /** Never bill the API key while signed in to the ChatGPT plan; stop with a message instead. Default off. */
+  planOnly: boolean
   /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
   rerank: boolean
 }
@@ -353,6 +355,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
   planFallback: false,
+  planOnly: false,
   rerank: false,
 }
 
@@ -852,6 +855,8 @@ export interface TurnStats {
   manifest?: ManifestItem[]
   /** Which connection paid for the last model call in this turn. */
   billing?: BillingSource
+  /** Why the API key paid (the "billed to API key" label). */
+  payReason?: PayReason
 }
 
 /** One thing that went into a turn: injected into the prompt, or opened by the Bot. */
