@@ -77,7 +77,7 @@ export function Settings() {
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
-  const cur = pages.some((p) => p.id === page) || page === 'routines' ? page : 'general'
+  const cur = pages.some((p) => p.id === page) || page === 'routines' || page === 'memory' ? page : 'general'
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
   const save: Save = async (patch) => {
