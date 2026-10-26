@@ -50,7 +50,7 @@ export async function payFor<T>(o: {
   apiKey?: () => string | undefined
   noKey: string
   run(token: string, viaPlan: boolean): Promise<T>
-}): Promise<{ value: T; billing: Exclude<BillingSource, 'local'>; reason: PayReason; notice?: string }> {
+}): Promise<{ value: T; billing: Exclude<BillingSource, 'local'>; reason?: PayReason; notice?: string }> {
   const key = () => o.apiKey?.() ?? o.plan?.apiKey()
   const tell = (reason: PayReason, text: string) => {
     const k = `${o.agentId ?? ''}:${reason}`
@@ -58,11 +58,11 @@ export async function payFor<T>(o: {
     told.add(k)
     try { o.plan!.note(o.agentId, text) } catch { /* the call already went out */ }
   }
-  const useKey = async (why: 'image' | 'not_on_plan' | 'no_plan_sign_in'): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
+  const useKey = async (why: 'image' | 'not_on_plan' | 'no_plan' | 'plan_signed_out'): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
     let reason: PayReason = why
-    if (o.plan && why !== 'no_plan_sign_in') {
+    if (o.plan && (why === 'image' || why === 'not_on_plan')) {
       const t = await o.plan.token(false)
-      if (!t.token && !t.failed) reason = 'no_plan_sign_in'
+      if (!t.token && !t.failed) reason = 'plan_signed_out'
       else if (o.plan.planOnly()) throw new PlanStop(PLAN_ONLY_STOPPED)
     }
     const k = key()
@@ -72,10 +72,10 @@ export async function payFor<T>(o: {
     return { value, billing: 'api_key', reason }
   }
   if (o.images) return useKey('image')
-  if (!o.plan) return useKey('no_plan_sign_in')
+  if (!o.plan) return useKey('no_plan')
   if (!(await o.plan.serves(o.modelId))) return useKey('not_on_plan')
 
-  const fallback = async (reason: 'plan_limit' | 'plan_auth_failed'): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
+  const fallback = async (reason: 'plan_limit' | 'plan_signed_out'): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
     if (!o.plan!.planOnly() && o.plan!.allowFallback() && key()) {
       const value = await o.run(key()!, false)
       tell(reason, PLAN_NOTICE)
@@ -85,18 +85,18 @@ export async function payFor<T>(o: {
   }
 
   const first = await o.plan.token(false)
-  if (first.failed) return fallback('plan_auth_failed')
-  if (!first.token) return useKey('no_plan_sign_in')
-  let why: 'plan_limit' | 'plan_auth_failed' = 'plan_limit'
+  if (first.failed) return fallback('plan_signed_out')
+  if (!first.token) return useKey('plan_signed_out')
+  let why: 'plan_limit' | 'plan_signed_out' = 'plan_limit'
   try {
-    return { value: await o.run(first.token, true), billing: 'subscription', reason: 'plan' }
+    return { value: await o.run(first.token, true), billing: 'subscription' }
   } catch (e) {
     if (!isAuthReject(e) && !isPlanLimit(e)) throw e
     if (isAuthReject(e)) {
-      why = 'plan_auth_failed'
+      why = 'plan_signed_out'
       const second = await o.plan.token(true)
       if (!second.failed && second.token) {
-        try { return { value: await o.run(second.token, true), billing: 'subscription', reason: 'plan' } } catch (e2) {
+        try { return { value: await o.run(second.token, true), billing: 'subscription' } } catch (e2) {
           if (!isAuthReject(e2) && !isPlanLimit(e2)) throw e2
           if (isAuthReject(e2)) await o.plan.needsSignIn()
           else why = 'plan_limit'

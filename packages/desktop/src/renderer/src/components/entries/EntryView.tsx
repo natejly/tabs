@@ -130,7 +130,6 @@ const SKIPPED_PLAN: Partial<Record<PayReason, string>> = {
   image: 'This message had an image, which the ChatGPT plan cannot take.',
   not_on_plan: 'This model is not on your ChatGPT plan.',
   plan_limit: 'Your ChatGPT plan limit was reached.',
-  plan_auth_failed: 'Your ChatGPT sign-in expired.',
 }
 
 /** Dev-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */

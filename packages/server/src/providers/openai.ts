@@ -92,7 +92,7 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
     const paid = await payFor({
       modelId, images: 'messages' in req && hasImages(req), agentId: req.agentId, plan: o.plan?.(), apiKey: () => o.key(), noKey: NO_OPENAI_KEY, run,
     })
-    req.paid = { billing: paid.billing, reason: paid.reason, ...(paid.notice ? { notice: paid.notice } : {}) }
+    req.paid = { billing: paid.billing, ...(paid.reason ? { reason: paid.reason } : {}), ...(paid.notice ? { notice: paid.notice } : {}) }
     return paid.value
   }
   return {

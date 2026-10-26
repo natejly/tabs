@@ -1,4 +1,7 @@
-import type { Embedder } from './store.js'
+import Database from 'better-sqlite3'
+import type { Retrieval } from '../../slots.js'
+import type { PluginManifest } from '../types.js'
+import { RAG_SCHEMA, RagStore, type Embedder } from './store.js'
 
 const DIMS = 64
 const STOP = new Set(['a', 'an', 'the', 'to', 'of', 'and', 'or', 'in', 'on', 'for', 'is', 'are', 'was', 'i', 'my', 'we', 'it', 'at', 'with', 'about', 'want'])
@@ -33,4 +36,17 @@ export class FakeEmbedder implements Embedder {
       return v.map((x) => x / n)
     })
   }
+}
+
+/** Test plugin providing a `fake` retrieval engine (RagStore + FakeEmbedder, in memory). Pass `{ retrieval: 'fake' }` as makeCtx slot defaults. */
+export function fakeRetrieval(): { plugin: PluginManifest; r: Retrieval } {
+  const db = new Database(':memory:')
+  for (const s of RAG_SCHEMA) db.exec(s)
+  const s = new RagStore(db, new FakeEmbedder())
+  const r: Retrieval = {
+    mode: 'hybrid', upsert: (d) => s.upsert(d), remove: (id) => s.remove(id), removeOwner: (o) => s.removeOwner(o), search: (q, o) => s.search(q, o),
+    async idle() { while ((await s.embedPending(100)) > 0); }, stats: () => s.stats(),
+  }
+  const plugin = { id: 'fakerag', name: 'Fake retrieval', icon: 'search', version: '1.0.0', description: 'Test retrieval', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, provides: [{ slot: 'retrieval', id: 'fake', label: 'Fake', impl: r }] } as PluginManifest
+  return { plugin, r }
 }
