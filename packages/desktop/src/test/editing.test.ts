@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { autosave, decideRemote, lineDiff, resolveConflict, type Timers } from '../renderer/src/lib/editing'
+import { autosave, decideRemote, editSession, lineDiff, resolveConflict, type Timers } from '../renderer/src/lib/editing'
 
 function fake() {
   let now = 0, id = 0
@@ -102,4 +102,47 @@ test('autosave: Take theirs (cancel) drops only the unsaved text, even when a sa
   assert.equal(a.dirty, false)
   await a.flush()
   assert.deepEqual(saved, ['stale local']) // the one attempt only (the server refused it); nothing re-sent
+})
+
+test('editSession: 50 keystrokes then a blur make drafts and exactly one commit', async () => {
+  const f = fake(), drafts: string[] = []
+  let commits = 0
+  const s = editSession({ draft: async (t) => { drafts.push(t) }, commit: async () => { commits++ } }, f.timers)
+  let t = ''
+  for (let i = 0; i < 50; i++) { t += 'x'; s.change(t); await f.tick(100) } // 100 ms apart: the 500 ms debounce never fires mid-typing
+  assert.equal(drafts.length, 0)
+  await s.end() // blur
+  assert.deepEqual([drafts.length, drafts[0]!.length, commits], [1, 50, 1])
+  await s.end()
+  await f.tick(200_000)
+  assert.equal(commits, 1)
+})
+
+test('editSession: drafts debounce at 500 ms, nothing changed means no commit, 120 s idle commits, a failed draft blocks the commit', async () => {
+  const f = fake(), drafts: string[] = []
+  let commits = 0, fail = false
+  const s = editSession({ draft: async (t) => { if (fail) throw new Error('offline'); drafts.push(t) }, commit: async () => { commits++ } }, f.timers)
+  await s.end()
+  assert.equal(commits, 0)
+  s.change('a'); await f.tick(499)
+  assert.equal(drafts.length, 0)
+  await f.tick(2)
+  assert.deepEqual(drafts, ['a'])
+  assert.equal(commits, 0)
+  await f.tick(119_000)
+  assert.equal(commits, 0)
+  await f.tick(2_000)
+  assert.equal(commits, 1) // idle
+  s.change('ab'); await s.end() // Cmd+S
+  assert.equal(commits, 2)
+  fail = true
+  s.change('abc')
+  await s.end()
+  assert.equal(commits, 2)
+  assert.equal(s.dirty, true)
+  fail = false
+  await s.end()
+  assert.deepEqual([commits, drafts.at(-1)], [3, 'abc'])
+  s.change('zz'); s.cancel(); await s.end(); await f.tick(200_000)
+  assert.equal(commits, 3)
 })

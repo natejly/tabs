@@ -4,7 +4,8 @@ const LOCAL = 'http://localhost:4000';
 const show = () => ($('custom').hidden = $('sel').value !== 'custom');
 $('sel').onchange = show;
 
-api.storage.local.get(['serverUrl', 'token']).then(({ serverUrl = LOCAL, token = '' }) => {
+api.storage.local.get(['serverUrl', 'token', 'controlEnabled']).then(({ serverUrl = LOCAL, token = '', controlEnabled = false }) => {
+  $('ctl').checked = controlEnabled;
   if (serverUrl !== LOCAL) { $('sel').value = 'custom'; $('custom').value = serverUrl; }
   $('token').value = token;
   show();
@@ -27,4 +28,14 @@ $('test').onclick = async () => {
   $('s').textContent = 'Testing...';
   const r = await api.runtime.sendMessage({ type: 'test' });
   $('s').textContent = r.ok ? 'Connected: token accepted.' : r.message;
+};
+
+// Runs in the click handler (user gesture): the all-sites permission is only asked for when the owner turns this on.
+$('ctl').onchange = async () => {
+  if ($('ctl').checked && !(await api.permissions.request({ origins: ['<all_urls>'] }))) {
+    $('ctl').checked = false;
+    return ($('s').textContent = 'Chrome control needs access to all sites.');
+  }
+  await api.storage.local.set({ controlEnabled: $('ctl').checked });
+  $('s').textContent = $('ctl').checked ? 'Chrome control on. Save the token, then it connects.' : 'Chrome control off.';
 };

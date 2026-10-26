@@ -31,6 +31,36 @@ export function autosave(save: (text: string) => Promise<void>, delay = 1500, ti
   }
 }
 
+export const DRAFT_MS = 500, IDLE_MS = 120_000
+/**
+ * One editing session = one version. Typing is saved as drafts (debounced, no history); `end()` (blur, Esc, unmount, Cmd+S, or 2 minutes idle)
+ * saves what is pending and makes ONE commit, and only if something changed. A failed draft save blocks the commit (the text is kept for a retry).
+ */
+export function editSession(o: { draft(text: string): Promise<void>; commit(): Promise<void> }, timers: Timers = real, draftMs = DRAFT_MS, idleMs = IDLE_MS) {
+  const saver = autosave(o.draft, draftMs, timers)
+  let changed = false
+  let idle: unknown
+  const stop = () => { if (idle !== undefined) timers.clear(idle); idle = undefined }
+  const end = async (): Promise<void> => {
+    stop()
+    await saver.flush()
+    if (!changed || saver.dirty) return
+    changed = false
+    try { await o.commit() } catch { changed = true }
+  }
+  return {
+    change(text: string) { changed = true; saver.change(text); stop(); idle = timers.set(() => { idle = undefined; void end() }, idleMs) },
+    /** Save pending drafts now, without ending the session. */
+    flush: () => saver.flush(),
+    end,
+    /** Drop unsaved text and the session (Take theirs). */
+    cancel() { saver.cancel(); changed = false; stop() },
+    get dirty() { return saver.dirty },
+    /** Something was typed since the last commit. */
+    get changed() { return changed },
+  }
+}
+
 export const TYPING_WINDOW_MS = 3000
 /**
  * The server's version moved while the owner has the file open.

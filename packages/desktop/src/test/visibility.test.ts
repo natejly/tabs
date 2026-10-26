@@ -117,3 +117,12 @@ test('conversation totals sum the last stamped reply of each owner turn; unprice
   assert.equal(thinkingView('abc', true).label, 'Thinking')
   assert.equal(thinkingView('abc', true).expandable, true)
 })
+
+test('NO_REPLY never shows: hidden entry, stripped text', async () => {
+  const { visibleEntry, replyText } = await import('../renderer/src/lib/visibility')
+  const e = (text: string, streaming = false) => ({ seq: 1, entryId: 'e', agentId: 'a', createdAt: 1, updatedSeq: 1, body: { kind: 'assistant_text', text, streaming } }) as never
+  assert.equal(visibleEntry(e('NO_REPLY'), true), false)
+  assert.equal(visibleEntry(e('NO_', true), true), false)
+  assert.equal(visibleEntry(e('No problem', true), true), true)
+  assert.equal(replyText({ text: 'Done. NO_REPLY' }), 'Done.')
+})
