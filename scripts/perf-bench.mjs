@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Repeatable perf bench: server cold start, chat switch, file tree load (real Electron renderer).
-//   node scripts/perf-bench.mjs [--runs 5] [--server-only] [--label before] [--json out.json]
+//   node scripts/perf-bench.mjs [--runs 5] [--server-only] [--bundle] [--label before] [--json out.json]
 // Needs `pnpm install` and a built desktop app (packages/desktop: node scripts/build-canvas-kit.mjs && npx electron-vite build).
 // Everything is isolated: its own PORT (default 4917, never 4000), a mktemp data dir and an Electron --user-data-dir.
 import { spawn } from 'node:child_process'
@@ -18,6 +18,15 @@ const RUNS = Number(arg('runs', 5))
 const PORT = Number(process.env.PERF_PORT ?? 4917)
 if (PORT === 4000) throw new Error('refusing port 4000')
 const url = `http://127.0.0.1:${PORT}`
+// --bundle: time the esbuild bundle the packaged app runs (same options as scripts/package.mjs) instead of tsx-transpiled sources.
+// PERF_SERVER_BUNDLE=<file> times a prebuilt bundle instead (e.g. built from another commit, to compare).
+const bundled = process.argv.includes('--bundle') || !!process.env.PERF_SERVER_BUNDLE
+const bundlePath = process.env.PERF_SERVER_BUNDLE ?? join(serverDir, 'dist/perf-bench/server.mjs') // dist/ is gitignored
+if (bundled && !process.env.PERF_SERVER_BUNDLE) {
+  const { build } = createRequire(join(root, 'package.json'))('esbuild')
+  const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" }
+  await build({ bundle: true, platform: 'node', target: 'node20', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'], entryPoints: [join(serverDir, 'src/main.ts')], outfile: bundlePath })
+}
 const BOTS = 12
 const ENTRIES = 300
 const FILES = 150
@@ -26,7 +35,7 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length 
 const tmp = mkdtempSync(join(tmpdir(), 'boathouse-perf-'))
 const children = new Set()
 const cleanup = () => { for (const c of children) { try { c.kill() } catch { /* gone */ } } rmSync(tmp, { recursive: true, force: true }) }
-process.on('exit', cleanup)
+process.on('exit', () => { cleanup(); rmSync(join(serverDir, 'dist/perf-bench'), { recursive: true, force: true }) })
 process.on('SIGINT', () => process.exit(130))
 
 const env = (dataRoot) => ({
@@ -37,7 +46,7 @@ const env = (dataRoot) => ({
 /** Spawn the server on `dataRoot`; resolves with ms from spawn to /health answering. */
 async function startServer(dataRoot) {
   const t0 = performance.now()
-  const child = spawn('node', ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: env(dataRoot) })
+  const child = spawn('node', bundled ? [bundlePath] : ['--import', 'tsx', 'src/main.ts'], { cwd: serverDir, stdio: 'ignore', env: env(dataRoot) })
   children.add(child)
   const exited = new Promise((r) => child.once('exit', r))
   for (;;) {
@@ -157,7 +166,7 @@ async function electronRun(agents, label) {
   return out
 }
 
-const result = { label: arg('label', ''), runs: RUNS, node: process.version, ts: new Date().toISOString() }
+const result = { label: arg('label', ''), mode: bundled ? 'bundle' : 'tsx', runs: RUNS, node: process.version, ts: new Date().toISOString() }
 try {
   const emptyMs = []
   for (let i = 0; i < RUNS; i++) {
@@ -193,6 +202,6 @@ const rows = [
   ['Files page: open Bot (first)', 'treeCold'], ['Files page: reopen same page', 'treeWarm'], ['Files page: open after leaving page', 'treeRemount'],
   ['Bot panel Library tab (first)', 'panelCold'], ['Bot panel Library tab (revisit)', 'panelWarm'],
 ].filter(([, k]) => result[k])
-console.log(`\n| metric (median of ${RUNS} runs${result.label ? `, ${result.label}` : ''}) | ms |\n|---|---|\n${rows.map(([n, k]) => `| ${n} | ${result[k].median.toFixed(0)} |`).join('\n')}`)
+console.log(`\n| metric (median of ${RUNS} runs, server ${result.mode}${result.label ? `, ${result.label}` : ''}) | ms |\n|---|---|\n${rows.map(([n, k]) => `| ${n} | ${result[k].median.toFixed(0)} |`).join('\n')}`)
 const json = arg('json', '')
 if (json && json !== true) writeFileSync(json, JSON.stringify(result, null, 2))
