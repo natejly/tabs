@@ -1,6 +1,6 @@
 import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, errText } from '../../api'
+import { api, ApiError, errText } from '../../api'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from '../../lib/vault'
 import { ErrorBanner, Sec } from '../../pages/common'
@@ -42,7 +42,14 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
     const body: SecretBody = { name, kind, tools: [...picked], sites: parseSites(sites), note, useWithoutAsking: needTouch ? false : free, touchid: needTouch, ...(!replace ? {} : defs ? { fields: fieldsBody(fieldVals) ?? {} } : fromOp ? { source: 'op' as const, ref } : { value }) }
     setValue(''); setFieldVals({}) // the values leave React state before the request goes out
     try {
-      await (secret ? api.updateSecret(secret.id, body) : api.saveSecret(body))
+      if (!secret) await api.saveSecret(body)
+      else {
+        try { await api.updateSecret(secret.id, body) } catch (e) {
+          // Loosening a Touch ID secret needs a fresh proof: prompt, then retry once with it.
+          if (!(e instanceof ApiError && e.status === 403 && /Touch ID/.test(e.message)) || !window.desktop.touchid) throw e
+          await api.updateSecret(secret.id, { ...body, ...(await window.desktop.touchid.authorize(secret.id, `Boathouse: lower the protection on ${secret.name}`)) })
+        }
+      }
       onSaved()
     } catch (e) {
       setErr(errText(e)) // the message comes from the server and never echoes the value

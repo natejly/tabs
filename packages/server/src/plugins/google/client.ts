@@ -2,10 +2,13 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
+import { fetchWithPolicy } from '../../util.js'
 import { assertRoom, stageBuffer, stageStream, type Staged } from '../../uploads/blobs.js'
 
 /** Injectable network: tests replace `net.fetch` with a fake Google. */
 export const net = { fetch: (input: string | URL, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init) }
+// every Google call gets a timeout; only idempotent reads are retried (a repeated send/POST could duplicate)
+const call = (input: string | URL, init: RequestInit = {}, retry = false) => fetchWithPolicy((u, i) => net.fetch(u as string | URL, i), input, init, { retry, timeoutMs: 30_000 })
 
 /** What every account was granted before per-account permissions; migrate() stamps it on rows that have no `granted`. */
 export const LEGACY_SCOPES = [
@@ -162,7 +165,7 @@ const form = (o: Record<string, string>) => ({ method: 'POST', headers: { 'conte
 export async function tokenRequest(ctx: Ctx, o: Record<string, string>): Promise<TokenResp> {
   const c = creds(ctx)
   if (!c) throw new Error(NEED_CREDS)
-  const r = await net.fetch(TOKEN_URL, form({ client_id: c.id, client_secret: c.secret, ...o }))
+  const r = await call(TOKEN_URL, form({ client_id: c.id, client_secret: c.secret, ...o }), true)
   const j = (await r.json().catch(() => ({}))) as TokenResp
   if (!r.ok || j.error) throw Object.assign(new Error(`Google sign-in failed: ${j.error ?? r.status}${j.error_description ? ` (${j.error_description.slice(0, 200)})` : ''}`), { code: j.error })
   return j
@@ -177,7 +180,7 @@ export const forget = (ctx: Ctx, id: string): void => void cache.get(ctx)?.delet
 function learnSub(ctx: Ctx, a: Account, token: string): void {
   if (a.sub) return
   void (async () => {
-    const r = await net.fetch(USERINFO_URL, { headers: { authorization: `Bearer ${token}` } })
+    const r = await call(USERINFO_URL, { headers: { authorization: `Bearer ${token}` } }, true)
     const sub = ((await r.json().catch(() => ({}))) as { sub?: string }).sub
     const cur = accounts(ctx).get(a.id)
     if (r.ok && sub && cur && !cur.sub) accounts(ctx).put({ ...cur, sub })
@@ -274,7 +277,8 @@ export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Prom
   }
   const go = async (force: boolean) => {
     const token = await accessToken(ctx, accountId, force)
-    return net.fetch(u, { method: o.method ?? (o.body === undefined ? 'GET' : 'POST'), headers: { authorization: `Bearer ${token}`, ...(o.body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: o.body === undefined ? undefined : JSON.stringify(o.body) })
+    const method = o.method ?? (o.body === undefined ? 'GET' : 'POST')
+    return call(u, { method, headers: { authorization: `Bearer ${token}`, ...(o.body !== undefined ? { 'content-type': 'application/json' } : {}) }, body: o.body === undefined ? undefined : JSON.stringify(o.body) }, method === 'GET')
   }
   let r = await go(false)
   if (r.status === 401) r = await go(true)

@@ -19,6 +19,12 @@ const body = z.object({
 
 const LOG_KINDS = ['vault_use', 'vault_save', 'vault_delete', 'vault_reveal', 'vault_touchid_enroll']
 
+/** Empty list = unrestricted, so any entry not already allowed (or emptying a restricted list) widens it. */
+const widens = (was: string[], next?: string[]) => next !== undefined && (!next.length ? was.length > 0 : was.length > 0 && next.some((x) => !was.includes(x)))
+
+export const loosens = (cur: { kind: string; tools: string[]; sites: string[]; agents: string[] }, b: z.infer<typeof body>): boolean =>
+  (b.touchid === false && cur.kind !== 'card') || widens(cur.tools, b.tools) || widens(cur.sites, b.sites) || widens(cur.agents, b.agents)
+
 function routes(app: Hono, ctx: Ctx): void {
   const find = (id: string) => secrets(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such secret') })()
   app.get('/api/vault', (c) => c.json(secrets(ctx).list().map(pub)))
@@ -33,7 +39,15 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   app.patch('/api/vault/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const s = upsert(ctx, body.parse(await c.req.json()), find(c.req.param('id')))
+    const raw = await c.req.json()
+    const b = body.parse(raw)
+    const cur = find(c.req.param('id'))
+    // Loosening a Touch ID secret (touchid off, or a wider site/tool/Bot list) needs the same one-shot proof as reveal.
+    if (cur.touchid && loosens(cur, b)) {
+      const { nonce, proof } = z.object({ nonce: z.string().max(100), proof: z.string().max(200) }).catch({ nonce: '', proof: '' }).parse(raw)
+      if (!redeem(ctx, cur.id, nonce, proof)) throw new HttpError(403, 'Touch ID is needed to reveal a secret')
+    }
+    const s = upsert(ctx, b, cur)
     ctx.audit.log('vault_save', undefined, { name: s.name, kind: s.kind })
     return c.json(pub(s))
   })
