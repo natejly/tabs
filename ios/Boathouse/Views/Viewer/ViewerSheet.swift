@@ -29,6 +29,11 @@ struct ViewerSheet: View {
     @State private var conflict = false
     @State private var busy = false
     @State private var htmlSource: String?
+    @Environment(\.scenePhase) private var scene
+    // One editing session = one version: edits save as drafts, and the session is committed on Done, leaving, backgrounding or after 2 idle minutes.
+    @State private var draftTask: Task<Void, Never>?
+    @State private var idleTask: Task<Void, Never>?
+    @State private var changed = false
 
     var body: some View {
         let core = coreView
@@ -36,6 +41,9 @@ struct ViewerSheet: View {
             if embedded { core } else { NavigationStack { core } }
         }
         .task { await load() }
+        .onChange(of: draft) { _, _ in edited() }
+        .onChange(of: scene) { _, p in if p != .active { Task { await endSession() } } }
+        .onDisappear { Task { await endSession() } }
     }
 
     @ViewBuilder private var coreView: some View {
@@ -53,8 +61,8 @@ struct ViewerSheet: View {
                 }
             case .markdown(let t):
                 if editMode {
-                    TextEditor(text: $draft).font(.system(.body, design: .monospaced)).padding(8)
-                        .accessibilityLabel("File text")
+                    // Rendered blocks have no source ranges here, so there is no tap-a-block editing: one editor with a formatting bar above the keyboard.
+                    MarkdownEditor(text: $draft)
                 } else {
                     ScrollView { MarkdownText(text: t).padding() }
                 }
@@ -117,6 +125,39 @@ struct ViewerSheet: View {
     private func exitEdit() {
         editMode = false
         content = .markdown(draft)
+        Task { await endSession() }
+    }
+
+    private func edited() {
+        guard canEdit, editMode, draft != saved else { return }
+        changed = true
+        draftTask?.cancel()
+        draftTask = Task { try? await Task.sleep(for: .milliseconds(500)); if !Task.isCancelled { _ = await saveDraft() } }
+        idleTask?.cancel()
+        idleTask = Task { try? await Task.sleep(for: .seconds(120)); if !Task.isCancelled { await endSession() } }
+    }
+
+    /// true when the server has the text (or there was nothing to save).
+    private func saveDraft() async -> Bool {
+        guard let fileId, let version, draft != saved else { return true }
+        let text = draft
+        do {
+            let next = try await state.api?.saveFile(fileId, baseVersion: version, text: text, draft: true)
+            self.version = next?.version ?? version
+            saved = text
+            return true
+        } catch {
+            if FileSaveRules.isConflict(error) { conflict = true } else { state.show(error.localizedDescription) }
+            return false
+        }
+    }
+
+    private func endSession() async {
+        draftTask?.cancel(); idleTask?.cancel()
+        guard changed else { return }
+        guard await saveDraft(), let fileId else { return }
+        changed = false
+        do { self.version = try await state.api?.commitFile(fileId).version ?? version } catch { changed = true; state.show(error.localizedDescription) }
     }
 
     private func save() {
@@ -176,6 +217,60 @@ struct ViewerSheet: View {
             content = .markdown(draft)
         } else {
             content = .text(f.text ?? "")
+        }
+    }
+}
+
+/// Markdown source editor with a formatting bar above the keyboard (bold, italic, link, code, list, quote, heading), same transforms as the desktop.
+struct MarkdownEditor: UIViewRepresentable {
+    @Binding var text: String
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView()
+        v.font = .monospacedSystemFont(ofSize: 16, weight: .regular)
+        v.backgroundColor = .clear
+        v.textContainerInset = UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+        v.accessibilityLabel = "File text"
+        v.delegate = context.coordinator
+        v.text = text
+        context.coordinator.view = v
+        v.inputAccessoryView = context.coordinator.makeBar()
+        return v
+    }
+    func updateUIView(_ v: UITextView, context: Context) {
+        context.coordinator.parent = self
+        if v.text != text { v.text = text }
+    }
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: MarkdownEditor
+        weak var view: UITextView?
+        private static let actions: [(String, String, MarkdownFormat.Action)] = [
+            ("bold", "Bold", .bold), ("italic", "Italic", .italic), ("link", "Link", .link), ("chevron.left.forwardslash.chevron.right", "Code", .code),
+            ("list.bullet", "List", .bullet), ("text.quote", "Quote", .quote), ("textformat.size", "Heading", .heading),
+        ]
+        init(_ p: MarkdownEditor) { parent = p }
+        func textViewDidChange(_ t: UITextView) { parent.text = t.text }
+        func makeBar() -> UIToolbar {
+            let bar = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+            var items: [UIBarButtonItem] = []
+            for (i, a) in Self.actions.enumerated() {
+                let b = UIBarButtonItem(image: UIImage(systemName: a.0), style: .plain, target: self, action: #selector(tap(_:)))
+                b.tag = i
+                b.accessibilityLabel = a.1
+                items.append(b)
+                items.append(UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil))
+            }
+            items.removeLast()
+            bar.items = items
+            return bar
+        }
+        @objc func tap(_ item: UIBarButtonItem) {
+            guard let v = view, item.tag >= 0, item.tag < Self.actions.count else { return }
+            let r = MarkdownFormat.apply(Self.actions[item.tag].2, to: MDEdit(text: v.text, sel: v.selectedRange))
+            v.text = r.text
+            v.selectedRange = r.sel
+            v.scrollRangeToVisible(r.sel)
+            parent.text = r.text
         }
     }
 }

@@ -3,9 +3,9 @@ import type { BadgeId, BladePattern } from './botid.js'
 import type { AvatarSpec } from './avatar.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
-export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer'
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
 export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
-export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes', 'computer']
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes', 'computer', 'browser']
 export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
 
 export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
@@ -18,6 +18,7 @@ export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
   outbound: 'needs-approval',
   writes: 'auto-review',
   computer: 'needs-approval',
+  browser: 'needs-approval',
 }
 
 // host_read/host_write titles are not in the original spec; chosen to match the pattern.
@@ -31,6 +32,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
   computer: "Operate the Bot's screen",
+  browser: 'Act in your Chrome',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
@@ -691,6 +693,8 @@ export interface BotFileVersion {
   name: string
   createdAt: number
   author: 'agent' | 'owner'
+  /** Why the owner made it: 'manual' (an editing session) or 'restore'. */
+  label?: string
 }
 export interface LibraryDocument {
   id: string
@@ -1715,6 +1719,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 
 export * from './botid.js'
 export * from './avatar.js'
+export * from './noreply/noReply.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'

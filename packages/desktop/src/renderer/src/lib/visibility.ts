@@ -1,4 +1,4 @@
-import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
+import { noReplyHoldback, stripNoReply, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 
@@ -19,8 +19,12 @@ const DECISION_WIDGET = new Set([
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
 
 /** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
+/** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
+export const replyText = (b: { text: string; streaming?: boolean }): string => (b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
+
 export function visibleEntry(e: Entry, dev: boolean): boolean {
   const b = e.body
+  if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration or an unverified done-claim
   if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
   if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
