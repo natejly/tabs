@@ -5,6 +5,7 @@ import { sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
+import { reportServerExit } from './crashes'
 import { lifecycle } from './state'
 
 const scrubUndefined = (e: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
@@ -43,14 +44,14 @@ export async function ensureServer(): Promise<void> {
   if (app.isPackaged) {
     const child = forkPackaged('server', [], scrubUndefined(env))
     spawned = child
-    child.on('exit', () => { exited = true })
+    child.on('exit', (code) => { exited = true; reportServerExit(code, null, lifecycle.isQuitting) })
   } else {
     const log = openSync(`${logsDir()}/server.log`, 'a')
     const l = launchSpec('server')
     const child = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env })
     spawned = child
     closeSync(log)
-    child.on('exit', () => { exited = true })
+    child.on('exit', (code, signal) => { exited = true; reportServerExit(code, signal, lifecycle.isQuitting) })
     child.on('error', () => { exited = true })
   }
   const deadline = Date.now() + 20_000

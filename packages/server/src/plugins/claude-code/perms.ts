@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { parse } from '../../destructive.js'
 import type { Target } from '../../tools/types.js'
 import { cap, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
@@ -43,7 +44,7 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']
 const EDITS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
-const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n/).map((x) => x.trim()).filter(Boolean)
+const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n|&/).map((x) => x.trim()).filter(Boolean)
 const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
 
 /** A Bash command with a git force push (--force, --force-with-lease, -f, +refspec) or a hard reset, in any `&&`/`;`/`|` segment. */
@@ -86,8 +87,8 @@ export function autoAllowed(perms: CodePermissions, cwd: string, toolName: strin
   if (perms.mode !== 'allowed') return false
   if (toolName !== 'Bash') return perms.allowedTools.includes(toolName)
   const cmd = str(input.command)
-  if (!cmd.trim() || /\$\(|`|>|<\(/.test(cmd)) return false
-  return segments(cmd).every((seg) => perms.allowedTools.some((e) => prefixed(seg, e)))
+  if (!cmd.trim() || /\$\(|`|>|<\(/.test(cmd) || /(^|[^&])&([^&]|$)/.test(cmd)) return false // a lone & backgrounds the next command
+  return segments(cmd).every((seg) => perms.allowedTools.some((e) => prefixed(seg, e))) && parse(cmd).every((argv) => perms.allowedTools.some((e) => { const w = words(e); return w.length > 0 && w.every((x, n) => argv[n] === x) }))
 }
 
 /** Pending asks per session, oldest first: two parallel tool prompts must both resolve before the state returns to running. */

@@ -15,7 +15,7 @@ import { canUseToolFor } from './perms.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { claudeArgs } from './interactive.js'
-import { codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
+import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
@@ -145,11 +145,7 @@ export function ttyEnv(e: Record<string, string | undefined>): Record<string, st
 }
 
 export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
-  const e: Record<string, string | undefined> = { ...process.env }
-  delete e.ANTHROPIC_API_KEY
-  delete e.CLAUDE_KEY
-  for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_PID|CLAUDE_JOB_DIR|AI_AGENT|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|EXECPATH|REMOTE_SESSION_ID|CONTAINER_ID|MESSAGING_.*))$/.test(k)) delete e[k] // a parent Claude Code session's identity; CLAUDE_CODE_CHILD_SESSION stops the child persisting its transcript, so --resume fails
-  for (const k of Object.keys(e)) if (/(KEY|TOKEN|SECRET|PASSWORD|PASSWD)/i.test(k)) delete e[k] // the session's shell must not inherit Boathouse's credentials
+  const e = childEnv() // the session's shell must not inherit Boathouse's credentials
   if (auth === 'apiKey') {
     const k = resolveKey(ctx, 'anthropic')
     if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')

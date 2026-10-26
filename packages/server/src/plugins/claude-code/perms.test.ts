@@ -270,3 +270,13 @@ t('two parallel asks: the state returns to running only after both resolve; wait
   assert.equal(x.rec.state, 'running')
   assert.equal(x.rec.waiting, undefined)
 })
+
+test('autoAllowed: a lone & backgrounds the next command, so it is never covered by the prefix', () => {
+  const ok = (command: string) => autoAllowed(P('allowed', ['git status']), '/w', 'Bash', { command })
+  assert.equal(ok('git status'), true)
+  assert.equal(ok('git status && git status'), true)
+  assert.equal(ok('git status & rm -rf ~'), false)
+  assert.equal(ok('git status &rm x'), false)
+  assert.equal(ok('git status; rm x'), false)
+  assert.equal(dangerous('Bash', { command: 'ls & git push --force' }), true)
+})
