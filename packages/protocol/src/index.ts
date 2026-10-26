@@ -43,6 +43,8 @@ export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export type BillingSource = 'subscription' | 'api_key' | 'local'
+/** Why a ChatGPT-plan-eligible call went to the API key instead. */
+export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
 export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
@@ -1129,7 +1131,13 @@ export interface UsageRow {
   /** Which connection paid. Subscription rows are unpriced. */
   billing?: BillingSource
 }
+/** One line of a usage breakdown. `key` is a day, model id, payer, agent id, feature or chat id ('' = none). */
+export interface UsageBreakdownRow { key: string; calls: number; inputTokens: number; outputTokens: number; usd: number; priced: boolean; /** Payer rows only: why the API key paid (see PayReason). */ reason?: PayReason }
+export type UsageGroup = 'day' | 'model' | 'payer' | 'bot' | 'feature' | 'chat'
+/** Payer keys: chatgpt_plan, claude_code, local, or '<provider>_key'. */
 export interface UsageResponse {
+  /** Per-call ledger totals, grouped. Absent on old servers. */
+  breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
   rows: UsageRow[]
   today: { total: number; perBot: Record<string, number>; perProvider: Partial<Record<ProviderId, number>>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']

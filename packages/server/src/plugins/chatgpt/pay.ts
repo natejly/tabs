@@ -1,4 +1,4 @@
-import type { BillingSource } from '@boathouse/protocol'
+import type { BillingSource, PayReason } from '@boathouse/protocol'
 
 export const PLAN_NOTICE = 'Using your API key, ChatGPT plan limit reached'
 export const PLAN_STOPPED = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'
@@ -40,40 +40,45 @@ export async function payFor<T>(o: {
   apiKey?: () => string | undefined
   noKey: string
   run(token: string): Promise<T>
-}): Promise<{ value: T; billing: Exclude<BillingSource, 'local'>; notice?: string }> {
+}): Promise<{ value: T; billing: Exclude<BillingSource, 'local'>; reason?: PayReason; notice?: string }> {
   const key = () => o.apiKey?.() ?? o.plan?.apiKey()
-  const useKey = async (): Promise<{ value: T; billing: 'api_key' }> => {
+  const useKey = async (reason: PayReason): Promise<{ value: T; billing: 'api_key'; reason: PayReason }> => {
     const k = key()
     if (!k) throw new Error(o.images ? IMAGE_NEEDS_KEY : o.noKey)
-    return { value: await o.run(k), billing: 'api_key' }
+    return { value: await o.run(k), billing: 'api_key', reason }
   }
-  if (o.images || !o.plan || !(await o.plan.serves(o.modelId))) return useKey()
+  if (o.images) return useKey('image')
+  if (!o.plan) return useKey('no_plan')
+  if (!(await o.plan.serves(o.modelId))) return useKey('not_on_plan')
 
-  const fallback = async (): Promise<{ value: T; billing: 'api_key'; notice?: string }> => {
+  const fallback = async (reason: PayReason): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
     if (o.plan!.allowFallback() && key()) {
       const value = await o.run(key()!)
       try { o.plan!.note(o.agentId, PLAN_NOTICE) } catch { /* the call already went out */ }
-      return { value, billing: 'api_key', notice: PLAN_NOTICE }
+      return { value, billing: 'api_key', reason, notice: PLAN_NOTICE }
     }
     throw new PlanStop()
   }
 
   const first = await o.plan.token(false)
-  if (first.failed) return fallback()
-  if (!first.token) return useKey()
+  if (first.failed) return fallback('plan_signed_out')
+  if (!first.token) return useKey('plan_signed_out')
   try {
     return { value: await o.run(first.token), billing: 'subscription' }
   } catch (e) {
     if (!isAuthReject(e) && !isPlanLimit(e)) throw e
+    let reason: PayReason = 'plan_limit'
     if (isAuthReject(e)) {
+      reason = 'plan_signed_out'
       const second = await o.plan.token(true)
       if (!second.failed && second.token) {
         try { return { value: await o.run(second.token), billing: 'subscription' } } catch (e2) {
           if (!isAuthReject(e2) && !isPlanLimit(e2)) throw e2
           if (isAuthReject(e2)) await o.plan.needsSignIn()
+          else reason = 'plan_limit'
         }
       } else await o.plan.needsSignIn()
     }
-    return fallback()
+    return fallback(reason)
   }
 }
