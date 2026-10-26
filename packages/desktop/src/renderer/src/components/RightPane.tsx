@@ -24,7 +24,7 @@ import { codingActive, PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type
 import { CodingSessions, useBotSessions } from './code/BotCoding'
 import { useRecorder } from './meetings/hooks'
 import { notePane } from '../lib/bus'
-import { loadPaneState, savePaneState, type PaneState } from '../lib/paneState'
+import { loadPaneState, rightPaneMax, savePaneState, type PaneState } from '../lib/paneState'
 import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_STOP_FAIL } from '../lib/screen'
 import { clickConfirm, resetCopy } from '../lib/boxes'
@@ -51,10 +51,10 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
   } catch { return 'Details' }
 }
 
-const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
+const maxW = () => rightPaneMax(window.innerWidth)
 
 export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
-  const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
+  const gpane = usePane('boathouse.rightPaneWidth', 340, 260, maxW) // global width: the fallback for a Bot/crew never resized
   const { devMode, tasks } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const rec = useRecorder()
@@ -76,6 +76,7 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
   const [doc, setDoc] = useState<PanelItem | null>(() => ps.current.doc ?? null)
   const [docFull, setDocFull] = useState(() => !!ps.current.full && !!ps.current.doc)
   const patch = (p: Partial<PaneState>) => { ps.current = { ...ps.current, ...p }; savePaneState(idRef.current, ps.current) }
+  const pane = { ...gpane, set: (n: number) => { gpane.set(n); patch({ w: n }) } } // a drag also remembers the width for this Bot/crew
   const showDoc = (d: PanelItem | null) => { setDoc(d); setDocFull(false); patch({ doc: d ?? undefined, full: false }) }
   const showFull = (f: boolean) => { setDocFull(f); patch({ full: f }) }
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -84,6 +85,7 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
     ps.current = loadPaneState(id)
     const d = ps.current.doc ?? null
     setDoc(d); setDocFull(!!ps.current.full && !!d)
+    if (ps.current.w) gpane.set(ps.current.w)
     if (d?.type === 'file') api.file(d.id).catch((e) => { if (e instanceof ApiError && e.status === 404) { setDoc(null); setDocFull(false); patch({ doc: undefined, full: false }) } }) // deleted meanwhile: back to the list
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const f = () => savePaneState(idRef.current, ps.current); window.addEventListener('pagehide', f); return () => { f(); window.removeEventListener('pagehide', f) } }, [])

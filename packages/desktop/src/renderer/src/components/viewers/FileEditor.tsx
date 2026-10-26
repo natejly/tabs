@@ -198,7 +198,8 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
   useEffect(() => {
     if (file.version <= base.current) return
     const d = decideRemote({ serverVersion: file.version, baseVersion: base.current, dirty: session.dirty, lastTypedAt: typedAt.current, now: Date.now() })
-    if (d === 'reload') { setDoc(file.text); base.current = file.version; setStatus({ k: 'saved', v: file.version }) }
+    if (file.text === textRef.current) { base.current = file.version; setStatus({ k: 'saved', v: file.version }) } // our own save echoing back
+    else if (d === 'reload') { setDoc(file.text); base.current = file.version; setStatus({ k: 'saved', v: file.version }) }
     else if (d === 'banner') { setTheirs(file); cb.current.onSeen(base.current) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file.version])
@@ -259,9 +260,9 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
       {theirs && (
         <div className="editor-conflict" role="alert">
           <div className="row gap">
-            <strong className="grow">The Bot changed this file. Review its version</strong>
+            <strong className="grow">Updated by agent. Review its version</strong>
             <button type="button" className="btn sm" onClick={() => choose('mine')}>Keep mine</button>
-            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Take the bot's</button>
+            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Reload</button>
           </div>
           <pre className="diff-pre editor-diff" aria-label="Their version compared with yours">
             {diff.map((l, i) => <span key={i} className={`diff d-${l.op}`}>{l.op === 'add' ? '+ ' : l.op === 'del' ? '- ' : '  '}{l.text}{'\n'}</span>)}
