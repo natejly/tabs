@@ -1,6 +1,6 @@
 import { log } from './log.js';
 import Anthropic from '@anthropic-ai/sdk'
-import type { BillingSource, Effort, Initiator, Settings } from '@boathouse/protocol'
+import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
@@ -20,6 +20,8 @@ export interface TurnRequest {
   signal?: AbortSignal
   /** For usage + budget accounting (H1). Omitted = unattributed. */
   agentId?: string
+  /** Chat (session) the call belongs to, for the usage ledger. */
+  sessionId?: string
   source?: Initiator | 'prewarm'
   /** Subagent model call (loop log only). */
   child?: boolean
@@ -35,7 +37,7 @@ export interface TurnRequest {
   /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
   streamTools?: string[]
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
-  paid?: { billing: BillingSource; notice?: string }
+  paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -52,12 +54,13 @@ export interface ReviewRequest {
   user: string
   schema: Record<string, unknown>
   agentId?: string
+  sessionId?: string
   /** Usage ledger source (default 'reviewer'). */
   source?: string
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
-  paid?: { billing: BillingSource; notice?: string }
+  paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
 }
 
 /** Everything the server needs from Claude. Tests inject a fake. */
@@ -117,6 +120,10 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
 
 export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Dev mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
+/** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
+const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
+const REVIEW_TIMEOUT_MS = 120_000
+
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
     const fail = () => Promise.reject(new Error(NO_KEY_MESSAGE))
@@ -140,7 +147,14 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       const useCompact = compactOn && req.compaction === true
       const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
       const edits = [...(useEdit ? [clearEdit(req.clear)] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
+      const ac = new AbortController()
+      const onAbort = () => ac.abort()
+      if (req.signal?.aborted) ac.abort(); else req.signal?.addEventListener('abort', onAbort, { once: true })
+      let stalled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const arm = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; ac.abort() }, stallMs()) }
       try {
+        arm()
         const s = client.beta.messages.stream(
           {
             model: req.model,
@@ -156,10 +170,11 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             ...(fallbackOn ? { fallbacks: 'default' as const } : {}),
             ...(edits.length ? { context_management: { edits } } : {}),
           },
-          { signal: req.signal },
+          { signal: ac.signal },
         )
         const uses = new Map<number, { id: string; name: string }>()
         for await (const ev of s) {
+          arm()
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
             if (ev.content_block.type === 'tool_use') h.tool?.(ev.content_block.name)
@@ -176,6 +191,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
+        if (stalled && !req.signal?.aborted) throw new Anthropic.APIConnectionTimeoutError({ message: `no data from the model for ${Math.round(stallMs() / 1000)}s` })
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
           if (fallbackOn && /fallback/.test(m)) {
@@ -207,6 +223,9 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           }
         }
         throw e
+      } finally {
+        clearTimeout(timer)
+        req.signal?.removeEventListener('abort', onAbort)
       }
     }
   }
@@ -218,7 +237,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       system: req.system,
       messages: [{ role: 'user', content: req.user }],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
-    })
+    }, { signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS) })
     req.onUsage?.(tokensOf(r as unknown as BetaMessage))
     const text = r.content.find((b) => b.type === 'text')
     if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
@@ -271,10 +290,11 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     throw new Error(over.message)
   }
   const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
-  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number, billing?: BillingSource) => {
+  const why = (paid?: { reason?: PayReason }) => ({ reason: paid?.reason })
+  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number, billing?: BillingSource, extra: { sessionId?: string; reason?: PayReason } = {}) => {
     const tokens = tokensOf(m)
     const paid = billing ?? billingOf(model)
-    g.usage.record({ agentId, source, model, tokens, billing: paid })
+    g.usage.record({ agentId, source, model, tokens, billing: paid, ...extra })
     g.trace?.({
       type: 'model', model, agentId, source, latencyMs, child, billing: paid,
       ...(ttftMs !== undefined ? { ttftMs } : {}),
@@ -307,7 +327,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       }
       const latencyMs = Date.now() - t0
       // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
-      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid))
+      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid), { sessionId: req.sessionId, ...why(req.paid) })
       return m
     },
     async review(req) {
@@ -316,7 +336,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       const t0 = Date.now()
       let tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
       const sent: ReviewRequest = { ...req }
-      sent.onUsage = (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t, billing: billingOf(req.model, sent.paid) }) }
+      sent.onUsage = (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t, billing: billingOf(req.model, sent.paid), sessionId: req.sessionId, ...why(sent.paid) }) }
       const out = await inner.review(sent)
       const latencyMs = Date.now() - t0
       const billing = billingOf(req.model, sent.paid)
@@ -332,7 +352,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         before(req.agentId, 'prewarm', req.model)
         const t0 = Date.now()
         const m = await inner.prewarm!(req)
-        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0, false, undefined, billingOf(req.model, req.paid))
+        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0, false, undefined, billingOf(req.model, req.paid), { sessionId: req.sessionId, ...why(req.paid) })
         return m
       },
     }),

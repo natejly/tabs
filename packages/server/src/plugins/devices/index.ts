@@ -51,7 +51,7 @@ function phoneTopic(ctx: Ctx): string {
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 const PINGS_PER_HOUR = 20
-const hasPhone = (ctx: Ctx) => rows(ctx).list().some((d) => d.platform === 'ios' && !d.revokedAt)
+export const hasPhone = (ctx: Ctx) => rows(ctx).list().some((d) => d.platform === 'ios' && !d.revokedAt)
 
 /**
  * Wake the phone for what needs the owner. The push carries no names or text: the app opens the chat and reads it over the tunnel.

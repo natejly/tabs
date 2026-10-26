@@ -33,7 +33,17 @@ export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; 
 }
 
 // Index i is schema version i+1. Append only; never edit a shipped entry. 1 = baseline (SCHEMA + collections above).
-export const MIGRATIONS: ((db: DB) => void)[] = [() => {}]
+// 2 = chat BM25: entries_fts rowid = entries.rowid (delete by rowid is O(1); an UNINDEXED entry_id would scan), kept in sync by triggers, text rows only.
+const TXT = "kind IN ('user_message','assistant_text')", T = "coalesce(json_extract(new.data,'$.body.text'),'')", NS = "coalesce(json_extract(new.data,'$.body.streaming'),0)=0"
+export const MIGRATIONS: ((db: DB) => void)[] = [() => {}, (db) => {
+  db.exec(`
+CREATE VIRTUAL TABLE IF NOT EXISTS entries_fts USING fts5(text, tokenize='porter unicode61');
+CREATE TRIGGER IF NOT EXISTS entries_fts_ai AFTER INSERT ON entries WHEN new.${TXT} AND ${NS} BEGIN INSERT INTO entries_fts(rowid,text) VALUES(new.rowid, ${T}); END;
+CREATE TRIGGER IF NOT EXISTS entries_fts_au AFTER UPDATE OF data ON entries WHEN new.${TXT} AND (json_extract(old.data,'$.body.text') IS NOT json_extract(new.data,'$.body.text') OR json_extract(old.data,'$.body.streaming') IS NOT json_extract(new.data,'$.body.streaming')) BEGIN
+  DELETE FROM entries_fts WHERE rowid=old.rowid; INSERT INTO entries_fts(rowid,text) SELECT new.rowid, ${T} WHERE ${NS}; END;
+CREATE TRIGGER IF NOT EXISTS entries_fts_ad AFTER DELETE ON entries WHEN old.${TXT} BEGIN DELETE FROM entries_fts WHERE rowid=old.rowid; END;
+INSERT INTO entries_fts(rowid,text) SELECT rowid, coalesce(json_extract(data,'$.body.text'),'') FROM entries WHERE ${TXT};`)
+}]
 
 /** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first. */
 export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {

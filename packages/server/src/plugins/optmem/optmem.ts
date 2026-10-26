@@ -133,7 +133,7 @@ export class OptMem {
     const tail = left ? `\n${left === 1 ? '1 compression remains' : `${left} compressions remain`} after this one.` : ''
     return (
       `Compress memories #${id(lo, hi)} into one line of at most ${ENTRY_BYTES} bytes.\n` +
-      `Keep what has lasting effect, drop what does not. Invent nothing. Prefer names, preferences, and decisions over one-off status.\n\n${body}\n${tail}\n` +
+      `Keep lasting facts, names, preferences and decisions; drop one-off status. Invent nothing.\n\n${body}\n${tail}\n` +
       `Call memory_nap {range: "${id(lo, hi)}", text: "<your line>"${agent === OWNER ? ', scope: "owner"' : ''}}`
     )
   }
@@ -147,7 +147,7 @@ export class OptMem {
       if (hi - lo === 1) {
         const r = this.rows(agent, lo, hi)[0]!
         if (current(r)) lines.push(this.line(r))
-      } else lines.push(`#${id(lo, hi)} ${this.node(agent, lo, hi) ?? '(not compressed yet; memory_zoom opens it)'}`)
+      } else lines.push(`#${id(lo, hi)} ${this.node(agent, lo, hi) ?? '(uncompressed)'}`)
     }
     const todo = this.pending(agent)
     const next = nap ? this.nextNap(agent, todo) : undefined

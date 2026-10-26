@@ -1,5 +1,5 @@
 import { PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings } from '@boathouse/protocol'
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
 import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
@@ -8,22 +8,10 @@ import { validateVoicePatch, voiceWithDefaults } from './voice'
 
 export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
 
-function read(): Partial<LocalSettings> {
-  const f = dataFile('settings.json')
-  if (!existsSync(f)) return {}
-  try {
-    return JSON.parse(readFileSync(f, 'utf8'))
-  } catch {
-    return {}
-  }
-}
+const read = (): Partial<LocalSettings> => readJsonObject<LocalSettings>(dataFile('settings.json'))
 
-/** settings.json can hold the remote token: always 0600 (mode alone only applies on creation). */
-function write(obj: object): void {
-  const f = dataFile('settings.json')
-  writeFileSync(f, JSON.stringify(obj, null, 2), { mode: 0o600 })
-  chmodSync(f, 0o600)
-}
+/** settings.json can hold the remote token: always 0600. */
+const write = (obj: object): void => writeFileAtomic(dataFile('settings.json'), JSON.stringify(obj, null, 2))
 
 export const getLocalToolPermission = (): PermissionLevel => {
   const p = read().localToolPermission

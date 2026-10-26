@@ -43,7 +43,7 @@ struct ApprovalCardView: View {
             Button("Always allow") { run { await state.resolve(approval, agentId: agentId, .always) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it on your Mac.")
+            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it in Settings > Permissions.")
         }
     }
 

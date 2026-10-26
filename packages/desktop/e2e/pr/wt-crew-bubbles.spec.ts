@@ -1,7 +1,8 @@
+import { shotPath } from '../shot'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 
-const out = join(import.meta.dirname, '..', 'artifacts', 'settings3-qa', 'after')
+const out = shotPath('settings3-qa', 'after')
 
 test('crew chat: dots only during streaming, sender name on the first bubble and avatar on the first', async ({ page }) => {
   await page.locator('.rail-folder').first().click()

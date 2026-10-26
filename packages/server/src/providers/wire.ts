@@ -1,5 +1,6 @@
 import type { Msg, SystemBlock, ToolParam } from '../claude.js'
 import type { Tokens } from '../usage.js'
+import { fetchWithPolicy } from '../util.js'
 
 /** Non-Anthropic HTTP failure; `describeApiError` turns it into the transcript message. */
 export class ProviderError extends Error {
@@ -86,8 +87,8 @@ export const usageOf = (input: number, output: number, cached: number, webSearch
   server_tool_use: { web_search_requests: webSearches, web_fetch_requests: 0 },
 })
 
-/** SSE events as {event, data} (data joined, no `[DONE]` filtering). */
-export async function* sse(res: Response): AsyncGenerator<{ event: string; data: string }> {
+/** SSE events as {event, data} (data joined, no `[DONE]` filtering). Throws when no chunk arrives for `idleMs`. */
+export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ event: string; data: string }> {
   const dec = new TextDecoder()
   let buf = ''
   const take = function* (final: boolean) {
@@ -105,17 +106,25 @@ export async function* sse(res: Response): AsyncGenerator<{ event: string; data:
       if (data.length) yield { event, data: data.join('\n') }
     }
   }
-  for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-    buf += dec.decode(chunk, { stream: true })
-    yield* take(false)
-  }
+  const it = (res.body as unknown as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]()
+  try {
+    for (;;) {
+      let t: ReturnType<typeof setTimeout> | undefined
+      const stall = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`)), idleMs) })
+      const r = await Promise.race([it.next(), stall]).finally(() => clearTimeout(t))
+      if (r.done) break
+      buf += dec.decode(r.value, { stream: true })
+      yield* take(false)
+    }
+  } catch (e) { void it.return?.(); throw e }
   buf += dec.decode()
   yield* take(true)
 }
 
 /** POST JSON; a non-2xx answer becomes a ProviderError with the provider's own message. */
 export async function postJson(provider: string, f: typeof fetch, url: string, key: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  const res = await f(url, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+  // retried on 429/5xx/network error before any body is read: the model has not started streaming, so a repeat is safe
+  const res = await fetchWithPolicy(f, url, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
   if (!res.ok) throw await failure(provider, res)
   return res
 }
