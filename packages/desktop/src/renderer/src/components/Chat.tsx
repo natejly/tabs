@@ -30,6 +30,8 @@ import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { StatusIndicator, TypingIndicator } from './TypingIndicator'
 import { statusBots, typingBots } from '../lib/typing'
+import { childStatus } from '../lib/childStatus'
+import { dedupeArtifacts } from '../lib/artifactCards'
 import { ScreenThumb } from './ScreenCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
@@ -46,7 +48,7 @@ const PAGE = 100
  * and may swap the transcript + composer for `view`.
  */
 export function Chat({ header: crewHeader, view }: { header?: (toggle: React.ReactNode) => React.ReactNode; view?: React.ReactNode }) {
-  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity } = useApp()
+  const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, panels, panelDispatch, devMode, settings, focusEntry, setFocusEntry, activity, tasks } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
   const agentId = (crew ?? agent)!.id
@@ -263,7 +265,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, live, agent?.status, floor?.thinking.length])
 
-  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, devMode)), [entries, devMode])
+  const feed = useMemo(() => dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode))), [entries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
@@ -320,6 +322,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) ? [agent.id] : []
   const typing = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const statusing = devMode ? [] : statusBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
+  // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
+  const childLine = devMode || !agent || statusing.length > 0 || typing.length > 0 ? null : childStatus(tasks, agent.id, sessionId)
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
   const toggle = (
@@ -399,6 +403,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {presence && devMode && <Presence agent={presence} />}
           {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
           {statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} />)}
+          {childLine && agent && <StatusIndicator agent={agent} label={childLine} onClick={() => { setSideOpen(false); setPaneOpen(true); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
         <SelectionQuote agentId={agentId} />

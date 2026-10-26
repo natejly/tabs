@@ -435,8 +435,8 @@ final class AppState {
             var preview: String?
             switch en.body {
             case .userMessage(let m) where !m.text.isEmpty: preview = String(m.text.prefix(400))
-            case .assistantText(let m) where !m.text.isEmpty && m.held != true:
-                preview = String(m.text.prefix(400))
+            case .assistantText(let m) where !(m.streaming == true ? NoReply.holdback(m.text) : NoReply.strip(m.text)).isEmpty && m.held != true:
+                preview = String((m.streaming == true ? NoReply.holdback(m.text) : NoReply.strip(m.text)).prefix(400))
                 if m.streaming != true, (agent(en.agentId)?.status ?? .idle) != .idle { scheduleStatusRefresh() }
             case .error where (agent(en.agentId)?.status ?? .idle) != .idle: scheduleStatusRefresh()
             default: break

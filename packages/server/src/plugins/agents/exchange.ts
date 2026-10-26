@@ -1,4 +1,4 @@
-import type { BotExchange, BotFrom, Crew } from '@boathouse/protocol'
+import { stripNoReply, type BotExchange, type BotFrom, type Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { ToolCtx } from '../../tools/types.js'
@@ -88,7 +88,7 @@ const sessionOf = (ctx: Ctx, chat: string): string | undefined => ctx.agents.get
 export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string; name: string }, text: string, parts?: { id: string; name: string; text: string }[], sources: string[] = []): void {
   const x = exchanges(ctx).get(from.exchangeId)
   if (!x || x.status === 'replied' || x.status === 'passed') return
-  const clean = text.trim()
+  const clean = stripNoReply(text.trim())
   saveExchange(ctx, { ...x, status: clean ? 'replied' : 'passed', repliedAt: Date.now(), ...(clean ? { replyText: clean.slice(0, 4000) } : {}) })
   ctx.audit.log('bot_message_replied', replier.id, { exchangeId: x.id, to: x.from, chars: clean.length })
   if (!from.replyTo || !clean || ctx.settings.get().halted) return // the kill switch also stops replies in flight

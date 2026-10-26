@@ -1,4 +1,4 @@
-import type { Agent, Entry } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
 import { quickChecksActive, triage } from './decisions.js'
@@ -151,8 +151,8 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
   }
   if (signal.aborted) return // preempted by the owner
   ctx.agents.setHeartbeat(agent.id, Date.now())
-  const reply = text.trim()
-  if (!reply || reply === 'NO_REPLY') return void ctx.audit.log('heartbeat', agent.id, { result: 'NO_REPLY' })
+  const reply = stripNoReply(text.trim())
+  if (!reply) return void ctx.audit.log('heartbeat', agent.id, { result: 'NO_REPLY' })
   const extras = proactiveExtras(ctx, agent, 'heartbeat', why)
   ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: reply, streaming: false, ...extras })
   ctx.audit.log('heartbeat', agent.id, { result: 'message', held: !!extras.held })
