@@ -1986,3 +1986,7 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 }
 /* Long transcripts: rows far above the newest skip layout and paint (the last three, streaming included, always render). */
 .entry-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.version-menu { position: relative; }
+.version-menu > summary { list-style: none; cursor: pointer; }
+.version-menu > summary::-webkit-details-marker { display: none; }
+.version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }

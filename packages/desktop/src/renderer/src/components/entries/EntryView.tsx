@@ -1,5 +1,5 @@
 import type { Entry, ManifestItem, TurnStats } from '@boathouse/protocol'
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
@@ -7,6 +7,7 @@ import { useApp } from '../../context'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
+import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { openEventLine } from '../../lib/eventline'
 import { costLabel, decisionWidget, errorView, formatMs, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
@@ -73,16 +74,45 @@ export function Thinking({ summary, streaming }: { summary: string; streaming: b
 
 function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
   const { openBeside } = useApp()
+  const { entries } = useContext(ChatEntries)
   const now = useNow(60_000)
+  const hist = useMemo(() => artifactHistory(entries, b.type, b.id), [entries, b.type, b.id])
+  const [flash, setFlash] = useState(false)
+  const seen = useRef(b.version)
+  useEffect(() => {
+    if (seen.current === b.version) return
+    seen.current = b.version
+    setFlash(true)
+    const t = setTimeout(() => setFlash(false), 1200)
+    return () => clearTimeout(t)
+  }, [b.version])
+  /** The only way a chat card opens an artifact; `version` picks an older canvas version. */
+  const openArtifact = (version?: number) => openBeside({ type: b.type, id: b.id, title: b.title, ...(version ? { version } : {}) }, entry.agentId)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
-  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openBeside({ type: 'canvas', id: b.id, title: b.title, version: b.version }, entry.agentId)} />
+  const versions = hist.length > 1 && (
+    <details className="version-menu">
+      <summary className="btn sm ghost" aria-label="Version history">History</summary>
+      <ul className="version-list">
+        {[...hist].reverse().map((v, i) => (
+          <li key={i}>
+            {b.type === 'canvas' && v.version
+              ? <button type="button" className="link-btn" onClick={() => openArtifact(v.version)}>v{v.version}</button>
+              : <span>{v.version ? `v${v.version}` : 'Earlier'}</span>}
+            <span className="hint"> · {formatRelative(v.at, now)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={versions || undefined} />
   return (
-    <div className="quiet-card">
+    <div className={`quiet-card${flash ? ' flash' : ''}`}>
       <span className="quiet-label"><Icon name="file" size={13} /> {b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate">{b.title}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
-      <button className="btn sm ghost" onClick={() => openBeside({ type: b.type, id: b.id, title: b.title }, entry.agentId)}>Open</button>
+      {versions}
+      <button className="btn sm ghost" onClick={() => openArtifact()}>Open</button>
     </div>
   )
 }
