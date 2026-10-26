@@ -121,15 +121,17 @@ export function takeOwnerEdits(ctx: Ctx, agentId: string): string | undefined {
 
 /**
  * Owner save from the Viewer. Returns undefined when the base is stale.
+ * A draft may also carry `baseRev` (the `updatedAt` the editor last saw): drafts don't bump the version, so a second device's draft shows up as a different `updatedAt`. Clients that omit it are not checked.
  * A draft rewrites the current text in place (same version, no version row); `commitDraft` later turns the session into one version.
  * The disk store records the hash and mtime of what it writes, so the folder watcher does not read a draft as an outside edit.
  */
-export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string, draft = false): BotFile | undefined {
+export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string, draft = false, baseRev?: number): BotFile | undefined {
   if (f.blobId || f.kind === 'other') throw new Error(READ_ONLY)
   files(ctx).reconcile(refOf(f)) // an edit made in an editor a moment ago counts: the base is stale then
   const cur = files(ctx).get(f.id)
   if (!cur || baseVersion !== cur.version) return undefined
-  if (draft) return cur.text === text ? cur : files(ctx).put({ ...cur, text: textOk(text), updatedAt: Date.now() })
+  if (draft && baseRev !== undefined && baseRev !== cur.updatedAt) return undefined
+  if (draft) return cur.text === text ? cur : files(ctx).put({ ...cur, text: textOk(text), updatedAt: Math.max(Date.now(), cur.updatedAt + 1) })
   const next = writeFile(ctx, { ...cur, text: textOk(text) }, 'owner')
   noteOwnerEdit(ctx, next)
   return next
@@ -294,8 +296,7 @@ export const fileTools: ToolDef[] = [
       const sec = shared ? scopeIds(c).active : undefined
       if (shared && !sec) throw new Error('This chat is not in a crew')
       const f = createFile(c.ctx, sec ?? c.t.agent.id, crewPath ? wanted.slice(SHARED_PREFIX.length) : wanted, str(i.text, 'text'), 'agent', [...c.turn.sources][0], sec ? 'crew' : undefined)
-      const e = card(c, f)
-      c.ctx.inbox.publish({ id: `file:${f.id}`, pluginId: 'files', agentId: c.t.agent.id, kind: 'file', title: f.name, summary: 'New file', actionable: false, href: `chat/${c.t.tAgentId}?entry=${e.entryId}` })
+      card(c, f)
       return `Created file ${f.id} (version 1)`
     },
   },

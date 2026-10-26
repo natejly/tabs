@@ -123,7 +123,7 @@ test('broker: hello token, id matching, timeout, stopped, sites', async () => {
   // sites over the socket
   ext.auto = true
   ext.say({ type: 'sites:set', id: 's1', sites: ['https://www.Example.com/a', 'github.com'] })
-  assert.deepEqual(getSites(ctx), ['example.com', 'github.com'])
+  assert.deepEqual(getSites(ctx), ['github.com', 'www.example.com'])
   // stopped refuses until resumed
   ext.say({ type: 'state', stopped: true })
   await assert.rejects(broker.send('click'), (e: ChromeError) => e.code === 'stopped' && e.message === STOPPED)
@@ -154,9 +154,14 @@ test('tool: not connected, allowlist on approval, skipApproval only when allowed
   // reading never asks
   const rd = await prepare({ action: 'read_page' })
   assert.equal((chromeTool.surface as any)(rd), undefined)
-  // approved: the site joins the allowlist and the action runs
+  // approving once runs the action but does not trust the site; "Always allow <site>" does
+  assert.equal(chromeTool.rememberLabel!(i1), 'Always allow example.com')
   assert.match(await chromeTool.run(i1, tc('approval')), /Done/)
+  chromeTool.approved!(i1, { ctx, t: tc().t, always: false })
+  assert.deepEqual(getSites(ctx), [])
+  chromeTool.approved!(i1, { ctx, t: tc().t, always: true })
   assert.deepEqual(getSites(ctx), ['example.com'])
+  assert.equal(chromeTool.rememberLabel!({ ...i1, _sensitive: 'payment' }), undefined) // a sensitive action never offers it
   // standing authorization does not allow a site
   const i2 = await prepare({ action: 'navigate', url: 'https://other.com/' })
   await chromeTool.run(i2, tc('standing'))
@@ -178,7 +183,7 @@ test('tool: not connected, allowlist on approval, skipApproval only when allowed
 
   // navigate uses the destination; non-http is refused
   const nav = await prepare({ action: 'navigate', url: 'https://shop.example.com/x' })
-  assert.deepEqual([nav._site, nav._allowed], ['example.com', true])
+  assert.deepEqual([nav._site, nav._allowed], ['example.com', true]) // shop.example.com is covered by the example.com entry
   for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'chrome://settings']) await assert.rejects(prepare({ action: 'navigate', url }), /http/)
 
   // screenshot attaches the jpeg; find filters the page tree; page text is guarded

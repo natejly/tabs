@@ -1,7 +1,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
-import { isLoopback } from '../../auth.js'
+import { denyNonOwner, isLoopback } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { makeHooks } from './resolve.js'
@@ -24,6 +24,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.get('/api/vault', (c) => c.json(secrets(ctx).list().map(pub)))
   app.get('/api/vault/tools', (c) => c.json(vaultTools(ctx)))
   app.post('/api/vault', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = body.parse(await c.req.json())
     if (b.value === undefined && b.fields === undefined && b.ref === undefined) throw new HttpError(400, 'Value is required')
     const s = upsert(ctx, b)
@@ -31,11 +32,13 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json(pub(s))
   })
   app.patch('/api/vault/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const s = upsert(ctx, body.parse(await c.req.json()), find(c.req.param('id')))
     ctx.audit.log('vault_save', undefined, { name: s.name, kind: s.kind })
     return c.json(pub(s))
   })
   app.delete('/api/vault/:id', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const s = find(c.req.param('id'))
     secrets(ctx).del(s.id)
     ctx.audit.log('vault_delete', undefined, { name: s.name })
@@ -70,6 +73,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   // The owner types a Bot-requested secret into the card; the value is saved here and never reaches the Bot.
   app.post('/api/vault/requests/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const id = c.req.param('id')
     const req = requests.get(id)
     if (!req || !ctx.approvals.isPending(id)) throw new HttpError(404, 'No such request')

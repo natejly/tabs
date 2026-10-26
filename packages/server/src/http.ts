@@ -10,7 +10,7 @@ import type { AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
-import { makeAuthenticate, ownerOnly, type Principal } from './auth.js'
+import { denyNonOwner, makeAuthenticate, ownerOnly, type Principal } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
@@ -52,6 +52,7 @@ const agentPatch = z.object({
   ambition: z.enum(AMBITION_LEVELS as [AmbitionLevel, ...AmbitionLevel[]]),
   planMode: z.boolean(),
   skipPermissions: z.boolean(),
+  allowTools: z.array(z.string().max(200)).max(500),
   avatar: z.object({ glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }) }),
   avatarBy: z.enum(['auto', 'owner']),
   avatarFrom: z.string().max(2000),
@@ -221,6 +222,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
   app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)) }))
   app.get('/api/errors', (c) => c.json({ errors: recentErrors() }))
+  app.post('/api/errors', async (c) => {
+    const b = z.object({ source: z.enum(['renderer', 'main', 'server-exit']), msg: z.string(), stack: z.string().optional(), botId: z.string().optional() }).parse(await c.req.json())
+    recordError(b.msg.slice(0, 2000), { source: b.source, scope: 'client', botId: b.botId, fields: b.stack ? { stack: b.stack.slice(0, 8000) } : undefined })
+    return c.json({ ok: true })
+  })
   app.get('/api/search', async (c) => c.json({ hits: await searchAll(ctx, c.req.query('q') ?? '') }))
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
@@ -265,6 +271,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const { agentId, messageId } = z.object({ agentId: z.string(), messageId: z.string().optional() }).parse(await c.req.json())
     return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId) })
   })
+  app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
+  app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
     const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
@@ -295,6 +303,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
   app.post('/api/skills/install', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = installBody.parse(await c.req.json())
     if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
     const s = ctx.skills.installFromPath(b.path, 'folder', b.replace)

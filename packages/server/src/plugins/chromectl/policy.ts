@@ -1,5 +1,6 @@
 import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { domainTrusted } from '../../trusted.js'
 import { classifyControl } from '../computer/password.js'
 
 export type Sensitive = 'payment' | 'send' | 'login' | 'password'
@@ -7,22 +8,20 @@ export const READ_ONLY = new Set(['screenshot', 'read_page', 'find', 'get_text',
 /** Actions that touch no page (tab housekeeping inside the Boathouse group). */
 const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch'])
 
-const store = (ctx: Ctx) => ctx.store<{ id: string; sites: string[] }>('chromectl')
-export const getSites = (ctx: Ctx): string[] => store(ctx).get('sites')?.sites ?? []
-export const setSites = (ctx: Ctx, sites: string[]): string[] => {
-  const clean = [...new Set(sites.map((s) => siteOf(s) ?? s.trim().toLowerCase()).filter(Boolean))].sort()
-  store(ctx).put({ id: 'sites', sites: clean })
-  return clean
-}
-export const addSite = (ctx: Ctx, site: string): void => { if (!getSites(ctx).includes(site)) setSites(ctx, [...getSites(ctx), site]) }
+/** The owner's trusted domains (Settings; shared with web_fetch and web_search). */
+export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
+export const setSites = (ctx: Ctx, sites: string[]): string[] => ctx.settings.put({ trustedDomains: sites }).trustedDomains
+export const addSite = (ctx: Ctx, site: string): void => { setSites(ctx, [...getSites(ctx), site]) }
 
-/** Registrable domain of an http(s) URL or bare host; undefined for anything else (chrome://, file:, junk). */
-export function siteOf(url: string): string | undefined {
+/** Hostname of an http(s) URL or bare host; undefined for anything else (chrome://, file:, junk). */
+function hostOf(url: string): string | undefined {
   try {
     const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`)
-    return /^https?:$/.test(u.protocol) && u.hostname ? registrableDomain(u.hostname) : undefined
+    return /^https?:$/.test(u.protocol) && u.hostname ? u.hostname : undefined
   } catch { return undefined }
 }
+/** Registrable domain of an http(s) URL or bare host; undefined for anything else. */
+export const siteOf = (url: string): string | undefined => { const h = hostOf(url); return h && registrableDomain(h) }
 
 export interface Info {
   /** The page acted on, or the destination for navigate/tab_new. */
@@ -35,7 +34,8 @@ export interface Info {
 /** Which site an action touches, whether it is allowed, and whether it is sensitive. A page we can't name is not allowed. */
 export function classify(action: string, info: Info): { site: string; allowed: boolean; sensitive?: Sensitive } {
   const site = info.url ? siteOf(info.url) ?? '' : ''
-  const allowed = PAGELESS.has(action) && !info.url ? true : !!site && info.sites.includes(site)
+  const host = info.url ? hostOf(info.url) : undefined
+  const allowed = PAGELESS.has(action) && !info.url ? true : !!host && domainTrusted(host, info.sites)
   const t = info.target
   const sensitive: Sensitive | undefined = (action === 'type' || action === 'key') && t?.isPassword ? 'password' : action === 'click' || action === 'key' ? classifyControl(t?.text ?? '') : undefined
   return { site, allowed, ...(sensitive ? { sensitive } : {}) }
