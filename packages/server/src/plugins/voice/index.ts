@@ -194,7 +194,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
       })
 
       app.post('/api/voice/turn', async (c) => {
-        const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; text?: unknown }
+        const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; text?: unknown; barge?: unknown }
         const agent = typeof b.agentId === 'string' ? ctx.agents.get(b.agentId) : undefined
         if (!agent) return c.json({ error: 'no_agent', message: 'No such Bot.' }, 404)
         const text = typeof b.text === 'string' ? b.text.trim().slice(0, 2000) : ''
@@ -205,7 +205,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
           async start(controller) {
             const send = (o: unknown) => controller.enqueue(enc.encode(JSON.stringify(o) + '\n'))
             try {
-              const r = await runVoiceTurn(ctx, agent, text, (d) => { if (!c.req.raw.signal.aborted) send({ t: d }) }, c.req.raw.signal)
+              const r = await runVoiceTurn(ctx, agent, text, (d) => { if (!c.req.raw.signal.aborted) send({ t: d }) }, c.req.raw.signal, b.barge === true)
               if (c.req.raw.signal.aborted) return
               send({ done: true, said: r.said, handoff: r.handoff, end: r.end })
             } catch (e) {

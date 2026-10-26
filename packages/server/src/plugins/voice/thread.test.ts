@@ -55,7 +55,7 @@ test('when you ask for real work, it posts a task into the main chat and keeps t
     const r = await runVoiceTurn(ctx, agent, 'Please check the calendar and send the note', (d) => deltas.push(d))
     assert.equal(r.said, '')
     assert.equal(r.handoff, true)
-    assert.deepEqual(deltas, [])
+    assert.equal(deltas.length, 1) // only the spoken ack
     await ctx.loop.idle(agent.id)
     const bodies = main(ctx, agent.id, agent.currentSessionId).map((e) => e.body)
     assert.equal(bodies.filter((b) => b.kind === 'user_message').length, 0)
@@ -131,6 +131,7 @@ test('a handoff speaks no acknowledgement, on the small model', async () => {
   }, () => [text('Sent.')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
+    ctx.settings.put({ voiceAckMs: 0 })
     const agent = ctx.agents.ensureMain()
     const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => { if (d.startsWith('Okay')) order.push('ack') })
     assert.deepEqual(order, ['model'])
@@ -138,6 +139,35 @@ test('a handoff speaks no acknowledgement, on the small model', async () => {
     assert.equal(r.said, '')
     assert.equal(isDelegation('draft an email to Sam and send it'), true)
     assert.equal(isDelegation('hey how are you'), false)
+    await ctx.loop.idle(agent.id)
+  } finally { cleanup() }
+})
+
+test('a silent handoff speaks a short ack first, outside said and the voice history', async () => {
+  const claude = new FakeClaude([() => [toolUse('h1', 'voice_task', { task: 'Draft the email' })]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const deltas: string[] = []
+    const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => deltas.push(d))
+    assert.equal(deltas.length, 1)
+    assert.match(deltas[0]!, /^(Sure, on it\.|Okay, I'll take care of that\.|Got it, starting on that\.) $/)
+    assert.equal(r.said, '')
+    assert.equal(r.handoff, true)
+    assert.equal(voiceHistory(ctx, agent.id).some((l) => l.text.includes(deltas[0]!.trim())), false)
+    await ctx.loop.idle(agent.id)
+  } finally { cleanup() }
+})
+
+test('a barge-in flag keeps the handoff ack quiet', async () => {
+  const claude = new FakeClaude([() => [toolUse('h1', 'voice_task', { task: 'Draft the email' })]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const deltas: string[] = []
+    const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => deltas.push(d), undefined, true)
+    assert.deepEqual(deltas, [])
+    assert.equal(r.handoff, true)
     await ctx.loop.idle(agent.id)
   } finally { cleanup() }
 })
