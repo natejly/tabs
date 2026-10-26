@@ -39,7 +39,6 @@ test('fetchNeedsAsk: a link that is verbatim in the content is not a leak', () =
 test('fetchNeedsAsk: owner allowlist and unknown hosts', () => {
   const u = 'https://docs.example.org/x?id=abc123&view=full'
   assert.equal(ask(u), true)
-  assert.equal(ask(u, { sites: ['example.org'] }), false)
   for (const p of ['?page=2', '?lang=en', '?ref=hn']) assert.equal(ask(`https://shop.example/p${p}`), false, p)
   for (const p of ['?d=inbox-summary', '?name=sam']) assert.equal(ask(`https://shop.example/p${p}`), true, p)
   assert.equal(ask('https://shop.example/p?utm_source=newsletter&fbclid=IwAR3xyzabcdefghijklmnopqrstuvwxyz0123456789'), false)

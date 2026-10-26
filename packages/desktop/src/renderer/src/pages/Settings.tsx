@@ -1,6 +1,6 @@
 import {
   AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
-  autonomyPatch, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  autonomyPatch, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PendingApproval, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
@@ -564,6 +564,9 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
           )}
         </SettingRow>
       </Sec>
+      <Sec title="Waiting for you"><Waiting /></Sec>
+      <Sec title="Standing permissions"><StandingPermissions /></Sec>
+      <Sec title="Trusted domains"><TrustedDomains save={save} /></Sec>
       <Sec title="Always ask me before"><DangerList save={save} /></Sec>
       <Sec title="Standing rules">
         <AutoReview save={save} />
@@ -574,6 +577,81 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
         <SettingRow label="Automated actions" desc="What the Bot did on its own, with Undo.">{link('View activity', () => { openAutomatedNext(); goto('activity') })}</SettingRow>
       </Sec>
       {devMode && <Sec title="Per-action approvals"><ApprovalSection save={save} /><Corrections /><QuickChecks save={save} part="model" /></Sec>}
+    </>
+  )
+}
+
+/** Every approval still waiting on the owner, with the quick answers the inbox offers and a Deny all. */
+function Waiting() {
+  const { agents, openHref } = useApp()
+  const [rows, setRows] = useState<PendingApproval[]>([])
+  const [err, setErr] = useState<string | null>(null)
+  const load = useCallback(() => { api.pendingApprovals().then(setRows).catch((e) => setErr(errText(e))) }, [])
+  // ponytail: polls while open (approval entries don't ride the live stream as a list); upgrade path: subscribe to inbox events.
+  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t) }, [load])
+  const act = (f: () => Promise<unknown>) => { setErr(null); f().catch((e) => setErr(errText(e))).finally(load) }
+  return (
+    <>
+      <p className="hint desc">Requests the Bots are waiting on. Answer them here or clear the lot.</p>
+      {err && <Banner kind="error">{err}</Banner>}
+      {rows.length === 0 && <span className="hint">Nothing is waiting.</span>}
+      {rows.map((r) => (
+        <div key={r.approvalId} className="row gap">
+          <div className="grow stack">
+            <span className="item-title">{agents.find((a) => a.id === r.botId)?.name ?? 'Bot'}: {r.title}</span>
+            <span className="hint truncate">{r.summary}</span>
+          </div>
+          {r.inline ? (
+            <>
+              <button type="button" className="btn sm primary" onClick={() => act(() => api.inboxAction(`approval:${r.approvalId}`, 'allow-once'))}>Approve</button>
+              <button type="button" className="btn sm" onClick={() => act(() => api.inboxAction(`approval:${r.approvalId}`, 'deny'))}>Deny</button>
+            </>
+          ) : <button type="button" className="btn sm" onClick={() => openHref(r.href)}>Open</button>}
+        </div>
+      ))}
+      {rows.length > 0 && <div><button type="button" className="btn sm" onClick={() => act(api.denyAllApprovals)}>Deny all</button></div>}
+    </>
+  )
+}
+
+/** Tools the owner chose to always allow, per Bot (set with "Always allow" on an approval card). */
+function StandingPermissions() {
+  const { agents } = useApp()
+  const rows = agents.flatMap((a) => (a.allowTools ?? []).map((tool) => ({ a, tool })))
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <>
+      <p className="hint desc">Tools a Bot may use without asking. Sends and other forced requests still ask.</p>
+      {err && <Banner kind="error">{err}</Banner>}
+      {rows.length === 0 && <span className="hint">None yet.</span>}
+      {rows.map(({ a, tool }) => (
+        <div key={`${a.id}:${tool}`} className="row gap">
+          <span className="grow">{a.name}: <code>{tool}</code></span>
+          <button type="button" className="btn sm ghost" aria-label={`Remove ${tool} for ${a.name}`} onClick={() => api.updateAgent(a.id, { allowTools: (a.allowTools ?? []).filter((t) => t !== tool) }).catch((e) => setErr(errText(e)))}>Remove</button>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function TrustedDomains({ save }: { save: Save }) {
+  const { settings } = useApp()
+  const list = settings.trustedDomains ?? []
+  const [draft, setDraft] = useState('')
+  const add = () => { if (draft.trim()) { void save({ trustedDomains: [...list, draft.trim()] }); setDraft('') } }
+  return (
+    <>
+      <p className="hint desc">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content.</p>
+      {list.map((d) => (
+        <div key={d} className="row gap">
+          <span className="grow">{d}</span>
+          <button type="button" className="btn sm ghost" aria-label={`Remove ${d}`} onClick={() => void save({ trustedDomains: list.filter((x) => x !== d) })}>Remove</button>
+        </div>
+      ))}
+      <div className="row gap">
+        <input className="grow" aria-label="Add a trusted domain" placeholder="github.com or *.example.org" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
+        <button type="button" className="btn sm" onClick={add}>Add</button>
+      </div>
     </>
   )
 }
