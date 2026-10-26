@@ -1595,6 +1595,20 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .editor-diff .d-add { background: var(--ok-soft); }
 .editor-diff .d-del { background: var(--bad-soft); }
 
+/* live preview: the document renders; the clicked block becomes an editor */
+.lp-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.lp { flex: 1; display: flex; flex-direction: column; outline: none; }
+.lp-block { margin-bottom: var(--s-3); border-radius: var(--radius-sm); cursor: text; }
+.lp-block:hover:not(.editing) { background: color-mix(in srgb, var(--accent-soft) 40%, transparent); }
+.lp-block.editing { cursor: auto; background: var(--accent-soft); box-shadow: -3px 0 0 var(--accent); padding-left: var(--s-2); }
+.lp-edit .cm-editor { height: auto; }
+.lp-fill { flex: 1; min-height: 96px; cursor: text; }
+.lp-empty { cursor: text; }
+.find-bar { flex: none; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); border-bottom: 1px solid var(--border); background: var(--surface); }
+.find-bar input { min-width: 0; }
+::highlight(lp-find) { background-color: color-mix(in srgb, var(--warn, #e0a800) 35%, transparent); color: inherit; }
+::highlight(lp-find-cur) { background-color: var(--accent); color: var(--accent-fg); }
+
 /* ---- chat features: mentions, Bot-to-Bot cards, Bot messages list ---- */
 .mention { display: inline-block; padding: 0 5px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 .slash-pop li .pop-lead { display: inline-grid; place-content: center; flex: none; align-self: center; width: 20px; color: var(--text-3); }
