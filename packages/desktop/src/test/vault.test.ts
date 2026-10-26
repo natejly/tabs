@@ -22,6 +22,9 @@ test('touchid and vault cards hide Always; plain cards keep it', () => {
   assert.equal(approvalOf(ap({ vault: { secret: 'gh' } })).canAlways, false)
   assert.equal(approvalOf(ap({ surface: 'box_shell' })).canAlways, true)
   assert.equal(approvalOf(ap({ surface: 'outbound' })).canAlways, false)
+  assert.equal(approvalOf(ap({ surface: 'outbound', remember: 'Always allow example.com' })).remember, 'Always allow example.com')
+  assert.equal(approvalOf(ap({ surface: 'box_shell', remember: 'x' })).canAlways, false)
+  assert.equal(approvalOf(ap({ strength: 'touchid', remember: 'x' })).remember, undefined)
   assert.equal(approvalOf(ap({ strength: 'touchid' })).touchid, true)
 })
 

@@ -22,6 +22,8 @@ export interface TurnState {
   tainted: boolean
   /** Plugin ids whose untrusted content was read this turn (tags memories/docs for revocation, P6). */
   sources: Set<string>
+  /** P5: text of the untrusted content read this turn (last 200k chars); a taint gate compares outbound values against it. */
+  seen?: string
   /** Length of the Bot-to-Bot chain that started this turn (0 = not started by another Bot). */
   chain?: number
   /** L5: the one plan card of this turn. */
@@ -112,7 +114,11 @@ export interface ToolDef {
   /** Reaches arbitrary URLs the model builds (a local web fetch): gated on the `outbound` surface once the turn is tainted. */
   outboundWhenTainted?: boolean
   /** With `outboundWhenTainted`: false when this call cannot carry data out (a plain GET), so it never gates. Default: gates. */
-  taintGate?(input: Record<string, unknown>): boolean
+  taintGate?(input: Record<string, unknown>, c?: { ctx: Ctx; t: Target; turn: TurnState }): boolean
+  /** Label of a "remember" button on this call's approval card (e.g. "Always allow example.com"). Clicking it approves and calls `approved` with `always`. */
+  rememberLabel?(input: Record<string, unknown>): string | undefined
+  /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
+  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; always: boolean }): void
   /** A plugin `outbound` tool is outbound only when this returns true (e.g. an event with attendees). Default: always. */
   outboundIf?(input: Record<string, unknown>): boolean
   /** Cannot be undone (a permanent delete). Default: outbound or destructive. Consulted by the plan gate. */
