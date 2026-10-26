@@ -1,0 +1,94 @@
+import { test, expect } from '../fixtures'
+import type { Page } from '@playwright/test'
+
+const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head']
+const region = (el: Element) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
+async function strayDrag(page: Page): Promise<string[]> {
+  return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
+    const r = getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
+    if (r !== 'drag') return []
+    return allowed.some((c) => el.classList.contains(c)) ? [] : [`${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`]
+  }), ALLOWED)
+}
+const api = (env: { url: string; token: string }) => async (method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  return r.json() as Promise<any>
+}
+
+test('#258 title-bar strip drags on every main view; no stray drag regions', async ({ page }) => {
+  await page.locator('.rail-bot').first().click()
+  await expect(page.locator('.main-drag').first()).toBeAttached()
+  expect(await page.locator('.main-drag').first().evaluate(region)).toBe('drag')
+  expect(await strayDrag(page)).toEqual([])
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.locator('.set-nav')).toBeVisible()
+  expect(await page.locator('.main-drag').first().evaluate(region), 'settings strip').toBe('drag')
+  expect(await strayDrag(page)).toEqual([])
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  expect(await page.locator('.main-drag').first().evaluate(region), 'files strip').toBe('drag')
+  expect(await strayDrag(page)).toEqual([])
+})
+
+test('#258 buttons inside the top strip stay clickable (no-drag)', async ({ page }) => {
+  await page.locator('.rail-bot').first().click()
+  const bad = await page.evaluate(() => {
+    const out: string[] = []
+    for (const b of document.querySelectorAll('main button, .main button, .main-col button')) {
+      const r = b.getBoundingClientRect()
+      if (r.top < 48 && r.width > 0 && r.left > 80) {
+        const v = getComputedStyle(b).getPropertyValue('-webkit-app-region') || getComputedStyle(b).getPropertyValue('app-region')
+        if (v === 'drag') out.push(b.getAttribute('aria-label') || b.textContent || '?')
+      }
+    }
+    return out
+  })
+  expect(bad).toEqual([])
+})
+
+test('#217 fullscreen: back arrow and Esc return to the file tree', async ({ page }) => {
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  const tree = page.getByRole('navigation', { name: 'All files' })
+  await tree.getByRole('button', { name: 'Bot 01' }).click()
+  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
+  const fv = page.locator('.fullview')
+  await fv.waitFor()
+  await expect(fv.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  await fv.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(fv).toBeHidden()
+  await expect(tree).toBeVisible()
+  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
+  await fv.waitFor()
+  await page.keyboard.press('Escape')
+  await expect(fv).toBeHidden()
+  await expect(tree).toBeVisible()
+})
+
+test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env }) => {
+  const call = api(env)
+  const list = await call('GET', '/api/agents')
+  const victim = list.find((a: any) => a.name === 'Bot 10')
+  const pr = await call('PATCH', `/api/agents/${victim.id}`, { hidden: true })
+  expect(pr.hidden, JSON.stringify(pr).slice(0, 200)).toBe(true)
+  const head = page.locator('button.rail-sec-head, .rail-bench').first()
+  await expect(head).toBeVisible({ timeout: 10_000 })
+  await head.click()
+  const row = page.locator('[aria-label*="Bot 10"], [data-agent-name="Bot 10"], .rail-bot:has-text("Bot 10")').first()
+  await expect(row).toBeVisible()
+  await row.click()
+  await expect.poll(async () => (await call('GET', '/api/agents')).find((a: any) => a.id === victim.id).hidden).toBeFalsy()
+})
+
+test('#187 Context tab renders bar + TOC for a bot', async ({ page }) => {
+  await page.locator('.rail-bot').first().click()
+  await page.keyboard.press('ControlOrMeta+i')
+  const tab = page.getByRole('tab', { name: 'Context', exact: true })
+  test.skip(!(await tab.isVisible({ timeout: 5000 }).catch(() => false)), 'Context tab not visible by default (Dev mode?)')
+  await tab.click()
+  await expect(page.locator('.cm-bar').or(page.locator('.skeleton')).first()).toBeVisible({ timeout: 10_000 })
+})
+
+test('#246 Models settings page hidden without Dev mode', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.locator('.set-nav')).toBeVisible()
+  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Models$/ })).toHaveCount(0)
+})

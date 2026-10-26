@@ -52,10 +52,10 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose, Files and Rou
   for (const h of ['Members', 'Purpose', 'Files', 'Routines']) await expect(pane.getByRole('heading', { name: h })).toBeVisible()
 })
 
-test('fullscreen: Edit button edits, back arrow and Esc return to the list, X goes to the library', async ({ page }) => {
+test('fullscreen: Source switch edits, back arrow and Esc return to the list, X goes to the library', async ({ page }) => {
   let full = await openFile(page, 'notes.txt')
   await expect(full.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  await full.getByRole('button', { name: 'Edit', exact: true }).click()
+  await full.getByRole('button', { name: 'Source', exact: true }).click() // plain text has a View/Source switch, no Edit button
   await expect(full.locator('.cm-editor, textarea').first()).toBeVisible()
   await full.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page.locator('.fullview')).toHaveCount(0)

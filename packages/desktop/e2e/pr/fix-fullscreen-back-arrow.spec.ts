@@ -4,7 +4,7 @@ test('fullscreen: back arrow returns to file list; X navigates to library', asyn
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md' }).click()
+  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
   const fullview = page.locator('.fullview')
   await fullview.waitFor()
   // Back arrow (←) is visible
@@ -21,7 +21,7 @@ test('fullscreen: back button click closes overlay and stays on files page', asy
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md' }).click()
+  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
   const fullview = page.locator('.fullview')
   await fullview.waitFor()
   await fullview.getByRole('button', { name: 'Back', exact: true }).click()

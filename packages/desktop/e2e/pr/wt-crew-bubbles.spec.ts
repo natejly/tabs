@@ -35,6 +35,8 @@ test('crew chat: dots only during streaming, sender name on the first bubble and
   }
   await expect(page.locator('.sender-run .byline')).toHaveCount(0) // no duplicate name inside the bubble
   // owner messages get no sender avatar
-  await expect(page.locator('.sender-run').filter({ hasText: 'hello crew' })).toHaveCount(0)
+  // (the fake provider echoes the text, so bot replies contain it: match the owner's bubble by exact text)
+  await expect(page.locator('.sender-run').getByText('hello crew', { exact: true })).toHaveCount(0)
+  await expect(log.getByText('hello crew', { exact: true })).toHaveCount(1)
   await log.screenshot({ path: join(out, `${test.info().project.name}-crew-bubbles.png`) })
 })

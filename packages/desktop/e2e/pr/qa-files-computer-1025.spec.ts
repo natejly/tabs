@@ -24,8 +24,9 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
   const find = async () => ((await call('GET', `/api/files?agentId=${id}`)) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.md')!
   const before = await find()
   const full = await openFromFiles(page, 'notes.md')
-  const edit = full.getByRole('button', { name: 'Edit', exact: true })
-  await expect(edit).toBeVisible()
+  const live = full.getByRole('button', { name: 'Live preview', exact: true })
+  const edit = full.getByRole('button', { name: 'Side by side', exact: true }) // markdown has no Edit button: a view switch (Live preview / Side by side) since #235
+  await expect(live).toHaveAttribute('aria-pressed', 'true')
   await edit.click()
   const editor = page.getByLabel('Edit notes.md')
   await expect(editor).toBeVisible()
@@ -40,14 +41,14 @@ test('fullscreen edit: raw source, save, Escape and Done return to rendered', as
 
   await page.keyboard.press('Escape')
   await expect(editor).toHaveCount(0)
-  await expect(edit).toBeVisible()
+  await expect(live).toHaveAttribute('aria-pressed', 'true')
   await expect(full).toBeVisible()
 
   await edit.click()
   await expect(editor).toBeVisible()
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(editor).toHaveCount(0)
-  await expect(edit).toBeVisible()
+  await expect(live).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('fullscreen X goes to the Files page; Back returns to the picker', async ({ page }) => {
@@ -76,7 +77,7 @@ test('html file renders in a canvas:// frame; Edit source / Rendered toggle', as
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
 })
 
-test('Bot panel Library: html View source toggles; Close returns to the list', async ({ page, env }) => {
+test('Bot panel Library: html Edit source toggles; Back to Files returns to the list', async ({ page, env }) => {
   const call = api(env)
   await call('POST', '/api/files', { agentId: await bot01(call), name: 'side.html', text: '<p>Side QA</p>' })
   await page.locator('.rail').getByRole('button', { name: 'Bot 01' }).click()
@@ -85,8 +86,8 @@ test('Bot panel Library: html View source toggles; Close returns to the list', a
   await pane.getByRole('tab', { name: 'Library' }).click()
   await pane.getByRole('button', { name: 'side.html', exact: true }).click()
   await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await pane.getByRole('button', { name: 'View source', exact: true }).click()
+  await pane.getByRole('button', { name: 'Edit source', exact: true }).click()
   await expect(pane.getByLabel('Edit side.html')).toContainText('<p>Side QA</p>')
-  await pane.getByRole('button', { name: 'Close', exact: true }).click()
+  await pane.getByRole('button', { name: 'Back to Files', exact: true }).click()
   await expect(pane.getByRole('button', { name: 'side.html', exact: true })).toBeVisible()
 })
