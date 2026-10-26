@@ -33,6 +33,8 @@ Desktop: `packages/desktop/src/renderer/src`. iOS: `ios/Boathouse` (app) and `io
 | #135 | Jump to latest | `Chat.tsx` | Done | `ChatView.swift`. |
 | #129 / #122 | Hide cancelled tasks; tasks/todo; routines card | `lib/tasks.ts` | Partial* | New Tasks section in `BotEditorView` (cancelled hidden via `PlanOrder.visibleTasks`). **Gap:** no routines toggle and no grouped Routines card. |
 | #128 | File thumbnails | `FileThumb.tsx` | Done* | `FileThumb` in `FilesView`/`LibraryView` uses QuickLook through `ThumbnailCache` (image and PDF first page), falling back to the type icon. Text-crop thumbnails not ported. |
+| #272 | Approvals: standing per-Bot grants, pending queue, trusted domains; Always allow only on grantable cards | Settings > Autonomy, `ApprovalCardView` `canAlways` | Done | Settings > Permissions (`AutonomySettingsView`): Waiting for you (approve/deny/deny all), Standing permissions (revoke via `allowTools`), Trusted domains. `ApprovalRules.canAlways` now needs `grant` and no `remember`; a 400 on Always allow shows a toast. `AutonomyModelTests`-style cases in `ParityTests`. |
+| #263 | `voiceAckMs` quick-acknowledgement delay | none (server setting) | Done | Picker in the phone's Voice settings (Off, 0.8, 1.2 default, 2 s), written with `patchSettings`. |
 | #119 / #139 / #148 / #150 / #155 / #115–#117 | Earlier iOS parity work | | Done | |
 | #111 #126 #130 #131 #137 #149(drag) #167(window) #21 #28 | Traffic lights, ⌘K, Esc exits, ⌘ badges, split-screen and window drag, sidebar resize | | N/A | Desktop-only by nature. |
 

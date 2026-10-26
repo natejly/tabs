@@ -279,7 +279,7 @@ async function run(cmd, a) {
   const t = await tabFor(a.tabId);
   await mark(t.id, true);
   switch (cmd) {
-    case 'info': return inPage(t.id, targetScript, [a.ref, a.coordinate, false]);
+    case 'info': return inPage(t.id, targetScript, [a.ref ?? null, a.coordinate ?? null, false]); // undefined args are unserializable
     case 'read_page': return { text: await inPage(t.id, readPageScript) };
     case 'get_text': return { text: await inPage(t.id, getTextScript) };
     case 'screenshot': {
