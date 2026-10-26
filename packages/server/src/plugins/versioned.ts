@@ -25,9 +25,9 @@ export interface VSpec {
   versionOut?(v: Record<string, unknown>): Record<string, unknown>
   /** After an item is deleted (e.g. sweep what it referenced). */
   onRemove?(ctx: Ctx, id: string): void
-  /** Keep the items and their versions somewhere other than the Coll tables (files: folders on disk). */
   /** Runs before a restore writes (files: an uncommitted owner draft becomes its own version first). */
   beforeRestore?(ctx: Ctx, id: string): void
+  /** Keep the items and their versions somewhere other than the Coll tables (files: folders on disk). */
   stores?: { items(ctx: Ctx): CollLike<any>; versions(ctx: Ctx): CollLike<any> }
 }
 /** What versioned needs of a store: the Coll surface. */
