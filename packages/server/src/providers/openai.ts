@@ -4,7 +4,7 @@ import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { payFor } from '../plugins/chatgpt/pay.js'
 import type { Tokens } from '../usage.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
-import { failure, fnTools, parts, postJson, ProviderError, safeJson, sse, sysText, usageOf, type Caps } from './wire.js'
+import { failure, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
 const BASE = 'https://api.openai.com/v1'
@@ -91,8 +91,8 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
         if (d.type === 'response.output_item.added' && d.item?.type === 'message') h.start('text')
         else if (d.type === 'response.output_text.delta' || d.type === 'response.refusal.delta') h.delta('text', d.delta)
         else if (d.type === 'response.completed' || d.type === 'response.incomplete') final = d.response
-        else if (d.type === 'response.failed') throw new ProviderError('OpenAI', undefined, d.response?.error?.message ?? 'The response failed')
-        else if (d.type === 'error') throw new ProviderError('OpenAI', undefined, d.message ?? 'Stream error')
+        else if (d.type === 'response.failed') throw new ProviderError('OpenAI', undefined, d.response?.error?.message ?? 'The response failed', { code: d.response?.error?.code, requestId: requestIdOf(res) })
+        else if (d.type === 'error') throw streamError('OpenAI', d, res)
       }
       if (!final) throw new ProviderError('OpenAI', undefined, 'The stream ended before the response finished')
       return fromResponse(final)

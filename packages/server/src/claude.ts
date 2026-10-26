@@ -286,11 +286,21 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       const t0 = Date.now()
       let ttftMs: number | undefined
       const mark = () => { if (ttftMs === undefined) ttftMs = Date.now() - t0 }
-      const m = await inner.stream(req, {
-        start(k) { mark(); h.start(k) },
-        delta(k, t) { mark(); h.delta(k, t) },
-        toolInput(id, name, j) { mark(); h.toolInput?.(id, name, j) },
-      })
+      const handlers = {
+        start(k: Parameters<typeof h.start>[0]) { mark(); h.start(k) },
+        delta(k: Parameters<typeof h.delta>[0], t: string) { mark(); h.delta(k, t) },
+        toolInput(id: string, name: string, j: unknown) { mark(); h.toolInput?.(id, name, j as never) },
+      }
+      let m: BetaMessage
+      for (let attempt = 1; ; attempt++) {
+        try { m = await inner.stream(req, handlers); break } catch (e) {
+          log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...errorDetails(e, req.model) })
+          // One retry on a transient failure before any output reached the caller (a retry after output would double it).
+          if (attempt > 1 || req.signal?.aborted || ttftMs !== undefined || !isTransient(e)) throw e
+          await new Promise<void>((ok) => { const t = setTimeout(ok, 1000); req.signal?.addEventListener('abort', () => (clearTimeout(t), ok()), { once: true }) })
+          if (req.signal?.aborted) throw e
+        }
+      }
       const latencyMs = Date.now() - t0
       // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
       record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid))
@@ -325,22 +335,53 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   }
 }
 
+const NET_CODES = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|ENOTFOUND|EAI_AGAIN)$/
+const causes = (e: unknown): any[] => { const out: any[] = []; for (let c = (e as any)?.cause; c && out.length < 3; c = c.cause) out.push(c); return out }
+const bodyType = (e: unknown): string | undefined => { const b = (e as any)?.error; return b?.error?.type ?? b?.type }
+const isNodeNet = (e: unknown): boolean =>
+  (e instanceof TypeError && /fetch failed|terminated/i.test(e.message)) || [e, ...causes(e)].some((c) => NET_CODES.test(c?.code ?? ''))
+
+/** Plain (log-safe) description of a model failure: provider, status, code, request id, message and the cause chain. */
+export function errorDetails(e: unknown, model?: string): Record<string, unknown> {
+  const x = e as any
+  const provider = e instanceof ProviderError ? e.provider : e instanceof Anthropic.APIError || e instanceof Anthropic.APIConnectionError ? 'anthropic' : model?.includes(':') ? model.split(':')[0] : undefined
+  return {
+    provider, name: x?.name, status: x?.status, code: x?.code ?? bodyType(e), requestId: x?.requestId ?? x?.requestID ?? undefined, message: x?.message ?? String(e),
+    causes: causes(e).map((c) => `${c.name ?? 'Error'}${c.code ? ` ${c.code}` : ''}: ${c.message ?? c}`),
+  }
+}
+
+/** A failure a second attempt can plausibly fix: dropped connection, overload, 5xx. Never aborts, 4xx (incl. 429), plan/budget/halt errors. */
+export function isTransient(e: unknown): boolean {
+  if (e instanceof PlanStop || (e as Error)?.name === 'AbortError') return false
+  if (e instanceof Anthropic.APIUserAbortError) return false
+  if (e instanceof Anthropic.APIConnectionError) return true
+  if (e instanceof Anthropic.APIError) return [500, 502, 503, 504, 529].includes(e.status as number) || (e.status === undefined && ['overloaded_error', 'api_error'].includes(bodyType(e) ?? ''))
+  if (e instanceof ProviderError) return e.status !== undefined ? e.status >= 500 : !e.code || /server_error|overloaded|internal_error/i.test(e.code)
+  return isNodeNet(e)
+}
+
+const LOST = (e: unknown): string => { const c = causes(e)[0]; return `Lost connection to the model provider${c?.message ? ` (${c.message})` : ''}; try again` }
+
 /** Human-readable message for the transcript `error` entry. */
 export function describeApiError(e: unknown): { message: string; code?: string } {
   if (e instanceof Anthropic.APIConnectionTimeoutError) return { message: "The model didn't start responding in time", code: 'timeout' }
+  if (e instanceof Anthropic.APIConnectionError) return { message: LOST(e), code: 'network' }
   if (e instanceof Anthropic.APIError) {
-    if (e.status === 529 || e.status === 503) return { message: 'Model provider is overloaded', code: 'overloaded' }
+    if (e.status === 529 || e.status === 503 || bodyType(e) === 'overloaded_error') return { message: 'Model provider is overloaded', code: 'overloaded' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 401) return { message: 'The Claude API key was rejected', code: 'auth' }
-    return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
+    return { message: e.status ? `Model error (${e.status}): ${e.message}` : `Anthropic error: ${e.message}${bodyType(e) ? ` (${bodyType(e)})` : ''}`, code: 'api_error' }
   }
   if (e instanceof PlanStop) return { message: e.message, code: e.code }
   if (e instanceof ProviderError) {
     if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
-    return { message: `Model error (${e.status ?? 'network'}): ${e.message}`, code: 'api_error' }
+    if (e.status === undefined) return { message: `${e.provider} error: ${e.message}${e.code ? ` (${e.code})` : ''}`, code: 'api_error' }
+    return { message: `Model error (${e.status}): ${e.message}`, code: 'api_error' }
   }
+  if (isNodeNet(e)) return { message: LOST(e), code: 'network' }
   return { message: e instanceof Error ? e.message : String(e) }
 }
 
