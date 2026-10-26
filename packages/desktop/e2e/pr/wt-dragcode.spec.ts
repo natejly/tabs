@@ -14,7 +14,7 @@ async function strayDrag(page: Page): Promise<string[]> {
 test('only the top bars are window drag regions', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
   expect(await strayDrag(page), 'chat').toEqual([])
-  expect(await page.locator('.chat-head').first().evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region')), 'title bar still drags').toBe('drag')
+  expect(await page.locator('.main-drag').first().evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region')), 'title bar still drags').toBe('drag')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.set-nav')).toBeVisible()
   expect(await strayDrag(page), 'settings').toEqual([])
