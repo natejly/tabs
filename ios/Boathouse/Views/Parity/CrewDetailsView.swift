@@ -42,7 +42,7 @@ struct CrewDetailsView: View {
                         if crewRoutines.isEmpty {
                             Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3)
                         } else {
-                            ForEach(crewRoutines) { r in RoutineRowView(routine: r) }
+                            ForEach(crewRoutines) { r in RoutineCard(routine: r) }
                         }
                     }
                 }
