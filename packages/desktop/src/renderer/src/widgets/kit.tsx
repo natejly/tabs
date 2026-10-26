@@ -1,3 +1,4 @@
+import { errText } from '../api'
 import type { WidgetState } from '@boathouse/protocol'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -39,7 +40,7 @@ export function createActor(post: (action: string, input?: Record<string, unknow
     busy = true
     if (!opts?.quiet) { on.busy(true); on.error(null) }
     try { await post(action, input); return true } catch (e) {
-      const m = e instanceof Error ? e.message : String(e)
+      const m = errText(e)
       if (opts?.quiet) opts.onError?.(m); else on.error(m)
       return false
     } finally { busy = false; if (!opts?.quiet) on.busy(false) }

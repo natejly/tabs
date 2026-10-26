@@ -84,7 +84,7 @@ struct PluginsSettingsView: View {
     }
 
     private func load() async {
-        do { rows = try await state.api?.managedPlugins() ?? []; error = nil } catch { self.error = error.localizedDescription }
+        do { rows = try await state.api?.managedPlugins() ?? []; error = nil } catch { self.error = Visibility.errorText(error.localizedDescription) }
         loaded = true
     }
 }

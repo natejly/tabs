@@ -1,4 +1,5 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@boathouse/protocol'
+import { errText } from '../../api'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import { Combobox, Switch } from '../../ui'
 import { Image, Link, useOpen } from './safe'
@@ -197,7 +198,7 @@ function Button({ el, p, ctx }: CP) {
     if (r.send) {
       const { label, state } = sendPayload(r.send)
       setBusy(true)
-      try { await ctx.send(label, state) } catch (e) { if (alive.current) setErr(e instanceof Error ? e.message : String(e)) } finally { if (alive.current) setBusy(false) }
+      try { await ctx.send(label, state) } catch (e) { if (alive.current) setErr(errText(e)) } finally { if (alive.current) setBusy(false) }
     }
   }
   const v = p.variant === 'primary' ? ' primary' : p.variant === 'danger' ? ' danger' : ''

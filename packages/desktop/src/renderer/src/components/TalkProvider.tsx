@@ -1,6 +1,6 @@
 import { takeSpoken, type Entry } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { api, getConnection, speakResponse, transcribe, voiceInfo, voiceLive, voiceTurn } from '../api'
+import { api, getConnection, speakResponse, transcribe, voiceInfo, voiceLive, voiceTurn, errText } from '../api'
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
@@ -236,7 +236,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         }
         const fail = (e: unknown) => {
           if (my !== gen || signal.aborted) return
-          h.toast(e instanceof Error ? e.message : 'Could not send')
+          h.toast(errText(e))
           dispatch({ type: 'botBusy', busy: false })
         }
         const onDelta = (d: string) => { if (my !== gen) return; markLat('token'); speakDelta(d, false) }
@@ -323,7 +323,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         h.onPhase?.('thinking')
         dispatch({ type: 'utterance', text })
         flushBack()
-      }).catch((e) => h.toast(e instanceof Error ? e.message : 'Could not transcribe'))
+      }).catch((e) => h.toast(errText(e)))
     },
     onDiscard: () => { ownerSpeaking = false; stt.reset(); discardTurnStt(); flushBack() },
   })

@@ -121,13 +121,13 @@ struct ScreenView: View {
                     if let img = await Task.detached(priority: .userInitiated, operation: { JpegFrames.latest(data).flatMap { UIImage(data: $0)?.preparingForDisplay() } }).value { image = img; misses = 0; err = nil }
                     else { misses += 1; if misses >= 10 { err = "The Bot's computer isn't sending a picture. Try again, or reset it in Settings." } }
                 }
-            } catch { if !Task.isCancelled { err = error.localizedDescription } }
+            } catch { if !Task.isCancelled { err = Visibility.errorText(error.localizedDescription) } }
             try? await Task.sleep(nanoseconds: ScreenPace.intervalNs(cellular: state.cellular))
         }
     }
 
     private func wake() async {
-        do { info = try await state.api?.wakeDisplay(agentId); err = nil } catch { err = error.localizedDescription }
+        do { info = try await state.api?.wakeDisplay(agentId); err = nil } catch { err = Visibility.errorText(error.localizedDescription) }
     }
 
     private func setControl(_ on: Bool) async {
@@ -140,7 +140,7 @@ struct ScreenView: View {
             if !on { note = "" }
             if var d = info, let r { d.control = r.control; info = d }
             err = nil
-        } catch { err = error.localizedDescription }
+        } catch { err = Visibility.errorText(error.localizedDescription) }
     }
 
     private func sendKeys() async {

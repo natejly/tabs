@@ -59,6 +59,6 @@ struct ServersView: View {
 
     private func save() async {
         guard let u = PairingInput.normalizeURL(address) else { editError = "That address does not look right."; return }
-        do { try await state.editServerURL(u) } catch { editError = error.localizedDescription }
+        do { try await state.editServerURL(u) } catch { editError = Visibility.errorText(error.localizedDescription) }
     }
 }

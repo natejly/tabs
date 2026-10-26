@@ -189,7 +189,7 @@ function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknow
         {p.last4 ? <>Key <span className="mono">•••• {p.last4}</span> · {p.source === 'env' ? 'From server .env' : 'Saved in Boathouse'}</> : 'No key'}
         {p.connected && <> · {p.models.length} models</>}
       </div>
-      {p.error && <div className="error-text" role="alert">{p.error}</div>}
+      {p.error && <div className="error-text" role="alert">{errText(p.error)}</div>}
       {editing ? (
         <div className="row gap">
           <input aria-label={`${p.name} API key`} type="password" autoComplete="off" className="grow" placeholder="Paste API key" value={key} onChange={(e) => setKey(e.target.value)} />
@@ -331,7 +331,7 @@ export function ServerSection() {
   }
   const test = () => run(async () => {
     const r = await window.desktop.testRemoteServer({ url, token })
-    return r.ok ? { kind: 'ok', text: 'Connection OK' + (r.warning ? ` (warning: ${r.warning})` : '') } : { kind: 'error', text: r.error ?? 'Failed' }
+    return r.ok ? { kind: 'ok', text: 'Connection OK' + (r.warning ? ` (warning: ${r.warning})` : '') } : { kind: 'error', text: errText(r.error ?? 'Failed') }
   })
   const saveIt = () => run(async () => {
     await window.desktop.setRemoteServer(remote ? { url, token } : null)
@@ -343,7 +343,7 @@ export function ServerSection() {
       <div className="field">
         <span className="item-title">Current server</span>
         {!cur ? <Skeleton lines={1} /> : cur.error
-          ? <div className="error-text" role="alert">Not reachable: {cur.error}</div>
+          ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>
           : <div className="row gap"><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></div>}
         <div><button className="btn sm" onClick={() => void check()}>Re-check</button></div>
       </div>

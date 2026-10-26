@@ -1,6 +1,6 @@
 import type { AuditEvent } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
-import { api } from '../api'
+import { api, errText } from '../api'
 import { useApp } from '../context'
 import { asPresentation, presentationLine } from '../lib/presentation'
 import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAudit, undoableEntry, type AuditCategory } from '../lib/audit'
@@ -83,7 +83,7 @@ export function Activity() {
   const byId = useMemo(() => new Map(agents.map((a) => [a.id, a])), [agents])
 
   const undo = async (entryId: string) => {
-    try { await api.undo(entryId); setUndone((s) => new Set(s).add(entryId)); setUndoError(null) } catch (e) { setUndoError(e instanceof Error ? e.message : 'Could not undo') }
+    try { await api.undo(entryId); setUndone((s) => new Set(s).add(entryId)); setUndoError(null) } catch (e) { setUndoError(errText(e)) }
   }
 
   const copy = (ev: AuditEvent) => {

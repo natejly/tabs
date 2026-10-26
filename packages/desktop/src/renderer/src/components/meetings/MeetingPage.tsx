@@ -34,7 +34,7 @@ function Live() {
       </header>
       {!r.hasThem && <p className="mt-note" role="note">{MIC_ONLY_NOTE}</p>}
       {r.lostAudio && <p className="mt-note warn" role="alert">{LOST_AUDIO}</p>}
-      {r.error && <p className="error-text" role="alert">{r.error}</p>}
+      {r.error && <p className="error-text" role="alert">{errText(r.error)}</p>}
       <div className="mt-cols">
         <div className="mt-col">
           <textarea
@@ -90,7 +90,7 @@ function Past({ id, title }: { id: string; title: string }) {
     <div className="mt-page">
       <header className="mt-head"><h2 className="truncate">{m?.title ?? title}</h2>{m && <span className="mt-chip">{m.state === 'ended' ? 'Ended' : m.state === 'failed' ? 'Failed' : m.state === 'processing' ? 'Writing notes…' : 'Recording elsewhere'}</span>}</header>
       {err && <p className="error-text" role="alert">{err}</p>}
-      {m?.error && <p className="error-text" role="alert">{m.error}</p>}
+      {m?.error && <p className="error-text" role="alert">{errText(m.error)}</p>}
       <div className="mt-cols">
         <div className="mt-col">
           <textarea className="mt-notes" aria-label="Meeting notes" readOnly value={m?.notes ?? ''} />

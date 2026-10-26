@@ -4,6 +4,7 @@ import { cloneElement, type CSSProperties, useEffect, useId, useLayoutEffect, us
 import { createPortal } from 'react-dom'
 import { Icon, type IconName } from './components/icons'
 import { avatarAnim, blinkTiming, prefersReducedMotion, useSpeaking, useTalkLevel } from './lib/avatarMotion'
+import { errText } from './api'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -68,7 +69,7 @@ export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
 }) {
   return (
     <div className={cx('banner', kind)} role={kind === 'error' ? 'alert' : 'status'}>
-      <div className="banner-text">{children}</div>
+      <div className="banner-text">{kind === 'error' && typeof children === 'string' ? errText(children) : children}</div>
       {(onRetry || onDismiss) && (
         <div className="banner-actions">
           {onRetry && <button className="btn sm" onClick={onRetry}>Retry</button>}

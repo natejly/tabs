@@ -87,7 +87,7 @@ struct InboxView: View {
 
     private func load() async {
         guard let api = state.api else { return }
-        do { items = try await api.inbox(includeArchived: archived).items; error = nil } catch { self.error = error.localizedDescription }
+        do { items = try await api.inbox(includeArchived: archived).items; error = nil } catch { self.error = Visibility.errorText(error.localizedDescription) }
         loaded = true
     }
 }

@@ -51,7 +51,7 @@ export function MeetingsSettings() {
   const saveOverlay = async (patch: Partial<OverlaySettings>) => {
     setOerr(null)
     const r = await ov!.setSettings(patch).catch((e) => ({ ok: false as const, error: errText(e) }))
-    if (r.ok) setOs(r.settings); else setOerr(r.error)
+    if (r.ok) setOs(r.settings); else setOerr(errText(r.error))
   }
   const saveShortcut = (key: OverlayShortcutKey, accel: string) => saveOverlay({ [key]: accel })
   const dev = (value: string, set: (v: string) => void, key: 'meetings.micDevice' | 'meetings.systemDevice', none: string) => (id: string) => (

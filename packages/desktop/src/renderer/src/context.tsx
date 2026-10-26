@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { setDevModeLocal } from './lib/devMode'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { emit, on, requestDoc, requestSide } from './lib/bus'
@@ -184,7 +185,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { window.desktop.getDevMode?.().then(setDevModeState).catch(() => {}) }, [])
   // Global switch for CSS: `.desc` helper text is hidden unless Dev mode is on (see styles.css).
-  useEffect(() => { document.documentElement.toggleAttribute('data-dev', devMode) }, [devMode])
+  useEffect(() => { document.documentElement.toggleAttribute('data-dev', devMode); try { setDevModeLocal(devMode) } catch { /* no storage */ } }, [devMode]) // devModeOn() (errText, useDevMode) reads this mirror
   const setDevMode = useCallback(async (on: boolean) => {
     setDevModeState(on)
     try { await window.desktop.setDevMode(on) } catch (e) { setDevModeState(!on); throw e }
