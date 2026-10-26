@@ -98,3 +98,23 @@ test('inlineCssUrls resolves against the sheet base, dedupes, and drops unloadab
   assert.ok(out.includes('url("data:font/woff2;base64,QQ") format("woff2")') && out.includes('url(data:image/png;base64,AA)'))
   assert.ok(out.includes('b{background:none}') && out.includes('url(https://example.com/x.png)'))
 })
+
+test('resolveEmbed: owner library beats shared crew beats other bots, whatever the rule', () => {
+  const items: EmbedRef[] = [
+    { id: 'o', type: 'canvas', name: 'Plan', version: 1 },
+    { id: 'x', type: 'file', name: 'plan.html', path: 'plan.html', version: 1, tier: 2, agentId: 'b2' },
+    { id: 's', type: 'file', name: 'shared.html', path: '@crew/docs/shared.html', version: 1, tier: 1 },
+    { id: 'y', type: 'file', name: 'other.html', path: 'other.html', version: 4, tier: 2, agentId: 'b2' },
+  ]
+  assert.equal(resolveEmbed('plan.html', items)?.id, 'o')
+  assert.equal(resolveEmbed('@crew/docs/shared.html', items)?.id, 's')
+  assert.equal(resolveEmbed('other.html', items)?.agentId, 'b2')
+  assert.equal(resolveEmbed('@crew/x.html', [{ id: 'z', type: 'file', name: 'x.html', path: '@crew/x.html', version: 1, tier: 1 }])?.id, 'z')
+})
+
+test('parseCanvasMsg scroll messages are validated and clamped', () => {
+  assert.deepEqual(parseCanvasMsg({ t: 'canvas-scroll', y: 120 }), { t: 'canvas-scroll', y: 120 })
+  assert.deepEqual(parseCanvasMsg({ t: 'canvas-scroll-to', y: -5 }), { t: 'canvas-scroll-to', y: 0 })
+  assert.equal(parseCanvasMsg({ t: 'canvas-scroll', y: 'x' }), null)
+  assert.equal(parseCanvasMsg({ t: 'canvas-scroll-to', y: NaN }), null)
+})
