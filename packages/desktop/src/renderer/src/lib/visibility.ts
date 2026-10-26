@@ -41,14 +41,15 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
 
 export const PLAIN_ERROR = 'Something went wrong. Try again.'
 
-const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\b(ECONN|ETIMEDOUT|ENOTFOUND|stack|TypeError|HTTP \d{3}|status \d{3})\b/.test(raw)
+/** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses. Keep in step with Swift `Visibility.errorText`. */
+export const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b/i.test(raw)
 
 /** Error as shown: a plain sentence always; the raw message and code only in Dev mode. */
 export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean): { text: string; detail?: string; retry: boolean } {
   const raw = b.message.trim()
-  const generic = technicalError(raw)
-  const text = generic ? PLAIN_ERROR : raw.split('\n')[0]!
-  return dev ? { text, detail: b.code ? `${raw}\n(${b.code})` : raw, retry: false } : { text, retry: generic }
+  const clean = raw.replace(/^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$/, '$1$2') // drop the raw cause
+  const generic = b.code === 'api_error' || technicalError(clean)
+  return dev ? { text: generic ? PLAIN_ERROR : raw.split('\n')[0]!, detail: b.code ? `${raw}\n(${b.code})` : raw, retry: false } : { text: generic ? PLAIN_ERROR : clean, retry: generic }
 }
 
 /** What a normal-mode banner shows. Dev mode keeps the raw message. */

@@ -365,7 +365,9 @@ public final class SpokenFeed: @unchecked Sendable {
         if muted { return [] }
         raw += delta
         let allow = Spoken.takeSpoken(raw)
-        let extra = allow.hasPrefix(sent) ? String(allow.dropFirst(sent.count)) : ""
+        var extra = allow.hasPrefix(sent) ? String(allow.dropFirst(sent.count)) : ""
+        // takeSpoken collapses trailing whitespace; keep it so "Sure, checking that. " closes now, not on the next token.
+        if !extra.isEmpty, raw.last?.isWhitespace == true { extra += " " }
         sent = allow
         return absorb(chunker.push(extra))
     }

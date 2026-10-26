@@ -2,8 +2,11 @@ import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
+import { addSite, cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl } from './gate.js'
 import { urlItem } from './present.js'
-import { S, str, type ToolDef } from '../../tools/types.js'
+import { domainTrusted } from '../../trusted.js'
+import type { Ctx } from '../../ctx.js'
+import { S, str, type Target, type ToolDef } from '../../tools/types.js'
 
 const MAX_BYTES = 1_000_000
 const MAX_CHARS = 20_000
@@ -112,6 +115,9 @@ export async function braveSearch(query: string, key: string, f: typeof fetch = 
   return rs.length ? rs.map((r) => `${r.title}\n${r.url}\n${htmlToText(r.description ?? '')}`).join('\n\n') : 'No results'
 }
 
+const trustedUrl = (url: string, list: readonly string[]): boolean => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password && domainTrusted(u.hostname, list) } catch { return false } }
+export const BRAVE_HOST = 'api.search.brave.com'
+
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
@@ -119,12 +125,17 @@ export const webFetchTool: ToolDef = {
   properties: { url: S('Full http(s) URL') },
   required: ['url'],
   outboundWhenTainted: true,
-  // ponytail: only a query string or fragment can carry data out; a path segment could too (ceiling: gate on host allow-list if that is abused)
-  taintGate: (i) => { try { const u = new URL(String(i.url ?? '')); return !!(u.search || u.hash || u.username || u.password) } catch { return true } },
+  taintGate: (i, c) => !(c && trustedUrl(String(i.url ?? ''), getSites(c.ctx))) && fetchNeedsAsk(String(i.url ?? ''), { seen: c?.turn.seen }), // a trusted host never asks; see fetchNeedsAsk for the ceiling
+  prepare: async (i) => ({ ...i, url: cleanUrl(String(i.url ?? '')) }), // the card and audit show what is fetched
+  rememberLabel: (i) => { const s = siteOfUrl(String(i.url ?? '')); return s ? `Always allow ${s}` : undefined },
+  approved: (i, c) => { const s = siteOfUrl(String(i.url ?? '')); if (c.always && s) addSite(c.ctx, s) },
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
-  run: async (i) => fetchPage(str(i.url, 'url')),
+  run: async (i) => fetchPage(cleanUrl(str(i.url, 'url'))),
 }
+/** The host the configured search provider calls (undefined when it has none, or no provider). */
+const providerHost = (c: { ctx: Ctx; t: Target }): string | undefined => { try { return c.ctx.slots.get('search', { agent: c.t.agent }).host } catch { return undefined } }
+const trustedProvider = (c: { ctx: Ctx; t: Target }): boolean => { const h = providerHost(c); return !!h && domainTrusted(h, getSites(c.ctx)) }
 export const webSearchTool: ToolDef = {
   name: 'web_search',
   readOnly: true,
@@ -132,6 +143,9 @@ export const webSearchTool: ToolDef = {
   properties: { query: S('Search query') },
   required: ['query'],
   outboundWhenTainted: true,
+  taintGate: (_i, c) => !(c && (searchChats.has(c.t.mSessionId) || trustedProvider(c))),
+  rememberLabel: () => `Always allow ${BRAVE_HOST}`, // local search is always Brave
+  approved: (_i, c) => { searchChats.add(c.t.mSessionId); const h = providerHost(c); if (c.always && h) addSite(c.ctx, h) },
   summary: (i) => `Search ${String(i.query ?? '')}`,
   run: async (i, c) => c.ctx.slots.get('search', { agent: c.t.agent }).search!(str(i.query, 'query'), { signal: c.signal }),
 }

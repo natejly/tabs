@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts src/main/*.test.ts src/renderer/src/lib/talk/*.test.ts",
     "e2e": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts",
+    "e2e:smoke": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts --project smoke",
     "build:canvas-kit": "node scripts/build-canvas-kit.mjs"
   },
   "devDependencies": {
@@ -42,6 +43,8 @@
     "react-dom": "^18",
     "react-markdown": "^9",
     "rehype-katex": "7.0.1",
+    "rehype-raw": "7.0.0",
+    "rehype-sanitize": "6.0.0",
     "remark-gfm": "^4",
     "remark-math": "6.0.0",
     "three": "0.170.0",

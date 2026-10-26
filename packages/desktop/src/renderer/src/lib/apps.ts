@@ -1,3 +1,4 @@
+import { errText } from '../api'
 import type { AppRow, EntryBody, SuggestionPayload } from '@boathouse/protocol'
 
 export const groupApps = (rows: AppRow[]) => ({
@@ -30,7 +31,7 @@ export function outboxLabel(b: Outbox, now: number): string {
     case 'held': return b.dueAt - now > 0 ? `sends in ${Math.ceil((b.dueAt - now) / 1000)} s` : 'sending…'
     case 'sent': return 'Sent'
     case 'cancelled': return 'Cancelled'
-    case 'failed': return `Failed${b.error ? `: ${b.error}` : ''}`
+    case 'failed': return `Failed${b.error ? `: ${errText(b.error)}` : ''}`
     case 'stale': return 'Not sent (server was offline)'
   }
 }

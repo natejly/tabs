@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { decisionWidget, errorView, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
+import { decisionWidget, errorView, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
+import { errText } from '../renderer/src/api'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
 const turn = (usd: number): TurnStats => ({ model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, priced: true, ms: 5, toolCalls: 0 })
@@ -125,4 +126,59 @@ test('NO_REPLY never shows: hidden entry, stripped text', async () => {
   assert.equal(visibleEntry(e('NO_', true), true), false)
   assert.equal(visibleEntry(e('No problem', true), true), true)
   assert.equal(replyText({ text: 'Done. NO_REPLY' }), 'Done.')
+})
+
+const PLAIN = 'Something went wrong. Try again.'
+const view = (message: string, code?: string) => errorView({ kind: 'error', message, ...(code ? { code } : {}) }, false)
+
+test('raw model, runtime and OS errors never reach simple mode', () => {
+  for (const raw of [
+    'Model error (400): messages.0.content: invalid_request_error',
+    'Anthropic error: Connection error. (api_error)',
+    'openai error: bad gateway',
+    'overloaded_error',
+    'TypeError: Cannot read properties of undefined (reading \'x\')',
+    'Error: boom',
+    'SyntaxError: Unexpected token < in JSON at position 0',
+    'ENOENT: no such file or directory, open \'/Users/me/.boathouse/x.json\'',
+    'connect ECONNREFUSED 127.0.0.1:4000', 'getaddrinfo ENOTFOUND api.example.com', 'EAI_AGAIN', 'UND_ERR_SOCKET', 'EACCES', 'EPERM',
+    'fetch failed', 'x is not a function', 'value was undefined', 'SQLITE_BUSY: database is locked', 'HTTP 502', 'status 500',
+    'failed\n    at run (/app/loop.ts:12:3)', 'at Foo (bar.js:1:2)', 'see loop.ts:908', 'two\nlines',
+    '{"error":{"type":"x"}}', 'a'.repeat(200),
+  ]) assert.equal(view(raw).text, PLAIN, raw)
+  assert.equal(view('Whatever', 'api_error').text, PLAIN)
+})
+
+test('short friendly errors pass through', () => {
+  for (const ok of [
+    'Model provider is overloaded', 'The Claude API key was rejected', 'Rate limited by the model provider; try again shortly',
+    'This phone was unpaired.', 'The original file is gone.', 'Stopped.', 'The Internet connection appears to be offline.',
+    "The model didn't start responding in time",
+  ]) assert.equal(view(ok).text, ok)
+})
+
+test('Lost connection drops the raw cause in simple mode only', () => {
+  const raw = 'Lost connection to the model provider (read ECONNRESET); try again'
+  assert.equal(view(raw).text, 'Lost connection to the model provider; try again')
+  assert.equal(errorView({ kind: 'error', message: raw }, true).detail, raw)
+  assert.equal(shownError('Model error (500): x', false), PLAIN)
+  assert.equal(shownError('Model error (500): x', true), 'Model error (500): x')
+})
+
+test('errText is raw in Dev mode and plain otherwise', () => {
+  const store = new Map<string, string>()
+  const g = globalThis as { localStorage?: unknown }
+  const prev = g.localStorage, log = console.error
+  let logged = 0
+  console.error = () => { logged++ }
+  g.localStorage = { getItem: (k: string) => store.get(k) ?? null }
+  try {
+    const err = new Error('Model error (500): boom')
+    assert.equal(errText(err), PLAIN)
+    assert.equal(logged, 1)
+    assert.equal(errText('Out of credit'), 'Out of credit')
+    assert.equal(logged, 1)
+    store.set('boathouse.dev', '1')
+    assert.equal(errText(err), 'Model error (500): boom')
+  } finally { g.localStorage = prev; console.error = log }
 })

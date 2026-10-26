@@ -8,9 +8,9 @@ export const TSX_CSP =
 export const KIT_URL = 'canvas://kit/runtime.js'
 export const isKitUrl = (url: string): boolean => url === KIT_URL
 
-/** The page a tsx canvas runs in: the compiled module as inert JSON (`<` escaped so it can't close the tag), then the kit runtime. */
-export const tsxShell = (js: string): string =>
-  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script id="cv-js" type="application/json">${JSON.stringify(js).replace(/</g, '\\u003c')}</script><script src="${KIT_URL}"></script>`
+/** The page a tsx canvas runs in: the compiled module as inert JSON (`<` escaped so it can't close the tag), then the kit runtime (`kit` = its source, inlined for standalone exports). */
+export const tsxShell = (js: string, kit?: string): string =>
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script id="cv-js" type="application/json">${JSON.stringify(js).replace(/</g, '\\u003c')}</script>${kit === undefined ? `<script src="${KIT_URL}"></script>` : `<script>${kit.replace(/<\/script/gi, '<\\/script')}</script>`}`
 
 // Matched on the raw string, never via URL(), so nothing gets normalised ("..", queries, fragments all fail).
 const RE = /^canvas:\/\/c\/([A-Za-z0-9_-]{1,64})\/([1-9][0-9]{0,8})$/
@@ -31,3 +31,7 @@ export const fileUrl = (id: string, version: number): string => `canvas://f/${id
 
 // The renderer needs the same one-liner (separate tsconfig); keep both in sync.
 export const canvasUrl = (id: string, version: number): string => `canvas://c/${id}/${version}`
+
+// Appended to served canvas pages so an embed host (a markdown doc) can size the frame; the renderer keeps a copy in lib/canvasUrl.ts.
+export const HEIGHT_SCRIPT =
+  "<script>(()=>{const d=document.documentElement,s=()=>parent.postMessage({t:'canvas-height',h:Math.ceil(d.getBoundingClientRect().height)},'*');let to=-1,until=0,raf=0;const g=()=>{if(to>=0&&Date.now()<until){scrollTo(0,to);if(Math.abs(scrollY-to)<2)to=-1}};new ResizeObserver(()=>{s();g()}).observe(d);addEventListener('scroll',()=>{raf||(raf=requestAnimationFrame(()=>{raf=0;parent.postMessage({t:'canvas-scroll',y:Math.round(scrollY)},'*')}))});for(const k of['wheel','touchstart','keydown','pointerdown'])addEventListener(k,()=>{to=-1},{passive:true});addEventListener('message',(e)=>{if(e.source===parent&&e.data?.t==='canvas-scroll-to'&&typeof e.data.y==='number'){to=e.data.y;until=Date.now()+2000;g()}});s()})()</script>"

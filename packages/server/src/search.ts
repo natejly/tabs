@@ -1,6 +1,9 @@
 import type { Canvas, LibraryDocument, SearchHit } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
+import { log } from './log.js'
+import { mergeLibrary } from './plugins/core/library.js'
 import { files } from './plugins/files/tools.js'
+import { errMsg } from './util.js'
 
 const PER = 8
 
@@ -20,8 +23,8 @@ export function snippet(text: string, word: string): string {
   return `${start > 0 ? '…' : ''}${cut}${start + 90 < flat.length ? '…' : ''}`
 }
 
-/** Chats (name + message text), library files, tasks, routines. Empty query -> []. */
-export function searchAll(ctx: Ctx, raw: string): SearchHit[] {
+/** Chats (name + message text), library files, other library items, tasks, routines, and each plugin's `search`. Empty query -> []. */
+export async function searchAll(ctx: Ctx, raw: string): Promise<SearchHit[]> {
   const q = raw.trim().slice(0, 200)
   const words = wordsOf(q)
   if (!words.length) return []
@@ -88,5 +91,12 @@ export function searchAll(ctx: Ctx, raw: string): SearchHit[] {
     n++
     hits.push({ kind: 'routine', id: r.id, title: r.name, agentId: r.agentId, detail: has(r.name, words) ? undefined : snippet(r.prompt, word) })
   }
-  return hits
+
+  for (const i of mergeLibrary(ctx, { q, limit: 500 }).items.filter((x) => x.kind !== 'doc' && x.kind !== 'canvas' && x.kind !== 'file').slice(0, PER)) {
+    hits.push({ kind: 'library', id: i.id, title: i.title, detail: i.match ?? i.kind, agentId: i.agentId, open: i.open, external: i.external })
+  }
+  const more = await Promise.all(ctx.plugins.list().filter((m) => m.search && !ctx.plugins.isOff(m.id)).map(async (m) => {
+    try { return await m.search!(ctx, q) } catch (e) { log.error('plugin', `[plugin ${m.id}] search failed: ${errMsg(e)}`); return [] }
+  }))
+  return [...hits, ...more.flat()]
 }

@@ -53,3 +53,25 @@ test('parsePairLink', () => {
   for (const bad of ['boathouse://inbox', 'grokbot-clone://pair?url=https://h&code=123456', 'boathouse://pair?url=https://h&code=12345', 'boathouse://pair?url=ftp://h&code=123456', 'boathouse://pair?url=https://h'])
     assert.equal(parsePairLink(bad), undefined, bad)
 })
+
+import { isPairableUrl } from '../main/remote'
+import { pidAlive } from '../main/logic'
+test('isPairableUrl: https, or http only to loopback/tailnet', () => {
+  for (const ok of ['https://h.ts.net', 'http://100.64.0.1:4000', 'http://100.127.255.254', 'http://localhost:4000', 'http://127.0.0.1']) assert.equal(isPairableUrl(ok), true, ok)
+  for (const bad of ['http://evil.com', 'http://100.63.0.1', 'http://100.128.0.1', 'http://192.168.1.5', 'http://100.64.0.1.evil.com', 'ftp://h', 'nope']) assert.equal(isPairableUrl(bad), false, bad)
+  assert.equal(parsePairLink('boathouse://pair?url=http%3A%2F%2Fevil.com&code=123456'), undefined)
+  assert.ok(parsePairLink('boathouse://pair?url=http%3A%2F%2F100.64.1.2%3A4000&code=123456'))
+})
+test('pidAlive', () => {
+  assert.equal(pidAlive(process.pid), true)
+  assert.equal(pidAlive(0), false)
+  assert.equal(pidAlive(2 ** 22 + 12345), false)
+})
+import { isServerCommand } from '../main/logic'
+test('isServerCommand', () => {
+  assert.equal(isServerCommand('node --import tsx src/main.ts'), true)
+  assert.equal(isServerCommand('/App/Boathouse Helper.app/Contents/MacOS/Boathouse Helper --type=utility --utility-sub-type=node.mojom.NodeService --service-sandbox-type=none'), true)
+  assert.equal(isServerCommand('/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper --type=utility --utility-sub-type=node.mojom.NodeService'), false)
+  assert.equal(isServerCommand('/usr/sbin/cfprefsd agent'), false)
+  assert.equal(isServerCommand(''), false)
+})

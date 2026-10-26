@@ -4,7 +4,7 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import type { TurnRequest } from '../../claude.js'
 import type { PluginManifest } from '../types.js'
 import { makeVoice } from './index.js'
-import { handoffPrompt, isDelegation, isQuickLookup, noteVoiceApproval, oneLine, runVoiceTurn, setVoiceLive, summaryOf, voiceHistory } from './thread.js'
+import { VOICE_EFFORT, clearPreface, prewarmVoice, handoffPrompt, isDelegation, isQuickLookup, noteVoiceApproval, oneLine, runVoiceTurn, setVoiceLive, summaryOf, voiceHistory } from './thread.js'
 
 const LONG_REPLY = 'Sure, I can help with that. The afternoon is open, so you could move the call. Want me to check the rest of the week too? There is also a note from yesterday that I have not read yet, and it might change the plan.'
 
@@ -55,7 +55,7 @@ test('when you ask for real work, it posts a task into the main chat and keeps t
     const r = await runVoiceTurn(ctx, agent, 'Please check the calendar and send the note', (d) => deltas.push(d))
     assert.equal(r.said, '')
     assert.equal(r.handoff, true)
-    assert.deepEqual(deltas, [])
+    assert.equal(deltas.length, 1) // only the spoken ack
     await ctx.loop.idle(agent.id)
     const bodies = main(ctx, agent.id, agent.currentSessionId).map((e) => e.body)
     assert.equal(bodies.filter((b) => b.kind === 'user_message').length, 0)
@@ -131,6 +131,7 @@ test('a handoff speaks no acknowledgement, on the small model', async () => {
   }, () => [text('Sent.')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
+    ctx.settings.put({ voiceAckMs: 0 })
     const agent = ctx.agents.ensureMain()
     const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => { if (d.startsWith('Okay')) order.push('ack') })
     assert.deepEqual(order, ['model'])
@@ -138,6 +139,35 @@ test('a handoff speaks no acknowledgement, on the small model', async () => {
     assert.equal(r.said, '')
     assert.equal(isDelegation('draft an email to Sam and send it'), true)
     assert.equal(isDelegation('hey how are you'), false)
+    await ctx.loop.idle(agent.id)
+  } finally { cleanup() }
+})
+
+test('a silent handoff speaks a short ack first, outside said and the voice history', async () => {
+  const claude = new FakeClaude([() => [toolUse('h1', 'voice_task', { task: 'Draft the email' })]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const deltas: string[] = []
+    const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => deltas.push(d))
+    assert.equal(deltas.length, 1)
+    assert.match(deltas[0]!, /^(Sure, on it\.|Okay, I'll take care of that\.|Got it, starting on that\.) $/)
+    assert.equal(r.said, '')
+    assert.equal(r.handoff, true)
+    assert.equal(voiceHistory(ctx, agent.id).some((l) => l.text.includes(deltas[0]!.trim())), false)
+    await ctx.loop.idle(agent.id)
+  } finally { cleanup() }
+})
+
+test('a barge-in flag keeps the handoff ack quiet', async () => {
+  const claude = new FakeClaude([() => [toolUse('h1', 'voice_task', { task: 'Draft the email' })]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const deltas: string[] = []
+    const r = await runVoiceTurn(ctx, agent, 'draft an email to Sam and send it', (d) => deltas.push(d), undefined, true)
+    assert.deepEqual(deltas, [])
+    assert.equal(r.handoff, true)
     await ctx.loop.idle(agent.id)
   } finally { cleanup() }
 })
@@ -261,5 +291,65 @@ test('the voice model cannot narrow a command: the owner\'s words go over, the n
     await waitFor(() => voiceHistory(ctx, agent.id).some((l) => l.text === 'Cursor said hi back.'))
     assert.equal(summaryOf('Done. **Bold** extra.\n```\nlog\n```'), 'Done.')
     setVoiceLive(agent.id, false)
+  } finally { cleanup() }
+})
+
+test('spoken turns run at low effort whatever the global setting, on both the converse and lookup paths', async () => {
+  const claude = new FakeClaude([() => [text('Fine.')], () => [text('Nothing on.')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    ctx.settings.put({ effort: 'high' })
+    const agent = ctx.agents.ensureMain()
+    await runVoiceTurn(ctx, agent, 'how are you', () => {})
+    await runVoiceTurn(ctx, agent, "what's on my calendar", () => {})
+    assert.deepEqual(claude.calls.map((c) => c.effort), [VOICE_EFFORT, VOICE_EFFORT])
+    assert.equal(VOICE_EFFORT, 'low')
+  } finally { cleanup() }
+})
+
+test('the owner\'s spoken-replies model mode reaches routing: same keeps the Bot model, fast takes the small one', async () => {
+  const claude = new FakeClaude([() => [text('a')], () => [text('b')], () => [text('c')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    await runVoiceTurn(ctx, agent, 'hi there', () => {}, undefined, false, 'same')
+    await runVoiceTurn(ctx, agent, 'hi again', () => {}, undefined, false, 'fast')
+    await runVoiceTurn(ctx, agent, 'hi once more', () => {})
+    const [same, fast, auto] = claude.calls.map((c) => c.model)
+    assert.equal(same, ctx.settings.modelFor(agent))
+    assert.notEqual(fast, same)
+    assert.equal(auto, fast) // short chit-chat under auto goes to the small model too
+  } finally { cleanup() }
+})
+
+test('the preface is built once per 30 s per Bot and cleared on demand', async () => {
+  const claude = new FakeClaude([() => [text('a')], () => [text('b')], () => [text('c')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    await runVoiceTurn(ctx, agent, 'hello', () => {})
+    await ctx.slots.get('memory', { agent }).note(agent.id, 'The dog is named Pip.', { scope: 'bot' })
+    await runVoiceTurn(ctx, agent, 'hello again', () => {})
+    assert.doesNotMatch(sys(claude.calls[1]!), /named Pip/) // cached system from the first turn
+    assert.equal(claude.calls[1]!.system, claude.calls[0]!.system)
+    clearPreface(ctx, agent.id)
+    await runVoiceTurn(ctx, agent, 'hello third', () => {})
+    assert.match(sys(claude.calls[2]!), /named Pip/)
+  } finally { cleanup() }
+})
+
+test('prewarmVoice warms each routable model with the voice system and tools, swallows errors, and skips clients without prewarm', async () => {
+  const claude = new FakeClaude([])
+  const warmed: TurnRequest[] = []
+  ;(claude as unknown as { prewarm: (r: TurnRequest) => Promise<unknown> }).prewarm = async (r) => { warmed.push(r); if (warmed.length === 1) throw new Error('boom'); return {} }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    await prewarmVoice(ctx, agent)
+    assert.ok(warmed.length >= 1)
+    assert.ok(warmed.every((r) => voiceCall(r) && r.effort === 'low' && r.source === 'prewarm' && (r.tools?.length ?? 0) >= 2))
+    assert.equal(new Set(warmed.map((r) => r.model)).size, warmed.length)
+    const plain = makeCtx(new FakeClaude([]))
+    try { await prewarmVoice(plain.ctx, plain.ctx.agents.ensureMain()) } finally { plain.cleanup() }
   } finally { cleanup() }
 })

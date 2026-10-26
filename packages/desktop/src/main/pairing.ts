@@ -1,12 +1,24 @@
 import { hostname } from 'node:os'
+import { BrowserWindow, dialog } from 'electron'
 import { machineId } from './daemon'
 import { setRemoteServer } from './local-settings'
-import { normalizeServerUrl } from './remote'
+import { isPairableUrl, normalizeServerUrl } from './remote'
+
+/** Native yes/no before this computer is pointed at another server; the renderer cannot answer it. */
+export async function confirmServerSwitch(url: string): Promise<boolean> {
+  let host = url
+  try { host = new URL(url).host } catch { /* show raw */ }
+  const opts = { type: 'question' as const, message: `Switch this computer to ${host}?`, detail: `${url}\n\nBoathouse on this computer will use that server and run the commands it sends. Only continue if you set this up yourself.`, buttons: ['Switch', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const win = BrowserWindow.getFocusedWindow()
+  return (await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response === 0
+}
 
 /** Redeems a pairing code with the home server; on success this desktop switches to Remote with its own device token. */
 export async function pairWithHome(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }> {
   const n = normalizeServerUrl(String(s?.url))
   if ('error' in n) return { ok: false, error: n.error } // warning (http to non-local) is ignored: Tailscale serve is https
+  if (!isPairableUrl(n.url)) return { ok: false, error: 'Pairing needs https (or http to a Tailscale address)' }
+  if (!(await confirmServerSwitch(n.url))) return { ok: false, error: 'Cancelled' }
   try {
     const r = await fetch(`${n.url}/pair/complete`, {
       method: 'POST',

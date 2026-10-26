@@ -1,17 +1,20 @@
-import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
 import { machineId } from './daemon'
-import { pairWithHome } from './pairing'
+import { confirmServerSwitch, pairWithHome } from './pairing'
 import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { parseExport } from './exportdoc'
+import { tsxShell } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
@@ -23,6 +26,21 @@ import type { QuickEntry } from './quick-entry'
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
+
+/** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
+async function htmlToPdf(html: string): Promise<Buffer> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'boathouse-export-'))
+  const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
+  try {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    writeFileSync(path.join(dir, 'doc.html'), html)
+    await win.loadFile(path.join(dir, 'doc.html'))
+    // wait for fonts and images, then a beat for embedded frames to paint
+    await Promise.race([win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => true)').catch(() => {}), new Promise((r) => setTimeout(r, 5000))])
+    await new Promise((r) => setTimeout(r, 300))
+    return await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+  } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
+}
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
 export interface IpcDeps { quick: QuickEntry; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
@@ -80,11 +98,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     setDevMode(v)
   })
   handle('desktop:getRemoteServer', () => getRemoteServer())
-  handle('desktop:setRemoteServer', (s) => {
+  handle('desktop:setRemoteServer', async (s) => {
     if (s === null) return setRemoteServer(null)
     const n = normalizeServerUrl(String(s?.url))
     if ('error' in n) throw new Error(n.error)
     if (typeof s.token !== 'string' || !s.token.trim()) throw new Error('Token is required')
+    if (!(await confirmServerSwitch(n.url))) throw new Error('Cancelled')
     setRemoteServer({ url: n.url, token: s.token.trim() })
   })
   handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
@@ -132,15 +151,19 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     reveal: (file) => shell.showItemInFolder(file),
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
   })
+  handle('desktop:exportDoc', async (name, format, payload) => {
+    const x = parseExport(name, format, payload)
+    const r = await dialog.showSaveDialog(getWindow()!, { defaultPath: path.join(app.getPath('downloads'), x.file), filters: [{ name: x.label, extensions: [x.ext] }] })
+    if (r.canceled || !r.filePath) return false
+    writeFileSync(r.filePath, x.ext === 'pdf' ? await htmlToPdf(x.payload) : x.payload)
+    return true
+  })
+  handle('desktop:canvasPage', (js: string) => { try { return tsxShell(js, readFileSync(path.join(app.getAppPath(), 'out/canvas-kit/runtime.js'), 'utf8')) } catch { return null } })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
   handle('desktop:revealPath', (file) => {
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
     shell.showItemInFolder(file)
     return true
-  })
-  handle('desktop:openPath', async (file) => {
-    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
-    return !(await shell.openPath(file))
   })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {

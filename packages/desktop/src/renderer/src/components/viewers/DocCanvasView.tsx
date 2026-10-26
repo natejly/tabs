@@ -2,9 +2,9 @@ import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
-import { useCanvasHost } from '../../lib/canvasState'
+import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
-import { isBigFile } from '../../lib/fileview'
+import { isBigFile, pushedFor } from '../../lib/fileview'
 import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
@@ -65,7 +65,8 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const [editing, setEditing] = useState(startEditing)
   const [docView, setDocView] = useState(readView)
   const [collapsed, setCollapsed] = useState(false)
-  const { panelDispatch, selectedId } = useApp()
+  const { panelDispatch, selectedId, subscribeCanvas } = useApp()
+  const body = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
   const [mode, setMode] = useState<'view' | 'source' | 'history'>('view')
@@ -77,6 +78,15 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const isCanvas = item.type === 'canvas'
   const isFile = item.type === 'file'
   useCanvasHost(frame, item.id, isCanvas)
+  // The frame reloads on every version; remember its scroll and hand it back on load.
+  const scroll = useRef({ id: item.id, y: 0 })
+  useEffect(() => {
+    scroll.current = { id: item.id, y: 0 }
+    const on = (e: MessageEvent) => { const m = e.source && e.source === frame.current?.contentWindow ? parseCanvasMsg(e.data) : null; if (m?.t === 'canvas-scroll') scroll.current = { id: item.id, y: m.y } }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [item.id])
+  const restoreScroll = () => { if (scroll.current.id === item.id && scroll.current.y > 0) frame.current?.contentWindow?.postMessage({ t: 'canvas-scroll-to', y: scroll.current.y }, '*') }
 
   // Refetch when the tab's version changes (live update) so the frame URL, source and header stay coherent.
   const load = useCallback(() => {
@@ -94,6 +104,12 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const text = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
   const title = (isCanvas ? canvas?.title : isFile ? file?.name : doc?.title) ?? item.title
   const curVersion = isCanvas ? canvas?.version : file?.version
+  // Any write to this item (agent tool, Claude Code, another window) refetches in place; scroll stays where it was. An open editor sees the new version and shows its conflict bar.
+  useEffect(() => subscribeCanvas((m) => {
+    if (!pushedFor(m, item.id, curVersion)) return
+    const top = body.current?.scrollTop ?? 0
+    void load().then(() => requestAnimationFrame(() => { if (top && body.current) body.current.scrollTop = top }))
+  }), [subscribeCanvas, item.id, curVersion, load])
   const onSeen = (version?: number) => { if (selectedId) panelDispatch(selectedId, { t: 'seen', id: item.id, version }) }
   const toggle = (m: 'source' | 'history') => setMode((cur) => (cur === m ? 'view' : m))
 
@@ -154,7 +170,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
       )}
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       {!(collapsed && !fullscreen) && (
-        <div className="viewer-body">
+        <div className="viewer-body" ref={body}>
           {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : (mdFile || editing) && file && mode === 'view' ? (
             <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} onExit={() => { if (mdFile) chooseView('live'); else setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
           ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
@@ -172,12 +188,12 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
               </ul>
             )
             : isCanvas ? (canvas
-              ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
+              ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
               : !err && <Skeleton lines={6} />)
-            : isFile ? (file ? htmlFile ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
+            : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : !err && <Skeleton lines={6} />)
             : doc ? (doc.format === 'html'
               ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
-              : <div className="viewer-doc"><Markdown text={doc.content} /></div>)
+              : <div className="viewer-doc"><Markdown text={doc.content} embeds={{ agentId: selectedId ?? undefined }} /></div>)
             : !err && <Skeleton lines={6} />}
         </div>
       )}

@@ -3,6 +3,7 @@ import { serve } from '@hono/node-server'
 import { installProcessHandlers } from './errors.js'
 import { rememberEnvSecrets } from './redact.js'
 import { ensureToken, envPaths, loadConfig, loadEnvFiles } from './config.js'
+import { startDbBackups } from './db.js'
 import { createCtx, recover, type Ctx } from './ctx.js'
 import { activeBase, localKey } from './plugins/local/index.js'
 import { resolveKey } from './providers/keys.js'
@@ -22,6 +23,7 @@ let ctx!: Ctx
 ctx = createCtx({ cfg, claude: process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? createFakeClaude() : createRouter((p) => (p === 'local' ? localKey(ctx) : resolveKey(ctx, p)?.key), undefined, () => activeBase(ctx), () => planFor(ctx)) })
 if (!resolveKey(ctx, 'anthropic')) log.warn('server', `[server] No Claude API key: set ANTHROPIC_API_KEY or CLAUDE_KEY in .env, or add a key in Settings. Checked .env files:\n  ${envPaths().join('\n  ')}`)
 await recover(ctx)
+const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.db, cfg.dataRoot)
 const token = ensureToken(cfg.dataRoot)
 const app = createApp(ctx, token)
 const onUp = upgradeListener(ctx)
@@ -38,6 +40,7 @@ const server = serve({ fetch: app.fetch, port: cfg.port, hostname: '127.0.0.1' }
 server.on('upgrade', onUp)
 
 const shutdown = () => {
+  stopBackups()
   ctx.tasks.stop()
   ctx.plugins.stop()
   ctx.scheduler.stop()

@@ -30,7 +30,7 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false }
           {local.brew
             ? <div className="row gap"><button className="btn sm" disabled={local.installing} aria-busy={local.installing} onClick={() => void act(installWhisper)}>{local.installing ? 'Installing…' : 'Install with Homebrew'}</button><span className="hint">Installs whisper.cpp for local dictation.</span></div>
             : <span className="hint">Local dictation needs whisper.cpp: run <code>brew install whisper-cpp</code> in Terminal.</span>}
-          {local.error && <div className="error-text" role="alert">{local.error}</div>}
+          {local.error && <div className="error-text" role="alert">{errText(local.error)}</div>}
         </div>
       )}
       {local?.binary && (

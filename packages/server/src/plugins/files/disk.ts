@@ -527,15 +527,16 @@ export class FileStore {
     if (!o || !fs.existsSync(o.files)) return []
     const out: Change[] = []
     const disk = new Map<string, { rel: string; abs: string; st: fs.Stats }>()
+    const partial: string[] = [] // folders not fully listed (too deep, too many files, unreadable, skipped): what is under them is not "gone"
     const walk = (dir: string, rel: string, depth: number) => {
-      if (depth > 8 || disk.size > 20_000) return
+      if (depth > 8 || disk.size > 20_000) return void partial.push(foldKey(rel))
       let ds: fs.Dirent[] = []
-      try { ds = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+      try { ds = fs.readdirSync(dir, { withFileTypes: true }) } catch { return void partial.push(foldKey(rel)) }
       for (const d of ds) {
         if (d.name.startsWith('.') || JUNK.test(d.name) || d.isSymbolicLink()) continue
         const r = rel ? `${rel}/${d.name}` : d.name
         const abs = path.join(dir, d.name)
-        if (d.isDirectory()) walk(abs, r, depth + 1)
+        if (d.isDirectory()) { if (d.name === 'node_modules') partial.push(foldKey(r)); else walk(abs, r, depth + 1) }
         else if (d.isFile()) { // fifos, sockets and devices are not files (isFile is false for them); two names that fold together keep the first
           const k = foldKey(r)
           if (disk.has(k)) { log.warn('files', `[files] "${r}" differs from "${disk.get(k)!.rel}" only in case or accents: not adopted`); continue }
@@ -550,7 +551,11 @@ export class FileStore {
     for (const e of [...o.entries.values()]) {
       if (e.blobId) { seen.add(foldKey(e.path)); continue } // index-only: nothing on disk to compare
       const d = disk.get(foldKey(e.path))
-      if (!d) { gone.push(e); continue }
+      if (!d) {
+        const k = foldKey(e.path)
+        if (!partial.some((p) => p === '' || k.startsWith(`${p}/`))) gone.push(e)
+        continue
+      }
       seen.add(foldKey(e.path))
       if (d.rel !== e.path) { o.drop(e.id); e.path = d.rel; o.add(e) } // renamed by case only
       if (d.st.mtimeMs === e.mt && d.st.size === e.size) continue

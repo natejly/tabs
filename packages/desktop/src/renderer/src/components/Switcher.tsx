@@ -1,13 +1,12 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { Agent, AppRow, Crew, SearchHit } from '@boathouse/protocol'
-import { api } from '../api'
+import { isWidgetUrl, type Agent, type AppRow, type Crew, type SearchHit } from '@boathouse/protocol'
+import { api, req } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
-import type { PanelItem } from '../lib/panel'
 import { desktopPlugins } from '../lib/pluginHost'
-import { layout, paletteCmds, settingsEntries } from '../lib/palette'
+import { HIT_GROUPS, hitTarget, layout, paletteCmds, settingsEntries } from '../lib/palette'
 import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
@@ -30,15 +29,9 @@ type Item =
   | { k: 'more'; m: MoreRow }
   | { k: 'set'; id: string; label: string }
 
-const GROUPS: { kind: SearchHit['kind']; label: string }[] = [
-  { kind: 'chat', label: 'Chats' },
-  { kind: 'file', label: 'Files' },
-  { kind: 'task', label: 'Tasks' },
-  { kind: 'routine', label: 'Routines' },
-]
 const isAction = (m: MoreRow) => m.id === 'new-bot' || m.id === 'new-crew' || m.id === 'routines' || m.id === 'new-routine'
 
-/** Scroll to a task, routine, or message once its view has mounted. */
+/** Scroll to a task, routine, memory, or message once its view has mounted. */
 function reveal(id: string) {
   let n = 0
   const tick = () => {
@@ -82,16 +75,17 @@ export function Switcher() {
       icon: 'info' as IconName,
       run: `routine-toggle:${r.id}`,
     }))
-    const all = [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
+    const ideas = pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally) ? [{ id: 'copy-ideas', label: 'Copy improvement ideas as prompt', icon: 'copy' as IconName, run: 'copy-ideas' }] : []
+    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
     return paletteCmds(all, query, voiceOn)
-  }, [query, selected, resumeSetup, voiceOn])
-  const shown = hits.q === q ? hits.hits : []
+  }, [query, selected, resumeSetup, voiceOn, pluginRows])
+  const shown = q ? hits.hits : []
   const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more), [pluginRows, query, devMode, plugins.more, plugins.enabled])
-  const loading = !!q && hits.q !== q
+  const loading = !!q && hits.q !== q && !hits.hits.length
   const settings = useMemo(() => settingsEntries(query, devMode), [query, devMode])
   const rows = useMemo(() => layout<Item>([
     { label: 'Bots', items: ranked.map((r): Item => ({ k: 'row', r })) },
-    ...GROUPS.map((g) => ({ label: g.label, items: shown.filter((h) => h.kind === g.kind).map((h): Item => ({ k: 'hit', h })) })),
+    ...HIT_GROUPS.map((g) => ({ label: g.label, items: shown.filter((h) => h.kind === g.kind).map((h): Item => ({ k: 'hit', h })) })),
     { label: 'Actions', items: [...cmds.map((c): Item => ({ k: 'cmd', c })), ...more.filter(isAction).map((m): Item => ({ k: 'more', m }))] },
     { label: 'Apps', items: more.filter((m) => !isAction(m)).map((m): Item => ({ k: 'more', m })) },
     { label: 'Settings', items: settings.map((s): Item => ({ k: 'set', ...s })) },
@@ -109,6 +103,7 @@ export function Switcher() {
   useEffect(() => {
     if (!switcherOpen) return
     setQuery('')
+    setHits({ q: '', hits: [], error: false })
     setIdx(0)
     const prev = document.activeElement as HTMLElement | null
     input.current?.focus()
@@ -125,7 +120,7 @@ export function Switcher() {
     const t = setTimeout(() => {
       api.search(q).then((found) => { if (!dead) setHits({ q, hits: found, error: false }) })
         .catch(() => { if (!dead) setHits({ q, hits: [], error: true }) })
-    }, 120)
+    }, 80)
     return () => { dead = true; clearTimeout(t) }
   }, [q, switcherOpen])
 
@@ -133,17 +128,12 @@ export function Switcher() {
   const close = () => setSwitcherOpen(false)
   const openHit = (h: SearchHit) => {
     close()
-    if (h.kind === 'chat' && h.agentId) {
-      select(h.agentId)
-      if (h.entryId) reveal(`entry-${h.entryId}`)
-      return
-    }
-    if (h.kind === 'file' && h.fileType) {
-      const item: PanelItem = { type: h.fileType === 'canvas' ? 'canvas' : h.fileType === 'file' ? 'file' : 'doc', id: h.id, title: h.title, version: h.version }
-      openBeside(item, h.agentId)
-      return
-    }
-    if (h.kind === 'task' || h.kind === 'routine') { navigate('settings:routines'); reveal(`${h.kind}-${h.id}`); return }
+    const t = hitTarget(h)
+    if (!t) return
+    if (t.to === 'chat') { select(t.agentId); if (t.entryId) reveal(`entry-${t.entryId}`) }
+    else if (t.to === 'panel') openBeside(t.item, t.agentId)
+    else if (t.to === 'external') { if (isWidgetUrl(t.url)) void window.desktop.openWidgetUrl(t.url).catch(() => {}) }
+    else { if (t.agentId) select(t.agentId); navigate(t.page); if (t.reveal) reveal(t.reveal) }
   }
   const choose = (i: number) => {
     const it = rows[i]?.item
@@ -179,6 +169,7 @@ export function Switcher() {
       if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
     }
     else if (c.run.startsWith('routine-toggle:')) { const id = c.run.slice('routine-toggle:'.length); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active') }
+    else if (c.run === 'copy-ideas') void req<{ prompt: string }>('GET', '/api/selfimprove/prompt').then((r) => navigator.clipboard.writeText(r.prompt || 'No open improvement ideas.')).catch(() => {})
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else if (c.run === 'start-task') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
@@ -217,6 +208,7 @@ export function Switcher() {
             if (it.k === 'hit') {
               const h = it.h
               body = <li key={`${h.kind}-${h.id}-${h.entryId ?? ''}`} {...li} className={`palette-hit ${sel ? 'sel' : ''}`}>
+                {(h.kind === 'library' || h.kind === 'memory') && <span className="palette-icon"><Icon name={h.kind === 'memory' ? 'brain' : 'folder'} /></span>}
                 <span className="palette-hit-text">
                   <span className="truncate">{h.title}</span>
                   {h.detail && <span className="palette-detail truncate">{h.detail}</span>}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { errText } from '../api'
 import { Modal } from '../ui'
 import { Icon } from './icons'
 
@@ -41,7 +42,7 @@ function draw(code: string): Promise<Drawn> {
   queue = job.catch(() => {})
   return job
 }
-const oneLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split('\n').find((l) => l.trim()) ?? 'Could not draw this diagram'
+const oneLine = (e: unknown) => errText(e).split('\n').find((l) => l.trim()) ?? 'Could not draw this diagram'
 
 /** A ```mermaid fence. `pending`: the reply is still streaming and the fence is not closed yet, so it shows as code. */
 export function MermaidBlock({ code, pending, source }: { code: string; pending: boolean; source: React.ReactNode }) {

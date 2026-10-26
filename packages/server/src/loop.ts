@@ -297,7 +297,6 @@ export class Loop {
   /** Untrusted sources a finished turn had read, by model session, until a caller takes them (see `takeSources`). */
   private turnSources = new Map<string, string[]>()
   private sides = new Map<string, Set<Side>>()
-  private sideN = 0
   /** Triage runs one message at a time per Bot, so handling order is arrival order. */
   private triageTail = new Map<string, Promise<unknown>>()
   /** Mid-turn owner messages waiting out the batch window, triaged together as one. */
@@ -495,7 +494,7 @@ export class Loop {
    */
   private startSide(agent: Agent, q: Queued, live: TriageInput['live'], handled?: string, long?: boolean, several?: boolean): void {
     const { ctx } = this
-    const side: Side = { messageId: q.messageId, text: q.text, sid: `${agent.currentSessionId}~p${++this.sideN}`, ac: new AbortController(), steers: [], startedAt: Date.now(), done: Promise.resolve() }
+    const side: Side = { messageId: q.messageId, text: q.text, sid: `${agent.currentSessionId}~p${uid()}`, ac: new AbortController(), steers: [], startedAt: Date.now(), done: Promise.resolve() }
     const set = this.sides.get(agent.id) ?? this.sides.set(agent.id, new Set()).get(agent.id)!
     set.add(side)
     ctx.agents.setStatus(agent.id, 'thinking')
@@ -834,6 +833,7 @@ export class Loop {
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
+    const side = t.mSessionId.includes('~p') // a side turn must not touch the main turn's crash-recovery marker
     let native: ConversationOpts['native']
     let system: SystemBlock[] | undefined
     let hint: string | undefined
@@ -849,7 +849,7 @@ export class Loop {
         if (block) ctx.msgs.appendNote(t.mSessionId, block)
       }
       const step = nextStep(loadCheckpoint(ctx.db, t.agent.id)?.todos ?? [])
-      kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
+      if (!side) kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
       if (m) {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
@@ -905,10 +905,11 @@ export class Loop {
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
+      log.error('loop', 'turn failed', { agentId: t.tAgentId, code: err.code, error: e instanceof Error ? e.message : String(e), ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) })
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
       return ''
     } finally {
-      kvSet(ctx.db, inflight, '')
+      if (!side) kvSet(ctx.db, inflight, '')
     }
   }
 
@@ -1246,11 +1247,12 @@ export class Loop {
     const started = Date.now()
     const { ctx } = this
     const { t, signal } = o
+    const srcBefore = turn.sources.size
     guard.used.add(u.name)
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
-    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint)
+    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint, { ctx, t, turn })
     // A connected app's outbound tool defaults to Ask; a call its `outboundIf` clears (no attendees) is just a write. The owner's own override still wins.
     const policy = def?.outboundIf && !outbound && !ctx.settings.get().toolPolicy[u.name] ? 'allow' : ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = surfaceOf(def, outbound, policy, input)
@@ -1266,6 +1268,8 @@ export class Loop {
     let edited: string[] = []
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
+      // P5 plumbing: keep what untrusted calls returned (or calls that tainted the turn) so taint gates can spot it echoed in outbound values.
+      if (snap.untrusted.has(u.name) || turn.sources.size > srcBefore) turn.seen = ((turn.seen ?? '') + '\n' + output).slice(-200_000)
       if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
       if (s === 'denied') {
         guard.denied++
@@ -1333,20 +1337,25 @@ export class Loop {
           const redacted = auditView(def.auditRedact, input)
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
           const macChat = toolWhere(u.name) === 'mac' && gateSurface.startsWith('host_') && source === 'user' && !o.child && mode !== 'blocked'
-          const skip = !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+          // A standing grant ("Always allow <tool> for this Bot") waives the card on any source, but never past taint, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
+          const grantable = !tainted && !destructive && !hit && policy !== 'ask' && mode !== 'blocked'
+          const standing = grantable && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name)
+          const skip = standing || !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId))
-          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted) })
+          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : {}) })
           if (!skip) {
             const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] })
             const g = await ctx.approvals.gate({
               t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
               ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
               review: def.review && (() => def.review!(ctx, t, input)),
-              recheck: recheckFor(ctx, t, turn, def, signal),
+              recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
+              grant: grantable && !def.rememberLabel?.(input),
             })
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
+            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, always: !!g.always }) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
         }
@@ -1417,7 +1426,7 @@ export class Loop {
 
   /** Refresh the in-flight step id so a crash mid-step still knows where the plan was. */
   private touchInflight(t: Target): void {
-    const raw = kvGet(this.ctx.db, `inflight:${t.tAgentId}`)
+    const raw = t.mSessionId.includes('~p') ? undefined : kvGet(this.ctx.db, `inflight:${t.tAgentId}`)
     if (!raw) return
     try {
       const cur = JSON.parse(raw) as { session: string; source: Initiator }

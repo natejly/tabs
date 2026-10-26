@@ -1,0 +1,79 @@
+import { registrableDomain } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { normDomain } from '../../trusted.js'
+
+/** Registrable domains whose query strings are not treated as a leak channel (search, docs, code, news, jobs). Never user-content suffixes (github.io, vercel.app, ...). */
+export const BUILTIN_SITES: ReadonlySet<string> = new Set([
+  'google.com', 'bing.com', 'duckduckgo.com', 'brave.com', 'yahoo.com', 'ecosia.org', 'startpage.com', 'kagi.com', 'baidu.com', 'yandex.com',
+  'wikipedia.org', 'wikimedia.org', 'wiktionary.org', 'wikidata.org', 'archive.org', 'arxiv.org', 'mozilla.org', 'python.org', 'nodejs.org', 'npmjs.com', 'pypi.org',
+  'rust-lang.org', 'docs.rs', 'crates.io', 'go.dev', 'golang.org', 'typescriptlang.org', 'reactjs.org', 'react.dev', 'microsoft.com', 'apple.com', 'android.com', 'chrome.com', 'w3.org',
+  'stackoverflow.com', 'stackexchange.com', 'superuser.com', 'serverfault.com', 'askubuntu.com',
+  'github.com', 'githubusercontent.com', 'gitlab.com', 'bitbucket.org',
+  'nytimes.com', 'bbc.com', 'bbc.co.uk', 'reuters.com', 'apnews.com', 'theguardian.com', 'wsj.com', 'bloomberg.com', 'cnn.com', 'npr.org', 'washingtonpost.com', 'ft.com', 'economist.com',
+  'techcrunch.com', 'theverge.com', 'arstechnica.com', 'ycombinator.com', 'wired.com', 'cnbc.com',
+  'linkedin.com', 'indeed.com', 'glassdoor.com', 'greenhouse.io', 'lever.co', 'ashbyhq.com', 'myworkdayjobs.com', 'workday.com', 'wellfound.com', 'ziprecruiter.com', 'monster.com', 'dice.com',
+  'youtube.com', 'reddit.com', 'amazon.com', 'imdb.com', 'weather.gov', 'openai.com', 'anthropic.com', 'cloudflare.com',
+])
+
+const TRACKING = /^(utm_.*|gclid|dclid|gbraid|wbraid|fbclid|msclkid|yclid|twclid|igshid|mc_cid|mc_eid|_hsenc|_hsmi|mkt_tok|li_fat_id)$/i
+const dec = (s: string): string => { try { return decodeURIComponent(s.replace(/\+/g, ' ')) } catch { return s } }
+
+/** The URL as it is fetched: fragment and tracking params removed (they cannot carry data out). An invalid URL is returned as is. */
+export function cleanUrl(url: string): string {
+  let u: URL
+  try { u = new URL(url) } catch { return url }
+  u.hash = ''
+  u.search = u.search.slice(1).split('&').filter((p) => p && !TRACKING.test(dec(p.split('=')[0]!))).join('&')
+  return u.toString()
+}
+
+const TRIVIAL_WORDS = new Set(['true', 'false', 'yes', 'no', 'on', 'off', 'asc', 'desc', 'all', 'new', 'top', 'hot', 'en', 'json'])
+const TRIVIAL_KEYS = new Set(['ref', 'ref_src', 'source', 'src', 'lang', 'hl', 'locale'])
+const trivial = (k: string, v: string): boolean => !v || /^\d{1,4}$/.test(v) || TRIVIAL_WORDS.has(v.toLowerCase()) || (TRIVIAL_KEYS.has(k.toLowerCase()) && /^[a-z0-9_-]{1,16}$/i.test(v))
+
+const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+function entropy(s: string): number {
+  const n = new Map<string, number>()
+  for (const c of s) n.set(c, (n.get(c) ?? 0) + 1)
+  return -[...n.values()].reduce((a, k) => a + (k / s.length) * Math.log2(k / s.length), 0)
+}
+/** Does this key or value look like it carries data (long, encoded, a link, or text from the turn's content)? */
+function suspicious(s: string, nseen: string | undefined): boolean {
+  if (s.length > 64 || /:\/\/|^\/\/|^www\./i.test(s) || /[\u0000-\u001f\u007f]/.test(s)) return true
+  if (/[0-9a-f]{16,}/i.test(s)) return true
+  for (const m of s.match(/[A-Za-z0-9+/_-]{20,}/g) ?? []) if (/[A-Z]/.test(m) && /[a-z]/.test(m) && /\d/.test(m)) return true
+  if (s.split(/\s+/).some((w) => w.length >= 16 && entropy(w) >= 3.5)) return true
+  const n = norm(s)
+  return !!nseen && n.length >= 6 && nseen.includes(n)
+}
+
+/**
+ * Should a local fetch in a tainted turn ask the owner? Only query values can carry data out of a GET we control.
+ * ponytail: path segments can still carry data on any host (ceiling); upgrade path: run the content check on path segments for unknown hosts.
+ */
+export function fetchNeedsAsk(url: string, o: { seen?: string }): boolean {
+  let u: URL
+  try { u = new URL(url) } catch { return true }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return true
+  const clean = cleanUrl(url)
+  const q = [...new URL(clean).searchParams]
+  if (!q.length) return false
+  // A link that appears verbatim in the content was written by its author: its values prove nothing about this turn's private data.
+  const nseen = o.seen && !o.seen.includes(clean) && !o.seen.includes(url.split('#')[0]!) ? norm(o.seen) : undefined
+  for (const [k, v] of q) if (k.length > 24 || !/^[a-z0-9_.\-[\]]+$/i.test(k) || suspicious(k, nseen) || suspicious(v, nseen)) return true
+  const site = registrableDomain(u.hostname)
+  if (BUILTIN_SITES.has(site)) return false
+  return !q.every(([k, v]) => trivial(k, v))
+}
+
+/** The owner's trusted domains (Settings; shared with web_search and Chrome). */
+export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
+export const addSite = (ctx: Ctx, site: string): void => { const d = normDomain(site); if (d && !getSites(ctx).includes(d)) ctx.settings.put({ trustedDomains: [...getSites(ctx), d] }) }
+
+/** Registrable domain of an http(s) URL, for the "Always allow" button. */
+export function siteOfUrl(url: string): string | undefined {
+  try { const u = new URL(url); return /^https?:$/.test(u.protocol) && u.hostname ? registrableDomain(u.hostname) : undefined } catch { return undefined }
+}
+
+/** web_search asks once per chat, then runs. ponytail: in memory, so a restart asks again. */
+export const searchChats = new Set<string>()

@@ -5,7 +5,7 @@ import { helpLine } from '../renderer/src/lib/helpme'
 import { visibleSettingsPages } from '../renderer/src/lib/nav'
 import { PLAIN } from '../renderer/src/lib/plain'
 import { startersFor } from '../renderer/src/lib/starters'
-import { completeness, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
+import { completeness, holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createTalkState, DEFAULT_TALK_CFG, talkReduce } from '../renderer/src/lib/talk/machine'
 import { paneTabs } from '../renderer/src/lib/paneTabs'
 
@@ -69,5 +69,5 @@ test('creative: bye hangs up, silence ends the call, a pending card swallows spe
   assert.deepEqual(held.actions, [])
   assert.equal(completeness('Bye.'), 'complete')
   assert.equal(holdFor({ text: 'Bye.', maxMs: 1000 }), MIN_HOLD_MS)
-  assert.equal(holdFor({ text: 'and then', maxMs: 1000 }), MIN_HOLD_MS * 1.5) // cap is never below 1.5x the floor
+  assert.equal(holdFor({ text: 'and then', maxMs: 1000 }), OPEN_HOLD_MS) // an open line waits the ceiling
 })

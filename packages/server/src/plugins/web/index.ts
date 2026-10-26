@@ -2,7 +2,7 @@ import { providerOf } from '../../providers/models.js'
 import type { ToolParam } from '../../claude.js'
 import type { SearchProvider } from '../../slots.js'
 import { serverToolName, type PluginManifest } from '../types.js'
-import { braveSearch, webFetchTool, webSearchTool } from './tools.js'
+import { BRAVE_HOST, braveSearch, webFetchTool, webSearchTool } from './tools.js'
 
 const SERVER_TOOLS: Record<string, ToolParam[]> = {
   anthropic: [{ type: 'web_search_20260209', name: 'web_search' }, { type: 'web_fetch_20260209', name: 'web_fetch' }],
@@ -14,8 +14,8 @@ const brave = (query: string, o: { signal?: AbortSignal }): Promise<string> => {
   return braveSearch(query, process.env.BRAVE_API_KEY ?? '', fetch, o.signal)
 }
 // `search` is a getter so the key is read per call: no key, no local search.
-const braveOnly: SearchProvider = { get search() { return process.env.BRAVE_API_KEY ? brave : undefined } }
-const ownSearch: SearchProvider = { serverTools: (p) => SERVER_TOOLS[p] ?? [], get search() { return braveOnly.search } }
+const braveOnly: SearchProvider = { host: BRAVE_HOST, get search() { return process.env.BRAVE_API_KEY ? brave : undefined } }
+const ownSearch: SearchProvider = { host: BRAVE_HOST, serverTools: (p) => SERVER_TOOLS[p] ?? [], get search() { return braveOnly.search } }
 
 /**
  * Which tools a turn gets comes from the chosen search provider: its server tools for this model, else its local search.
@@ -29,6 +29,7 @@ const web: PluginManifest = {
   description: 'Search the web and read pages',
   tools: [],
   serverTools: SERVER_TOOLS.anthropic,
+  collections: ['web_sites'],
   consumes: ['search'],
   provides: [
     { slot: 'search', id: 'model', label: "Model's own search, Brave fallback", description: 'Anthropic and OpenAI search with their built-in tools; other models use Brave Search when BRAVE_API_KEY is set', impl: ownSearch },

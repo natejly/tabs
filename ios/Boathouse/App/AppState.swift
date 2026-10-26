@@ -33,6 +33,8 @@ final class AppState {
     var activity: [String: String] = [:]
     var halted = false
     var inboxUnread = 0
+    /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
+    var canvasPush = CanvasPush()
     var unreadAgents: Set<String> = []
     /// Newest message text per Bot (home list preview line).
     var previews: [String: String] = [:]
@@ -299,6 +301,7 @@ final class AppState {
 
     /// Siri and `boathouse://talk` land here. If the Bot list is not in yet, it waits for the next refresh.
     func beginTalk(agentId: String? = nil) {
+        guard !locked else { return }  // dropped, not deferred: no live mic behind Face ID
         let id = agentId ?? agents.first?.id
         guard let id else { pendingTalk = true; return }
         pendingTalk = false
@@ -388,7 +391,7 @@ final class AppState {
 
     /// An SSE event decoded off the main actor (the pump task), so the main actor only applies it.
     private enum Frame: Sendable {
-        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), inbox
+        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), inbox, canvas(CanvasPush)
 
         init?(_ e: SSEEvent) {
             let d = Data(e.data.utf8), dec = JSONDecoder()
@@ -400,6 +403,7 @@ final class AppState {
             case "crewfloor": guard let v = try? dec.decode(CrewFloor.self, from: d) else { return nil }; self = .crewfloor(v)
             case "voice": guard let v = try? dec.decode(VoiceSummary.self, from: d) else { return nil }; self = .voice(v)
             case "inbox": self = .inbox
+            case "canvas": guard let v = try? dec.decode(CanvasPush.self, from: d) else { return nil }; self = .canvas(v)
             default: return nil
             }
         }
@@ -464,6 +468,7 @@ final class AppState {
         case .crewfloor(let f): crewFloors[f.crewId] = f
         case .voice(let v):
             if v.type == "summary", !v.text.isEmpty { voiceNote = ((voiceNote?.n ?? 0) + 1, v.agentId, v.text) }
+        case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
         case .inbox:
             Task { if let l = try? await api?.inbox() { applyInbox(l) } }
         }
@@ -564,6 +569,7 @@ final class AppState {
     }
 
     func show(_ message: String) {
+        let message = Visibility.errorText(message)
         toast = message
         Task { try? await Task.sleep(nanoseconds: 3_000_000_000); if toast == message { toast = nil } }
     }

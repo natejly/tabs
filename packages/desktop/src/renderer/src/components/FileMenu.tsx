@@ -3,14 +3,17 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { renameKeepingExt, stemOf } from '../lib/fileActions'
+import { exportMarkdown } from '../lib/exportMd'
+import type { ExportFormat } from '../lib/exportDoc'
 import { Combobox, ContextMenu, Modal, Tip, type MenuItem } from '../ui'
-import { displayName } from '../lib/uploads'
+import { displayName, markdownNotes } from '../lib/uploads'
 import { Icon } from './icons'
 
 export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
-export type FileAction = 'open' | 'rename' | 'duplicate' | 'move' | 'download' | 'copy' | 'reveal' | 'history' | 'delete'
+export type FileAction = 'open' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
 type Dialog = 'rename' | 'delete' | 'move' | 'history' | null
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
+const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.exportDoc === 'function'
 const CREW = ' (crew)'
 
 /** The one file actions menu: a ⋯ button plus right-click anywhere inside `children`. `hide` drops items; `onChanged` fires after any change so the caller can reload. */
@@ -33,6 +36,12 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
   }
+  const exportAs = async (format: ExportFormat) => {
+    const d = f.type === 'doc' ? await (f.id === 'guide' ? api.guide() : api.document(f.id)) : null
+    if (d && d.format !== 'markdown') throw new Error('Only markdown docs export')
+    const ok = await exportMarkdown({ name: f.name, text: d ? d.content : (await api.file(f.id)).text, agentId: f.agentId, ownerKind: f.ownerKind === 'crew' ? 'crew' : undefined }, format)
+    if (ok) setMsg('Exported')
+  }
   const place = async () => { const l = await api.fileLocation(f.id); return l.file ?? l.dir }
   const items = (): MenuItem[] => {
     const all: [FileAction, MenuItem | false][] = [
@@ -41,6 +50,7 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
       ['duplicate', isFile && { label: 'Duplicate', icon: 'copy', onSelect: () => run(api.duplicateFile(f.id)) }],
       ['move', isFile && { label: 'Move to…', icon: 'folder', onSelect: () => setDlg('move') }],
       ['download', f.type !== 'doc' && { label: 'Download', icon: 'arrowIn', onSelect: () => void download().catch(fail) }],
+      ['export', (f.type === 'doc' || (isFile && markdownNotes(f.kind, f.name))) && canExport() && { label: 'Export', icon: 'arrowIn', sub: ([['md', 'Markdown'], ['pdf', 'PDF'], ['html', 'HTML']] as const).map(([fmt, label]) => ({ label: `Export as ${label}`, onSelect: () => void exportAs(fmt).catch(fail) })) }],
       ['copy', isFile && { label: 'Copy path', icon: 'copy', onSelect: () => void place().then((p) => navigator.clipboard.writeText(p)).then(() => setMsg('Path copied')).catch(fail) }],
       ['reveal', isFile && canReveal() && { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void place().then((p) => window.desktop.revealPath(p)).catch(fail) }],
       ['history', f.type !== 'doc' && { label: 'Version history', icon: 'activity', onSelect: () => setDlg('history') }],

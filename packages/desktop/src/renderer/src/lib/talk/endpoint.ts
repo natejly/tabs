@@ -14,8 +14,15 @@ export interface HoldInput {
   tailDrop?: boolean
 }
 
-/** Floor for the end-of-turn silence. Natural mid-sentence pauses run 0.5-1s, so anything shorter cuts people off. */
-export const MIN_HOLD_MS = 1200
+/**
+ * Floor for the end-of-turn silence after a finished phrase. Baseline measured 1200 ms here, which was the biggest single stage
+ * (hold + STT + model + TTS = about 4.5 s). 600 ms is enough when the text reads complete (terminal punctuation).
+ * Natural mid-sentence pauses run 0.5-1 s, so a shorter hold will sometimes end a turn early: TalkProvider's continuation safety net
+ * (lib/talk/continuation.ts) cancels the in-flight turn and merges the next utterance if the owner resumes before any reply audio plays.
+ */
+export const MIN_HOLD_MS = 600
+/** Ceiling for an unfinished line ("and", "the", a trailing comma). Kept at the old value: waiting here is the cheap side of the error. */
+export const OPEN_HOLD_MS = 1800
 /** First quiet that starts a speculative transcript. Not the end of the turn. */
 export const QUIET_MS = 80
 const SHORT_WORDS = 12
@@ -45,7 +52,7 @@ export function canSpeculate(text?: string): boolean {
 
 export function holdFor(o: HoldInput): number {
   const min = o.minMs ?? MIN_HOLD_MS
-  const max = Math.max(o.maxMs, min * 1.5)
+  const max = Math.max(o.maxMs, OPEN_HOLD_MS)
   const n = wordsOf(o.text)
   let ms: number
   switch (completeness(o.text)) {

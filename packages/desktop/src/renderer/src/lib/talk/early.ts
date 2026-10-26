@@ -1,5 +1,8 @@
 import { canSpeculate } from './endpoint'
 
+/** Live STT finals differ from the delta text in case and punctuation only; those must not cost the head start. */
+const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim()
+
 export interface EarlyResult { said: string; handoff: boolean; end?: boolean }
 export interface EarlySpeak {
   /** Abort the committed turn (barge-in). A later `note` does not. */
@@ -32,7 +35,7 @@ export function createEarlyTurn(run: (text: string, signal: AbortSignal, onDelta
     note(text: string) {
       const t = text.trim()
       if (!canSpeculate(t)) { stop(); return }
-      if (t === key && pending) return
+      if (pending && norm(t) === norm(key)) return
       stop()
       key = t
       buf = ''
@@ -49,7 +52,7 @@ export function createEarlyTurn(run: (text: string, signal: AbortSignal, onDelta
     },
     take(text: string): EarlySpeak | null {
       const t = text.trim()
-      if (!pending || t !== key) { stop(); return null }
+      if (!pending || norm(t) !== norm(key)) { stop(); return null }
       const ctrl = ac
       const p = pending
       ac = null

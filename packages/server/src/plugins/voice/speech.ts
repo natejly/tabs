@@ -14,22 +14,31 @@ export const TTS_INSTRUCTIONS = 'Speak as one person in a live conversation, war
 export const TTS_SPEED = speechSpeed(NATURAL_WPM)
 export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'marin', 'nova', 'onyx', 'sage', 'shimmer', 'verse', 'cedar']
 
-export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch }): Speech {
+/** Longest wait for response headers before the one retry. */
+const HEADERS_MS = 4000
+
+export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch; headersMs?: number }): Speech {
   return {
     async synthesize(text, opt) {
       const input = toSpeakable(text)
       if (!input) throw new VoiceError(400, 'empty', 'Nothing to say.')
       const key = o.key()
       if (!key) throw new VoiceError(503, 'no_key', 'Speech needs an OpenAI key.')
-      let res: Response
-      try {
-        res = await o.fetch('https://api.openai.com/v1/audio/speech', {
-          method: 'POST',
-          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ model: 'gpt-4o-mini-tts', input, voice: opt.voice, response_format: 'wav', speed: opt.speed ?? TTS_SPEED, instructions: TTS_INSTRUCTIONS }),
-          signal: opt.signal,
-        })
-      } catch { throw unreachable() }
+      const body = JSON.stringify({ model: 'gpt-4o-mini-tts', input, voice: opt.voice, response_format: 'wav', speed: opt.speed ?? TTS_SPEED, instructions: TTS_INSTRUCTIONS })
+      let res: Response | undefined
+      // Measured: about 1 in 5-10 requests sat 15-190 s before headers. Give up on the headers early and ask once more.
+      for (let attempt = 0; !res; attempt++) {
+        const stall = new AbortController()
+        const timer = setTimeout(() => stall.abort(), (o.headersMs ?? HEADERS_MS) * (attempt ? 3 : 1)) // the retry gets longer: a second failure drops the sentence
+        try {
+          res = await o.fetch('https://api.openai.com/v1/audio/speech', {
+            method: 'POST',
+            headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+            body,
+            signal: opt.signal ? AbortSignal.any([opt.signal, stall.signal]) : stall.signal,
+          })
+        } catch { if (attempt || opt.signal?.aborted) throw unreachable() } finally { clearTimeout(timer) }
+      }
       if (!res.ok) throw upstreamError(res.status, res.status === 429 && (await isQuota(res)))
       if (!res.body) throw upstreamError(502)
       return { stream: res.body, mime: 'audio/wav' }
@@ -40,3 +49,10 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
 /** slot seam: replace body with the speech slot once the spec adds one */
 export const speechFor = (ctx: Ctx, deps: Deps = {}): Speech =>
   openAiSpeech({ key: () => getOpenAiKey(ctx), fetch: deps.fetch ?? ((u, i) => globalThis.fetch(u, i)) })
+
+/** Opens the TLS connection TTS will use: a cheap authenticated request, dropped at the headers. Fire and forget. */
+export function warmSpeech(key: string, f: typeof fetch): void {
+  const ac = new AbortController()
+  void f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` }, signal: ac.signal }).then(() => ac.abort(), () => {}).catch(() => {})
+  setTimeout(() => ac.abort(), 5000).unref()
+}

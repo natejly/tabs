@@ -1,6 +1,6 @@
 import { localFallbacks, type LocalFallback } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { api, voiceInfo } from '../api'
+import { api, voiceInfo, errText } from '../api'
 import { emit } from '../lib/bus'
 import { Banner } from '../ui'
 
@@ -65,5 +65,5 @@ export function SearchModelStatus() {
     const pct = s.download.total ? Math.round((s.download.received / s.download.total) * 100) : null
     return <p className="hint" role="status">Downloading the search model once ({Math.round(s.download.received / 1e6)}{s.download.total ? ` of ${Math.round(s.download.total / 1e6)}` : ''} MB{pct !== null ? `, ${pct}%` : ''}). Search uses keywords until it finishes.</p>
   }
-  return s?.engine === 'failed' && s.error ? <p className="hint" role="alert">{s.error}</p> : null
+  return s?.engine === 'failed' && s.error ? <p className="hint" role="alert">{errText(s.error)}</p> : null
 }

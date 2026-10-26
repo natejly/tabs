@@ -46,9 +46,9 @@ function setup(reviewer: ConstructorParameters<typeof FakeClaude>[1]) {
   const m = makeCtx(fake)
   const agent = m.ctx.agents.ensureMain()
   const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator, force?: boolean) => {
+  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator, force?: boolean, grant?: boolean) => {
     const toolEntry = m.ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
-    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source, force })
+    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source, force, grant })
   }
   const approvalEntries = () => m.ctx.tx.page(agent.id).filter((e): e is Entry => e.body.kind === 'approval')
   return { ...m, fake, agent, gate, approvalEntries }
@@ -100,16 +100,20 @@ test('auto-review verdicts: allow runs, block denies with reason', async () => {
   }
 })
 
-test('always resolution flips the surface to always-allow for that Bot; abort denies pending', async () => {
+test('always on a grantable card grants the tool to the Bot, not the surface; abort denies pending', async () => {
   const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
   try {
-    const p = s.gate('host_shell')
+    const p = s.gate('host_shell', undefined, undefined, undefined, true)
     await waitFor(() => s.approvalEntries().length > 0)
     const b = s.approvalEntries()[0].body
+    assert.equal(b.kind === 'approval' && b.grant, true)
+    assert.equal(b.kind === 'approval' && b.toolName, 'box_shell')
+    assert.equal(s.ctx.approvals.pending()[0]!.toolName, 'box_shell')
     s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
     assert.equal((await p).ok, true)
-    assert.equal(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
-    assert.deepEqual(await s.gate('host_shell'), { ok: true, authorizedBy: 'standing' })
+    assert.deepEqual(s.ctx.agents.get(s.agent.id)!.allowTools, ['box_shell'])
+    assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
+    assert.deepEqual(s.ctx.approvals.pending(), [])
 
     s.ctx.agents.update(s.agent.id, { approvalModes: { host_shell: 'needs-approval' } })
     const ctrl = new AbortController()
@@ -209,15 +213,56 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
   }
 })
 
-test('Always allow on a forced (policy/taint) card approves once and leaves the surface mode alone', async () => {
+test('a remember card: always approves, reports always, and leaves the surface mode alone', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    const run = async (remember?: string) => {
+      const tu = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
+      const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+      const p = s.ctx.approvals.gate({ t, surface: 'host_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: tu.entryId, input: {}, summary: 's', detail: 'd', signal: new AbortController().signal, force: true, remember })
+      await waitFor(() => s.approvalEntries().length > 0)
+      const b = s.approvalEntries().at(-1)!.body
+      assert.equal(b.kind === 'approval' && b.remember, remember ?? undefined)
+      s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
+      return p
+    }
+    assert.deepEqual(await run('Always allow example.com'), { ok: true, authorizedBy: 'approval', always: true })
+    assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
+    assert.equal(s.ctx.agents.get(s.agent.id)!.allowTools, undefined) // a remember card never grants
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('Always allow on a forced (policy/taint) card is refused with 400 and the card keeps waiting', async () => {
   const s = setup(() => ({ verdict: 'allow', reason: 'fine' }))
   try {
     const p = s.gate('host_shell', undefined, undefined, true)
     await waitFor(() => s.approvalEntries().length > 0)
     const b = s.approvalEntries()[0].body
-    s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
+    const id = b.kind === 'approval' ? b.approvalId : ''
+    assert.equal(b.kind === 'approval' && b.grant, undefined)
+    assert.throws(() => s.ctx.approvals.resolve(id, 'always'), (e) => e instanceof HttpError && e.status === 400)
+    assert.equal(s.ctx.approvals.isPending(id), true)
+    assert.equal(s.ctx.approvals.pending().length, 1)
+    s.ctx.approvals.resolve(id, 'allow-once')
     assert.equal((await p).ok, true)
-    assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
+    assert.equal(s.ctx.agents.get(s.agent.id)!.allowTools, undefined)
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('deny-all clears the pending list', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    const p = s.gate('host_shell')
+    await waitFor(() => s.ctx.approvals.pending().length === 1)
+    const [row] = s.ctx.approvals.pending()
+    assert.equal(row!.href, `chat/${s.agent.id}?entry=${s.approvalEntries()[0]!.entryId}`)
+    assert.equal(s.ctx.approvals.denyAll('Cleared by the owner'), 1)
+    assert.equal((await p).ok, false)
+    assert.deepEqual(s.ctx.approvals.pending(), [])
   } finally {
     s.cleanup()
   }
@@ -316,5 +361,37 @@ test('edited inputs honour auditRedact: the audit keeps the length of a redacted
     assert.match(rows, /"bodyChars":19/)
   } finally {
     s.cleanup()
+  }
+})
+
+test('skip permissions: attended owner turns auto-approve; force, unattended and blocked still hold', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    s.ctx.agents.update(s.agent.id, { skipPermissions: true, approvalModes: { host_shell: 'needs-approval', box_shell: 'blocked' } })
+    assert.deepEqual(await s.gate('host_shell', undefined, 'user'), { ok: true, authorizedBy: 'standing' })
+    assert.equal(s.approvalEntries().length, 0)
+    assert.equal((await s.gate('box_shell', undefined, 'user')).ok, false) // blocked stays blocked
+    const before = s.approvalEntries().length
+    const ctrl = new AbortController()
+    const pend = [s.gate('host_shell', ctrl.signal, 'user', true), s.gate('host_shell', ctrl.signal, 'routine')]
+    await waitFor(() => s.approvalEntries().length === before + 2)
+    assert.ok(s.approvalEntries().slice(before).every((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    ctrl.abort()
+    assert.deepEqual((await Promise.all(pend)).map((r) => r.ok), [false, false])
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('a new chat clears skipPermissions', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.agents.update(a.id, { skipPermissions: true })
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, true)
+    ctx.agents.fresh(a.id)
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
+  } finally {
+    cleanup()
   }
 })

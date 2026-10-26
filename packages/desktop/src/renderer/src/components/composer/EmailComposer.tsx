@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { errText } from '../../api'
 import { colorVar } from '../../lib/googleAccounts'
 import { formatSize, matchAccount, recipientError, sameState, type ComposerState } from '../../lib/composer'
 import { CONFIRM_MS, confirmStep, type Armed } from '../../widgets/kit'
@@ -85,7 +86,7 @@ function Inner({ initial, quoted, attachments, primary, autosave, onDiscard, onC
     const cur = latest.current
     if (sameState(cur, saved.current)) return true
     setSave('saving')
-    const ok = await autosave(cur).catch((e) => { setSaveErr(e instanceof Error ? e.message : String(e)); return false })
+    const ok = await autosave(cur).catch((e) => { setSaveErr(errText(e)); return false })
     if (ok) { saved.current = cur; setSave(sameState(latest.current, cur) ? 'saved' : 'idle'); setSaveErr('') } else setSave('failed')
     return ok
   }

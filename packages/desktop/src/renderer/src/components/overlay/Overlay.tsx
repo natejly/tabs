@@ -51,7 +51,7 @@ export function Overlay() {
           if ('veto' in e) { setCards((cs) => cs.filter((x) => x.id !== id)); limit.release(); return } // not a question after all
           if ('t' in e) patch((x) => ({ answer: x.answer + e.t }))
           else if ('sources' in e) patch(() => ({ sources: e.sources }))
-          else if ('error' in e) patch(() => ({ error: e.error }))
+          else if ('error' in e) patch(() => ({ error: errText(e.error) }))
           else patch(() => ({ model: e.model }))
         }
       }
@@ -177,7 +177,7 @@ export function Overlay() {
         <>
           <div className="ov-cards">
             {screenErr && (
-              <p className="error-text">{screenErr.message} {screenErr.denied && <button className="btn sm" onClick={() => void ow().openScreenSettings()}>Open Settings</button>}</p>
+              <p className="error-text">{errText(screenErr.message)} {screenErr.denied && <button className="btn sm" onClick={() => void ow().openScreenSettings()}>Open Settings</button>}</p>
             )}
             {!newest && !screenErr && <p className="hint">Listening.</p>}
             {newest && <CardView c={newest} />}

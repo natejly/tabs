@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { FileToolbar } from '../renderer/src/components/viewers/DocCanvasView'
 import { FileBody } from '../renderer/src/components/viewers/FileBody'
-import { CHUNK_PX, mdChunks, visibleRange } from '../renderer/src/lib/fileview'
+import { CHUNK_PX, mdChunks, pushedFor, visibleRange } from '../renderer/src/lib/fileview'
 
 const big = (markdown: boolean) => {
   const line = 'word '.repeat(20)
@@ -57,4 +57,11 @@ test('a ~5MB / 50k-line text file renders a window', () => {
   const mid = visibleRange(20 * CHUNK_PX, 700, mdChunks(text).length)
   assert.ok(mid.from > 10)
   assert.ok(mid.to - mid.from <= 5)
+})
+
+test('pushedFor: only a newer update of this item refetches', () => {
+  assert.equal(pushedFor({ type: 'updated', id: 'a', version: 3 }, 'a', 2), true)
+  assert.equal(pushedFor({ type: 'updated', id: 'a', version: 3 }, 'a', 3), false) // our own save echoing back
+  assert.equal(pushedFor({ type: 'updated', id: 'b', version: 3 }, 'a', 2), false)
+  assert.equal(pushedFor({ type: 'deleted', id: 'a' }, 'a', 2), false)
 })

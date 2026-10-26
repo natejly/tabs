@@ -15,6 +15,17 @@ export function normalizeServerUrl(raw: string): { url: string; warning?: string
   return warning ? { url, warning } : { url }
 }
 
+/** Pairing target: https anywhere, plain http only to loopback or a Tailscale (100.64.0.0/10) address. */
+export function isPairableUrl(raw: string): boolean {
+  let u: URL
+  try { u = new URL(raw) } catch { return false }
+  if (u.protocol === 'https:') return true
+  if (u.protocol !== 'http:') return false
+  if (LOCAL_HOSTS.has(u.hostname)) return true
+  const m = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(u.hostname)
+  return !!m && +m[1] >= 64 && +m[1] <= 127
+}
+
 /** Which server main talks to: the remote one when configured, else the local server and its server.json token. */
 export function resolveServer(remote: RemoteServer | null, localToken: () => string): RemoteServer {
   return remote ?? { url: LOCAL_URL, token: localToken() }
@@ -31,11 +42,11 @@ export function pageCsp(remoteUrl?: string, devUrl?: string): string {
   return `default-src 'self'${inline}; script-src 'self'${inline}; connect-src 'self' ${origins.join(' ')}; img-src 'self' data: blob:; media-src blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; frame-src canvas:`
 }
 
-/** boathouse://pair?url=<http(s) url>&code=<6 digits> -> its parts; anything else is undefined. */
+/** boathouse://pair?url=<https url, or http to loopback/tailnet>&code=<6 digits> -> its parts; anything else is undefined. */
 export function parsePairLink(link: string): { url: string; code: string } | undefined {
   try {
     const u = new URL(link)
     const url = u.searchParams.get('url') ?? '', code = u.searchParams.get('code') ?? ''
-    if (u.protocol === 'boathouse:' && u.host === 'pair' && /^https?:\/\//i.test(url) && /^\d{6}$/.test(code)) return { url, code }
+    if (u.protocol === 'boathouse:' && u.host === 'pair' && isPairableUrl(url) && /^\d{6}$/.test(code)) return { url, code }
   } catch { /* not a URL */ }
 }

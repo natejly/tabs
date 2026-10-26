@@ -126,7 +126,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 
 /** `reviews`: the plugins' editable previews by type (the app passes the registry; tests pass none). */
 export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
-  const { touchid, canAlways, request } = approvalOf(approval)
+  const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
   const title = pres?.title || approval.title
   const [busy, setBusy] = useState(false)
@@ -232,8 +232,11 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
               <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
                 Deny <Kbd>Esc</Kbd>
               </button>
+              {remember && !Object.keys(edits).length && (
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={remember}>{remember}</button>
+              )}
               {canAlways && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title="Always allow for this Bot">
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={`Always allow ${approval.toolName ?? 'this tool'} for this Bot`}>
                   Always allow
                 </button>
               )}

@@ -77,7 +77,7 @@ export function VoiceSection() {
   const save = async (p: Partial<VoiceSettings>) => {
     setErr(null)
     const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
-    if (!r.ok) setErr(r.error ?? 'Could not save')
+    if (!r.ok) setErr(errText(r.error ?? 'Could not save'))
   }
   if (!vs) return null
 
@@ -162,7 +162,7 @@ export function VoiceAdvanced() {
   const save = async (p: Partial<VoiceSettings>) => {
     setErr(null)
     const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
-    if (!r.ok) setErr(r.error ?? 'Could not save')
+    if (!r.ok) setErr(errText(r.error ?? 'Could not save'))
   }
   const saveKey = async () => {
     setBusy(true); setErr(null)
