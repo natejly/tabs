@@ -4,9 +4,9 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(AppState.self) private var state
     @State private var page: LibraryPage?
-    @State private var kind = ""
-    @State private var author = ""
-    @State private var agentId = ""
+    @AppStorage("library.kind") private var kind = ""
+    @AppStorage("library.author") private var author = ""
+    @AppStorage("library.agentId") private var agentId = ""
     @State private var query = ""
     @State private var limit = 100
     @State private var error: String?
@@ -34,18 +34,25 @@ struct LibraryView: View {
         .parityChrome("Library")
         .searchable(text: $query, prompt: "Search titles and contents")
         .refreshable { await load() }
+        .onAppear { if !agentId.isEmpty, state.agent(agentId) == nil { agentId = "" } }
         .task(id: "\(kind)|\(author)|\(agentId)|\(query)") {
             try? await Task.sleep(nanoseconds: 250_000_000)
             if !Task.isCancelled { limit = 100; await load() }
         }
     }
 
-    private func row(_ i: BoathouseKit.LibraryItem) -> some View {
+    @ViewBuilder private func row(_ i: BoathouseKit.LibraryItem) -> some View {
+        if i.open?.type == "file", let o = i.open {
+            rowButton(i).fileActions(id: o.id, name: i.title, agentId: i.agentId) { Task { await load() } }
+        } else { rowButton(i) }
+    }
+
+    private func rowButton(_ i: BoathouseKit.LibraryItem) -> some View {
         Button { open(i) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    if i.open?.type == "file", let o = i.open {
-                        FileThumb(fileId: o.id, kind: AttachmentKind(kind: nil, name: i.title))
+                    if let o = i.open, ["file", "canvas", "doc"].contains(o.type) {
+                        FileThumb(fileId: o.id, kind: AttachmentKind(kind: nil, name: i.title), thumbType: o.type, version: o.version, symbol: o.type == "canvas" ? "rectangle.on.rectangle" : o.type == "doc" ? "doc.text" : nil)
                     } else {
                         Image(systemName: i.kind == "canvas" ? "rectangle.on.rectangle" : i.kind == "google" ? "globe" : "doc").foregroundStyle(Theme.text3)
                     }

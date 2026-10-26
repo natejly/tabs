@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { nearBottom } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
-import { consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
+import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import { thinkingLine } from '../lib/crew'
@@ -13,7 +13,7 @@ import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
-import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction } from '../lib/panel'
+import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
@@ -65,7 +65,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const paneWasOpen = useRef(false)
   const paneBeforeSide = useRef(false) // 'show-side' flips pane→side before the viewer's reveal effect runs, which would otherwise see the pane as already closed
   const [sideOpen, setSideOpen] = useState(false)
-  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; n: number } | null>(null)
+  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; doc?: PanelItem; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
@@ -93,7 +93,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }
+      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -173,7 +173,14 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     setPaneReq((r) => ({ tab: p.tab as PaneTab, focus: p.focus, n: (r?.n ?? 0) + 1 }))
     return true
   }
+  const applyDoc = () => {
+    const doc = consumeDoc(agentId)
+    if (!doc) return
+    setSideOpen(false); setPaneOpen(true)
+    setPaneReq((r) => ({ tab: crew ? 'Details' : 'Library', doc, n: (r?.n ?? 0) + 1 }))
+  }
   useEffect(() => {
+    if (active.current) applyDoc()
     // A Code-rail click from another Bot or page sets this before this chat mounts.
     if (active.current && applyPane()) { snapSide(); return }
     if ((peekSide() || holdSide.current) && active.current) {
@@ -205,7 +212,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       setTimeout(() => { holdSide.current = false }, 0)
     })
     const offPane = on('open-pane', () => { if (active.current) applyPane() })
-    return () => { offNew(); offStop(); offComputer(); offSide(); offPane() }
+    const offDoc = on('open-doc', (d) => { if (active.current && (d as { agentId: string }).agentId === agentId) applyDoc() })
+    return () => { offNew(); offStop(); offComputer(); offSide(); offPane(); offDoc() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
 
@@ -317,7 +325,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const toggle = (
     <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
       <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
-        aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }}>
+        aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq(null) }}>
         <Icon name="panel" />
       </button>
     </Tip>
