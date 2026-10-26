@@ -688,6 +688,8 @@ export interface BotFileVersion {
   name: string
   createdAt: number
   author: 'agent' | 'owner'
+  /** Why the owner made it: 'manual' (an editing session) or 'restore'. */
+  label?: string
 }
 export interface LibraryDocument {
   id: string
