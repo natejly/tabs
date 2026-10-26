@@ -184,13 +184,20 @@ test('latency: marks measure from the end of speech, first mark wins, speech end
   let t = 10_000
   const l = createLatencyTracker(() => t)
   assert.equal(l.mark('audio'), null)
-  l.speechEnded(300) // speech actually ended 300 ms before the hold finished
+  assert.equal(l.speechEnded(300), null) // speech actually ended 300 ms before the hold finished
+  l.mark('endpoint')
   t += 200; l.mark('transcript')
-  t += 400; l.mark('token')
-  t += 300; l.mark('audio'); l.mark('audio'); t += 999; l.mark('token')
-  assert.deepEqual(l.current, { toTranscript: 500, toFirstToken: 900, toFirstAudio: 1200 })
-  assert.equal(fmtLatency(l.current), 'STT 0.5s · token 0.9s · audio 1.2s')
-  assert.equal(fmtLatency({}), 'STT - · token - · audio -')
+  t += 50; l.mark('sent', true); l.mark('sent', false)
+  t += 350; l.mark('token')
+  t += 100; l.mark('chunk')
+  t += 200; l.mark('audio'); l.mark('audio'); t += 999; l.mark('token')
+  assert.deepEqual(l.current, { toEndpoint: 300, toTranscript: 500, toSent: 550, specHit: true, toFirstToken: 900, toFirstChunk: 1000, toFirstAudio: 1200 })
+  assert.equal(fmtLatency(l.current), 'hold 0.3s · STT 0.5s · sent 0.6s (spec) · token 0.9s · chunk 1.0s · audio 1.2s')
+  assert.equal(fmtLatency({}), 'hold - · STT - · sent - · token - · chunk - · audio -')
+  assert.deepEqual(l.report(), l.current)
+  assert.equal(l.report(), null) // once per turn
+  l.speechEnded(0); l.mark('endpoint')
+  assert.deepEqual(l.speechEnded(0), { toEndpoint: 0 }) // an unreported turn comes back on the next one
 })
 
 // ---- first-clause chunking ----

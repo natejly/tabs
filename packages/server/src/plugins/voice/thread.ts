@@ -4,6 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { cachedModels } from '../../providers/keys.js'
 import { providerOf } from '../../providers/models.js'
+import { log } from '../../log.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
 import { uid } from '../../util.js'
@@ -171,10 +172,13 @@ async function preface(ctx: Ctx, agent: Agent) {
   return [...await buildSystem(ctx, agent, snap), { type: 'text' as const, text: PREFACE }]
 }
 
-type TurnOut = { said: string; handoff: boolean; end: boolean; task?: string }
+type TurnOut = { said: string; handoff: boolean; end: boolean; task?: string; model?: string }
+/** Server-side stages of one spoken turn, ms: preface build, request start to first model text, whole turn. */
+export interface VoiceMs { preface: number; ttft?: number; total: number }
 
 /** One spoken turn. History stays on the voice thread. A handoff is one line in the main chat, then the main agent runs the task. */
-export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean): Promise<{ said: string; handoff: boolean; end: boolean }> {
+export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean): Promise<{ said: string; handoff: boolean; end: boolean; ms?: VoiceMs; model?: string }> {
+  const t0 = Date.now()
   // First, so the timer also covers the preface and history work. The ack is spoken but never kept in `said` or the history.
   const ack = createAck({ agentId: agent.id, ms: ctx.settings.get().voiceAckMs ?? 1200, timed: isDelegation(text) ? 'work' : isQuickLookup(text) ? 'lookup' : false, say: onDelta, signal, barge })
   try {
@@ -184,9 +188,12 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
   const botModel = ctx.settings.modelFor(agent)
   const known = cachedModels(ctx, providerOf(botModel))
   const system = await preface(ctx, agent)
+  const t1 = Date.now()
+  let ttft: number | undefined
+  const timed = (d: string) => { ttft ??= Date.now() - t1; onDelta(d) }
   const r = isQuickLookup(text)
-    ? await answerLookup(ctx, agent, hist, text, system, botModel, known, onDelta, ack, signal)
-    : await converse(ctx, agent, hist, text, system, botModel, known, onDelta, ack, signal)
+    ? await answerLookup(ctx, agent, hist, text, system, botModel, known, timed, ack, signal)
+    : await converse(ctx, agent, hist, text, system, botModel, known, timed, ack, signal)
   if (signal?.aborted) return empty
   const said = takeSpoken(r.said).trim()
   if (said) hist.push({ role: 'assistant', text: said }) // an empty line would be a blank turn for the model
@@ -199,7 +206,9 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
     pending.set(messageId, agent.id)
     await ctx.loop.sendPrompt({ agentId: agent.id, messageId, text: handoffPrompt(task, text), hidden: true, initiator: 'user' })
   }
-  return { said, handoff: r.handoff, end: r.end }
+  const ms = { preface: t1 - t0, ...(ttft === undefined ? {} : { ttft }), total: Date.now() - t0 }
+  log.info('voice', 'turn', { ms, model: r.model, effort: ctx.settings.get().effort })
+  return { said, handoff: r.handoff, end: r.end, ms, model: r.model }
   } finally { ack.done() }
 }
 
@@ -240,7 +249,7 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
   if (signal?.aborted) return empty
   if (msg.content.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
   if (end && !said.trim()) { const bye = 'Bye.'; said += bye; onDelta(bye) }
-  return { said, handoff: false, end }
+  return { said, handoff: false, end, model: routed.model }
 }
 
 async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, ack: Ack, signal?: AbortSignal): Promise<TurnOut> {
@@ -297,5 +306,5 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
     messages.push({ role: 'user', content: results })
   }
   if (work && !end && !handoff) { handoff = true; task = text }
-  return { said, handoff: handoff && !end, end, task }
+  return { said, handoff: handoff && !end, end, task, model: routed.model }
 }

@@ -2,6 +2,7 @@ import { bodyLimit } from 'hono/body-limit'
 import type { MiddlewareHandler } from 'hono'
 import type { PluginManifest } from '../types.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
+import { log } from '../../log.js'
 import { SlotError } from '../../slots.js'
 import { VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
@@ -207,7 +208,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
             try {
               const r = await runVoiceTurn(ctx, agent, text, (d) => { if (!c.req.raw.signal.aborted) send({ t: d }) }, c.req.raw.signal, b.barge === true)
               if (c.req.raw.signal.aborted) return
-              send({ done: true, said: r.said, handoff: r.handoff, end: r.end })
+              send({ done: true, said: r.said, handoff: r.handoff, end: r.end, ms: r.ms, model: r.model })
             } catch (e) {
               send({ error: e instanceof Error ? e.message : 'Voice failed.' })
             } finally { controller.close() }
@@ -225,11 +226,15 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         if (typeof b.voice !== 'string' || !OPENAI_VOICES.includes(b.voice)) return c.json({ error: 'bad_voice', message: 'Unknown voice.' }, 400)
         if (!allowSpeak()) return c.json({ error: 'rate_limited', message: 'Too many voice requests. Try again in a minute.' }, 429)
         const t0 = Date.now()
+        const chars = b.text.length
         try {
           const speed = typeof b.speed === 'number' && b.speed >= 0.25 && b.speed <= 4 ? b.speed : undefined
           const { stream, mime } = await speechFor(ctx, deps).synthesize(b.text, { voice: b.voice, ...(speed ? { speed } : {}), signal: c.req.raw.signal })
           ctx.audit.log('voice.speak', undefined, { chars: b.text.length, ms: Date.now() - t0, ok: true })
-          return new Response(stream, { headers: { 'content-type': mime } })
+          // First body byte, logged once: the headers alone say little about when audio can start.
+          let first = true
+          const timed = stream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({ transform(ch, ctl) { if (first) { first = false; log.info('voice', 'speak first byte', { chars, ms: Date.now() - t0 }) } ctl.enqueue(ch) } }))
+          return new Response(timed, { headers: { 'content-type': mime } })
         } catch (e) {
           ctx.audit.log('voice.speak', undefined, { chars: b.text.length, ms: Date.now() - t0, ok: false })
           const f = fail(e)

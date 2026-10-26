@@ -14,7 +14,7 @@ import { createSentenceChunker } from '../lib/talk/chunk'
 import { holdFor, QUIET_MS } from '../lib/talk/endpoint'
 import { hangUpAfterTurn } from '../lib/talk/endCall'
 import { queueHandback } from '../lib/talk/handback'
-import { createLatencyTracker, type TurnLatency } from '../lib/talk/latency'
+import { createLatencyTracker, fmtLatency, type TurnLatency } from '../lib/talk/latency'
 import { createTalkState, talkReduce, DEFAULT_TALK_CFG, type TalkAction, type TalkEvent } from '../lib/talk/machine'
 import { createSpeechQueue } from '../lib/talk/queue'
 import { createReplyAdapter } from '../lib/talk/replies'
@@ -88,7 +88,8 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   const chunker = createSentenceChunker({ clean: cleanForSpeech })
 
   const lat = createLatencyTracker()
-  const markLat = (m: Parameters<typeof lat.mark>[0]) => { const l = lat.mark(m); if (l) h.onLatency(l) }
+  const markLat = (m: Parameters<typeof lat.mark>[0], spec?: boolean) => { const l = lat.mark(m, spec); if (l) h.onLatency(l) }
+  const logLat = (l: TurnLatency | null, note = '') => { if (l) console.info(`[voice] latency ${fmtLatency(l)}${note}`) }
   // Spoken lines that are the reply, and which of them finished playing: what the owner actually heard if they cut in (told to the Bot on the next send).
   const replyLines = new Set<string>(), played: string[] = []
   let cutOff: string | null = null
@@ -184,11 +185,12 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       if (!signal.aborted && replyLines.delete(text)) played.push(text) // played to the end (a cut chunk is not counted as heard)
     },
     prefetch: (text, signal) => readSettings().then((s) => { if (pickEngine(s, !!info?.transcriber.openaiReady) === 'openai') return loadAudio(text, s.openaiVoice, s.speechWpm, signal) }).catch(() => {}),
-    onState: (playing) => { if (playing) { if (tts === 'local' || tts === 'openai') barge.playbackStarted(); markLat('audio'); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }); if (!playing) flushBack() },
+    onState: (playing) => { if (playing) { if (tts === 'local' || tts === 'openai') barge.playbackStarted(); markLat('audio'); logLat(lat.report()); h.onPhase?.('speaking') } else { barge.playbackStopped(); h.onPhase?.('listening') }; dispatch({ type: 'tts', playing }); if (!playing) flushBack() },
     onError: () => {},
   })
 
   const teardown = () => {
+    logLat(lat.report(), ' (no audio)')
     if (ended) return
     ended = true
     clearInterval(ticker); stt.stop(); sttAbort.abort(); live?.close(); live = null; apple?.close(); apple = null; turnStt = null; clearTimeout(liveTimer)
@@ -241,6 +243,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
           dispatch({ type: 'botBusy', busy: false })
         }
         const onDelta = (d: string) => { if (my !== gen) return; markLat('token'); speakDelta(d, false) }
+        markLat('sent', !!hit)
         if (hit) hit.speak(onDelta).then(done).catch(fail)
         else voiceTurn(agentId, a.text, onDelta, signal, barged).then(done).catch(fail)
         break
@@ -283,7 +286,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     let extra = allow.startsWith(sent) ? allow.slice(sent.length) : ''
     if (extra && /\s$/.test(raw)) extra += ' ' // takeSpoken drops trailing space; "Sure, checking that. " must close now
     sent = allow
-    const say = (s: string) => { replyLines.add(s); spoken += (spoken ? ' ' : '') + s; queue.enqueue(s) }
+    const say = (s: string) => { markLat('chunk'); replyLines.add(s); spoken += (spoken ? ' ' : '') + s; queue.enqueue(s) }
     for (const s of chunker.push(extra)) say(s)
     if (final) {
       for (const s of chunker.flush()) say(s)
@@ -310,7 +313,8 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     onQuiet: (pcm) => { if (!echo || bargeCut) stt.quiet(pcm) },
     onUtterance: (pcm, _ms, info) => {
       if (echo && !bargeCut) { stt.reset(); discardTurnStt(); return }
-      lat.speechEnded(info.endedAgoMs)
+      logLat(lat.speechEnded(info.endedAgoMs), ' (no audio)')
+      markLat('endpoint')
       chain = chain.then(async () => {
         // With live STT the speculative text is only partial deltas, so never reuse it as the final.
         const text = (await stt.final(pcm, turnStt?.up ? null : info.quietLen)).trim()
