@@ -1,5 +1,8 @@
 import Database from 'better-sqlite3'
+import fs from 'node:fs'
 import path from 'node:path'
+import { errMsg } from './util.js'
+import { log } from './log.js'
 
 export type DB = Database.Database
 
@@ -18,12 +21,69 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 export const COLLS = ['agents', 'routines', 'tasks', 'machines', 'approvals', 'skills', 'suggestions', 'inbox']
 
 export function openDb(dataRoot: string | ':memory:', extra: { colls: string[]; schema: string[] } = { colls: [], schema: [] }): DB {
-  const db = new Database(dataRoot === ':memory:' ? dataRoot : path.join(dataRoot, 'server.db'))
+  const file = dataRoot === ':memory:' ? undefined : path.join(dataRoot, 'server.db')
+  const hadData = !!file && fs.existsSync(file) && fs.statSync(file).size > 0
+  const db = new Database(file ?? dataRoot)
   db.pragma('journal_mode = WAL')
   db.exec(SCHEMA)
   for (const t of [...COLLS, ...extra.colls]) db.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)`)
   for (const s of extra.schema) db.exec(s)
+  try { migrate(db, hadData ? file : undefined) } catch (e) { db.close(); throw e }
   return db
+}
+
+// Index i is schema version i+1. Append only; never edit a shipped entry. 1 = baseline (SCHEMA + collections above).
+export const MIGRATIONS: ((db: DB) => void)[] = [() => {}]
+
+/** Runs pending migrations, each in its own transaction with the version bump. `file` = existing data to snapshot first. */
+export function migrate(db: DB, file?: string, migrations = MIGRATIONS): void {
+  const cur = db.pragma('user_version', { simple: true }) as number
+  if (cur > migrations.length) throw new Error(`database schema v${cur} is newer than this app supports (v${migrations.length}); update the app`)
+  if (cur === migrations.length) return
+  if (file) backupDb(db, path.dirname(file), `pre-v${migrations.length}`)
+  for (let v = cur; v < migrations.length; v++) {
+    db.transaction(() => {
+      migrations[v]!(db)
+      db.pragma(`user_version = ${v + 1}`)
+    })()
+  }
+}
+
+const stamp = () => new Date().toISOString().replace(/[:.]/g, '-')
+const pre = /^server-pre-v\d+-.*\.db$/
+const auto = /^server-auto-.*\.db$/
+
+/** Consistent snapshot (VACUUM INTO works under WAL) at <dataRoot>/backups/server-<tag>-<ts>.db. Throws on failure. */
+export function backupDb(db: DB, dataRoot: string, tag: string): string {
+  const dir = path.join(dataRoot, 'backups')
+  fs.mkdirSync(dir, { recursive: true })
+  const out = path.join(dir, `server-${tag}-${stamp()}.db`)
+  db.prepare('VACUUM INTO ?').run(out)
+  return out
+}
+
+/** Keep the newest `keep` files in dir matching `re`; other files are never touched. */
+export function pruneBackups(dir: string, keep: number, re: RegExp = auto): void {
+  if (!fs.existsSync(dir)) return
+  for (const f of fs.readdirSync(dir).filter((n) => re.test(n)).sort().reverse().slice(keep)) fs.rmSync(path.join(dir, f), { force: true })
+}
+
+/** Daily-ish rotating backup. Timer is unref'd; returns stop. Errors are logged, never thrown. */
+export function startDbBackups(db: DB, dataRoot: string, { everyMs = 24 * 3600_000, keep = 7 } = {}): () => void {
+  const dir = path.join(dataRoot, 'backups')
+  const run = () => {
+    try {
+      const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => auto.test(n)).sort() : []
+      const last = names.length ? fs.statSync(path.join(dir, names[names.length - 1]!)).mtimeMs : 0
+      if (Date.now() - last >= everyMs) backupDb(db, dataRoot, 'auto')
+      pruneBackups(dir, keep, auto)
+      pruneBackups(dir, 3, pre)
+    } catch (e) { log.error('backup', '[backup] failed:', { extra: errMsg(e) }) }
+  }
+  run()
+  const t = setInterval(run, Math.min(everyMs, 3600_000))
+  t.unref()
+  return () => clearInterval(t)
 }
 
 /** Tiny JSON-document table, insertion-ordered (rowid is stable across upserts). */
