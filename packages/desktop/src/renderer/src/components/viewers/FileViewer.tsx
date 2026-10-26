@@ -3,6 +3,8 @@ import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from
 import { api, ApiError, errText } from '../../api'
 import type { PanelItem } from '../../lib/panel'
 import { displayName, fmtSize, viewerFor } from '../../lib/uploads'
+import { pushedFor } from '../../lib/fileview'
+import { useApp } from '../../context'
 import { Skeleton } from '../../ui'
 import { FileBody } from './FileBody'
 
@@ -32,7 +34,10 @@ export default function FileViewer({ item, onClose, actions, lead }: { item: Pan
       : api.file(item.id).then((x) => done(x.name, x.kind, x.size ?? 0, x.text, !!x.blobId, { pages: x.pages, mediaType: x.mediaType, sheets: x.sheets }))
     ).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isAtt, item.id])
-  useEffect(() => { setF(null); void load() }, [load, item.version])
+  const { subscribeCanvas } = useApp()
+  useEffect(() => setF(null), [item.id])
+  useEffect(() => { void load() }, [load, item.version])
+  useEffect(() => (isAtt ? undefined : subscribeCanvas((m) => { if (pushedFor(m, item.id)) void load() })), [isAtt, subscribeCanvas, item.id, load])
 
   const download = async () => {
     if (!f) return

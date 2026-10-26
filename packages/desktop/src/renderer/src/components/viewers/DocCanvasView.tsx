@@ -4,7 +4,7 @@ import { api, ApiError, errText } from '../../api'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
 import { useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
-import { isBigFile } from '../../lib/fileview'
+import { isBigFile, pushedFor } from '../../lib/fileview'
 import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
@@ -65,7 +65,8 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const [editing, setEditing] = useState(startEditing)
   const [docView, setDocView] = useState(readView)
   const [collapsed, setCollapsed] = useState(false)
-  const { panelDispatch, selectedId } = useApp()
+  const { panelDispatch, selectedId, subscribeCanvas } = useApp()
+  const body = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
   const [mode, setMode] = useState<'view' | 'source' | 'history'>('view')
@@ -94,6 +95,12 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const text = isCanvas ? canvas?.html : isFile ? file?.text : doc?.content
   const title = (isCanvas ? canvas?.title : isFile ? file?.name : doc?.title) ?? item.title
   const curVersion = isCanvas ? canvas?.version : file?.version
+  // Any write to this item (agent tool, Claude Code, another window) refetches in place; scroll stays where it was. An open editor sees the new version and shows its conflict bar.
+  useEffect(() => subscribeCanvas((m) => {
+    if (!pushedFor(m, item.id, curVersion)) return
+    const top = body.current?.scrollTop ?? 0
+    void load().then(() => requestAnimationFrame(() => { if (top && body.current) body.current.scrollTop = top }))
+  }), [subscribeCanvas, item.id, curVersion, load])
   const onSeen = (version?: number) => { if (selectedId) panelDispatch(selectedId, { t: 'seen', id: item.id, version }) }
   const toggle = (m: 'source' | 'history') => setMode((cur) => (cur === m ? 'view' : m))
 
@@ -154,7 +161,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
       )}
       {err && <div className="viewer-err error-text" role="alert">{err}</div>}
       {!(collapsed && !fullscreen) && (
-        <div className="viewer-body">
+        <div className="viewer-body" ref={body}>
           {gone ? <p className="hint">This {isCanvas ? 'canvas' : isFile ? 'file' : 'document'} was deleted.</p> : (mdFile || editing) && file && mode === 'view' ? (
             <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} onExit={() => { if (mdFile) chooseView('live'); else setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
           ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
