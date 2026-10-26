@@ -253,7 +253,8 @@ export const api = {
   audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
     list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),
   loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
-  recentErrors: async () => (await req<{ errors: { ts: string; scope: string; msg: string; botId?: string }[] }>('GET', '/api/errors')).errors ?? [],
+  recentErrors: async () => (await req<{ errors: { ts: string; source?: string; scope: string; msg: string; botId?: string; stack?: string }[] }>('GET', '/api/errors')).errors ?? [],
+  reportError: (e: { source: 'renderer'; msg: string; stack?: string; botId?: string }) => req('POST', '/api/errors', e),
   search: async (query: string) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query })}`)).hits ?? [],
   usage: async (days = 7): Promise<UsageResponse> => {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
@@ -451,10 +452,10 @@ export const api = {
   saveLayout: (layout: CrewLayout) => req<CrewsState>('PUT', '/api/crews/layout', layout),
   /** 409 = changed since baseVersion. */
   /** `draft`: rewrite the current text in place (no version); `commitFile` ends the editing session with one. */
-  saveFile: (id: string, baseVersion: number, text: string, draft = false) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text, ...(draft ? { draft } : {}) }),
+  saveFile: (id: string, baseVersion: number, text: string, draft = false, baseRev?: number) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text, ...(draft ? { draft } : {}), ...(draft && baseRev !== undefined ? { baseRev } : {}) }),
   commitFile: (id: string) => req<BotFile>('POST', `/api/files/${id}/commit`, {}),
   /** Page is closing: fire-and-forget draft (if text is unsaved) and commit, kept alive past unload. */
-  commitOnUnload: (id: string, pending?: { baseVersion: number; text: string }) => void getConnection().then((conn) => {
+  commitOnUnload: (id: string, pending?: { baseVersion: number; text: string; baseRev?: number }) => void getConnection().then((conn) => {
     const go = (method: string, path: string, body: unknown) => void fetch(conn.url + path, { method, keepalive: true, headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/json', 'x-boathouse-client': window.desktop.environment.platform }, body: JSON.stringify(body) }).catch(() => {})
     if (pending) go('PUT', `/api/files/${id}`, { ...pending, draft: true })
     go('POST', `/api/files/${id}/commit`, {})

@@ -8,12 +8,21 @@ export interface RepoJson { v: 1; mode: Mode; kdf?: Kdf; check: string }
 export interface Entry { path: string; size: number; mode: number; mtime: number; sha256: string; object: string }
 export const REPO_DIR = 'Boathouse Backups'
 
-const writeAtomic = (file: string, data: Buffer) => {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, data, { mode: 0o600 })
-  fs.renameSync(tmp, file)
+const SEAL_OVERHEAD = 28 // iv(12) + tag(16): an object file is exactly this much longer than its plaintext
+const syncDir = (dir: string) => {
+  try { const fd = fs.openSync(dir, 'r'); try { fs.fsyncSync(fd) } finally { fs.closeSync(fd) } } catch { /* some filesystems refuse to sync a folder */ }
 }
+/** Durable before visible: the bytes are fsynced, then renamed, then the folder entry is fsynced, so a power cut never leaves a truncated file under the final name. */
+const writeAtomic = (file: string, data: Buffer) => {
+  const dir = path.dirname(file)
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const tmp = `${file}.${process.pid}.tmp`
+  const fd = fs.openSync(tmp, 'w', 0o600)
+  try { fs.writeFileSync(fd, data); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
+  fs.renameSync(tmp, file)
+  syncDir(dir)
+}
+const yieldLoop = () => new Promise<void>((r) => setImmediate(r))
 const objPath = (repo: string, name: string) => path.join(repo, 'objects', name.slice(0, 2), `${name}.bin`)
 const snapDir = (repo: string) => path.join(repo, 'snapshots')
 
@@ -56,7 +65,8 @@ export function listFiles(root: string, skip: string[]): string[] {
       const abs = path.join(dir, e.name)
       const rel = path.relative(root, abs)
       if (e.isSymbolicLink() || skip.some((s) => abs === s || abs.startsWith(s + path.sep))) continue
-      if (dir === root && ['server.db', 'server.db-wal', 'server.db-shm', 'logs', 'backups'].includes(e.name)) continue
+      if (dir === root && ['server.db', 'server.db-wal', 'server.db-shm', 'logs', 'backups', 'whisper', 'models'].includes(e.name)) continue // models and speech weights are re-downloadable and huge
+      if (e.name.endsWith('.part') || e.name.startsWith('backup-tmp-') || (e.name.endsWith('.log') && path.dirname(rel) === 'jobs')) continue
       if (e.isDirectory()) walk(abs)
       else if (e.isFile()) out.push(rel)
     }
@@ -65,26 +75,37 @@ export function listFiles(root: string, skip: string[]): string[] {
   return out
 }
 
-export interface BackupResult { snapshot: string; files: number; newObjects: number; added: string[]; pruned: number }
+export interface BackupResult { snapshot: string; files: number; newObjects: number; added: string[] }
 
-/** One snapshot: `db` is a consistent copy of server.db (path), `files` are data-root-relative. */
-export function backup(repo: string, key: Buffer, root: string, dbCopy: string, files: string[], keep: number): BackupResult {
+/**
+ * One snapshot: `db` is a consistent copy of server.db (path), `files` are data-root-relative. A file whose size and mtime match the newest
+ * snapshot is not read again (when its object is still there at the right size). Yields between files so the server stays responsive.
+ * Pruning is separate: only a snapshot that verified may push older ones out.
+ */
+export async function backup(repo: string, key: Buffer, root: string, dbCopy: string, files: string[]): Promise<BackupResult> {
   const entries: Entry[] = []
   const added: string[] = []
-  const add = (rel: string, abs: string) => {
-    const buf = fs.readFileSync(abs)
+  const prev = new Map<string, Entry>()
+  const last = snapshots(repo)[0]
+  if (last) try { for (const e of readSnapshot(repo, key, last)) prev.set(e.path, e) } catch { /* unreadable: read everything */ }
+  const intact = (object: string, size: number) => { try { return fs.statSync(objPath(repo, object)).size === size + SEAL_OVERHEAD } catch { return false } }
+  const add = async (rel: string, abs: string, reuse: boolean) => {
+    const p = rel.split(path.sep).join('/')
     const st = fs.statSync(abs)
+    const old = prev.get(p)
+    if (reuse && old && old.size === st.size && old.mtime === st.mtimeMs && intact(old.object, old.size)) return void entries.push({ ...old, mode: st.mode & 0o777 })
+    await yieldLoop()
+    const buf = fs.readFileSync(abs)
     const sum = sha256(buf)
     const object = hmac(key, sum)
-    const dest = objPath(repo, object)
-    if (!fs.existsSync(dest)) { writeAtomic(dest, seal(key, buf)); added.push(object) }
-    entries.push({ path: rel.split(path.sep).join('/'), size: buf.length, mode: st.mode & 0o777, mtime: st.mtimeMs, sha256: sum, object })
+    if (!intact(object, buf.length)) { writeAtomic(objPath(repo, object), seal(key, buf)); added.push(object) } // missing or the wrong size (truncated): written again
+    entries.push({ path: p, size: buf.length, mode: st.mode & 0o777, mtime: st.mtimeMs, sha256: sum, object })
   }
-  add('server.db', dbCopy)
-  for (const f of files) add(f, path.join(root, f))
+  await add('server.db', dbCopy, false)
+  for (const f of files) await add(f, path.join(root, f), true)
   const snapshot = new Date().toISOString().replace(/:/g, '-')
   writeAtomic(path.join(snapDir(repo), `${snapshot}.bin`), seal(key, Buffer.from(JSON.stringify(entries))))
-  return { snapshot, files: entries.length, newObjects: added.length, added, pruned: prune(repo, key, keep) }
+  return { snapshot, files: entries.length, newObjects: added.length, added }
 }
 
 export const snapshots = (repo: string): string[] =>
@@ -98,10 +119,17 @@ export function readSnapshot(repo: string, key: Buffer, id: string): Entry[] {
   try { return JSON.parse(unseal(key, fs.readFileSync(f)).toString('utf8')) } catch { throw new Error('The snapshot is damaged or the key is wrong') }
 }
 
-/** Keeps the newest `keep` snapshots, then removes objects nothing references. Returns how many snapshots went. */
+/** A snapshot that failed verification stops counting as one (so it can never push a good one out) and its damaged objects go, so the next run writes them again. */
+export function quarantine(repo: string, id: string, errors: { object?: string }[]): void {
+  for (const e of errors) if (e.object) fs.rmSync(objPath(repo, e.object), { force: true })
+  try { fs.renameSync(path.join(snapDir(repo), `${id}.bin`), path.join(snapDir(repo), `${id}.bad`)) } catch { /* already gone */ }
+}
+
+/** Keeps the newest `keep` verified snapshots (quarantined ones never count), then removes objects nothing references. Returns how many snapshots went. */
 export function prune(repo: string, key: Buffer, keep: number): number {
   const all = snapshots(repo)
   const drop = all.slice(Math.max(1, keep))
+  if (fs.existsSync(snapDir(repo))) for (const f of fs.readdirSync(snapDir(repo))) if (f.endsWith('.bad')) fs.rmSync(path.join(snapDir(repo), f), { force: true })
   for (const id of drop) fs.rmSync(path.join(snapDir(repo), `${id}.bin`), { force: true })
   const live = new Set(all.slice(0, Math.max(1, keep)).flatMap((id) => readSnapshot(repo, key, id).map((e) => e.object)))
   const dir = path.join(repo, 'objects')
@@ -116,13 +144,14 @@ function readObject(repo: string, key: Buffer, e: Entry): Buffer {
 }
 
 /** Decrypts and hash-checks the objects of a snapshot (only `only`, when given). Never throws for a bad object: it lists it. */
-export function verify(repo: string, key: Buffer, id: string, only?: Set<string>): { snapshot: string; ok: boolean; checked: number; errors: { path: string; error: string }[] } {
-  const errors: { path: string; error: string }[] = []
+export async function verify(repo: string, key: Buffer, id: string, only?: Set<string>): Promise<{ snapshot: string; ok: boolean; checked: number; errors: { path: string; error: string; object: string }[] }> {
+  const errors: { path: string; error: string; object: string }[] = []
   let checked = 0
   for (const e of readSnapshot(repo, key, id)) {
     if (only && !only.has(e.object)) continue
     checked++
-    try { readObject(repo, key, e) } catch (err) { errors.push({ path: e.path, error: err instanceof Error && /ENOENT/.test(err.message) ? 'missing' : 'damaged' }) }
+    await yieldLoop()
+    try { readObject(repo, key, e) } catch (err) { errors.push({ path: e.path, error: err instanceof Error && /ENOENT/.test(err.message) ? 'missing' : 'damaged', object: e.object }) }
   }
   return { snapshot: id, ok: errors.length === 0, checked, errors }
 }

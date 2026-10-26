@@ -5,6 +5,7 @@ import { isServerCommand, pidAlive, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
+import { reportServerExit } from './crashes'
 import { lifecycle } from './state'
 
 const scrubUndefined = (e: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
@@ -66,7 +67,8 @@ export async function ensureServer(): Promise<void> {
 /** Spawns the server and respawns it with backoff whenever it exits on its own. */
 function supervise(env: Record<string, string>): void {
   const started = Date.now()
-  const onExit = () => {
+  const onExit = (code: number | null, signal: string | null) => {
+    reportServerExit(code, signal, stopping || lifecycle.isQuitting)
     if (spawned?.pid === pid) spawned = null
     try { if (lockedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
     if (stopping || lifecycle.isQuitting) return
@@ -76,15 +78,15 @@ function supervise(env: Record<string, string>): void {
   let child: { kill(): unknown; pid?: number }
   if (app.isPackaged) {
     const c = forkPackaged('server', [], env)
-    c.on('exit', onExit)
+    c.on('exit', (code) => onExit(code, null))
     child = c
   } else {
     const log = openSync(`${logsDir()}/server.log`, 'a')
     const l = launchSpec('server')
     const c = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env })
     closeSync(log)
-    c.on('exit', onExit)
-    c.on('error', onExit)
+    c.on('exit', (code, signal) => onExit(code, signal))
+    c.on('error', () => onExit(null, null))
     child = c
   }
   spawned = child
