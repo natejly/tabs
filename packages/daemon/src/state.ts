@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { LocalExecDaemonState, LocalExecSupervisorState } from '@boathouse/protocol'
 import { dataRoot } from './settings.js'
@@ -12,13 +12,21 @@ function readJson<T>(file: string): T | null {
 
 export const writePrivate = (file: string, data: unknown) => writePrivateText(file, JSON.stringify(data))
 
+/** Atomic write: temp file in the same dir, fsync, rename. Overwrites keep the existing file's mode; new files get `mode`. */
+export function writeAtomic(file: string, data: string | Buffer, mode = 0o600) {
+  const tmp = `${file}.${process.pid}.tmp`
+  let m = mode
+  try { m = statSync(file).mode & 0o7777 } catch { /* new file */ }
+  const fd = openSync(tmp, 'w', m)
+  try { writeFileSync(fd, data); fsyncSync(fd) } finally { closeSync(fd) }
+  chmodSync(tmp, m)
+  renameSync(tmp, file)
+}
+
 /** Atomic 0600 write of raw text. */
 export function writePrivateText(file: string, text: string) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  const tmp = `${file}.${process.pid}.tmp`
-  writeFileSync(tmp, text, { mode: 0o600 })
-  chmodSync(tmp, 0o600)
-  renameSync(tmp, file)
+  writeAtomic(file, text)
 }
 
 /** Read a text file written by writePrivateText (or legacy writePrivate: strips JSON-style surrounding quotes). */

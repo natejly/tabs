@@ -35,3 +35,12 @@ export const canvasUrl = (id: string, version: number): string => `canvas://c/${
 // Appended to served canvas pages so an embed host (a markdown doc) can size the frame; the renderer keeps a copy in lib/canvasUrl.ts.
 export const HEIGHT_SCRIPT =
   "<script>(()=>{const d=document.documentElement,s=()=>parent.postMessage({t:'canvas-height',h:Math.ceil(d.getBoundingClientRect().height)},'*');let to=-1,until=0,raf=0;const g=()=>{if(to>=0&&Date.now()<until){scrollTo(0,to);if(Math.abs(scrollY-to)<2)to=-1}};new ResizeObserver(()=>{s();g()}).observe(d);addEventListener('scroll',()=>{raf||(raf=requestAnimationFrame(()=>{raf=0;parent.postMessage({t:'canvas-scroll',y:Math.round(scrollY)},'*')}))});for(const k of['wheel','touchstart','keydown','pointerdown'])addEventListener(k,()=>{to=-1},{passive:true});addEventListener('message',(e)=>{if(e.source===parent&&e.data?.t==='canvas-scroll-to'&&typeof e.data.y==='number'){to=e.data.y;until=Date.now()+2000;g()}});s()})()</script>"
+
+// CSP connect-src does not cover WebRTC, so canvas scripts could exfiltrate over RTCPeerConnection/data channels: replace them before any page script runs.
+export const RTC_STUB =
+  "<script>(()=>{const n=()=>{throw new DOMException('WebRTC is disabled','NotAllowedError')};for(const k of['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel'])Object.defineProperty(window,k,{value:function(){n()},writable:false,configurable:false})})()</script>"
+/** Puts RTC_STUB first in the page but after a leading doctype, which must stay first for standards mode. */
+export const withRtcStub = (html: string): string => {
+  const m = /^\s*<!doctype[^>]*>/i.exec(html)
+  return m ? m[0] + RTC_STUB + html.slice(m[0].length) : RTC_STUB + html
+}

@@ -257,7 +257,7 @@ export const api = {
   loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
   recentErrors: async () => (await req<{ errors: { ts: string; source?: string; scope: string; msg: string; botId?: string; stack?: string }[] }>('GET', '/api/errors')).errors ?? [],
   reportError: (e: { source: 'renderer'; msg: string; stack?: string; botId?: string }) => req('POST', '/api/errors', e),
-  search: async (query: string) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query })}`)).hits ?? [],
+  search: async (query: string, semantic?: boolean) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query, ...(semantic ? { semantic: 1 } : {}) })}`)).hits ?? [],
   usage: async (days = 7): Promise<UsageResponse> => {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
     return {

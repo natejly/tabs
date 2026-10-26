@@ -695,3 +695,23 @@ test('loop: a rotated secret and a host shell tool without opt-in; subagent allo
     assert.ok(!(dump(s.ctx, s.root) + JSON.stringify(s.fake.calls)).includes(VALUE))
   } finally { s.cleanup() }
 })
+
+test('PATCH that loosens a Touch ID secret needs a reveal proof; tightening does not', async () => {
+  const s = setup()
+  try {
+    const key = crypto.randomBytes(32).toString('base64')
+    const app = createApp(s.ctx, 'tok')
+    const call = (method: string, path: string, b: object, env?: object) => app.request(path, { method, headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(b) }, env)
+    await call('POST', '/api/vault/touchid/enroll', { key }, lo)
+    const sec = s.add({ name: 'tid', touchid: true, sites: ['a.com'] })
+    const patch = (b: object) => call('PATCH', `/api/vault/${sec.id}`, b)
+    const proof = async () => { const { nonce } = (await (await call('POST', `/api/vault/${sec.id}/reveal-challenge`, {})).json()) as { nonce: string }; return { nonce, proof: proofFor(nonce, key) } }
+    assert.equal((await patch({ touchid: false, useWithoutAsking: true })).status, 403)
+    assert.equal((await patch({ sites: ['a.com', 'b.com'] })).status, 403)
+    assert.equal((await patch({ sites: [] })).status, 403)
+    assert.equal((await patch({ note: 'n', sites: ['a.com'], touchid: true })).status, 200) // no change in scope
+    assert.equal((await patch({ sites: [], nonce: 'x', proof: 'y' })).status, 403)
+    assert.equal((await patch({ touchid: false, ...(await proof()) })).status, 200)
+    assert.equal((await patch({ sites: ['z.com', 'y.com'] })).status, 200) // touchid now off: widening is fine
+  } finally { s.cleanup() }
+})

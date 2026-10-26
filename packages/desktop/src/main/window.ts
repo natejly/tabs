@@ -48,6 +48,8 @@ export const webPreferences = () => ({
 export function secureWindow(win: BrowserWindow, hash = ''): void {
   const id = win.webContents.id
   micWindows.add(id)
+  // Canvas/Library html runs in frames of these windows; CSP connect-src doesn't cover WebRTC, so keep ICE off the network.
+  win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
   win.on('closed', () => micWindows.delete(id))
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const appOrigin = devUrl ? new URL(devUrl).origin : 'file://'

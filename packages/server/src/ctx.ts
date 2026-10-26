@@ -127,6 +127,7 @@ export async function recover(ctx: Ctx): Promise<void> {
     if (a) ctx.tx.add(a.id, main, { kind: 'assistant_text', text: 'A side request was interrupted by a restart. Send it again if you still need it.', streaming: false })
   }
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
+  ctx.tx.closeStreaming()
   ctx.approvals.recover()
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
