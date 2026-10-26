@@ -6,6 +6,7 @@ import { runOwnerTool, targetOf } from '../../toolpipeline.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import type { WidgetAction, WidgetEntry, WidgetType } from '../types.js'
+import { createFile, freePath } from '../files/tools.js'
 
 const clip = (v: unknown, name: string, max: number): string => {
   const s = str(v, name).trim()
@@ -32,12 +33,31 @@ const parseChoice = (v: unknown): Choice => {
 const parseConfirm = (v: unknown): Confirm => ({ ...head(rec(v)), label: clip(rec(v).label, 'label', 40) })
 
 /** The owner's answer goes back to the Bot as a normal message in the conversation the question was asked in. */
-async function answer(ctx: Ctx, w: WidgetEntry, label: string): Promise<{ state: 'done'; note: string }> {
+async function answer(ctx: Ctx, w: WidgetEntry, label: string, sep = ' '): Promise<{ state: 'done'; note: string }> {
   const agent = ctx.agents.get(w.agentId)
   if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
   const title = (w.body.data as { title: string }).title
-  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"] ${label}`, replyTo: w.entryId, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
-  return { state: 'done', note: label.slice(0, 200) }
+  await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"]${sep}${label}`, replyTo: w.entryId, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
+  return { state: 'done', note: label.replace(/\s+/g, ' ').slice(0, 200) }
+}
+
+// ---- core.questions: one card, 1-3 multiple-choice questions ----
+interface Question { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }
+interface Questions { title: string; questions: Question[] }
+const parseQuestions = (v: unknown): Questions => {
+  const d = rec(v)
+  const qs = d.questions
+  if (!Array.isArray(qs) || qs.length < 1 || qs.length > 3) throw new Error('"questions" must list 1-3 questions')
+  const questions = qs.map((x, n): Question => {
+    const q = rec(x)
+    const o = q.options
+    if (!Array.isArray(o) || o.length < 2 || o.length > 4) throw new Error('each question needs 2-4 options')
+    const options = o.map((y, k) => ({ id: rec(y).id === undefined ? `o${k + 1}` : clip(rec(y).id, 'id', 40), label: clip(rec(y).label, 'label', 80) }))
+    if (new Set(options.map((y) => y.id)).size !== options.length) throw new Error('option ids must be unique')
+    return { id: q.id === undefined ? `q${n + 1}` : clip(q.id, 'id', 40), ...(q.header ? { header: clip(q.header, 'header', 24) } : {}), question: clip(q.question, 'question', 300), options, multi: q.multi === true }
+  })
+  if (new Set(questions.map((q) => q.id)).size !== questions.length) throw new Error('question ids must be unique')
+  return { title: clip(d.title, 'title', 200), questions }
 }
 
 /** The owner closes the card without answering: no turn, just a notice for the Bot's next one. */
@@ -45,6 +65,55 @@ const dismiss: WidgetAction = {
   async run(ctx, w) {
     ctx.suggestions.addNotice(w.agentId, `Owner dismissed your question "${(w.body.data as { title: string }).title}" without answering.`)
     return { state: 'done', note: 'Dismissed' }
+  },
+}
+
+// ---- core.plan ----
+interface Plan { title: string; summary: string; steps: string[]; files?: string[]; risks?: string[]; assumptions?: string[]; path?: string }
+const list = (v: unknown, name: string, max: number, len: number): string[] | undefined => {
+  if (v === undefined) return undefined
+  if (!Array.isArray(v) || v.length > max) throw new Error(`"${name}" must list at most ${max} items`)
+  const out = v.map((x) => clip(x, name, len))
+  return out.length ? out : undefined
+}
+const parsePlan = (v: unknown): Plan => {
+  const d = rec(v)
+  const steps = list(d.steps, 'steps', 40, 400)
+  if (!steps) throw new Error('"steps" must list at least one step')
+  const opt = { files: list(d.files, 'files', 40, 200), risks: list(d.risks, 'risks', 20, 400), assumptions: list(d.assumptions, 'assumptions', 20, 400) }
+  return { title: clip(d.title, 'title', 200), summary: clip(d.summary, 'summary', 2000), steps, ...Object.fromEntries(Object.entries(opt).filter(([, x]) => x)), ...(d.path ? { path: clip(d.path, 'path', 300) } : {}) }
+}
+const planMarkdown = (p: Plan): string => {
+  const sec = (h: string, xs?: string[], num = false) => (xs ? `\n## ${h}\n${xs.map((x, i) => (num ? `${i + 1}. ${x}` : `- ${x}`)).join('\n')}\n` : '')
+  return `# ${p.title}\n\n${p.summary}\n${sec('Steps', p.steps, true)}${sec('Files', p.files)}${sec('Risks', p.risks)}${sec('Assumptions', p.assumptions)}`
+}
+
+export const submitPlan: ToolDef = {
+  name: 'submit_plan',
+  description: 'Present your finished plan to the owner as a card with Build and Revise buttons. Call it once you have explored and the plan is decision-complete (or the owner says to just do it). Ends your turn; nothing runs until the owner taps Build.',
+  properties: {
+    title: S('Plan title, short'),
+    summary: S('What you will do and why, 1-3 sentences'),
+    steps: { type: 'array', items: { type: 'string' }, description: 'Ordered, concrete steps (each becomes a task)' },
+    files: { type: 'array', items: { type: 'string' }, description: 'Files or places you will touch' },
+    risks: { type: 'array', items: { type: 'string' }, description: 'What could go wrong' },
+    assumptions: { type: 'array', items: { type: 'string' }, description: 'What you assumed instead of asking' },
+  },
+  required: ['title', 'summary', 'steps'],
+  endsTurn: true,
+  readOnly: true, // it only posts a card for the owner
+  when: (_ctx, agent) => !!agent.planMode,
+  summary: (i) => `Submit plan: ${i.title}`,
+  async run(i, c) {
+    const plan = parsePlan(i)
+    let path: string | undefined
+    try {
+      path = freePath(c.ctx, c.t.agent.id, `plans/${new Date().toISOString().slice(0, 10)}-${plan.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'plan'}.md`)
+      createFile(c.ctx, c.t.agent.id, path, planMarkdown(plan), 'agent')
+    } catch { path = undefined } // Files off or full: the card still works
+    const posted = c.widget('core.plan', { ...plan, ...(path ? { path } : {}) }, `Plan: ${plan.title}. Reply to revise it.`)
+    if (!posted) return 'No card was shown (no owner view here). Give the plan in plain text instead.'
+    return `Plan shown${path ? ` and saved to ${path}` : ''}. Wait for the owner: Build starts it, a chat reply revises it.`
   },
 }
 
@@ -68,6 +137,51 @@ export const coreWidgets: Record<string, WidgetType> = {
         },
       },
       dismiss,
+    },
+  },
+  'core.questions': {
+    parse: parseQuestions,
+    actions: {
+      answer: {
+        // `answers` = JSON of Record<questionId, { options?: string[]; other?: string }>.
+        input: { answers: { type: 'string', max: 4000 } },
+        async run(ctx, w, input) {
+          const d = w.body.data as Questions
+          let raw: unknown
+          try { raw = JSON.parse(typeof input.answers === 'string' ? input.answers : '') } catch { throw new HttpError(400, 'Answers must be JSON') }
+          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'Answers must be an object')
+          const lines = d.questions.map((q) => {
+            const a = (raw as Record<string, { options?: unknown; other?: unknown } | undefined>)[q.id]
+            const ids = Array.isArray(a?.options) ? (a.options as unknown[]) : []
+            const other = typeof a?.other === 'string' ? a.other.trim() : ''
+            if (!ids.length && !other) throw new HttpError(400, `Answer "${q.question}"`)
+            if (ids.length > 1 && !q.multi) throw new HttpError(400, `Pick one option for "${q.question}"`)
+            const labels = ids.map((id) => q.options.find((o) => o.id === id)?.label ?? '')
+            if (labels.includes('')) throw new HttpError(400, 'Not one of the options')
+            return `${q.question}: ${[...labels, ...(other ? [`Other: ${other}`] : [])].join(', ')}`
+          })
+          return answer(ctx, w, lines.join('\n'), '\n')
+        },
+      },
+      dismiss,
+    },
+  },
+  'core.plan': {
+    parse: parsePlan,
+    actions: {
+      // Revise is client-only: any chat reply is feedback (skipCards closes the card).
+      build: {
+        async run(ctx, w, _input, runTool) {
+          const agentId = w.authorAgentId ?? w.agentId
+          const agent = ctx.agents.get(agentId)
+          if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
+          ctx.agents.update(agentId, { planMode: false })
+          const steps = (w.body.data as Plan).steps
+          await runTool('todo_write', { todos: steps.map((content, i) => ({ id: `s${i + 1}`, content, status: 'pending' })) })
+          await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: 'Plan approved, implement it', replyTo: w.entryId, initiator: 'user', queue: true })
+          return { state: 'done', note: 'Building' }
+        },
+      },
     },
   },
   'core.confirm': {
@@ -96,7 +210,8 @@ export function isReversibleConfirm(i: { title?: unknown; body?: unknown }): boo
 
 export const askOwner: ToolDef = {
   name: 'ask_owner',
-  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Never use it to confirm a reversible change (archive, label, trash, draft, calendar, file, note, routine, task): just do it and say so. The answer arrives as their next message; end your turn after asking.',
+  readOnly: true, // it only posts a card for the owner
+  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use questions (1-3, in one card) to gather several decisions at once. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Never use it to confirm a reversible change (archive, label, trash, draft, calendar, file, note, routine, task): just do it and say so. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
@@ -104,6 +219,11 @@ export const askOwner: ToolDef = {
     multi: { type: 'boolean', description: 'Options become checkboxes (several may be picked)' },
     other: { type: 'boolean', description: 'Offer a free-text "Other" answer on a choice (default true)' },
     confirm: { type: 'object', properties: { label: S('Button text, e.g. "Go ahead"') }, description: 'Yes/no card with this affirmative label' },
+    questions: {
+      type: 'array',
+      description: '1-3 multiple-choice questions in one card (instead of options/confirm). 2-4 options each, recommended option first with "(Recommended)" in its label. "Other" free text is always offered.',
+      items: { type: 'object', properties: { id: S('Short id'), header: S('Chip label, 1-2 words'), question: S('The question'), options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Option text') }, required: ['label'] } }, multi: { type: 'boolean' } }, required: ['question', 'options'] },
+    },
   },
   required: ['title'],
   summary: (i) => `Ask the owner: ${i.title}`,
@@ -112,7 +232,9 @@ export const askOwner: ToolDef = {
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
     const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
-    const posted = opts
+    const posted = Array.isArray(i.questions)
+      ? c.widget('core.questions', { title: base.title, questions: i.questions }, `${base.title}. Reply with your answers.`)
+      : opts
       ? c.widget('core.choice', { ...base, options: opts, ...(i.multi === true ? { multi: true } : {}), ...(i.other === false ? { other: false } : {}) }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
       : c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
     if (!posted) return 'No card was shown (no owner view here). Ask in plain text instead.'

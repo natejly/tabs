@@ -104,6 +104,7 @@ export const routineTools: ToolDef[] = [
   },
   {
     name: 'routine_list',
+    readOnly: true,
     description: 'List your routines with their schedules and next run times.',
     properties: {},
     required: [],

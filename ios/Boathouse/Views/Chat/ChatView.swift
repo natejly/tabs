@@ -225,6 +225,9 @@ struct ChatView: View {
             Spacer(minLength: 8)
             Menu {
                 if !isCrew {
+                    Button { Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: agent?.planMode != true)); return nil } } } label: {
+                        Label(agent?.planMode == true ? "Plan: on" : "Plan", systemImage: agent?.planMode == true ? "checkmark.circle" : "list.bullet.clipboard")
+                    }.disabled(!state.canWrite)
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }

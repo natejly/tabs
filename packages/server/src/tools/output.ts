@@ -3,6 +3,7 @@ import { optNum, S, str, type ToolDef } from './types.js'
 export const outputTools: ToolDef[] = [
   {
     name: 'output_read',
+    readOnly: true,
     description: 'Read more of a long tool result that was cut short (the cut-off message gives the id). Pass offset and limit in characters.',
     properties: { id: S('The output id from the cut-off message'), offset: { type: 'number', description: 'Start position in characters (default 0)' }, limit: { type: 'number', description: 'How many characters (default 8000)' } },
     required: ['id'],
