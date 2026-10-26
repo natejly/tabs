@@ -94,7 +94,7 @@ const selfimprove: PluginManifest = {
   version: '1.0.0',
   description: 'When a Bot cannot do what you ask, it logs the gap in the Library for you to hand to a coding agent',
   tools: [logTool, manageTool],
-  hot: ['log_capability_gap'],
+  hot: [],
   outbound: [],
   suggestable: false,
   listed: true,

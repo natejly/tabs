@@ -67,23 +67,38 @@ export function fromResponse(r: any): BetaMessage {
   } as unknown as BetaMessage
 }
 
-const hasImages = (req: TurnRequest): boolean => req.messages.some((m) => typeof m.content !== 'string' && (m.content as { type?: string; content?: { type?: string }[] }[]).some((b) => b.type === 'image' || (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some((x) => x.type === 'image'))))
+type Blk = { type?: string; content?: Blk[] | string }
+const isImg = (b: Blk) => b.type === 'image' || (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(isImg))
+/** Only the newest turn (the owner's last message and the tool calls after it) decides who pays: an old image is not a reason to skip the plan. */
+const hasImages = (req: TurnRequest): boolean => {
+  for (let i = req.messages.length - 1; i >= 0; i--) {
+    const m = req.messages[i]!
+    const c = m.content as string | Blk[]
+    if (typeof c !== 'string' && c.some(isImg)) return true
+    if (m.role === 'user' && (typeof c === 'string' || c.some((b) => b.type !== 'tool_result'))) return false
+  }
+  return false
+}
+const OMITTED = { type: 'text', text: '[image omitted]' }
+const noImg = (b: Blk): Blk => b.type === 'image' ? OMITTED : b.type === 'tool_result' && Array.isArray(b.content) ? { ...b, content: b.content.map(noImg) } : b
+/** The plan only takes text: swap every image in the history for a placeholder. */
+const textOnly = (req: TurnRequest): TurnRequest => ({ ...req, messages: req.messages.map((m) => typeof m.content === 'string' ? m : { ...m, content: (m.content as Blk[]).map(noImg) }) as TurnRequest['messages'] })
 
 export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string; plan?: () => PlanSource | undefined }): ClaudeClient {
   const f = o.fetch ?? fetch
   const base = o.base ?? BASE
-  const authed = async (req: TurnRequest | ReviewRequest, run: (token: string) => Promise<Response>): Promise<Response> => {
+  const authed = async (req: TurnRequest | ReviewRequest, run: (token: string, viaPlan: boolean) => Promise<Response>): Promise<Response> => {
     const modelId = splitModel(req.model).id
     const paid = await payFor({
       modelId, images: 'messages' in req && hasImages(req), agentId: req.agentId, plan: o.plan?.(), apiKey: () => o.key(), noKey: NO_OPENAI_KEY, run,
     })
-    req.paid = { billing: paid.billing, ...(paid.notice ? { notice: paid.notice } : {}) }
+    req.paid = { billing: paid.billing, reason: paid.reason, ...(paid.notice ? { notice: paid.notice } : {}) }
     return paid.value
   }
   return {
     async stream(req, h) {
       const modelId = splitModel(req.model).id
-      const res = await authed(req, (token) => postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(req, modelId), stream: true }, req.signal))
+      const res = await authed(req, (token, viaPlan) => postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal))
       let final: any
       for await (const e of sse(res)) {
         if (e.data === '[DONE]') break

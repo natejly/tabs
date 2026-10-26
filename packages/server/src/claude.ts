@@ -1,6 +1,6 @@
 import { log } from './log.js';
 import Anthropic from '@anthropic-ai/sdk'
-import type { BillingSource, Effort, Initiator, Settings } from '@boathouse/protocol'
+import type { BillingSource, Effort, PayReason, Initiator, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
@@ -35,7 +35,7 @@ export interface TurnRequest {
   /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
   streamTools?: string[]
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
-  paid?: { billing: BillingSource; notice?: string }
+  paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -57,7 +57,7 @@ export interface ReviewRequest {
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
-  paid?: { billing: BillingSource; notice?: string }
+  paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
 }
 
 /** Everything the server needs from Claude. Tests inject a fake. */

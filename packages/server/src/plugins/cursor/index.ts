@@ -93,7 +93,7 @@ const plugin: PluginManifest = {
   app: true,
   description: 'cursor-agent runs in a git worktree, non-interactively',
   tools,
-  hot: ['cursor_run'],
+  hot: [],
   outbound: [],
   defaultEnabled: true,
   guide: GUIDE,

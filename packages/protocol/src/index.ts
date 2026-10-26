@@ -43,6 +43,8 @@ export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export type BillingSource = 'subscription' | 'api_key' | 'local'
+/** Why a text call was billed the way it was. Only the first is the plan; 'no_plan_sign_in' means there was no plan to use. */
+export type PayReason = 'plan' | 'image' | 'not_on_plan' | 'no_plan_sign_in' | 'plan_limit' | 'plan_auth_failed'
 export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
@@ -121,6 +123,8 @@ export interface Settings {
   quickChecks: QuickCheckSettings
   /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
   planFallback: boolean
+  /** Never bill the API key while signed in to the ChatGPT plan; stop with a message instead. Default off. */
+  planOnly: boolean
   /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
   rerank: boolean
 }
@@ -340,6 +344,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
   planFallback: false,
+  planOnly: false,
   rerank: false,
 }
 
@@ -839,6 +844,8 @@ export interface TurnStats {
   manifest?: ManifestItem[]
   /** Which connection paid for the last model call in this turn. */
   billing?: BillingSource
+  /** Why it was billed that way (the "billed to API key" label). */
+  payReason?: PayReason
 }
 
 /** One thing that went into a turn: injected into the prompt, or opened by the Bot. */
