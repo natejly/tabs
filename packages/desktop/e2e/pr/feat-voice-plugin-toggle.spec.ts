@@ -2,8 +2,7 @@ import { expect, test } from '../fixtures'
 
 test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; on brings them back', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
-  const live = page.getByRole('button', { name: 'Start live voice' })
-  await expect(live).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Hands-free voice' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('tab', { name: 'General' }).click()
@@ -37,5 +36,5 @@ test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; 
   await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toBeVisible()
   await page.locator('.rail-bot').first().click()
-  await expect(page.getByRole('button', { name: 'Start live voice' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Hands-free voice' })).toBeVisible()
 })
