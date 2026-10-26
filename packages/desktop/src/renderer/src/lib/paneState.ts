@@ -1,9 +1,11 @@
 import type { PanelItem } from './panel'
 
 /** What the Bot panel remembers per Bot/crew across close/reopen and restarts. */
-export interface PaneState { tab?: string; doc?: PanelItem; full?: boolean; scroll?: number; open?: string[] }
+export interface PaneState { tab?: string; doc?: PanelItem; full?: boolean; scroll?: number; open?: string[]; w?: number }
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const DOC_TYPES = ['canvas', 'doc', 'file', 'attachment', 'ui']
+/** Widest ⌘I panel: everything but a 360 px chat column. */
+export const rightPaneMax = (inner: number, min = 260): number => Math.max(min, inner - 360)
 const key = (id: string) => `boathouse.pane:${id}`
 const str = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
@@ -20,6 +22,7 @@ export function sanitize(raw: unknown): PaneState {
     if (r.full === true) out.full = true
   }
   if (typeof r.scroll === 'number' && r.scroll > 0) out.scroll = r.scroll
+  if (typeof r.w === 'number' && r.w > 0) out.w = Math.round(r.w)
   if (Array.isArray(r.open)) out.open = r.open.filter((x): x is string => typeof x === 'string')
   return out
 }
