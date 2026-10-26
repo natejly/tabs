@@ -374,7 +374,7 @@ export const api = {
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
   // plugin manager (Settings > Apps)
   capabilities: () => req<CapabilitySlot[]>('GET', '/api/capabilities'),
-  retrievalStatus: () => req<{ llama?: { path: string; version: string } }>('GET', '/api/retrieval/status'),
+  retrievalStatus: () => req<{ provider?: 'local' | 'fireworks' | 'openai' | 'keyword'; engine?: string; llama?: { path: string; version: string }; download?: { received: number; total: number | null }; error?: string }>('GET', '/api/retrieval/status'),
   setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),
   exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
   importMemories: (text: string) => req<{ imported: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),

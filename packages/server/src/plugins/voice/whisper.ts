@@ -3,11 +3,10 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { downloadFile } from '../../download.js'
 import type { Provision, Transcriber } from '../../slots.js'
 import { LlamaServer } from '../retrieval/llama.js'
 import { VoiceError } from './errors.js'
@@ -30,6 +29,16 @@ export const MODELS = [
   { id: 'tiny.en', label: 'Tiny (English)', mb: 75 }, { id: 'base.en', label: 'Base (English)', mb: 142 }, { id: 'small.en', label: 'Small (English)', mb: 466 }, { id: 'small.en-tdrz', label: 'Small (English, speaker turns)', mb: 488 },
   { id: 'medium.en', label: 'Medium (English)', mb: 1500 }, { id: 'large-v3-turbo', label: 'Large v3 turbo (multilingual)', mb: 1600 },
 ]
+// Pinned to a whisper.cpp HF commit; sha256 = the LFS oid there. ponytail: tiny/small/medium/turbo are pinned too, the tdrz model is not (no hash fetched), so it downloads unchecked.
+const HF_COMMIT = '5359861c739e955e79d9a303bcbc70fb988958b1'
+export const MODEL_SHA256: Record<string, string> = {
+  'tiny.en': '921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f',
+  'base.en': 'a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002',
+  'small.en': 'c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d',
+  'medium.en': 'cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356',
+  'large-v3-turbo': '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69',
+}
+const modelUrl = (id: string) => `https://huggingface.co/ggerganov/whisper.cpp/resolve/${MODEL_SHA256[id] ? HF_COMMIT : 'main'}/ggml-${id}.bin`
 const KV = 'voice.whisperModel'
 const DEFAULT_MODEL = 'base.en'
 const DIRS = ['/opt/homebrew/bin', '/usr/local/bin']
@@ -46,18 +55,23 @@ let forced: Partial<Record<Tool, string | null>> | undefined
 /** Test hook: pin the tool lookups (null = not installed); undefined clears. */
 export const setTools = (t: typeof forced): void => { forced = t }
 
-const find = (names: string[]): string | null => {
-  const dirs = [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...DIRS]
+/** The packaged app's Resources/bin (scripts/local-bins.mjs puts whisper-cli, whisper-server, llama-server there). */
+export const bundledBin = (): string | undefined => { const r = (process as { resourcesPath?: string }).resourcesPath; return r ? path.join(r, 'bin') : undefined }
+/** Order: env override (BOATHOUSE_WHISPER_CLI / BOATHOUSE_WHISPER_SERVER), the bundled binary, then PATH and Homebrew. */
+const find = (names: string[], env?: string): string | null => {
+  const dirs = [...(bundledBin() ? [bundledBin()!] : []), ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...DIRS]
+  const over = env ? process.env[env] : undefined
+  if (over) try { fs.accessSync(over, fs.constants.X_OK); return over } catch { /* fall through */ }
   for (const d of dirs) for (const n of names) { const p = path.join(d, n); try { fs.accessSync(p, fs.constants.X_OK); return p } catch { /* next */ } }
   return null
 }
 // Looked up per call: cheap, and an install shows up at once.
-const pick = (k: Tool, names: string[]): string | null => (forced && k in forced ? forced[k]! : find(names))
-export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'])
+const pick = (k: Tool, names: string[], env?: string): string | null => (forced && k in forced ? forced[k]! : find(names, env))
+export const findBinary = (): string | null => pick('whisper', ['whisper-cli', 'whisper-cpp'], 'BOATHOUSE_WHISPER_CLI')
 export const findBrew = (): string | null => pick('brew', ['brew'])
 export const findFfmpeg = (): string | null => pick('ffmpeg', ['ffmpeg'])
 // Not via pick(): under setTools a missing 'server' means none, so tests never reach the machine's real whisper-server.
-export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server']))
+export const findServer = (): string | null => (forced ? forced.server ?? null : find(['whisper-server'], 'BOATHOUSE_WHISPER_SERVER'))
 
 // ponytail: one warm model at a time; a model switch stops the old server. The fast path is greedy `-nt` only, so no tdrz turns.
 let warm: { model: string; srv: LlamaServer } | undefined
@@ -99,20 +113,13 @@ export async function installWhisper(deps: WhisperDeps = {}): Promise<void> {
 
 export async function downloadModel(ctx: Ctx, id: string, deps: WhisperDeps = {}): Promise<void> {
   if (download) return
-  const file = modelFile(ctx, id), part = `${file}.part`
+  const file = modelFile(ctx, id)
   download = { model: id, received: 0, total: null }
   lastError = undefined
   try {
     fs.mkdirSync(modelDir(ctx), { recursive: true })
-    const res = await (deps.fetch ?? ((u, i) => globalThis.fetch(u, i)))(`https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-${id}.bin`)
-    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
-    download.total = Number(res.headers.get('content-length')) || null
-    const src = Readable.fromWeb(res.body as never)
-    src.on('data', (c: Buffer) => { download!.received += c.length })
-    await pipeline(src, fs.createWriteStream(part))
-    fs.renameSync(part, file)
+    await downloadFile({ url: modelUrl(id), dest: file, sha256: MODEL_SHA256[id], fetch: deps.fetch, onProgress: (received, total) => { download!.received = received; download!.total = total } })
   } catch {
-    fs.rmSync(part, { force: true })
     lastError = 'Downloading the model failed. Check the internet connection and try again.'
   } finally { download = undefined }
 }
