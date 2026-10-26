@@ -44,6 +44,7 @@ const api: DesktopApi = {
     available: () => ipcRenderer.invoke('desktop:touchidAvailable'),
     approve: (id, nonce, reason) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason),
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
+    authorize: (id, reason) => ipcRenderer.invoke('desktop:touchidAuthorize', id, reason),
   },
   meetings: {
     sck: {
