@@ -4,6 +4,8 @@ import type { Entry, EntryBody } from '@boathouse/protocol'
 import type { Block, Msg, TurnRequest } from './claude.js'
 import type { StreamHandlers } from './claude.js'
 import type { TriageInput, TriageVerdict } from './loop.js'
+import { kvGet } from './db.js'
+import { recover } from './ctx.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
@@ -166,6 +168,17 @@ test('burst: a long ask is backgrounded by its side turn, so a quick ask is answ
 })
 
 // ---- side turns ----
+const sideRows = (ctx: Ctx) => (ctx.db.prepare("SELECT COUNT(*) n FROM messages WHERE session_id LIKE '%~p%'").get() as { n: number }).n
+
+test('boot: side-session rows left by a crash are deleted and the chat is told; a new side turn never reuses them', async () => {
+  await withCtx(new FakeClaude([]), async ({ ctx, main }) => {
+    ctx.msgs.append(`${main.currentSessionId}~p1`, { role: 'user', content: 'old side ask' })
+    ctx.msgs.append(`${main.currentSessionId}~p1`, { role: 'assistant', content: [{ type: 'tool_use', id: 'x', name: 'noop', input: {} }] as never })
+    await recover(ctx)
+    assert.equal(sideRows(ctx), 0)
+    assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text' && /side request was interrupted/.test(e.body.text)))
+  })
+})
 
 test('parallel: two replies with the right replyTo; the side exchange merges into main history only after the main turn ends', async () => {
   const g = gate()
@@ -178,6 +191,7 @@ test('parallel: two replies with the right replyTo; the side exchange merges int
     assert.equal((await send(ctx, main.id, 'b', 'beta task')).mode, 'started') // a side turn
     await waitFor(() => replies(ctx, main.id).some((r) => r.replyTo === 'b'))
     assert.notEqual(ctx.agents.get(main.id)!.status, 'idle')
+    assert.notEqual(kvGet(ctx.db, `inflight:${main.id}`), '') // the side turn ended but the main turn's crash marker stays
     assert.deepEqual(roles(ctx, sid), ['user']) // main turn still executing: nothing merged yet
     const side = claude.calls.find((c) => idOf(c) === 'b')!
     assert.equal(side.messages.length, 1) // seeded with the history before the main turn: empty
@@ -189,7 +203,7 @@ test('parallel: two replies with the right replyTo; the side exchange merges int
     assert.deepEqual(r, ['user', 'assistant', 'user', 'assistant']) // alternating
     assert.ok(alternating(r))
     assert.match(JSON.stringify(ctx.msgs.load(sid)[3]), /B done/)
-    assert.equal(ctx.msgs.load(`${sid}~p1`).length, 0) // side session cleared
+    assert.equal(sideRows(ctx), 0) // side session cleared
     assert.equal(ctx.agents.get(main.id)!.status, 'idle')
   })
 })
@@ -272,7 +286,7 @@ test('stop: one turn by message id leaves the other running to completion', asyn
     await started(claude, 'b')
     assert.equal(ctx.loop.interrupt(main.id, 'nope'), false)
     assert.equal(ctx.loop.interrupt(main.id, 'b'), true)
-    await waitFor(() => ctx.msgs.load(`${main.currentSessionId}~p1`).length === 0)
+    await waitFor(() => sideRows(ctx) === 0)
     assert.equal(ctx.loop.hasActiveRun(main.id), true) // main untouched
     ga.open()
     await ctx.loop.idle(main.id)

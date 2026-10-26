@@ -20,7 +20,7 @@ struct RootView: View {
                 }
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
-            FloatingWindow(shown: state.talk != nil) {
+            FloatingWindow(shown: state.talk != nil && !state.locked) {
                 if let t = state.talk {
                     TalkView(agentId: t.id).id(t.id)
                         .padding(.top, 4)
