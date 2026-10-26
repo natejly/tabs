@@ -8,7 +8,7 @@ import { liveUi } from './logic'
 
 /** Chat card for a `{kind:'artifact', type:'ui'}` entry: the UI inline (scrolls inside), loaded when first scrolled near. */
 export function UiCard({ agentId, id, title, version }: { agentId: string; id: string; title: string; version?: number }) {
-  const { openBeside } = useApp()
+  const { openInLibrary } = useApp()
   const ref = useRef<HTMLDivElement>(null)
   const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined')
   const [item, setItem] = useState<GenUiItem | null>(null)
@@ -24,7 +24,7 @@ export function UiCard({ agentId, id, title, version }: { agentId: string; id: s
       <div className="gu-card-head">
         <Icon name="panel" size={13} /> <strong className="truncate grow">{shown}</strong>
         <span className="tnum">v{item?.version ?? version ?? 1}</span>
-        <button className="btn sm ghost" onClick={() => openBeside({ type: 'ui', id, title: shown, version: item?.version ?? version }, agentId)}>Open in panel</button>
+        <button className="btn sm ghost" onClick={() => openInLibrary({ type: 'ui', id, title: shown }, agentId)}>Open in panel</button>
       </div>
       {item?.tainted && <span className="gu-note">Built from untrusted content</span>}
       <div className="gu-card-body">{seen && <GenUiHost id={id} version={version} onItem={setItem} />}</div>

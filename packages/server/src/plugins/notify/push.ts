@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
+import { stripNoReply } from '@boathouse/protocol'
 
 export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured'
 export const DEFAULT_SERVER = 'https://ntfy.sh'
@@ -63,6 +64,8 @@ export async function post(server: string, topic: string, m: { title?: string; m
 
 /** POST to <server>/<topic>. 5 s timeout, no retries, 20 pushes per hour per Bot. */
 export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer }): Promise<PushResult> {
+  m = { ...m, message: stripNoReply(m.message) }
+  if (!m.message) return 'sent' // nothing to say: NO_REPLY is never pushed
   const c = config(ctx)
   if (!c) return 'unconfigured'
   const now = clock.now()
