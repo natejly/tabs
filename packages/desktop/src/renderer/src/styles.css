@@ -2026,3 +2026,8 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .composer.mode-skip .mode-label { color: var(--bad); }
 .skip-tag { flex: none; font-size: var(--fs-1); font-weight: 500; color: var(--bad); background: var(--bad-soft); border-radius: var(--radius-full); padding: 1px var(--s-2); }
 .chat-float { display: flex; align-items: center; gap: var(--s-2); }
+
+/* html canvases embedded in markdown */
+.md-embed { display: block; position: relative; margin: 0 0 var(--s-3); }
+.md-embed iframe { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.md-embed-open { position: absolute; top: var(--s-2); right: var(--s-2); }

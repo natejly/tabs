@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
@@ -10,8 +10,10 @@ import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { parseExport } from './exportdoc'
 import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
@@ -23,6 +25,19 @@ import type { QuickEntry } from './quick-entry'
 const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
+
+/** Prints a standalone html page to PDF in a hidden, sandboxed, script-less-for-the-app window (embedded canvases still run in their own sandboxed frames). */
+async function htmlToPdf(html: string): Promise<Buffer> {
+  const dir = mkdtempSync(path.join(tmpdir(), 'boathouse-export-'))
+  const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
+  try {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    writeFileSync(path.join(dir, 'doc.html'), html)
+    await win.loadFile(path.join(dir, 'doc.html'))
+    await new Promise((r) => setTimeout(r, 800)) // embedded frames paint after the load event
+    return await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
+  } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
+}
 
 export type IpcHandle = (channel: string, fn: (...args: any[]) => unknown) => void
 export interface IpcDeps { quick: QuickEntry; overlay: () => Overlay | null; openMain: (agentId: string) => void; syncPlugins: () => Promise<void> | void }
@@ -131,6 +146,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     exists: existsSync,
     reveal: (file) => shell.showItemInFolder(file),
     scratchDir: () => path.join(app.getPath('userData'), 'Delivered'),
+  })
+  handle('desktop:exportDoc', async (name, format, payload) => {
+    const x = parseExport(name, format, payload)
+    const r = await dialog.showSaveDialog(getWindow()!, { defaultPath: path.join(app.getPath('downloads'), x.file), filters: [{ name: x.label, extensions: [x.ext] }] })
+    if (r.canceled || !r.filePath) return false
+    writeFileSync(r.filePath, x.ext === 'pdf' ? await htmlToPdf(x.payload) : x.payload)
+    return true
   })
   handle('desktop:saveDelivered', (key, name, data) => delivered.save(key, name, data))
   handle('desktop:revealPath', (file) => {
