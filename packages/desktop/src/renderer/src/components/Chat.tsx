@@ -37,6 +37,7 @@ import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
 import { useTile } from '../lib/tileContext'
+import { appKey } from '../lib/inEditor'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 const SidePanel = lazy(() => import('./SidePanel').then((m) => ({ default: m.SidePanel })))
@@ -95,7 +96,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq(null) }
+      if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq(null) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

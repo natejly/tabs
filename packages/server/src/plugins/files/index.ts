@@ -7,7 +7,7 @@ import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
 import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
-import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
+import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
 import { diskFiles } from './disk.js'
@@ -111,10 +111,16 @@ const plugin: PluginManifest = {
     })
     app.get('/api/files/:id', (c) => c.json(file(c.req.param('id'))))
     app.put('/api/files/:id', async (c) => {
-      const { baseVersion, text } = z.object({ baseVersion: z.number(), text: z.string() }).parse(await c.req.json())
-      const next = guard(() => saveFile(ctx, file(c.req.param('id')), baseVersion, text))
+      const { baseVersion, text, draft } = z.object({ baseVersion: z.number(), text: z.string(), draft: z.boolean().optional() }).parse(await c.req.json())
+      const next = guard(() => saveFile(ctx, file(c.req.param('id')), baseVersion, text, draft))
       if (!next) throw new HttpError(409, 'Changed since you opened it. Reload.')
       return c.json(next)
+    })
+    // End of an editing session: the drafts so far become one owner version (nothing, when the text is unchanged).
+    app.post('/api/files/:id/commit', async (c) => {
+      const { label } = z.object({ label: z.string().max(40).optional() }).parse(await c.req.json().catch(() => ({})))
+      const id = file(c.req.param('id')).id
+      return c.json(guard(() => commitDraft(ctx, id, label) ?? file(id)))
     })
     uploadRoutes(app, ctx)
     libraryRoutes(app, ctx)
