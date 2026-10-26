@@ -115,7 +115,10 @@ export async function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { t
     ctx.inbox.publish(heldItem(ctx, row))
     return `Queued; sends in ${holdMs / 1000} s unless cancelled`
   }
-  inflight.add(id) // not stored yet, so the sweep cannot see it; the guard is for symmetry
+  // Persisted as 'sending' before anything leaves: a crash after Gmail accepts leaves a row the sweep reports as "check Sent", never a silent retry.
+  row.entryId = ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { ...shown, status: 'held' }, c.t.author).entryId
+  outbox(ctx).put({ ...row, status: 'sending' })
+  inflight.add(id)
   let result: { status: 'sent' | 'failed'; url?: string; error?: string; verify?: Verify }
   try {
     const { url, id: sentId } = await transmit(ctx, row)
@@ -125,8 +128,8 @@ export async function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { t
   } finally {
     inflight.delete(id)
   }
-  row.entryId = ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { ...shown, status: result.status, ...(result.url ? { url: result.url } : {}), ...(result.verify ? { verify: result.verify } : {}), ...(result.error ? { error: result.error.slice(0, 300) } : {}) }, c.t.author).entryId
-  outbox(ctx).put({ ...row, status: result.status, ...(result.verify ? { verify: result.verify } : {}) })
+  ctx.tx.update(row.entryId, { status: result.status, ...(result.url ? { url: result.url } : {}), ...(result.verify ? { verify: result.verify } : {}), ...(result.error ? { error: result.error.slice(0, 300) } : {}) } as never)
+  if (outbox(ctx).get(id)) outbox(ctx).put({ ...row, status: result.status, ...(result.verify ? { verify: result.verify } : {}) })
   if (result.status === 'failed') {
     ctx.audit.log('google_send_failed', row.agentId, { id, error: result.error })
     throw new Error(`The email was not sent: ${result.error}`)

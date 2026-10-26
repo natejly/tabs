@@ -1,6 +1,6 @@
 import type { NotchDisplay, NotchPrefs, NotchState } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
-import { voiceTurn } from '../api'
+import { voiceTurn, errText } from '../api'
 import { useApp } from '../context'
 import { bars, oneLine } from '../lib/notch'
 import { recorder } from '../lib/meetings/recorder'
@@ -32,7 +32,7 @@ export function NotchHost() {
         const id = agent.current
         const say = (s: string) => { const line = oneLine(s); if (line) void window.desktop.notch?.reply(line) }
         if (!id) { say('Pick a Bot first.'); return }
-        void voiceTurn(id, c.text, () => {}).then((r) => say(r.said || 'No reply')).catch((e) => say(e instanceof Error ? e.message : 'Could not send'))
+        void voiceTurn(id, c.text, () => {}).then((r) => say(r.said || 'No reply')).catch((e) => say(errText(e)))
       }
     })
     return () => { off?.() }

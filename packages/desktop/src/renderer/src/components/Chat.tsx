@@ -43,6 +43,7 @@ const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.Rig
 const SidePanel = lazy(() => import('./SidePanel').then((m) => ({ default: m.SidePanel })))
 
 const PAGE = 100
+const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
 
 /**
  * A Bot's 1:1 chat, or (a crew selected) the crew thread. The crew view supplies its own `header` (given the pane toggle)
@@ -102,6 +103,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const [loadGen, setLoadGen] = useState(0)
+  const [tail, setTail] = useState(true)
   const [confirming, setConfirming] = useState(false)
   useEffect(() => { if (!confirming) return; const t = setTimeout(() => setConfirming(false), 4000); return () => clearTimeout(t) }, [confirming])
   useEffect(() => setConfirming(false), [agentId])
@@ -163,7 +165,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   )
 
 
-  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
+  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(errText(r.message)) }), [agentId])
   const prevTabs = useRef(0)
   const prevActive = useRef<string | null>(null)
   const seenSide = useRef(false)
@@ -264,7 +266,13 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     if (restoreTop.current !== null) { el.scrollTop = restoreTop.current; restoreTop.current = null }
     else if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
-  }, [entries, live, agent?.status, floor?.thinking.length])
+  }, [entries, live, agent?.status, floor?.thinking.length, tail])
+
+  useEffect(() => {
+    if (!tail || !loaded) return
+    const t = setTimeout(() => { keepScroll(); setTail(false) }, 80) // anchor first: the older rows prepend above the viewport without moving it
+    return () => clearTimeout(t)
+  }, [tail, loaded])
 
   const feed = useMemo(() => dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode))), [entries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
@@ -341,6 +349,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       <div className="chat-title">
         <h1 className="truncate">{agent.name}</h1>
         <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
+        {agent.skipPermissions && <span className="skip-tag">Skip permissions</span>}
       </div>
       <span className="spacer" />
       <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
@@ -348,8 +357,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     </header>
   ) : (
     <>
-      <div className="chat-drag" />
-      <div className="chat-float">{toggle}</div>
+      <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}{toggle}</div>
     </>
   ))
   const body = (
@@ -373,6 +381,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             </>
           )}
           {items.map((it, i) => {
+            if (tail && !focusEntry && i < items.length - TAIL) return null
             if (it.type === 'tools') return devMode
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
               : null

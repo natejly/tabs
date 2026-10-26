@@ -73,6 +73,6 @@ struct PairingView: View {
         error = nil
         guard let u = PairingInput.normalizeURL(url) else { error = "That address does not look right."; return }
         busy = true; defer { busy = false }
-        do { try await state.pair(url: u, code: code); dismiss() } catch { self.error = error.localizedDescription }
+        do { try await state.pair(url: u, code: code); dismiss() } catch { self.error = Visibility.errorText(error.localizedDescription) }
     }
 }

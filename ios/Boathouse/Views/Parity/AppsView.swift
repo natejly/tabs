@@ -54,7 +54,7 @@ struct AppsView: View {
 
     private func load() async {
         guard let api = state.api else { return }
-        do { apps = try await api.apps(); error = nil } catch { self.error = error.localizedDescription }
+        do { apps = try await api.apps(); error = nil } catch { self.error = Visibility.errorText(error.localizedDescription) }
         skills = (try? await api.skills()) ?? skills
         loaded = true
     }

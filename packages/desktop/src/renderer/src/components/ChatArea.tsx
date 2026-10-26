@@ -27,8 +27,8 @@ export function ChatArea() {
   useEffect(() => saveLayout(layout), [layout])
   // The id is unreadable during dragover, so remember it from the sidebar tile (data-id) when the drag starts.
   useEffect(() => {
-    const start = (e: globalThis.DragEvent) => { const el = (e.target as Element | null)?.closest?.('[data-id]'); dragId.current = el?.getAttribute('data-id') ?? null }
-    const end = () => { dragId.current = null; setDrop(null) }
+    const start = (e: globalThis.DragEvent) => { const el = (e.target as Element | null)?.closest?.('[data-id]'); dragId.current = el?.getAttribute('data-id') ?? null; document.documentElement.classList.add('dnd') }
+    const end = () => { dragId.current = null; setDrop(null); document.documentElement.classList.remove('dnd') }
     window.addEventListener('dragstart', start); window.addEventListener('dragend', end)
     return () => { window.removeEventListener('dragstart', start); window.removeEventListener('dragend', end) }
   }, [])

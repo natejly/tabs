@@ -11,6 +11,7 @@
     "package": "node scripts/package.mjs",
     "genui:bench": "pnpm --filter @boathouse/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",
     "e2e": "pnpm --filter @boathouse/desktop e2e",
+    "smoke": "pnpm --filter @boathouse/desktop e2e:smoke",
     "test:scoped": "node scripts/test-scoped.mjs",
     "test:full": "pnpm typecheck && pnpm test && pnpm e2e"
   },

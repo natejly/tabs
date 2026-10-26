@@ -19,6 +19,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @State private var confirmStop = false
+    @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
     @State private var childTasks: [TaskItem] = []
     private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
@@ -103,6 +104,9 @@ struct ChatView: View {
         }
         .sheet(item: $viewing) { ViewerSheet(item: $0) }
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
+        .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
+            Button("Turn on", role: .destructive) { setMode(plan: false, skip: true) }
+        } message: { Text("This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).") }
         .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
             Button("Cancel", role: .cancel) {}
@@ -217,6 +221,19 @@ struct ChatView: View {
             .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
     }
 
+    private func modeButton(_ title: String, plan: Bool, skip: Bool) -> some View {
+        let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip
+        return Button {
+            if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip) }
+        } label: {
+            Label(title, systemImage: current ? "checkmark" : "circle")
+        }.disabled(!state.canWrite)
+    }
+
+    private func setMode(plan: Bool, skip: Bool) {
+        Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip)); return nil } }
+    }
+
     private var topBar: some View {
         HStack {
             Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
@@ -225,9 +242,9 @@ struct ChatView: View {
             Spacer(minLength: 8)
             Menu {
                 if !isCrew {
-                    Button { Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: agent?.planMode != true)); return nil } } } label: {
-                        Label(agent?.planMode == true ? "Plan: on" : "Plan", systemImage: agent?.planMode == true ? "checkmark.circle" : "list.bullet.clipboard")
-                    }.disabled(!state.canWrite)
+                    modeButton("Normal", plan: false, skip: false)
+                    modeButton("Plan", plan: true, skip: false)
+                    modeButton("Skip permissions", plan: false, skip: true)
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }

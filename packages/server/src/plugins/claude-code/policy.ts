@@ -25,26 +25,28 @@ const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|p
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
 const GIT_ROOTS = new Set(['main', 'master', 'trunk', 'develop', 'production', 'prod'])
 
-const expand = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
+const expand = (p: string): string => { const m = /^(~|\$HOME|\$\{HOME\})(?=\/|$)/.exec(p); return m ? path.join(os.homedir(), p.slice(m[0].length)) : p }
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
 function pathRule(i: PolicyInput, p: string, write: boolean): R {
   const q = expand(p)
   if (q === '/dev/null') return A('discarded output')
+  if (/[$`]/.test(q)) return Q('path uses a shell variable or substitution')
   if (SECRET.test(q)) return Q(`touches secrets or credentials (${path.basename(q)})`)
   if (inside(i.cwd, q)) return A('inside the worktree')
   if (!write && i.repoRoot && inside(i.repoRoot, q)) return A('inside the repo')
   return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
 }
-const looksPath = (w: string): boolean => /^(\/|~|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
+const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
 
-const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'awk', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr', 'git-lfs'])
+const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr', 'git-lfs'])
 const WRITE_CMDS = new Set(['cp', 'mv', 'mkdir', 'touch', 'ln', 'tee', 'truncate', 'rm', 'rmdir', 'chmod', 'chown', 'chgrp'])
 const RUNNERS = new Set(['tsc', 'vitest', 'jest', 'eslint', 'prettier', 'playwright', 'pytest', 'mypy', 'ruff', 'black', 'tox', 'swiftlint', 'swiftformat', 'xcodegen', 'biome', 'tsx', 'turbo', 'nx', 'vite', 'next', 'webpack', 'esbuild', 'rollup', 'node:test'])
-const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'dev', 'start', 'serve', 'watch', 'lint', 'format', 'typecheck', 'check', 'exec', 'dlx', 'why', 'ls', 'list', 'outdated', 'audit', 'root', 'bin', 'rebuild', 'prune', 'dedupe', 'view', 'info', 'init', 'link', 'store', 'cache'])
+const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'dev', 'start', 'serve', 'watch', 'lint', 'format', 'typecheck', 'check', 'why', 'ls', 'list', 'outdated', 'audit', 'root', 'bin', 'rebuild', 'prune', 'dedupe', 'view', 'info', 'init', 'link', 'store', 'cache'])
 const PM_ARGFLAGS = new Set(['--filter', '-F', '-C', '--dir', '--prefix', '--cwd', '-w', '--workspace'])
 const DEPLOYY = /deploy|publish|release|submit|upload|push|prod/i
 const DEPLOY_CMDS = new Set(['vercel', 'fly', 'flyctl', 'netlify', 'wrangler', 'firebase', 'heroku', 'eas', 'helm', 'aws', 'gcloud', 'az', 'doctl', 'railway', 'supabase', 'pulumi', 'serverless', 'sls', 'cdk', 'ansible', 'ansible-playbook', 'fastlane', 'altool', 'twine'])
 const NET_OUT = new Set(['ssh', 'scp', 'sftp', 'mail', 'sendmail', 'mutt', 'msmtp', 'ftp', 'nc', 'ncat', 'telnet', 'security', 'osascript', 'sudo', 'doas', 'su', 'launchctl', 'defaults', 'crontab', 'pbcopy'])
+const BAD_ENV = /^(GIT_|LD_|DYLD_)|^(PAGER|EDITOR|VISUAL|BASH_ENV|ENV|NODE_OPTIONS)=/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
 
@@ -58,7 +60,10 @@ const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: strin
 
 function gitRule(i: PolicyInput, a: string[]): R {
   const g = [...a]
-  while (g.length && g[0]!.startsWith('-')) g.splice(0, ['-C', '-c'].includes(g[0]!) ? 2 : 1)
+  while (g.length && g[0]!.startsWith('-')) {
+    if (/^(-c|--config-env|--exec-path=)/.test(g[0]!)) return Q('git -c can run arbitrary commands')
+    g.splice(0, g[0] === '-C' ? 2 : 1)
+  }
   const [sub, ...r] = g
   const flags = r.filter((x) => x.startsWith('-')), args = r.filter((x) => !x.startsWith('-'))
   switch (sub) {
@@ -98,17 +103,18 @@ function ghRule(a: string[]): R {
 
 /** One simple command (argv, redirects already removed). */
 function argvRule(i: PolicyInput, argv: string[]): R {
-  const a = [...argv]
-  while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) a.shift()
+  const a = [...argv], envs: string[] = []
+  while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) envs.push(a.shift()!)
   for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
     a.shift()
-    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) a.shift()
+    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) { const x = a.shift()!; if (/^\w+=/.test(x)) envs.push(x) }
   }
+  if (envs.some((x) => BAD_ENV.test(x))) return Q('sets an environment variable that can run code')
   if (!a.length) return A('no command')
   const name = path.basename(a[0]!), args = a.slice(1)
   const rm = name === 'rm' ? args.filter((x) => !x.startsWith('-')) : []
   if (name === 'rm') {
-    if (rm.some((x) => /^(\/|~|\$HOME)\/?\*?$/.test(x))) return { r: 'deny', why: 'would wipe the filesystem or home folder' }
+    if (rm.some((x) => { const e = expand(x); return /^\/\*?$/.test(e) || e.replace(/\/?\*?$/, '') === os.homedir() })) return { r: 'deny', why: 'would wipe the filesystem or home folder' }
     if (!rm.length || rm.some((x) => /[*?[]/.test(x) && !/^[\w./-]*\*[\w.*-]*$/.test(x))) return Q('rm with an unclear target')
     const bad = rm.map((x) => pathRule(i, x, true)).find((x) => x.r !== 'allow')
     if (bad) return bad
@@ -123,7 +129,10 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   if (DEPLOY_CMDS.has(name)) return Q(`${name} deploys or changes cloud resources`)
   if (name === 'curl' || name === 'wget') {
     const bad = args.some((x, n) => /^(-d|-F|-T|--data.*|--form.*|--upload-file|--post-.*|--json|--method=(?!get|head).*)$/i.test(x) || /^-[a-zA-Z]*[dFT]$/.test(x) || (/^(-X|--request)$/.test(x) && !/^(get|head)$/i.test(args[n + 1] ?? '')))
-    return bad ? Q(`${name} sends data`) : A(`${name} GET`)
+    if (bad) return Q(`${name} sends data`)
+    if (args.some((x) => /^(--config|-[a-zA-Z]*K)(=|$)/.test(x))) return Q(`${name} -K reads a config file that can write files`)
+    const outs = args.flatMap((x, n) => { const m = /^--(?:output|output-document|directory-prefix|output-dir)=(.*)$/.exec(x); return m ? [m[1]!] : /^(--(output|output-document|directory-prefix|output-dir)|-[a-zA-Z]*[oOP])$/.test(x) ? [args[n + 1] ?? ''] : [] }).filter((t) => t && t !== '-')
+    return worst(outs.map((t) => pathRule(i, t, true)).concat(A(`${name} GET`)))
   }
   if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? Q('rsync to a remote') : G('rsync')
   if (name === 'kubectl') { const { sub } = subOf(args); return ['get', 'describe', 'logs', 'top', 'config', 'version', 'explain', 'diff'].includes(sub ?? '') ? A('read-only kubectl') : Q('kubectl changes the cluster') }
@@ -137,7 +146,8 @@ function argvRule(i: PolicyInput, argv: string[]): R {
     if (name === 'npx' || name === 'bunx' || name === 'pnpx') return RUNNERS.has(subOf(args.filter((x) => x !== '-y' && x !== '--yes')).sub ?? '') ? A(`${name} ${sub}`) : G(`${name} ${sub ?? ''}`)
     if (!sub) return A('package manager, no subcommand')
     if (['publish', 'login', 'logout', 'adduser', 'token', 'owner', 'deprecate', 'unpublish', 'access', 'whoami'].includes(sub)) return Q(`${name} ${sub}`)
-    if (sub === 'run' || sub === 'run-script' || sub === 'exec') { const sc = subOf(rest).sub ?? ''; return DEPLOYY.test(sc) ? Q(`${name} run ${sc} looks like a deploy`) : A(`${name} run ${sc}`) }
+    if (sub === 'run' || sub === 'run-script') { const sc = subOf(rest).sub ?? ''; return DEPLOYY.test(sc) ? Q(`${name} run ${sc} looks like a deploy`) : A(`${name} run ${sc}`) }
+    if (sub === 'dlx' || sub === 'exec' || sub === 'x') return G(`${name} ${sub} runs arbitrary code`)
     if (PM_OK.has(sub)) return A(`${name} ${sub}`)
     return RUNNERS.has(sub) ? A(`${name} ${sub}`) : /^[\w:-]+$/.test(sub) && !DEPLOYY.test(sub) ? A(`${name} script ${sub}`) : Q(`${name} ${sub}`)
   }
@@ -157,6 +167,8 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   }
   if (name === 'node') return args[0] === '--test' || args[0] === '--check' ? A('node tests') : G('node runs arbitrary code')
   if (name === 'sed' && args.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place')) return worst(args.filter((x) => looksPath(x)).map((x) => pathRule(i, x, true)).concat(A('sed -i inside the worktree')))
+  if (/^(g|n|m)?awk$/.test(name)) return G('awk can run commands')
+  if (name === 'sed' && args.some((x) => /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return G('sed can run commands or write files')
   if (name === 'find' && args.some((x) => ['-exec', '-execdir'].includes(x))) return G('find -exec')
   if (name === 'env' || name === 'printenv') return G('prints the environment, which can hold secrets')
   if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false)).concat(A(`read-only ${name}`)))

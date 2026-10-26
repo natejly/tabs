@@ -98,7 +98,7 @@ struct ContextView: View {
                 active = first.kind
             }
         } catch {
-            self.error = error.localizedDescription
+            self.error = Visibility.errorText(error.localizedDescription)
         }
     }
 }

@@ -63,6 +63,28 @@ final class VisibilityTests: XCTestCase {
         XCTAssertEqual(Visibility.errorText("Out of credit"), "Out of credit")
         XCTAssertEqual(Visibility.errorText("{\"error\":1}"), "Something went wrong. Try again.")
         XCTAssertEqual(Visibility.errorText("request failed: HTTP 500"), "Something went wrong. Try again.")
+        let plain = "Something went wrong. Try again."
+        for raw in [
+            "Model error (400): messages.0.content: invalid_request_error", "Anthropic error: Connection error. (api_error)", "openai error: bad gateway",
+            "overloaded_error", "TypeError: Cannot read properties of undefined (reading 'x')", "Error: boom", "SyntaxError: Unexpected token < in JSON",
+            "ENOENT: no such file or directory, open '/Users/me/x.json'", "connect ECONNREFUSED 127.0.0.1:4000", "getaddrinfo ENOTFOUND api.example.com",
+            "EAI_AGAIN", "UND_ERR_SOCKET", "EACCES", "EPERM", "fetch failed", "x is not a function", "value was undefined", "SQLITE_BUSY: locked",
+            "HTTP 502", "status 500", "failed\n    at run (/app/loop.ts:12:3)", "at Foo (bar.js:1:2)", "see loop.ts:908", "two\nlines",
+            "[1]", String(repeating: "a", count: 200),
+        ] { XCTAssertEqual(Visibility.errorText(raw), plain, raw) }
+        for ok in [
+            "Model provider is overloaded", "The Claude API key was rejected", "Rate limited by the model provider; try again shortly",
+            "This phone was unpaired.", "The original file is gone.", "Stopped.", "The Internet connection appears to be offline.",
+        ] { XCTAssertEqual(Visibility.errorText(ok), ok) }
+        XCTAssertEqual(Visibility.errorText("Lost connection to the model provider (read ECONNRESET); try again"), "Lost connection to the model provider; try again")
+    }
+
+    func testAPIErrorSanitizes() {
+        XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").errorDescription, "Something went wrong. Try again.")
+        XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").detail, "Model error (500): boom")
+        XCTAssertEqual(APIError.transport("The Internet connection appears to be offline.").errorDescription, "The Internet connection appears to be offline.")
+        XCTAssertEqual(APIError.notFound("ENOENT x").errorDescription, "Something went wrong. Try again.")
+        XCTAssertEqual(APIError.unauthorized.errorDescription, "This phone was unpaired.")
     }
 
     func testRailModel() {

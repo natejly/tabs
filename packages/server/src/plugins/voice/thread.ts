@@ -1,13 +1,17 @@
-import { takeSpoken, type Agent } from '@boathouse/protocol'
+import { takeSpoken, type Agent, type VoiceModelMode } from '@boathouse/protocol'
 import type { Msg, ToolParam } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { cachedModels } from '../../providers/keys.js'
 import { providerOf } from '../../providers/models.js'
+import { log } from '../../log.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
 import { uid } from '../../util.js'
-import { routeVoiceModel } from '../../voiceRoute.js'
+import { FAST, routeVoiceModel } from '../../voiceRoute.js'
+import { createAck } from './ack.js'
+
+type Ack = ReturnType<typeof createAck>
 
 export const HANDOFF_TOOL = 'voice_task'
 export const END_TOOL = 'voice_end'
@@ -78,6 +82,7 @@ export function saveVoiceHistory(ctx: Ctx, agentId: string, lines: VoiceLine[]):
 }
 
 export function clearVoiceThread(ctx: Ctx, agentId: string): void {
+  clearPreface(ctx, agentId)
   kvSet(ctx.db, keyOf(agentId), '')
   live.delete(agentId)
   for (const [mid, id] of pending) if (id === agentId) pending.delete(mid)
@@ -163,24 +168,65 @@ async function quietRun(ctx: Ctx, agent: Agent, def: ToolDef, input: Record<stri
   })
 }
 
-async function preface(ctx: Ctx, agent: Agent) {
+/** Spoken replies are short and latency-bound: reasoning effort is fixed low. ponytail: no setting; add one if a Bot needs deeper voice answers. */
+export const VOICE_EFFORT = 'low' as const
+const PREFACE_TTL_MS = 30_000
+// ponytail: per-agent, in-memory, 30 s. A snapshot change inside the window (new memory, settings) shows up on the turn after it.
+const prefaceCaches = new WeakMap<Ctx, Map<string, { at: number; p: ReturnType<typeof buildPreface> }>>()
+const prefaceCache = (ctx: Ctx) => { let m = prefaceCaches.get(ctx); if (!m) prefaceCaches.set(ctx, (m = new Map())); return m }
+async function buildPreface(ctx: Ctx, agent: Agent) {
   const snap = buildSnapshot(ctx, agent)
   return [...await buildSystem(ctx, agent, snap), { type: 'text' as const, text: PREFACE }]
 }
+function preface(ctx: Ctx, agent: Agent, now = Date.now()) {
+  const hit = prefaceCache(ctx).get(agent.id)
+  if (hit && now - hit.at < PREFACE_TTL_MS) return hit.p
+  const p = buildPreface(ctx, agent)
+  prefaceCache(ctx).set(agent.id, { at: now, p })
+  p.catch(() => prefaceCache(ctx).delete(agent.id))
+  return p
+}
+export const clearPreface = (ctx: Ctx, agentId: string): void => void prefaceCache(ctx).delete(agentId)
 
-type TurnOut = { said: string; handoff: boolean; end: boolean; task?: string }
+function voiceTools(ctx: Ctx, agent: Agent) {
+  const defs = [...lookupDefs(ctx, agent), SETTINGS_TOOL]
+  return { defs, tools: [TOOL, END, ...defs.map(paramOf)] }
+}
+
+/** Call start: build the preface and warm the provider prompt cache for the models this Bot's spoken turns can route to. Never throws, never blocks. */
+export async function prewarmVoice(ctx: Ctx, agent: Agent): Promise<void> {
+  try {
+    const system = await preface(ctx, agent)
+    const botModel = ctx.settings.modelFor(agent)
+    const models = [...new Set([botModel, FAST[providerOf(botModel)]].filter((m): m is string => !!m))]
+    const { tools } = voiceTools(ctx, agent)
+    if (!ctx.claude.prewarm) return
+    await Promise.all(models.map((model) => ctx.claude.prewarm!({ model, system, messages: [{ role: 'user', content: '.' }], tools, effort: VOICE_EFFORT, agentId: agent.id, source: 'prewarm' }).catch(() => {})))
+  } catch { /* a missed warm-up costs only the first turn */ }
+}
+
+type TurnOut = { said: string; handoff: boolean; end: boolean; task?: string; model?: string }
+/** Server-side stages of one spoken turn, ms: preface build, request start to first model text, whole turn. */
+export interface VoiceMs { preface: number; ttft?: number; total: number }
 
 /** One spoken turn. History stays on the voice thread. A handoff is one line in the main chat, then the main agent runs the task. */
-export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean; end: boolean }> {
+export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean, mode: VoiceModelMode = 'auto'): Promise<{ said: string; handoff: boolean; end: boolean; ms?: VoiceMs; model?: string }> {
+  const t0 = Date.now()
+  // First, so the timer also covers the preface and history work. The ack is spoken but never kept in `said` or the history.
+  const ack = createAck({ agentId: agent.id, ms: ctx.settings.get().voiceAckMs ?? 1200, timed: isDelegation(text) ? 'work' : isQuickLookup(text) ? 'lookup' : false, say: onDelta, signal, barge })
+  try {
   const hist = voiceHistory(ctx, agent.id)
   hist.push({ role: 'user', text })
   if (signal?.aborted) return empty
   const botModel = ctx.settings.modelFor(agent)
   const known = cachedModels(ctx, providerOf(botModel))
   const system = await preface(ctx, agent)
+  const t1 = Date.now()
+  let ttft: number | undefined
+  const timed = (d: string) => { ttft ??= Date.now() - t1; onDelta(d) }
   const r = isQuickLookup(text)
-    ? await answerLookup(ctx, agent, hist, text, system, botModel, known, onDelta, signal)
-    : await converse(ctx, agent, hist, text, system, botModel, known, onDelta, signal)
+    ? await answerLookup(ctx, agent, hist, text, system, botModel, known, timed, ack, signal, mode)
+    : await converse(ctx, agent, hist, text, system, botModel, known, timed, ack, signal, mode)
   if (signal?.aborted) return empty
   const said = takeSpoken(r.said).trim()
   if (said) hist.push({ role: 'assistant', text: said }) // an empty line would be a blank turn for the model
@@ -193,7 +239,10 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
     pending.set(messageId, agent.id)
     await ctx.loop.sendPrompt({ agentId: agent.id, messageId, text: handoffPrompt(task, text), hidden: true, initiator: 'user' })
   }
-  return { said, handoff: r.handoff, end: r.end }
+  const ms = { preface: t1 - t0, ...(ttft === undefined ? {} : { ttft }), total: Date.now() - t0 }
+  log.info('voice', 'turn', { ms, model: r.model, effort: VOICE_EFFORT })
+  return { said, handoff: r.handoff, end: r.end, ms, model: r.model }
+  } finally { ack.done() }
 }
 
 /** One short line for the main chat: the first sentence, at most 12 words, no trailing period. */
@@ -210,35 +259,36 @@ export function handoffPrompt(task: string, heard = task): string {
 }
 
 /** Calendar-style lookup: the tool, then a streamed answer. Not a main-chat task. */
-async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
+async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, ack: Ack, signal?: AbortSignal, mode: VoiceModelMode = 'auto'): Promise<TurnOut> {
   let said = ''
   const def = pickLookup(text, lookupDefs(ctx, agent))
+  if (def) ack.tool('lookup')
   let data = 'No calendar is connected.'
   if (def && !signal?.aborted) {
     try { data = (await quietRun(ctx, agent, def, dayRange(ctx.settings.timezone()), signal)).slice(0, 2000) }
     catch (e) { data = e instanceof Error ? e.message : 'The calendar could not be read.' }
   }
   if (signal?.aborted) return empty
-  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, lookup: true })
+  const routed = routeVoiceModel({ mode, text, botModel, known, lookup: true })
   const messages: Msg[] = hist.map((l, i) => ({ role: l.role, content: i === hist.length - 1 ? `${text}\n\nCalendar data, already fetched:\n${data}\nSay only the answer, concise but with every fact asked for.` : l.text }))
   let end = false
   const msg = await ctx.claude.stream({
-    model: routed.model, system, messages, tools: [END], effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
+    model: routed.model, system, messages, tools: [END], effort: VOICE_EFFORT, agentId: agent.id, source: 'user', signal,
   }, {
     start() {},
-    delta(kind, d) { if (kind === 'text' && !signal?.aborted) { said += d; onDelta(d) } },
+    delta(kind, d) { if (kind === 'text' && !signal?.aborted) { ack.text(); said += d; onDelta(d) } },
+    tool: (n) => { if (n !== END_TOOL) ack.tool('lookup') },
   })
   if (signal?.aborted) return empty
   if (msg.content.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
   if (end && !said.trim()) { const bye = 'Bye.'; said += bye; onDelta(bye) }
-  return { said, handoff: false, end }
+  return { said, handoff: false, end, model: routed.model }
 }
 
-async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
-  const defs = [...lookupDefs(ctx, agent), SETTINGS_TOOL]
-  const tools = [TOOL, END, ...defs.map(paramOf)]
-  const ack = isDelegation(text)
-  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, handoff: ack })
+async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, ack: Ack, signal?: AbortSignal, mode: VoiceModelMode = 'auto'): Promise<TurnOut> {
+  const { defs, tools } = voiceTools(ctx, agent)
+  const work = isDelegation(text)
+  const routed = routeVoiceModel({ mode, text, botModel, known, handoff: work })
   const messages: Msg[] = hist.map((l) => ({ role: l.role, content: l.text }))
   let said = ''
   let end = false
@@ -246,18 +296,21 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
   let task = ''
   for (let round = 0; round < 3; round++) {
     const msg = await ctx.claude.stream({
-      model: routed.model, system, messages, tools, effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
+      model: routed.model, system, messages, tools, effort: VOICE_EFFORT, agentId: agent.id, source: 'user', signal,
     }, {
       start() {},
       delta(kind, d) {
         if (kind !== 'text' || signal?.aborted) return
-        said += d; onDelta(d)
+        ack.text(); said += d; onDelta(d)
       },
+      tool: (n) => { if (n !== END_TOOL) ack.tool(n === HANDOFF_TOOL ? 'work' : 'lookup') },
     })
     if (signal?.aborted) return empty
     const uses = msg.content.filter((b) => b.type === 'tool_use')
     if (!uses.length) break
     if (uses.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
+    // Providers that never call the early `tool` hook still ack here.
+    for (const u of uses) if (u.type === 'tool_use' && u.name !== END_TOOL) ack.tool(u.name === HANDOFF_TOOL ? 'work' : 'lookup')
     const hand = uses.find((b) => b.type === 'tool_use' && b.name === HANDOFF_TOOL)
     if (hand && hand.type === 'tool_use') {
       const raw = (hand.input as { task?: unknown } | null)?.task
@@ -284,6 +337,6 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
     messages.push({ role: 'assistant', content: msg.content })
     messages.push({ role: 'user', content: results })
   }
-  if (ack && !end && !handoff) { handoff = true; task = text }
-  return { said, handoff: handoff && !end, end, task }
+  if (work && !end && !handoff) { handoff = true; task = text }
+  return { said, handoff: handoff && !end, end, task, model: routed.model }
 }

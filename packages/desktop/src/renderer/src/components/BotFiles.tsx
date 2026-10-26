@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
+import { getTree, putTree, treeKey } from '../lib/treeCache'
 import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { EmptyState, Skeleton, Tip } from '../ui'
@@ -16,6 +17,8 @@ const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number; preview?: string }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
 const DAY = 86_400_000
+/** Small trees start with every folder open. */
+const autoOpen = (t: { files: unknown[]; folders: string[] }) => new Set(t.files.length <= 40 ? t.folders : [])
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
@@ -24,10 +27,12 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
   const { openBeside, subscribeCanvas } = useApp()
-  const [files, setFiles] = useState<FileRow[] | null>(null)
-  const [folders, setFolders] = useState<string[]>([])
+  const tkey = treeKey(owner.id, ownerKind)
+  const seed = useRef(getTree(tkey)).current // stale-while-revalidate: a cached tree draws on the first frame, load() refreshes it
+  const [files, setFiles] = useState<FileRow[] | null>(seed?.files ?? null)
+  const [folders, setFolders] = useState<string[]>(seed?.folders ?? [])
   const initOpen = useRef(initialOpen)
-  const [open, setOpen] = useState<Set<string> | null>(() => (initialOpen ? new Set(initialOpen) : null)) // null until the first load decides (small trees start open)
+  const [open, setOpen] = useState<Set<string> | null>(() => (initialOpen ? new Set(initialOpen) : seed ? autoOpen(seed) : null)) // null until the first load decides (small trees start open)
   const [over, setOver] = useState<string | null>(null) // folder path being dragged over ('' = the top)
   const [naming, setNaming] = useState<string | null>(null) // new folder name being typed
   const [trash, setTrash] = useState<TrashItem[] | null>(null)
@@ -39,14 +44,15 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const on = section ? true : !!agent!.plugins?.includes('files')
   const load = useCallback(() => {
     void api.fileTree(owner.id, ownerKind).then((t) => {
+      putTree(tkey, t)
       setFiles(t.files)
       setFolders(t.folders)
-      setOpen((o) => o ?? new Set(t.files.length <= 40 ? t.folders : []))
+      setOpen((o) => o ?? autoOpen(t))
     }).catch((e) => { setToast(errText(e)); setFiles((f) => f ?? []) })
     void api.trash(owner.id, ownerKind).then(setTrash).catch(() => setTrash([]))
-  }, [owner.id, ownerKind])
+  }, [owner.id, ownerKind, tkey])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t) }, [toast])
-  useEffect(() => { if (!on) return; setFiles(null); setOpen(initOpen.current ? new Set(initOpen.current) : null); initOpen.current = undefined; void load() }, [on, load])
+  useEffect(() => { if (!on) return; const c = getTree(tkey); setFiles(c?.files ?? null); setFolders(c?.folders ?? []); setOpen(initOpen.current ? new Set(initOpen.current) : c ? autoOpen(c) : null); initOpen.current = undefined; void load() }, [on, load, tkey])
   useEffect(() => (on ? subscribeCanvas(() => void load()) : undefined), [on, subscribeCanvas, load])
   useEffect(() => { if (open) onOpenChange?.([...open]) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const tree = useMemo(() => buildTree(files ?? [], folders), [files, folders])

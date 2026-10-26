@@ -81,7 +81,7 @@ export function OutboxCard({ o }: { o: Outbox }) {
         <details className="om-notes-wrap"><summary className="om-note">What differs</summary><ul className="om-notes">{sent.diffs.map((d, i) => <li key={i}>{d}</li>)}</ul></details>
       )}
       {late && <div className="om-note" role="status">{late}</div>}
-      {(v.failed || err) && <div className="error-text" role="alert">{err ?? `Could not send${o.error ? `: ${o.error}` : ''}`}</div>}
+      {(v.failed || err) && <div className="error-text" role="alert">{err ?? `Could not send${o.error ? `: ${errText(o.error)}` : ''}`}</div>}
     </div>
   )
 }

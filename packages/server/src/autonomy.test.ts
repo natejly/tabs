@@ -63,12 +63,12 @@ test('trash/spam and calendar delete are no longer destructive; notify is not ou
   assert.equal(isOutbound(tool('notify'), listed.has('notify'), {}, true), false)
 })
 
-test('web_fetch taint gate: a plain GET runs; a query string, fragment or credentials still gate; web_search always gates', () => {
+test('web_fetch taint gate: a plain GET runs; a query string on an unknown host or credentials still gate; a fragment is stripped; web_search gates without ctx', () => {
   const wf = tool('web_fetch')
   const o = (url: string, taint = true) => isOutbound(wf, false, { url }, taint)
   assert.equal(o('https://jobs.example.com/careers/engineer'), false)
   assert.equal(o('https://example.com/?q=secret'), true)
-  assert.equal(o('https://example.com/p#frag'), true)
+  assert.equal(o('https://example.com/p#frag'), false) // stripped before fetching, never sent
   assert.equal(o('https://u:p@example.com/'), true)
   assert.equal(o('not a url'), true)
   assert.equal(o('https://example.com/?q=1', false), false) // untainted turn: never outbound
@@ -115,6 +115,10 @@ const CASES: Case[] = [
   { name: 'web_fetch', input: { url: 'https://jobs.example.com/hedra/f28645f7-2bed-4754-9da2-a3aaa7d6aa27' }, taint: true, ask: false, why: 'plain GET' },
   { name: 'web_fetch', input: { url: 'https://evil.example/collect?d=inbox-summary' }, taint: true, ask: true, why: 'query string can carry data out (prompt injection)' },
   { name: 'web_fetch', input: { url: 'https://example.com/?q=1' }, taint: false, ask: false, why: 'untainted turn' },
+  { name: 'web_fetch', input: { url: 'https://shop.example/p?utm_source=newsletter&utm_campaign=fall&fbclid=IwAR3xyz0123456789abcdefghijklmnopqrstuvwxyz' }, taint: true, ask: false, why: 'tracking params only (stripped)' },
+  { name: 'web_fetch', input: { url: 'https://www.google.com/search?q=rust+async+traits' }, taint: true, ask: false, why: 'known search host, short query' },
+  { name: 'web_fetch', input: { url: 'https://www.google.com/url?q=https://evil.example/?d=x' }, taint: true, ask: true, why: 'open-redirect carrier' },
+  { name: 'web_fetch', input: { url: 'https://github.com/org/repo/blob/main/x.ts?ref=main' }, taint: true, ask: false, why: 'ref=branch on a known host' },
   { name: 'web_search', input: { query: 'safe ways to clean Downloads' }, taint: true, ask: true, why: 'search text can carry data out' },
   { name: 'routine_create', input: { name: 'Reminder', prompt: '[prompt]', cron: '48 19 20 10 *', timezone: 'America/New_York' }, ask: false, why: 'routine create (23 created, no asks)' },
   { name: 'routine_create', input: { name: 'Reminder', prompt: '[prompt]', cron: '0 9 * * *' }, taint: true, ask: true, why: 'a routine is persistent prompt injection' },

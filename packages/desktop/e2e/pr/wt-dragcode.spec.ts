@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
 
 // Only title-bar strips may drag the window; whitespace in pages, settings and chat must not.
-const ALLOWED = ['chat-head', 'rail-drag', 'ov-head', 'quick']
+const ALLOWED = ['chat-head', 'main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick']
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
     const r = getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
@@ -14,7 +14,7 @@ async function strayDrag(page: Page): Promise<string[]> {
 test('only the top bars are window drag regions', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
   expect(await strayDrag(page), 'chat').toEqual([])
-  expect(await page.locator('.chat-head').first().evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region')), 'title bar still drags').toBe('drag')
+  expect(await page.locator('.main-drag').first().evaluate((e) => getComputedStyle(e).getPropertyValue('-webkit-app-region') || getComputedStyle(e).getPropertyValue('app-region')), 'title bar still drags').toBe('drag')
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.set-nav')).toBeVisible()
   expect(await strayDrag(page), 'settings').toEqual([])

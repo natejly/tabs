@@ -2,10 +2,12 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
-import { useEffect, useMemo, useRef, useState, type MutableRefObject, type MouseEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type MouseEvent } from 'react'
+import { setImgWidth } from '../../lib/embeds'
 import { findMatches, replaceAt } from '../../lib/find'
 import { caretFor, splitBlocks } from '../../lib/mdBlocks'
 import { Markdown } from '../Markdown'
+import { ImgResizeCtx, type Embeds } from '../MdEmbed'
 import { blockTheme, highlight, mdKeys } from './cm'
 
 interface Act { from: number; to: number; caret: number }
@@ -75,8 +77,8 @@ const HighlightCtor = (globalThis as { Highlight?: new (...r: Range[]) => unknow
  * Live preview: the document renders fully; clicking a top-level block swaps just that block for an editor on its markdown.
  * The text lives in the parent (`text`), and every edit is spliced into it and reported through `onText`.
  */
-export function LiveDoc({ text, onText, find, api, onCount, onEsc }: {
-  text: string; onText(t: string): void
+export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
+  text: string; onText(t: string): void; embeds?: Embeds
   find?: LiveFind; api?: MutableRefObject<LiveApi | null>; onCount?(n: number): void
   /** Esc in a block: the owner is done for now. */
   onEsc?(): void
@@ -88,6 +90,14 @@ export function LiveDoc({ text, onText, find, api, onCount, onEsc }: {
   const pressing = useRef(false)
   const show = (a: Act | null) => { actRef.current = a; setAct(a) }
   const emit = (t: string) => { cur.current = t; onText(t) }
+  const rz = useRef<(img: HTMLImageElement, w: number) => void>(() => {})
+  rz.current = (img, w) => { // a dragged image: write `|w` into its block's markdown, through the same onText as typing
+    const blk = img.closest<HTMLElement>('.lp-block')
+    if (!blk) return
+    const from = Number(blk.dataset.from), to = Number(blk.dataset.to)
+    emit(cur.current.slice(0, from) + setImgWidth(cur.current.slice(from, to), [...blk.querySelectorAll('img')].indexOf(img), w) + cur.current.slice(to))
+  }
+  const resize = useCallback((img: HTMLImageElement, w: number) => rz.current(img, w), [])
   // The text changed under us (the Bot wrote, Take theirs, replace all): block ranges are stale.
   useEffect(() => { if (text !== cur.current) { cur.current = text; show(null) } }, [text])
 
@@ -199,7 +209,7 @@ export function LiveDoc({ text, onText, find, api, onCount, onEsc }: {
         ? <div key={`e${b.from}`} className="lp-block editing" data-from={b.from} data-to={b.to}>
             <BlockEditor value={text.slice(b.from, b.to)} caret={act!.caret} onChange={change} onNav={go} onEnd={newBlock} onEsc={() => { exit(); onEsc?.() }} onBlur={blur} />
           </div>
-        : <div key={`v${i}`} className="lp-block" data-from={b.from} data-to={b.to} onClick={press(b)}><Markdown text={text.slice(b.from, b.to)} /></div>)}
+        : <div key={`v${i}`} className="lp-block" data-from={b.from} data-to={b.to} onClick={press(b)}><ImgResizeCtx.Provider value={resize}><Markdown text={text.slice(b.from, b.to)} embeds={embeds} /></ImgResizeCtx.Provider></div>)}
       {!items.length && <p className="hint lp-empty" onClick={() => start({ from: 0, to: 0 }, 0)}>Click to start writing</p>}
       <div className="lp-fill" onClick={() => { const l = items.at(-1); if (l) start(l, l.to - l.from) }} />
     </div>

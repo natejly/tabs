@@ -45,6 +45,7 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
   const prev = useRef<HTMLDivElement>(null)
   const echo = useRef<'src' | 'prev' | null>(null) // the pane whose next scroll event is our own doing
   const base = useRef(file.version)
+  const rev = useRef(file.updatedAt) // the server's updatedAt we last saw; drafts don't bump the version, so this is how another device's draft shows up
   const typedAt = useRef(0)
   const textRef = useRef(file.text)
   const fileRef = useRef(file)
@@ -56,8 +57,9 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
     async draft(body) {
       setStatus({ k: 'saving' })
       try {
-        const f = await api.saveFile(fileRef.current.id, base.current, body, true)
+        const f = await api.saveFile(fileRef.current.id, base.current, body, true, rev.current)
         base.current = f.version
+        rev.current = f.updatedAt
         setStatus({ k: 'saved', v: f.version })
         cb.current.onSeen(undefined)
         cb.current.onSaved(f)
@@ -66,7 +68,7 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
           // The server moved between our load and this save: show their version rather than overwrite it.
           try {
             const f2 = await api.file(fileRef.current.id)
-            if (f2.version > base.current) { setTheirs(f2); cb.current.onSeen(base.current); setStatus({ k: 'error', msg: 'Not saved yet' }) } // else: already resolved (Take theirs) while this save was in flight
+            if (f2.version > base.current || f2.updatedAt !== rev.current) { setTheirs(f2); cb.current.onSeen(base.current); setStatus({ k: 'error', msg: 'Not saved yet' }) } // else: already resolved (Take theirs) while this save was in flight
           } catch (e2) { setStatus({ k: 'error', msg: errText(e2) }) }
         } else setStatus({ k: 'error', msg: errText(e) })
         throw e // keeps the text pending for a retry, and blocks the commit
@@ -75,6 +77,7 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
     async commit() {
       const f = await api.commitFile(fileRef.current.id)
       base.current = f.version
+      rev.current = f.updatedAt
       setStatus({ k: 'saved', v: f.version })
       cb.current.onSaved(f)
     },
@@ -160,7 +163,7 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
   // The session ends when the editor is closed or the file switched (unmount), on the way out of the page, and when focus leaves for good.
   useEffect(() => {
     const onLeave = (e: BeforeUnloadEvent) => {
-      if (session.dirty) { api.commitOnUnload(fileRef.current.id, { baseVersion: base.current, text: textRef.current }); e.preventDefault(); e.returnValue = '' } // ponytail: keepalive requests may land out of order; a stray draft is committed by the next session, agent write or restore
+      if (session.dirty) { api.commitOnUnload(fileRef.current.id, { baseVersion: base.current, text: textRef.current, baseRev: rev.current }); e.preventDefault(); e.returnValue = '' } // ponytail: keepalive requests may land out of order; a stray draft is committed by the next session, agent write or restore
       else if (session.changed) api.commitOnUnload(fileRef.current.id)
     }
     window.addEventListener('beforeunload', onLeave)
@@ -198,7 +201,8 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
   useEffect(() => {
     if (file.version <= base.current) return
     const d = decideRemote({ serverVersion: file.version, baseVersion: base.current, dirty: session.dirty, lastTypedAt: typedAt.current, now: Date.now() })
-    if (d === 'reload') { setDoc(file.text); base.current = file.version; setStatus({ k: 'saved', v: file.version }) }
+    if (file.text === textRef.current) { base.current = file.version; rev.current = file.updatedAt; setStatus({ k: 'saved', v: file.version }) } // our own save echoing back
+    else if (d === 'reload') { setDoc(file.text); base.current = file.version; rev.current = file.updatedAt; setStatus({ k: 'saved', v: file.version }) }
     else if (d === 'banner') { setTheirs(file); cb.current.onSeen(base.current) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file.version])
@@ -207,6 +211,7 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
     if (!theirs) return
     const r = resolveConflict(choice, textRef.current, theirs)
     base.current = r.base
+    rev.current = theirs.updatedAt
     setTheirs(null)
     cb.current.onSeen(undefined)
     if (choice === 'theirs') { session.cancel(); setDoc(r.text); setStatus({ k: 'saved', v: r.base }) }
@@ -259,9 +264,9 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
       {theirs && (
         <div className="editor-conflict" role="alert">
           <div className="row gap">
-            <strong className="grow">The Bot changed this file. Review its version</strong>
+            <strong className="grow">Updated by agent. Review its version</strong>
             <button type="button" className="btn sm" onClick={() => choose('mine')}>Keep mine</button>
-            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Take the bot's</button>
+            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Reload</button>
           </div>
           <pre className="diff-pre editor-diff" aria-label="Their version compared with yours">
             {diff.map((l, i) => <span key={i} className={`diff d-${l.op}`}>{l.op === 'add' ? '+ ' : l.op === 'del' ? '- ' : '  '}{l.text}{'\n'}</span>)}
@@ -271,12 +276,12 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
       )}
       {live ? (
         <div className="lp-scroll">
-          <LiveDoc text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
+          <LiveDoc embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
         </div>
       ) : (
         <div className={`editor-panes${view === 'split' ? ' split' : ''}`}>
           <div className="editor-src" ref={host} />
-          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} /></div>}
+          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} embeds={isMd ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /></div>}
         </div>
       )}
     </div>

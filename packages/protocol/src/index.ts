@@ -72,6 +72,8 @@ export interface Settings {
   /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
   reviewerModel: string
   effort: Effort
+  /** Voice calls: ms of silence on a work turn before a spoken "on it". 0 = off, 0..5000. */
+  voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: 'dark' | 'light' | 'system' | 'cream'
@@ -87,6 +89,8 @@ export interface Settings {
   /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
   dashboardStyle: 'apple-hig' | 'editorial' | 'terminal' | 'boathouse' | 'custom'
   dashboardStylePrompt: string
+  /** Sites web_fetch, web_search and Chrome skip approval on, even after untrusted content was read. `github.com` covers every subdomain. */
+  trustedDomains: string[]
   autoReview: AutoReviewSettings
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
@@ -306,6 +310,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agentBox: null,
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
+  voiceAckMs: 1200,
   timezone: '',
   theme: 'dark',
   fontFamily: 'system',
@@ -317,6 +322,7 @@ export const DEFAULT_SETTINGS: Settings = {
   messageBubbles: 'auto',
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
+  trustedDomains: [],
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
@@ -358,6 +364,10 @@ export interface Agent {
   ambition?: AmbitionLevel
   /** Plan mode: the Bot explores read-only, asks, then submits a plan for approval. Cleared by Build or a new chat. */
   planMode?: boolean
+  /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
+  skipPermissions?: boolean
+  /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
+  allowTools?: string[]
   lastHeartbeatAt?: number
   /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
   plugins?: string[]
@@ -409,7 +419,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -904,6 +914,12 @@ export type EntryBody =
       vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
       /** A plugin-built, editable preview (renderer looks `type` up in the widget registry). Built from server data, never from model text. */
       review?: { type: string; data: unknown }
+      /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
+      remember?: string
+      /** "Always allow" on this card grants the tool to the Bot (`Agent.allowTools`). */
+      grant?: boolean
+      /** The tool a `grant` card would allow. */
+      toolName?: string
       /** Input fields the owner changed before approving. */
       edited?: string[]
     }
@@ -992,6 +1008,8 @@ export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queue
 export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
+/** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; createdAt: number; href: string; inline: boolean }
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 
@@ -1415,12 +1433,15 @@ export interface DesktopApi {
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
   saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. */
+  exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string): Promise<boolean>
+  /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
+  canvasPage(js: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
   /** Open a file with the operating system's default app. Desktop only. */
-  openPath(file: string): Promise<boolean>
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
   /** Native folder picker; the absolute path, or null when cancelled. */
@@ -1949,7 +1970,7 @@ export interface MeetingsDesktopApi {
   }
 }
 /** `GET /api/search?q=` hit. `fileType` set for library docs, canvases, and Bot files. */
-export type SearchKind = 'chat' | 'file' | 'task' | 'routine'
+export type SearchKind = 'chat' | 'file' | 'library' | 'memory' | 'task' | 'routine'
 export interface SearchHit {
   kind: SearchKind
   id: string
@@ -1960,6 +1981,9 @@ export interface SearchHit {
   entryId?: string
   fileType?: 'doc' | 'canvas' | 'file'
   version?: number
+  /** Library hits: how the item opens (side panel, or outside the app). */
+  open?: LibraryItem['open']
+  external?: LibraryItem['external']
 }
 
 export { isPublicSuffix, registrableDomain } from './psl.js'

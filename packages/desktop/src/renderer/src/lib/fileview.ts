@@ -3,6 +3,9 @@ export const CHUNK_LINES = 80
 export const CHUNK_PX = 22 * CHUNK_LINES
 const BIG = 80_000
 
+/** A canvas-channel push that means the open item `id` (showing `have`) has a newer version: refetch it in place. */
+export const pushedFor = (m: { type: string; id: string; version?: number }, id: string, have?: number): boolean => m.type === 'updated' && m.id === id && m.version !== have
+
 export const isBigFile = (text: string): boolean => text.length >= BIG
 
 export function lineStarts(text: string): number[] {

@@ -2,15 +2,15 @@ import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, globalShortcut, Menu, MenuItem, protocol } from 'electron'
-import { CANVAS_CSP, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell } from './canvas'
+import { CANVAS_CSP, HEIGHT_SCRIPT, isKitUrl, parseCanvasUrl, parseFileUrl, TSX_CSP, tsxShell } from './canvas'
 import { stopAll } from './control'
+import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { pairWithHome } from './pairing'
 import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
 import { codingMainPlugin } from './codingPlugin'
@@ -82,7 +82,7 @@ async function serveCanvas(url: string): Promise<Response> {
       if (!res.ok) return new Response('Not found', { status: res.status === 404 ? 404 : 502 })
       const { text } = (await res.json()) as { text?: unknown }
       if (typeof text !== 'string') return new Response('Bad file', { status: 502 })
-      return new Response(text, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' } })
+      return new Response(text + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' } })
     } catch { return new Response('Unavailable', { status: 502 }) }
   }
   const c = parseCanvasUrl(url)
@@ -95,10 +95,10 @@ async function serveCanvas(url: string): Promise<Response> {
     const { html, format, js } = (await res.json()) as { html?: unknown; format?: unknown; js?: unknown }
     if (format === 'tsx') {
       if (typeof js !== 'string') return new Response('Bad canvas', { status: 502 })
-      return new Response(tsxShell(js), { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
+      return new Response(tsxShell(js) + HEIGHT_SCRIPT, { headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': TSX_CSP, 'x-content-type-options': 'nosniff' } })
     }
     if (typeof html !== 'string') return new Response('Bad canvas', { status: 502 })
-    return new Response(html, {
+    return new Response(html + HEIGHT_SCRIPT, {
       headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CANVAS_CSP, 'x-content-type-options': 'nosniff' },
     })
   } catch {
@@ -116,6 +116,8 @@ function open(): BrowserWindow {
     // While recording, ask first; "Stop and close" stops capture, then hides as usual.
     void meetingsSlot.onClose().then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
+  // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
+  win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
   win.on('closed', () => { mainWindow = null })
   return win
 }
@@ -148,17 +150,13 @@ function navigate(view: string) {
 
 /** A boathouse://pair link that arrived before the app was ready. */
 let pendingPair: { url: string; code: string } | null = null
+/** The link's code is never used: the user reads the host here, then types the code in Settings > Devices, where pairWithHome asks for the final confirmation. */
 async function handlePairLink(p: { url: string; code: string }) {
   if (!app.isReady()) return void (pendingPair = p)
   showMain()
-  const ask = { type: 'question' as const, message: `Pair this computer with ${p.url}?`, detail: 'Boathouse on this computer will switch to that home device and run the commands it sends. Only continue if you opened this link from your own Boathouse pairing screen.', buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
-  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response !== 0) return
-  const r = await pairWithHome(p)
-  const opts = r.ok
-    ? { type: 'info' as const, message: `Paired with ${p.url}`, detail: 'Restart Boathouse to switch to the home device.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 }
-    : { type: 'error' as const, message: 'Pairing failed', detail: r.error ?? 'Unknown error' }
-  const { response } = await (mainWindow ? dialog.showMessageBox(mainWindow, opts) : dialog.showMessageBox(opts))
-  if (r.ok && response === 0) (app.relaunch(), quit())
+  const host = new URL(p.url).host
+  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Boathouse pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Devices.`, buttons: ['Open Devices', 'Cancel'], defaultId: 1, cancelId: 1 }
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:devices')
 }
 
 if (!e2e && !app.requestSingleInstanceLock()) {
@@ -176,6 +174,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   })
   if (!e2e) for (const scheme of ['boathouse', 'grokbot-clone']) app.setAsDefaultProtocolClient(scheme)
 
+  installCrashReporting()
   void app.whenReady().then(() => {
     lockDownSession()
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
@@ -226,8 +225,16 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
+  let quitTimer: NodeJS.Timeout | undefined
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    // If something cancels the quit, will-quit never fires: undo the flag so the window hides to tray again.
+    clearTimeout(quitTimer)
+    quitTimer = setTimeout(() => { lifecycle.isQuitting = false }, 10_000)
+    quitTimer.unref()
+  })
+  app.on('will-quit', () => {
+    clearTimeout(quitTimer)
     desktopPlugins.release()
     quick.release()
     globalShortcut.unregisterAll()

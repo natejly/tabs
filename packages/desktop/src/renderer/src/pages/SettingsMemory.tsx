@@ -8,10 +8,10 @@ import { Field } from '../ui'
 
 /** What each Bot remembers, and the notes shared by every Bot. */
 export function MemoryPage() {
-  const { agents } = useApp()
+  const { agents, selected } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [id, setId] = useState('')
-  const botId = id || bots[0]?.id || ''
+  const botId = id || (selected?.kind === 'bot' ? selected.id : bots[0]?.id) || ''
   const [q, setQ] = useState('')
   const [own, setOwn] = useState<MemoryViewLine[] | null>(null)
   const [shared, setShared] = useState<MemoryViewLine[]>([])
@@ -79,7 +79,7 @@ function MemoryList({ title, rows, q, edit, setEdit, save, del }: {
         {shown.map((row) => {
           const meta = memoryMeta(row)
           return (
-            <li key={row.id} className="row gap">
+            <li key={row.id} id={`memory-${row.id}`} className="row gap">
               {edit?.id === row.id ? (
                 <>
                   <input className="input grow" aria-label="Memory" value={edit.text} onChange={(e) => setEdit({ id: row.id, text: e.target.value })} />
