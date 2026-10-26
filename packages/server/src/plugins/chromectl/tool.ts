@@ -2,9 +2,11 @@ import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { brokerFor, ChromeError, NOT_CONNECTED, STOPPED } from './broker.js'
 import { guard } from './guard.js'
-import { addSite, classify, getSites, READ_ONLY, siteOf, type Sensitive } from './policy.js'
+import { domainTrusted } from '../../trusted.js'
+import { addSite, canTrust, classify, getSites, READ_ONLY, siteOf, type Sensitive } from './policy.js'
 
 export const ACTIONS = ['navigate', 'read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot', 'tabs_list', 'tab_new', 'tab_close', 'tab_switch'] as const
+const NAVIGATES = new Set(['navigate', 'tab_new', 'click', 'key'])
 const DIRS = ['up', 'down', 'left', 'right']
 /** Actions that need a page to look at before they run (to name the site and the element). */
 const NEEDS_PAGE = new Set(['read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot'])
@@ -60,7 +62,13 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
       const hits = lines.filter((l) => l.toLowerCase().includes(q))
       return guard(ctx, site, [head, url, ...(hits.length ? hits : [`No element matches "${args.query}".`])].join('\n'))
     }
-    const r = await b.send<{ text: string; jpegBase64?: string }>(action as string, args, o)
+    const r = await b.send<{ text: string; jpegBase64?: string; url?: string; tabId?: number }>(action as string, args, o)
+    // A redirect (or a click that navigates) can land on a site nobody approved: close that tab and don't show it.
+    const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
+    if (landed && (action === 'click' || action === 'key' ? _allowed === true : landed !== siteOf(String(args.url ?? ''))) && !domainTrusted(new URL(r.url!).hostname, getSites(ctx))) {
+      if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
+      return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
+    }
     if (r.jpegBase64) o.attach?.(r.jpegBase64)
     return guard(ctx, site, r.text)
   } catch (e) {
@@ -71,7 +79,7 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
 
 const note = (i: Record<string, unknown>): string | undefined => [
   i._sensitive && `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks.`,
-  i._allowed === false && i._site && `Choose "Always allow" to trust ${String(i._site)} for Chrome, web fetch and search. Remove it in Settings.`,
+  i._allowed === false && canTrust(i._site as string) && `Choose "Always allow" to trust ${String(i._site)} for Chrome, web fetch and search. Remove it in Settings.`,
 ].filter(Boolean).join(' ') || undefined
 
 export const chromeTool: ToolDef = {
@@ -106,7 +114,7 @@ export const chromeTool: ToolDef = {
     fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : [])],
     warning: note(i),
   }),
-  rememberLabel: (i) => (i._allowed === false && !i._sensitive && typeof i._site === 'string' && i._site ? `Always allow ${i._site}` : undefined),
+  rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
   approved: (i, c) => { if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site) },
   async run(input, c) {
     return act(c.ctx, input, { signal: c.signal, attach: (dataBase64) => c.attach?.([{ mediaType: 'image/jpeg', dataBase64 }]) })

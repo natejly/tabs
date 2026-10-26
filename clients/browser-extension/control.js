@@ -125,7 +125,7 @@ async function open(url, tabId) {
 async function page(tabId) {
   const t = await chrome.tabs.get(tabId);
   await mark(tabId, true);
-  return `Tab ${tabId}: "${t.title}" ${t.url}`;
+  return { text: `Tab ${tabId}: "${t.title}" ${t.url}`, url: t.url, tabId }; // url: the server re-checks where we really landed (redirects)
 }
 
 // ---- page scripts (self-contained: they run inside the page) ----
@@ -257,9 +257,9 @@ async function run(cmd, a) {
     case 'navigate': {
       const tabs = await groupTabs();
       const id = a.tabId ?? (tabs.find((x) => x.id === current) || tabs.at(-1))?.id;
-      return { text: await open(a.url, id == null ? 'new' : id) };
+      return open(a.url, id == null ? 'new' : id);
     }
-    case 'tab_new': return { text: await open(a.url, 'new') };
+    case 'tab_new': return open(a.url, 'new');
     case 'tabs_list': {
       const tabs = await groupTabs();
       return { text: tabs.length ? tabs.map((t) => `[${t.id}] "${t.title}" ${t.url}${t.id === current ? ' (current)' : ''}`).join('\n') : 'No tabs in the Boathouse group yet.' };
@@ -273,7 +273,7 @@ async function run(cmd, a) {
     case 'tab_switch': {
       const t = await tabFor(a.tabId);
       await chrome.tabs.update(t.id, { active: true });
-      return { text: await page(t.id) };
+      return page(t.id);
     }
   }
   const t = await tabFor(a.tabId);
@@ -291,7 +291,8 @@ async function run(cmd, a) {
       const { x, y } = await pointAt(t.id, a);
       for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await cdp(t.id, 'Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
       await sleep(400);
-      return { text: 'Clicked. ' + (await page(t.id)) };
+      const p = await page(t.id);
+      return { ...p, text: 'Clicked. ' + p.text };
     }
     case 'type': {
       if (a.ref && !(await inPage(t.id, focusScript, [a.ref]))) throw new Error(`No element [${a.ref}]. Run read_page again.`);
@@ -301,7 +302,7 @@ async function run(cmd, a) {
     case 'key': {
       await pressKey(t.id, String(a.keys || ''));
       await sleep(200);
-      return { text: 'Pressed ' + a.keys + '.' };
+      return { ...(await page(t.id)), text: 'Pressed ' + a.keys + '.' };
     }
     case 'scroll': {
       const v = await inPage(t.id, viewScript);
