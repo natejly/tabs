@@ -173,7 +173,7 @@ test('only the newest turn decides: an old image stays off the plan request, a n
   await client.stream(old, sink)
   assert.equal(bodies[0]!.auth, 'Bearer plan-token')
   assert.equal(old.paid?.billing, 'subscription')
-  assert.equal(old.paid?.reason, 'plan')
+  assert.equal(old.paid?.reason, undefined)
   assert.doesNotMatch(bodies[0]!.body, /input_image|base64/)
   assert.match(bodies[0]!.body, /\[image omitted\]/)
   assert.equal(old.messages.length, 5)
@@ -191,20 +191,6 @@ test('only the newest turn decides: an old image stays off the plan request, a n
   await client.stream(midTurn, sink)
   assert.equal(bodies[2]!.auth, 'Bearer sk-test')
   assert.equal(midTurn.paid?.reason, 'image')
-})
-
-test('reasons: image, not on plan, signed out, plan limit, auth failed', async () => {
-  const run = async (t: string) => t
-  const base = { modelId: 'gpt-5', images: false, apiKey: () => 'sk-test', noKey: 'no', run }
-  assert.equal((await payFor({ ...base, images: true, plan: source() })).reason, 'image')
-  assert.equal((await payFor({ ...base, plan: source({ serves: async () => false }) })).reason, 'not_on_plan')
-  assert.equal((await payFor({ ...base, plan: source({ serves: async () => false, token: async () => ({}) }) })).reason, 'no_plan_sign_in')
-  assert.equal((await payFor(base)).reason, 'no_plan_sign_in')
-  assert.equal((await payFor({ ...base, plan: source() })).reason, 'plan')
-  const limited = await payFor({ ...base, plan: source({ allowFallback: () => true }), run: async (t) => { if (t === 'plan-token') throw new ProviderError('OpenAI', 429, 'x'); return t } })
-  assert.equal(limited.reason, 'plan_limit')
-  const dead = await payFor({ ...base, plan: source({ allowFallback: () => true, token: async () => ({ failed: true }) }) })
-  assert.equal(dead.reason, 'plan_auth_failed')
 })
 
 test('ChatGPT plan only never reaches for the key while signed in', async () => {
@@ -262,4 +248,17 @@ test('an older usage table gains a billing column without mixing the two', () =>
   assert.equal(rows.find((r) => r.model === 'local:qwen')?.billing, 'local')
   assert.equal(rows.find((r) => r.model === 'openai:gpt-5')?.billing, 'api_key')
   db.close()
+})
+
+test('payFor reports why the API key paid', async () => {
+  const base = { modelId: 'gpt-5', apiKey: () => 'sk-test', noKey: 'no', run: async (t: string) => t }
+  const why = async (o: Partial<Parameters<typeof payFor>[0]>) => (await payFor({ ...base, images: false, ...o } as never)).reason
+  assert.equal(await why({ images: true, plan: source() }), 'image')
+  assert.equal(await why({}), 'no_plan')
+  assert.equal(await why({ plan: source({ serves: async () => false }) }), 'not_on_plan')
+  assert.equal(await why({ plan: source({ token: async () => ({}) }) }), 'plan_signed_out')
+  assert.equal(await why({ plan: source({ token: async () => ({ failed: true }), allowFallback: () => true }) }), 'plan_signed_out')
+  const limited = (async (t: string) => { if (t === 'plan-token') throw Object.assign(new Error('x'), { status: 429 }); return t }) as never
+  assert.equal(await why({ plan: source({ allowFallback: () => true }), run: limited }), 'plan_limit')
+  assert.equal((await payFor({ ...base, images: false, plan: source(), run: async () => 1 })).reason, undefined)
 })

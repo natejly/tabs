@@ -1,5 +1,5 @@
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
-import type { Budget, UsageResponse } from '@boathouse/protocol'
+import type { Budget, UsageGroup, UsageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -10,6 +10,49 @@ import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec } from './common'
 
 const DAY_OPTIONS = [{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]
+
+const GROUPS: { value: UsageGroup; label: string }[] = [
+  { value: 'day', label: 'Day' }, { value: 'model', label: 'Model' }, { value: 'payer', label: 'Who paid' },
+  { value: 'bot', label: 'Bot' }, { value: 'feature', label: 'Feature' }, { value: 'chat', label: 'Chat' },
+]
+const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', local: 'Local' }
+const REASONS: Record<string, string> = { image: 'Image in message', not_on_plan: 'Model not on plan', plan_limit: 'Plan limit reached', plan_signed_out: 'Plan signed out', no_plan: 'No plan signed in' }
+
+function Details({ data }: { data: UsageResponse }) {
+  const { agents } = useApp()
+  const [group, setGroup] = useState<UsageGroup>('payer')
+  const rows = data.breakdown?.[group] ?? []
+  const name = (key: string, reason?: string) => {
+    if (group === 'payer') { const [p] = key.split(':'); return `${PAYERS[p] ?? p}${reason ? ` (${REASONS[reason] ?? reason})` : ''}` }
+    if (group === 'bot') return key ? agents.find((a) => a.id === key)?.name ?? key.slice(0, 8) : 'No Bot'
+    if (group === 'feature') return FEATURE_LABELS[key as keyof typeof FEATURE_LABELS] ?? key
+    if (group === 'chat') return key ? key.slice(0, 8) : 'No chat'
+    return key
+  }
+  return (
+    <div className="stack">
+      <Field label="Group by">
+        {(id) => <select id={id} value={group} onChange={(e) => setGroup(e.target.value as UsageGroup)}>{GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}</select>}
+      </Field>
+      {rows.length === 0 ? <EmptyState title="No calls recorded in this range" /> : (
+        <table className="table">
+          <thead><tr><th>{GROUPS.find((g) => g.value === group)!.label}</th><th className="num">Calls</th><th className="num">Tokens in</th><th className="num">Tokens out</th><th className="num">Cost</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.key}>
+                <td>{name(r.key, r.reason)}</td>
+                <td className="num">{r.calls}</td>
+                <td className="num">{formatTokens(r.inputTokens)}</td>
+                <td className="num">{formatTokens(r.outputTokens)}</td>
+                <td className="num">{r.priced || r.usd > 0 ? formatUsd(r.usd) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  )
+}
 
 function Bar({ spent, cap }: { spent: number; cap: number }) {
   const b = budgetBar(spent, cap)
@@ -116,6 +159,8 @@ export function Usage() {
         ))}
       </section>
       </>)}
+
+      {data?.breakdown && <Sec title="Details"><Details data={data} /></Sec>}
 
       <BudgetEditor spend={limitRows} />
     </>
