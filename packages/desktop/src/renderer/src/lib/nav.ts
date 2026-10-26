@@ -6,7 +6,7 @@ export type View = (typeof VIEWS)[number]
 export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'limits', 'loop']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'limits', 'loop']
 /** Hidden when Dev mode is off, and left in the main list when it is on. */
 export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity', 'routines']
 
