@@ -46,11 +46,15 @@ test('inbox is a navigable view', () => {
   assert.ok(!(VIEWS as readonly string[]).includes('routines'))
 })
 
-test('displayed level is Custom once modes drift from the preset', () => {
+test('displayed level follows the level unless overridden; override shows Custom once switches drift (incl. auto-review)', () => {
   for (const l of ['high', 'balanced', 'careful'] as const) {
     const p = autonomyPatch(l)
+    const drift = [{ ...p, assistant: { decide: !p.assistant.decide } }, { ...p, autoReview: { isEnabled: !p.autoReview.isEnabled } }, { ...p, approvalModes: { ...p.approvalModes, host_shell: p.approvalModes.host_shell === 'blocked' ? 'always-allow' : 'blocked' } }] as const
     assert.equal(displayedAutonomy(p), l)
-    assert.equal(displayedAutonomy({ ...p, assistant: { decide: !p.assistant.decide } }), 'custom')
-    assert.equal(displayedAutonomy({ ...p, approvalModes: { ...p.approvalModes, host_shell: p.approvalModes.host_shell === 'blocked' ? 'always-allow' : 'blocked' } }), 'custom')
+    assert.equal(displayedAutonomy({ ...p, autonomyOverride: true }), l)
+    for (const d of drift) {
+      assert.equal(displayedAutonomy(d), l) // override off: the level wins
+      assert.equal(displayedAutonomy({ ...d, autonomyOverride: true }), 'custom')
+    }
   }
 })
