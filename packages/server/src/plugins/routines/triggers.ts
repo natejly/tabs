@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { z } from 'zod'
-import type { Agent, Routine, RoutineResult, RoutineTrigger } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
 import { proactiveExtras } from '../../heartbeat.js'
@@ -284,6 +284,8 @@ export class Triggers {
     const rt = c.routine
     const r = rt && (ctx.scheduler.get(rt.id) as Stored | undefined)
     if (!rt || !r || r.agentId !== c.t.agent.id) throw new Error('routine_report only works inside a triggered routine run')
+    i = { ...i, message: stripNoReply(i.message) }
+    if (!i.message && !i.done) return 'Nothing to report, so this was not sent.'
     if (!i.done && !worthReporting(i.message)) return 'No change worth telling the owner, so this was not sent. Reply NO_REPLY.'
     const agent = c.t.agent
     const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
