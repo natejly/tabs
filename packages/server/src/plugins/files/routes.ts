@@ -6,7 +6,9 @@ import { sweep } from './attach.js'
 import { diskFiles } from './disk.js'
 import type { OwnerRef } from './paths.js'
 import { searchFiles } from './search.js'
-import { fileMeta, files, deleteFile, transferFile } from './tools.js'
+import { baseName, cleanRel } from './paths.js'
+import { createFile, fileMeta, files, deleteFile, transferFile } from './tools.js'
+import { uid } from '../../util.js'
 
 const owner = z.object({ agentId: z.string(), ownerKind: z.enum(['crew', 'section']).optional().transform((k) => (k ? ('crew' as const) : undefined)) })
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
@@ -51,6 +53,36 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const r = ref(b)
     mine(b.id, r)
     const next = guard(() => store.move(b.id, b.to))
+    ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
+    return c.json(fileMeta(next))
+  })
+  /** Rename keeps the folder. A name with a slash, a leading dot or nothing is refused. */
+  app.post('/api/files/:id/rename', async (c) => {
+    const { name } = z.object({ name: z.string() }).parse(await c.req.json())
+    const f = files(ctx).get(c.req.param('id'))
+    if (!f) throw new HttpError(404, 'No such file')
+    const n = name.trim()
+    if (!n || /[\\/]/.test(n) || n.startsWith('.')) throw new HttpError(400, 'Give a plain file name')
+    const dir = (f.path ?? f.name).split('/').slice(0, -1).join('/')
+    const next = guard(() => store.move(f.id, cleanRel(dir ? `${dir}/${n}` : n)))
+    ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
+    return c.json(fileMeta(next))
+  })
+  /** "name copy.ext", "name copy 2.ext"...: a text file is created again, a binary gets a row on the same blob. */
+  app.post('/api/files/:id/duplicate', (c) => {
+    const f = files(ctx).get(c.req.param('id'))
+    if (!f) throw new HttpError(404, 'No such file')
+    const rel = f.path ?? f.name, ref = { id: f.agentId, shared: !!f.ownerKind }
+    const stem = rel.replace(/(\.[^./]+)?$/, '')
+    const ext = rel.slice(stem.length)
+    let copy = `${stem} copy${ext}`
+    for (let i = 2; files(ctx).byPath(ref, copy); i++) copy = `${stem} copy ${i}${ext}`
+    const kind = f.ownerKind ? ('crew' as const) : undefined
+    const next = guard(() => {
+      if (!f.blobId && f.kind !== 'other') return createFile(ctx, f.agentId, copy, f.text, 'owner', undefined, kind, { kind: f.kind })
+      const now = Date.now()
+      return files(ctx).put({ ...f, id: uid(), name: baseName(copy), path: copy, version: 1, createdAt: now, updatedAt: now, author: 'owner' })
+    })
     ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
     return c.json(fileMeta(next))
   })
