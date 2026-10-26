@@ -3,6 +3,8 @@ import type { Ctx } from './ctx.js'
 import { log } from './log.js'
 import { mergeLibrary } from './plugins/core/library.js'
 import { files } from './plugins/files/tools.js'
+import { localEmbedCold, warmLocalEmbed } from './plugins/local/index.js'
+import type { RagHit } from './slots.js'
 import { errMsg } from './util.js'
 
 const PER = 8
@@ -23,80 +25,102 @@ export function snippet(text: string, word: string): string {
   return `${start > 0 ? '…' : ''}${cut}${start + 90 < flat.length ? '…' : ''}`
 }
 
-/** Chats (name + message text), library files, other library items, tasks, routines, and each plugin's `search`. Empty query -> []. */
-export async function searchAll(ctx: Ctx, raw: string): Promise<SearchHit[]> {
+/** Reciprocal rank fusion of ranked lists: a hit's score is the sum of 1/(k+rank+1) over the lists holding it. Deduped by kind:id, ties keep first-seen order. */
+export function rrf(lists: SearchHit[][], k = 60): SearchHit[] {
+  const acc = new Map<string, { hit: SearchHit; score: number }>()
+  for (const l of lists) l.forEach((hit, rank) => {
+    const key = `${hit.kind}:${hit.id}`, cur = acc.get(key)
+    if (cur) cur.score += 1 / (k + rank + 1)
+    else acc.set(key, { hit, score: 1 / (k + rank + 1) })
+  })
+  return [...acc.values()].sort((a, b) => b.score - a.score).map((x) => x.hit)
+}
+
+/** Vector-only retrieval over files, memory and meetings, as one ranked list. Any failure (no provider, cold local engine, slow, no embedder) -> []. */
+async function semanticHits(ctx: Ctx, q: string, word: string): Promise<SearchHit[]> {
+  if (ctx.slots.chosen('retrieval') === 'keyword') return []
+  if (ctx.slots.chosen('retrieval') === 'local' && localEmbedCold(ctx)) { warmLocalEmbed(ctx); return [] }
+  let hits: RagHit[]
+  const ac = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const timed = new Promise<never>((_, reject) => { timer = setTimeout(() => { ac.abort(); reject(new Error('search timed out')) }, 1500) })
+    hits = await Promise.race([ctx.slots.get('retrieval').search(q, { owners: [...ctx.agents.list().map((a) => a.id), 'owner'], kinds: ['file', 'memory'], k: 16, signal: ac.signal, only: 'semantic' }), timed])
+  } catch { return [] } finally { clearTimeout(timer) }
+  // ponytail: meetings are not Library items (no id/open shape to match), so they stay out of ⌘K until they have one.
+  return hits.flatMap((h): SearchHit[] => {
+    if (h.kind === 'memory') return [{ kind: 'memory', id: h.ref, title: snippet(h.chunk, word), detail: h.owner === 'owner' ? 'Shared memory' : ctx.agents.get(h.owner)?.name ?? 'Memory', agentId: h.owner === 'owner' ? undefined : h.owner }]
+    const f = h.kind === 'file' ? files(ctx).get(h.ref) : undefined
+    return f ? [{ kind: 'file', id: f.id, title: f.path ?? f.name, agentId: f.agentId, fileType: 'file', version: f.version, detail: snippet(h.chunk, word) }] : []
+  })
+}
+
+/** Chats (name + message text), library files, other library items, tasks, routines, and each plugin's `search`, fused by RRF. `semantic` adds vector hits (files, memory) as one more list. Empty query -> []. */
+export async function searchAll(ctx: Ctx, raw: string, o: { semantic?: boolean } = {}): Promise<SearchHit[]> {
   const q = raw.trim().slice(0, 200)
   const words = wordsOf(q)
   if (!words.length) return []
-  const hits: SearchHit[] = []
+  const lists: SearchHit[][] = []
   const agents = ctx.agents.list()
   const nameOf = new Map(agents.map((a) => [a.id, a.name]))
   const word = words[0]!
+  const sem = o.semantic ? semanticHits(ctx, q, word) : undefined
 
-  let n = 0
-  for (const a of agents) {
-    if (n >= PER) break
-    if (!has(a.name, words)) continue
-    n++
-    hits.push({ kind: 'chat', id: a.id, title: a.name, agentId: a.id })
-  }
-  for (const e of ctx.tx.searchText(q, PER)) {
+  const names: SearchHit[] = []
+  for (const a of agents) if (names.length < PER && has(a.name, words)) names.push({ kind: 'chat', id: a.id, title: a.name, agentId: a.id })
+  lists.push(names)
+  lists.push(ctx.tx.searchText(q, PER).map((e) => {
     const text = e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text : ''
-    hits.push({ kind: 'chat', id: e.entryId, title: nameOf.get(e.agentId) ?? 'Chat', detail: snippet(text, word), agentId: e.agentId, entryId: e.entryId })
-  }
+    return { kind: 'chat', id: e.entryId, title: nameOf.get(e.agentId) ?? 'Chat', detail: snippet(text, word), agentId: e.agentId, entryId: e.entryId }
+  }))
 
-  n = 0
+  const docs: SearchHit[] = []
   for (const d of ctx.store<LibraryDocument>('documents').list()) {
-    if (n >= PER) break
-    if (!has(`${d.title}\n${d.content}`, words)) continue
-    n++
-    hits.push({ kind: 'file', id: d.id, title: d.title, detail: has(d.title, words) ? 'Doc' : snippet(d.content, word), fileType: 'doc' })
+    if (docs.length >= PER) break
+    if (has(`${d.title}\n${d.content}`, words)) docs.push({ kind: 'file', id: d.id, title: d.title, detail: has(d.title, words) ? 'Doc' : snippet(d.content, word), fileType: 'doc' })
   }
+  lists.push(docs)
+  const canv: SearchHit[] = []
   for (const c of ctx.store<Canvas>('canvases').list()) {
-    if (n >= PER) break
+    if (canv.length >= PER) break
     const plain = c.html.replace(/<[^>]+>/g, ' ')
-    if (!has(`${c.title}\n${plain}`, words)) continue
-    n++
-    hits.push({
+    if (has(`${c.title}\n${plain}`, words)) canv.push({
       kind: 'file', id: c.id, title: c.title, agentId: c.agentId, fileType: 'canvas', version: c.version,
       detail: has(c.title, words) ? 'Canvas' : snippet(plain, word),
     })
   }
+  lists.push(canv)
 
-  n = 0
+  const fl: SearchHit[] = []
   for (const f of files(ctx).meta()) {
-    if (n >= PER) break
+    if (fl.length >= PER) break
     const label = f.path ?? f.name
-    if (!has(`${label}\n${f.text.slice(0, 500)}`, words)) continue
-    n++
-    hits.push({
+    if (has(`${label}\n${f.text.slice(0, 500)}`, words)) fl.push({
       kind: 'file', id: f.id, title: label, agentId: f.agentId, fileType: 'file', version: f.version,
       detail: has(label, words) ? 'File' : snippet(f.text, word),
     })
   }
+  lists.push(fl)
 
-  n = 0
+  const ts: SearchHit[] = []
   for (const t of ctx.tasks.list()) {
-    if (n >= PER) break
-    if (t.status === 'cancelled') continue
-    if (!has(`${t.title}\n${t.result ?? ''}`, words)) continue
-    n++
-    hits.push({ kind: 'task', id: t.id, title: t.title, detail: t.status, agentId: t.agentId })
+    if (ts.length >= PER) break
+    if (t.status !== 'cancelled' && has(`${t.title}\n${t.result ?? ''}`, words)) ts.push({ kind: 'task', id: t.id, title: t.title, detail: t.status, agentId: t.agentId })
   }
+  lists.push(ts)
 
-  n = 0
+  const rs: SearchHit[] = []
   for (const r of ctx.scheduler.list()) {
-    if (n >= PER) break
-    if (!has(`${r.name}\n${r.prompt}`, words)) continue
-    n++
-    hits.push({ kind: 'routine', id: r.id, title: r.name, agentId: r.agentId, detail: has(r.name, words) ? undefined : snippet(r.prompt, word) })
+    if (rs.length >= PER) break
+    if (has(`${r.name}\n${r.prompt}`, words)) rs.push({ kind: 'routine', id: r.id, title: r.name, agentId: r.agentId, detail: has(r.name, words) ? undefined : snippet(r.prompt, word) })
   }
+  lists.push(rs)
 
-  for (const i of mergeLibrary(ctx, { q, limit: 500 }).items.filter((x) => x.kind !== 'doc' && x.kind !== 'canvas' && x.kind !== 'file').slice(0, PER)) {
-    hits.push({ kind: 'library', id: i.id, title: i.title, detail: i.match ?? i.kind, agentId: i.agentId, open: i.open, external: i.external })
-  }
-  const more = await Promise.all(ctx.plugins.list().filter((m) => m.search && !ctx.plugins.isOff(m.id)).map(async (m) => {
+  lists.push(mergeLibrary(ctx, { q, limit: 500 }).items.filter((x) => x.kind !== 'doc' && x.kind !== 'canvas' && x.kind !== 'file').slice(0, PER)
+    .map((i) => ({ kind: 'library', id: i.id, title: i.title, detail: i.match ?? i.kind, agentId: i.agentId, open: i.open, external: i.external })))
+  lists.push(...await Promise.all(ctx.plugins.list().filter((m) => m.search && !ctx.plugins.isOff(m.id)).map(async (m) => {
     try { return await m.search!(ctx, q) } catch (e) { log.error('plugin', `[plugin ${m.id}] search failed: ${errMsg(e)}`); return [] }
-  }))
-  return [...hits, ...more.flat()]
+  })))
+  if (sem) lists.push(await sem)
+  return rrf(lists)
 }

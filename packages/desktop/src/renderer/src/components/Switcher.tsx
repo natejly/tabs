@@ -118,8 +118,11 @@ export function Switcher() {
     if (!switcherOpen || !q) return
     let dead = false
     const t = setTimeout(() => {
-      api.search(q).then((found) => { if (!dead) setHits({ q, hits: found, error: false }) })
-        .catch(() => { if (!dead) setHits({ q, hits: [], error: true }) })
+      let fused = false
+      api.search(q).then((found) => { if (!dead && !fused) setHits({ q, hits: found, error: false }) })
+        .catch(() => { if (!dead && !fused) setHits({ q, hits: [], error: true }) })
+      // Hybrid pass: same query with vectors fused in; replaces the keyword list only if it lands for the current q.
+      api.search(q, true).then((found) => { if (!dead) { fused = true; setHits({ q, hits: found, error: false }) } }).catch(() => {})
     }, 80)
     return () => { dead = true; clearTimeout(t) }
   }, [q, switcherOpen])
