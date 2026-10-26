@@ -33,6 +33,9 @@ test('fn hold dictates one clip; with a key that clip uses Whisper API, without 
   const helper = read('../../native/ptt/main.swift')
   assert.match(helper, /options: \.listenOnly/)
   assert.doesNotMatch(helper, /URLSession|AVAudio|api\.openai\.com/)
+  assert.match(helper, /CGPreflightListenEventAccess\(\)/)
+  assert.ok(helper.indexOf('CGPreflightListenEventAccess()') < helper.indexOf('say("READY")'))
+  assert.doesNotMatch(helper, /kAXTrustedCheckOptionPrompt/)
 })
 
 test('a voice utterance is one send to the Bot, and the call does not open a speech-to-speech socket', () => {

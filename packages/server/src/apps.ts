@@ -37,7 +37,7 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
   }
 }
 
-export const appRows = (ctx: Ctx): AppRow[] => ctx.plugins.list().filter((m) => !isHidden(m)).map((m) => row(ctx, m))
+export const appRows = (ctx: Ctx): AppRow[] => ctx.plugins.list().filter((m) => m.listed || !isHidden(m)).map((m) => row(ctx, m))
 
 /** The Apps catalog, per-agent enable, global tool policy and the generic connect/disconnect routes. */
 export function appRoutes(app: Hono, ctx: Ctx): void {

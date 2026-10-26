@@ -53,6 +53,8 @@ export interface SnapshotOpts {
   extra?: ToolDef[]
   /** Everything eager: nothing deferred or hidden behind search (for tools that call other tools on the model's behalf). */
   all?: boolean
+  /** Offer only `readOnly` tools (server tools left out). Default: on while the Bot's `planMode` is on. */
+  readOnly?: boolean
   /** Latest user text: a named namespace is appended after the cache breakpoint for this request. */
   hint?: string
 }
@@ -111,6 +113,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const latent: { plugin: string; name: string; pluginName: string }[] = []
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
+  const readOnly = o.readOnly ?? !!agent.planMode
   const hostFirst = ctx.settings.get().taskLocation === 'host'
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
@@ -125,6 +128,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent)
     for (const def of v?.tools ?? m.tools) {
       if ((o.child && def.parentOnly) || !take(def.name)) continue
+      if (readOnly && !def.readOnly) continue
       const hot = m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_'))
       if (!hot) latent.push({ plugin: m.id, name: def.name, pluginName: m.name })
       if (!shown(def)) continue
@@ -132,7 +136,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     }
     for (const param of v?.serverTools ?? m.serverTools ?? []) {
       const name = serverToolName(param)
-      if (take(name)) entries.push({ plugin: m.id, name, hot: true, param }) // server tools are never deferred
+      if (!readOnly && take(name)) entries.push({ plugin: m.id, name, hot: true, param }) // server tools are never deferred
     }
     for (const n of m.outbound) outbound.add(n)
     for (const n of m.untrusted ?? []) untrusted.add(n)

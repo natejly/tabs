@@ -216,6 +216,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 .pane-file > .viewer { flex: 1; min-height: 0; }
 .pane-doc { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .pane-doc-bar { flex: none; display: flex; padding: var(--s-2) var(--s-3) 0; }
+.viewer-top { align-items: center; gap: var(--s-2); }
+.viewer-top .viewer-title { flex: 1 1 0; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
 .pane-doc > .viewer { flex: 1; min-height: 0; }
 .chunk-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ftree-row.on { background: var(--accent-soft); }
@@ -2017,3 +2019,6 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-menu > summary { list-style: none; cursor: pointer; }
 .version-menu > summary::-webkit-details-marker { display: none; }
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
+.plan-pill { flex: none; padding: 2px var(--s-2); font-size: var(--fs-2); color: var(--text-3); background: transparent; border: 1px solid var(--border); border-radius: var(--radius-full); cursor: pointer; }
+.plan-pill:hover { color: var(--text); }
+.plan-pill.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
