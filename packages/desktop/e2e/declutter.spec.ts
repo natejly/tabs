@@ -1,3 +1,4 @@
+import { shotPath } from './shot'
 import { test } from './fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -5,7 +6,7 @@ import { join } from 'node:path'
 
 /** Screenshot + inventory sweep for the declutter work. Run with SHOTS=before|after. */
 const SHOTS = process.env.SHOTS ?? 'before'
-const out = join(import.meta.dirname, 'artifacts', 'declutter', SHOTS)
+const out = shotPath('declutter', SHOTS)
 
 const CONTROLS = 'input, select, textarea, button, [role=switch], [role=tab]'
 /** Accessible-ish label + kind for every visible control under `sel`. */

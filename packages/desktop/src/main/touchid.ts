@@ -55,13 +55,17 @@ export function createTouchId(d: TouchIdDeps) {
       const r = await d.post(`/api/approvals/${approvalId}/resolve`, { resolution: 'allow-once', proof: proof(nonce, key) })
       if (!r.ok) throw new Error(errOf(r, 'Not approved'))
     },
-    /** Prompt, then fetch the value for a 10 s reveal. */
-    async reveal(secretId: string, reason: string): Promise<string> {
+    /** Prompt, then return a one-shot {nonce, proof} (to loosen a secret) without fetching the value. */
+    async authorize(secretId: string, reason: string): Promise<{ nonce: string; proof: string }> {
       const key = await ready(reason)
       const c = await d.post(`/api/vault/${secretId}/reveal-challenge`, {})
       if (!c.ok) throw new Error(errOf(c, 'Could not start'))
       const nonce = (c.json as { nonce: string }).nonce
-      const r = await d.post(`/api/vault/${secretId}/reveal`, { nonce, proof: proof(nonce, key) })
+      return { nonce, proof: proof(nonce, key) }
+    },
+    /** Prompt, then fetch the value for a 10 s reveal. */
+    async reveal(secretId: string, reason: string): Promise<string> {
+      const r = await d.post(`/api/vault/${secretId}/reveal`, await this.authorize(secretId, reason))
       if (!r.ok) throw new Error(errOf(r, 'Not allowed'))
       return (r.json as { value: string }).value
     },
