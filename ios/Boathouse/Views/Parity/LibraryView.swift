@@ -25,7 +25,7 @@ struct LibraryView: View {
                     ForEach(state.agents.filter { $0.kind == "bot" }) { Text($0.name).tag($0.id) }
                 }
             }
-            if page == nil || page?.items.isEmpty == true { LoadNote(error: error, empty: page == nil ? nil : "Nothing here", retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            if page == nil || page?.items.isEmpty == true { LoadNote(error: error, empty: page == nil ? nil : "Nothing here", retry: { Task { await load() } }, loading: true).listRowBackground(Color.clear) }
             ForEach(page?.items ?? []) { i in row(i) }
             if let p = page, p.total > p.items.count {
                 Button("Show more (\(p.total - p.items.count) left)") { limit += 100; Task { await load() } }

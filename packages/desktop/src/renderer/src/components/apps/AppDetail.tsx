@@ -5,7 +5,7 @@ import { useApp } from '../../context'
 import { pillOf } from '../../lib/apps'
 import { connectLabels } from '../../lib/googleAccounts'
 import { formatRelative } from '../../lib/format'
-import { ErrorBanner } from '../../pages/common'
+import { ErrorBanner, Sec } from '../../pages/common'
 import { Avatar, Segmented, Switch } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
@@ -16,7 +16,7 @@ import { NotifySetup } from './NotifySetup'
 const POLICIES: { value: ToolPolicy; label: string }[] = [{ value: 'allow', label: 'Allow' }, { value: 'ask', label: 'Ask' }, { value: 'block', label: 'Block' }]
 
 export function Back({ onBack }: { onBack(): void }) {
-  return <button type="button" className="btn ghost sm back" onClick={onBack}><span className="chev open" style={{ transform: 'rotate(180deg)' }}><Icon name="chevron" size={11} /></span> Apps</button>
+  return <button type="button" className="btn ghost sm back" onClick={onBack}><span className="chev chev-back"><Icon name="chevron" size={11} /></span> Apps</button>
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
@@ -110,8 +110,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
 
       {row.kind === 'mcp' && mcp && (
-        <section className="sec" aria-label="Server">
-          <h2 className="sec-title">Server</h2>
+        <Sec title="Server">
           <div className="card"><span className="mono pre-wrap">{mcp.url}</span>{mcp.lastConnectedAt && <span className="hint">Last connected {formatRelative(mcp.lastConnectedAt, Date.now())}</span>}</div>
           {row.state === 'needs_review' && mcp.diff && (
             <div className="card app-review" role="group" aria-label="Review changes">
@@ -123,25 +122,23 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
               <div className="row gap"><button className="btn primary" disabled={busy} onClick={() => act(() => api.connectApp(row.id, { step: 'accept' }))}>Accept</button><button className="btn danger" disabled={busy} onClick={disconnect}>{confirming ? 'Confirm remove' : 'Remove'}</button></div>
             </div>
           )}
-        </section>
+        </Sec>
       )}
 
       {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
 
-      <section className="sec" aria-label="Used by">
-        <h2 className="sec-title">Used by</h2>
+      <Sec title="Used by">
         <ul className="list">
           {bots.map((a) => (
             <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
               <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={row.alwaysOn || busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
           ))}
         </ul>
-      </section>
+      </Sec>
 
       {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} /> : null })()}
 
-      <section className="sec" aria-label="What it can do">
-        <h2 className="sec-title">What it can do</h2>
+      <Sec title="What it can do">
         {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (
           <ul className="list">
             {row.tools.map((t) => (
@@ -152,7 +149,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
             ))}
           </ul>
         )}
-      </section>
+      </Sec>
     </div>
   )
 }

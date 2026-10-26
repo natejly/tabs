@@ -26,8 +26,8 @@ test('phone pairing works without Dev mode; memory and Chrome import need it', a
   await page.getByRole('textbox', { name: 'Memory' }).fill('likes coffee')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('likes coffee')).toBeVisible()
-  page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: 'Delete likes coffee' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(page.getByText('likes coffee')).toHaveCount(0)
 
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()

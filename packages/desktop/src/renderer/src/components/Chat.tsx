@@ -16,7 +16,7 @@ import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/
 import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { PluginPanels } from './PluginSurfaces'
 
@@ -452,8 +452,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
       {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
-      {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={null}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
-      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={null}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
+      {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={<PageFallback />}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
+      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
     </div>
   )
 }

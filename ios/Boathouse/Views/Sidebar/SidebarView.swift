@@ -106,7 +106,7 @@ struct SidebarView: View {
             } label: {
                 Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44)
                     .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
-            }.accessibilityLabel("New")
+            }.accessibilityLabel("New bot, chat or crew")
         }
         .padding(.horizontal, 20).padding(.vertical, 8).background(Theme.bg)
     }

@@ -23,7 +23,7 @@ struct InboxView: View {
                 }
                 Toggle("Show archived", isOn: $archived)
             }
-            if sections.isEmpty { LoadNote(error: error, empty: loaded ? "Nothing is waiting on you" : nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            if sections.isEmpty { LoadNote(error: error, empty: loaded ? "Nothing is waiting on you" : nil, retry: { Task { await load() } }, loading: true).listRowBackground(Color.clear) }
             ForEach(sections, id: \.title) { s in
                 Section(s.title) { ForEach(s.items) { row($0) } }
             }

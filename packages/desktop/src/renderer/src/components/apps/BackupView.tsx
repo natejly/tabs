@@ -2,7 +2,8 @@ import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { formatRelative } from '../../lib/format'
-import { Banner, Field, Switch } from '../../ui'
+import { Banner, Field, Spinner, Switch } from '../../ui'
+import { Sec } from '../../pages/common'
 
 // Client types for /api/apps/backup. Kept in one place so they are easy to align with the server plugin.
 export type BackupTarget = 'local' | 'external' | 'cloud'
@@ -90,7 +91,7 @@ export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
   const load = useCallback(() => backupApi.get().then((s) => { setSt(s); setCfg(s.config); setTick((t) => t + 1) }).catch((e) => setErr(errText(e))), [])
   useEffect(() => { void load() }, [load])
   useEffect(() => () => { setPass(''); setConfirm('') }, [])
-  if (!st || !cfg) return <section className="sec"><h2 className="sec-title">Backups</h2>{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <p className="hint">Loading...</p>}</section>
+  if (!st || !cfg) return <Sec title="Backups">{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label="Loading…" />}</Sec>
 
   const pw = cfg.mode === 'passphrase'
   const passOk = !(pw && cfg.enabled) || (pass.length >= 8 && pass === confirm)
@@ -109,8 +110,7 @@ export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
   const cloud = cfg.targets.cloud?.path ?? ''
 
   return (
-    <section className="sec" aria-label="Backups">
-      <h2 className="sec-title">Backups</h2>
+    <Sec title="Backups">
       <p className="hint desc">Encrypted, versioned copies of your Boathouse data (chats, memory, vault, files). Off by default.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="stack">
@@ -156,7 +156,7 @@ export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
         ) })}
       </div>
       {TARGETS.map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}
-    </section>
+    </Sec>
   )
 }
 BackupView.showWhenNotReady = true

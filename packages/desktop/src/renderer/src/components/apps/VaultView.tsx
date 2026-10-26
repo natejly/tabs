@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from '../../lib/vault'
-import { ErrorBanner } from '../../pages/common'
+import { ErrorBanner, Sec } from '../../pages/common'
 import { Banner, EmptyState, Field, Modal, Switch } from '../../ui'
 import { Icon } from '../icons'
 
@@ -188,8 +188,7 @@ export function VaultView(_: { plugin: AppRow }) {
   useEffect(load, [load])
   useEffect(() => { window.desktop.touchid?.available().then(setTouch).catch(() => setTouch(false)) }, [])
   return (
-    <section className="sec" aria-label="Secrets">
-      <div className="row gap"><h2 className="sec-title grow">Secrets</h2><button className="btn primary" onClick={() => setDlg('new')}><Icon name="plus" size={14} /> Add secret</button></div>
+    <Sec title="Secrets" actions={<button className="btn primary" onClick={() => setDlg('new')}><Icon name="plus" size={14} /> Add secret</button>}>
       <p className="hint">The Bot can use these without ever seeing them. Turn Vault on for a Bot under "Used by".</p>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows && rows.length === 0 && <EmptyState title="No secrets yet" />}
@@ -198,6 +197,6 @@ export function VaultView(_: { plugin: AppRow }) {
       )}
       <AccessLog />
       {dlg && <SecretDialog secret={dlg === 'new' ? undefined : dlg} tools={tools} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); load() }} />}
-    </section>
+    </Sec>
   )
 }

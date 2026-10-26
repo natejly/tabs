@@ -1,7 +1,7 @@
 import { taskWhere, WHERE_LABEL, type Task } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useNow } from '../ui'
 
@@ -103,7 +103,7 @@ export function BackgroundWorkers({ agentId, variant, onOpen }: { agentId: strin
       tails={tails}
       logId={logId}
       onOpen={onOpen}
-      onStop={(id) => { api.cancelTask(id).catch(() => {}) }}
+      onStop={(id) => { api.cancelTask(id).catch(notifyError) }}
       onLog={(id) => setLogId((cur) => (cur === id ? null : id))}
     />
   )

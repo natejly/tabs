@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { Avatar, EmptyState, Skeleton, Tip, useNow } from '../ui'
+import { Avatar, EmptyState, Skeleton, Spinner, Tip, useNow } from '../ui'
 import { Icon } from './icons'
 import { roleLine } from '../lib/crew'
 import { libraryRows } from '../lib/library'
@@ -358,7 +358,7 @@ function Computer({ agent }: { agent: Agent }) {
           <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} aria-busy={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</button>
           {armed && <button className="btn sm" onClick={() => setArmed(false)}>Keep</button>}
         </div>
-        {armed && <div className="hint">{snap === 'loading' ? 'Checking for a snapshot…' : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
+        {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
     {agent.kind === 'bot' && (

@@ -26,7 +26,7 @@ struct CrewDetailsView: View {
                                             if let role = a.role, !role.isEmpty { Text(role).font(.caption).foregroundStyle(Theme.text3) }
                                         }
                                         Spacer()
-                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3)
+                                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3).accessibilityHidden(true)
                                     }
                                 }
                             }

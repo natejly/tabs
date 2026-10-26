@@ -159,7 +159,7 @@ struct ComposerView: View {
     }
 
     private func removeX(_ f: @escaping () -> Void) -> some View {
-        Button(action: f) { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.text2, Theme.bg) }.offset(x: 4, y: -4)
+        Button(action: f) { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.text2, Theme.bg) }.offset(x: 4, y: -4).accessibilityLabel("Remove attachment")
     }
 
     private func submit(_ mode: SendPromptRequest.Mode) {

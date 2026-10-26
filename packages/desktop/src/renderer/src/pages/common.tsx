@@ -7,10 +7,12 @@ import { Banner } from '../ui'
 
 export type Save = (patch: Partial<Settings>) => Promise<void>
 
-export function Sec({ title, children }: { title: string; children: ReactNode }) {
+export function Sec({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return (
     <section className="sec" aria-label={title}>
-      <h2 className="sec-title">{title}</h2>
+      {actions
+        ? <div className="sec-head row" style={{ justifyContent: 'space-between' }}><h2 className="sec-title">{title}</h2><div className="row">{actions}</div></div>
+        : <h2 className="sec-title">{title}</h2>}
       {children}
     </section>
   )
