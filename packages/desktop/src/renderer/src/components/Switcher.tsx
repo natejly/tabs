@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { Agent, AppRow, Crew, SearchHit } from '@boathouse/protocol'
-import { api } from '../api'
+import { api, req } from '../api'
 import { useApp } from '../context'
 import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
@@ -82,9 +82,10 @@ export function Switcher() {
       icon: 'info' as IconName,
       run: `routine-toggle:${r.id}`,
     }))
-    const all = [...resume, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
+    const ideas = pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally) ? [{ id: 'copy-ideas', label: 'Copy improvement ideas as prompt', icon: 'copy' as IconName, run: 'copy-ideas' }] : []
+    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
     return paletteCmds(all, query, voiceOn)
-  }, [query, selected, resumeSetup, voiceOn])
+  }, [query, selected, resumeSetup, voiceOn, pluginRows])
   const shown = hits.q === q ? hits.hits : []
   const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more), [pluginRows, query, devMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q
@@ -179,6 +180,7 @@ export function Switcher() {
       if (t) void api.createAgent(t.input).then((a) => { void refreshAgents(); select(a.id) })
     }
     else if (c.run.startsWith('routine-toggle:')) { const id = c.run.slice('routine-toggle:'.length); const r = routines.find((x) => x.id === id); if (r) void api.setRoutinePaused(id, r.state === 'active') }
+    else if (c.run === 'copy-ideas') void req<{ prompt: string }>('GET', '/api/selfimprove/prompt').then((r) => navigator.clipboard.writeText(r.prompt || 'No open improvement ideas.')).catch(() => {})
     else if (c.run === 'edit' && selected) setEditor({ agent: selected })
     else if (c.run === 'start-task') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
