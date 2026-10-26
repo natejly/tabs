@@ -1,5 +1,5 @@
 import type { Entry, ManifestItem, TurnStats } from '@boathouse/protocol'
-import { useContext, useState } from 'react'
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
@@ -7,9 +7,10 @@ import { useApp } from '../../context'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
+import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { openEventLine } from '../../lib/eventline'
-import { costLabel, decisionWidget, errorView, formatMs, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -74,23 +75,51 @@ export function Thinking({ summary, streaming }: { summary: string; streaming: b
 
 function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
   const { openInLibrary } = useApp()
+  const { entries } = useContext(ChatEntries)
   const now = useNow(60_000)
+  const hist = useMemo(() => artifactHistory(entries, b.type, b.id), [entries, b.type, b.id])
+  const [flash, setFlash] = useState(false)
+  const seen = useRef(b.version)
+  useEffect(() => {
+    if (seen.current === b.version) return
+    seen.current = b.version
+    setFlash(true)
+    const t = setTimeout(() => setFlash(false), 1200)
+    return () => clearTimeout(t)
+  }, [b.version])
+  /** The only way a chat card opens an artifact; `version` picks an older canvas version. */
+  const openArtifact = (version?: number) => openInLibrary({ type: b.type, id: b.id, title: b.title, ...(version ? { version } : {}) }, entry.agentId)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
-  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openInLibrary({ type: 'canvas', id: b.id, title: b.title }, entry.agentId)} />
-  return <FileCard entry={entry} body={b} now={now} />
+  const versions = hist.length > 1 && (
+    <details className="version-menu">
+      <summary className="btn sm ghost" aria-label="Version history">History</summary>
+      <ul className="version-list">
+        {[...hist].reverse().map((v, i) => (
+          <li key={i}>
+            {b.type === 'canvas' && v.version
+              ? <button type="button" className="link-btn" onClick={() => openArtifact(v.version)}>v{v.version}</button>
+              : <span>{v.version ? `v${v.version}` : 'Earlier'}</span>}
+            <span className="hint"> · {formatRelative(v.at, now)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={versions || undefined} />
+  return <FileCard entry={entry} body={b} now={now} flash={flash} history={versions || undefined} onOpen={() => openArtifact()} />
 }
 
-function FileCard({ entry, body: b, now }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number }) {
-  const { openInLibrary } = useApp()
+function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: () => void }) {
   const live = useLiveFile(b.type, b.id, b.title)
   const gone = live.deleted
   return (
-    <div className="quiet-card">
+    <div className={`quiet-card${flash ? ' flash' : ''}`}>
       <span className="quiet-label"><Icon name="file" size={13} /> {gone ? 'Deleted' : b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate" style={gone ? { textDecoration: 'line-through' } : undefined}>{live.name}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
-      <button className="btn sm ghost" disabled={gone} onClick={() => openInLibrary({ type: b.type, id: b.id, title: live.name }, entry.agentId)}>Open</button>
+      {!gone && history}
+      <button className="btn sm ghost" disabled={gone} onClick={onOpen}>Open</button>
       {!gone && <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open']} />}
     </div>
   )
@@ -207,8 +236,9 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           </div>
         </div>
       )
-    case 'assistant_text':
-      if (!b.text && b.streaming) return null
+    case 'assistant_text': {
+      const text = replyText(b)
+      if (!text && b.streaming) return null
       return (
         <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
           {byline}
@@ -223,13 +253,14 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
                 {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
                 {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
-          {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
           {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
           {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />
-          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={!b.streaming && b.text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={text} saveTo={!b.streaming && text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
         </div>
       )
+    }
     case 'thinking':
       return <Thinking summary={b.summary} streaming={b.streaming} />
     case 'tool_call':

@@ -4,6 +4,7 @@ import { api, errText, getConnection } from './api'
 import { emit, on, requestDoc, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
+import { replyText } from './lib/visibility'
 import { appearanceVars, themeAttrs } from './lib/appearance'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
@@ -335,7 +336,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
-        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && b.text) setPreviews((p) => ({ ...p, [e.agentId]: b.text.slice(0, 400) }))
+        const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
+        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
         const ev = b.kind === 'error' ? 'failed' : (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) ? 'finished' : null
         if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
         const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')

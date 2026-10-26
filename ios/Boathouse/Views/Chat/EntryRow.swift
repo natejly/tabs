@@ -26,8 +26,8 @@ struct EntryRow: View, Equatable {
         case .userMessage(let m): UserBubble(entry: entry, m: m, quote: quote, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
-            else if !m.text.isEmpty {
-                AssistantBubble(entry: entry, m: m, stop: stop, reply: $reply, scrollTo: scrollTo)
+            else if !NoReply.strip(m.text).isEmpty {
+                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), stop: stop, reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
@@ -50,7 +50,7 @@ struct EntryRow: View, Equatable {
         case .document(let d):
             OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
-            OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized, fileId: a.type == "canvas" || a.type == "doc" ? nil : a.id) {
+            OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized + (a.version.map { " · v\($0)" } ?? ""), fileId: a.type == "canvas" || a.type == "doc" ? nil : a.id) {
                 viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
             }
         case .outbox(let o):

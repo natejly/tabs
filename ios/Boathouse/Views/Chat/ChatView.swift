@@ -19,6 +19,8 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @State private var confirmStop = false
+    /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
+    @State private var childTasks: [TaskItem] = []
     private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
 
     private var agent: Agent? { state.agent(id) }
@@ -34,6 +36,7 @@ struct ChatView: View {
         let marks: [String: SpeakerRuns.Mark] = isCrew ? SpeakerRuns.marks(visible) : [:]
         let typers: [String] = typing(list)
         let statusers: [String] = statusing(list)
+        let childLine: String? = (isCrew || !typers.isEmpty || !statusers.isEmpty) ? nil : Typing.childStatus(childTasks, agentId: id)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -48,6 +51,7 @@ struct ChatView: View {
                         ForEach(queued) { OutboxBubble(item: $0) }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
                         ForEach(statusers, id: \.self) { who in statusRow(who) }
+                        if let childLine { StatusShimmer(text: childLine).frame(maxWidth: .infinity, alignment: .leading) }
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
                     }
@@ -89,6 +93,13 @@ struct ChatView: View {
         .task(id: id) {
             await state.loadTranscript(id)
             if let a = agent, a.markedUnread == true { _ = try? await state.api?.updateAgent(id, AgentPatch(markedUnread: false)) }
+        }
+        .task(id: id) {
+            guard !isCrew else { return }
+            while !Task.isCancelled {
+                childTasks = (try? await state.api?.tasks(agentId: id)) ?? childTasks
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+            }
         }
         .sheet(item: $viewing) { ViewerSheet(item: $0) }
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
