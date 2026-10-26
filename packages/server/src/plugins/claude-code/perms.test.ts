@@ -85,10 +85,12 @@ t('allow-once resolves to allow with the input; the state returns to running', a
   assert.equal(x.ctx.agents.get(x.agentId)!.approvalModes?.host_shell, undefined)
 })
 
-t('Always resolves to allow and never flips the Bot mode or returns updatedPermissions', async (x) => {
+t('Always is refused on a Claude Code card; Allow once resolves to allow without flipping the Bot mode or returning updatedPermissions', async (x) => {
   const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }], behavior: 'allow', destination: 'session' }]
   const p = x.use('Bash', { command: 'ls' }, { suggestions })
-  x.ctx.approvals.resolve(await pending(x), 'always')
+  const id = await pending(x)
+  assert.throws(() => x.ctx.approvals.resolve(id, 'always'), /cannot be always-allowed/)
+  x.ctx.approvals.resolve(id, 'allow-once')
   assert.deepEqual(await p, { behavior: 'allow', updatedInput: { command: 'ls' } })
   assert.notEqual(x.ctx.settings.modeFor(x.ctx.agents.get(x.agentId)!, 'host_shell'), 'always-allow')
   assert.ok(!events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && /always/.test(e.text)))

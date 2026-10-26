@@ -118,6 +118,8 @@ export interface MemoryStore {
 
 // ---- search ----
 export interface SearchProvider {
+  /** The host local `search` calls: a trusted domain skips the tainted-turn ask. */
+  host?: string
   /** Model-side: the server tools to send when the turn's model provider has a built-in. */
   serverTools?(modelProvider: ProviderId): ToolParam[]
   /** Local search run by the server. Absent when model-side only. */

@@ -103,6 +103,7 @@ export class Agents {
     if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
+    if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)
@@ -114,6 +115,12 @@ export class Agents {
   setMode(id: string, surface: (typeof SURFACES)[number], mode: (typeof MODES)[number]): void {
     const a = this.get(id)
     if (a) this.update(id, { approvalModes: { ...a.approvalModes, [surface]: mode } })
+  }
+
+  /** "Always allow <tool>" on an approval card: a standing grant for this Bot only. */
+  grantTool(id: string, tool: string): void {
+    const a = this.get(id)
+    if (a) this.update(id, { allowTools: [...(a.allowTools ?? []), tool] })
   }
 
   /** The owner (or another Bot) used this Bot just now: feeds the rail's Recent / Bench split. Used again = off the Bench. */
