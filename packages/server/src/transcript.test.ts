@@ -71,3 +71,27 @@ test('lastTexts: newest owner/assistant text per agent, skipping tool noise, hel
   tx.add('b', 's', { kind: 'notice', text: 'only noise' })
   assert.deepEqual(tx.lastTexts(), { a: 'hello **there**' })
 })
+
+test('searchText: BM25 over entries_fts follows adds, text updates and deletes; stems, prefixes, skips streaming and NO_REPLY', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  const m = (text: string) => tx.add('a', 's', { kind: 'user_message', text, initiator: 'user' })
+  const found = (q: string) => tx.searchText(q).map((e) => (e.body as { text: string }).text)
+  const one = m('planning the berlin trip')
+  m('berlin berlin berlin')
+  m('unrelated chatter about lunch')
+  tx.add('a', 's', { kind: 'assistant_text', text: 'berlin streaming draft', streaming: true })
+  tx.add('a', 's', { kind: 'assistant_text', text: 'NO_REPLY', streaming: false })
+  assert.deepEqual(found('berlin'), ['berlin berlin berlin', 'planning the berlin trip']) // higher term frequency ranks first
+  assert.deepEqual(found('plan trips'), ['planning the berlin trip']) // porter stems both ways
+  assert.deepEqual(found('lunc'), ['unrelated chatter about lunch']) // last word is a prefix
+  tx.update(one.entryId, { text: 'paris weekend' })
+  assert.deepEqual(found('berlin'), ['berlin berlin berlin'])
+  assert.deepEqual(found('paris'), ['paris weekend'])
+  const st = tx.add('a', 's', { kind: 'assistant_text', text: 'zanzibar finale', streaming: true })
+  tx.update(st.entryId, { text: 'zanzibar finale partial' })
+  assert.deepEqual(found('zanzibar'), [])
+  tx.update(st.entryId, { text: 'zanzibar finale partial', streaming: false })
+  assert.deepEqual(found('zanzibar'), ['zanzibar finale partial'])
+  tx.removeAgent('a')
+  assert.deepEqual(found('berlin'), [])
+})
