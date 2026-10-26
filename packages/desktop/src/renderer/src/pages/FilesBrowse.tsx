@@ -7,6 +7,7 @@ import { FullView } from '../components/FullView'
 import { Viewer } from '../components/Viewer'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
+import { getTree, putTree, treeKey } from '../lib/treeCache'
 import { buildTree, dropFolder, FILE_MIME, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import type { PanelItem } from '../lib/panel'
 import { displayName } from '../lib/uploads'
@@ -25,14 +26,15 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
   rev: number
   q: string
 }) {
-  const [tree, setTree] = useState<FileTree | null>(null)
+  const tkey = treeKey(owner.id, owner.shared ? 'crew' : undefined)
+  const [tree, setTree] = useState<FileTree | null>(() => getTree(tkey) ?? null) // cached tree first, refetched behind it
   const [over, setOver] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
-  const [dirs, setDirs] = useState<Set<string>>(new Set())
+  const [dirs, setDirs] = useState<Set<string>>(() => { const c = getTree(tkey); return new Set(c && c.files.length <= 40 ? c.folders : []) })
   const kind = owner.shared ? ('crew' as const) : undefined
   const load = useCallback(() => {
-    api.fileTree(owner.id, kind).then((t) => { setTree(t); setErr(null); setDirs((d) => (d.size ? d : new Set(t.files.length <= 40 ? t.folders : []))) }).catch((e) => setErr(errText(e)))
-  }, [owner.id, kind])
+    api.fileTree(owner.id, kind).then((t) => { putTree(tkey, t); setTree(t); setErr(null); setDirs((d) => (d.size ? d : new Set(t.files.length <= 40 ? t.folders : []))) }).catch((e) => setErr(errText(e)))
+  }, [owner.id, kind, tkey])
   useEffect(() => { if (open) void load() }, [open, load, rev])
   const needle = q.trim().toLowerCase()
   const files = useMemo(() => {
