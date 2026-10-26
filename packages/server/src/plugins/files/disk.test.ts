@@ -529,3 +529,9 @@ test('an edit made in an editor a moment ago (watcher not yet run) still makes t
   fs.writeFileSync(path.join(dir, 'race.md'), 'edited again')
   await assert.rejects(call(ctx, a, 'file_edit', { path: 'race.md', baseVersion: 2, ops: [{ op: 'rename', name: 'x.md' }] }), /version 3/)
 }))
+
+test('tools: creating a file publishes no inbox item', () => withCtx(async ({ ctx, a, dir }) => {
+  await call(ctx, a, 'file_create', { path: 'quiet.md', text: 'hi' })
+  assert.equal(fs.readFileSync(path.join(dir, 'quiet.md'), 'utf8'), 'hi')
+  assert.equal(ctx.inbox.list().filter((i) => i.kind === 'file').length, 0)
+}))
