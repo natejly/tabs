@@ -1,10 +1,10 @@
 import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
-import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
+import type { LogRow, SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
@@ -193,6 +193,13 @@ async function bytes(path: string): Promise<ArrayBuffer> {
   if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'The original file is gone.' : `Could not load the file (${res.status})`)
   return res.arrayBuffer()
 }
+/** Server-rendered preview (404 = none). */
+async function thumb(type: string, id: string, v?: number): Promise<Blob> {
+  const conn = await getConnection()
+  const res = await fetch(`${conn.url}/api/thumb/${type}/${id}${v ? `?v=${v}` : ''}`, { headers: { authorization: `Bearer ${conn.token}` } })
+  if (!res.ok) throw new ApiError(res.status, 'No preview')
+  return res.blob()
+}
 export interface GenUiMeta { id: string; agentId: string; title: string; version: number; createdAt: number; updatedAt: number; fallback: string; sessionId: string; tainted?: boolean; source?: string }
 export type GenUiItem = GenUiMeta & { spec: string; data?: unknown }
 export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
@@ -339,11 +346,13 @@ export const api = {
   imessageContacts: (query: string) => (isMock() ? Promise.resolve({ people: mockImsgPeople }) : req<{ people: ImsgPerson[] }>('GET', `/api/apps/imessage/contacts${q({ q: query })}`)),
   vault: () => req<SecretRow[]>('GET', '/api/vault'),
   vaultTools: () => req<VaultTool[]>('GET', '/api/vault/tools'),
+  vaultLog: (limit = 50) => req<LogRow[]>('GET', `/api/vault/log?limit=${limit}`),
+  vaultOp: () => req<{ installed: boolean }>('GET', '/api/vault/op'),
   saveSecret: (b: SecretBody) => req<SecretRow>('POST', '/api/vault', b),
   updateSecret: (id: string, b: Partial<SecretBody>) => req<SecretRow>('PATCH', `/api/vault/${id}`, b),
   deleteSecret: (id: string) => req<unknown>('DELETE', `/api/vault/${id}`),
   /** The owner's typed value for a Bot-initiated save; resolves the approval. */
-  answerVaultRequest: (approvalId: string, b: { value: string; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${approvalId}`, b),
+  answerVaultRequest: (approvalId: string, b: { value?: string; fields?: Record<string, string>; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${approvalId}`, b),
   setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${agentId}`, { enabled }),
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
@@ -367,7 +376,7 @@ export const api = {
   cancelOutbox: (pluginId: string, id: string) => req<unknown>('POST', `/api/apps/${encodeURIComponent(pluginId)}/outbox/${encodeURIComponent(id)}/cancel`),
   // plugin manager (Settings > Apps)
   capabilities: () => req<CapabilitySlot[]>('GET', '/api/capabilities'),
-  retrievalStatus: () => req<{ llama?: { path: string; version: string } }>('GET', '/api/retrieval/status'),
+  retrievalStatus: () => req<{ provider?: 'local' | 'fireworks' | 'openai' | 'keyword'; engine?: string; llama?: { path: string; version: string }; download?: { received: number; total: number | null }; error?: string }>('GET', '/api/retrieval/status'),
   setCapability: (slot: SlotId, provider: string | 'auto' | null, agentId?: string) => req<CapabilitySlot>('PUT', `/api/capabilities/${slot}`, { provider, ...(agentId ? { agentId } : {}) }),
   exportMemories: (agentId?: string, scope?: string) => req<string>('GET', `/api/memories/export${q({ agentId, scope })}`, undefined, undefined, true),
   importMemories: (text: string) => req<{ imported: number }>('POST', '/api/memories/import', undefined, { type: 'text/plain', data: text }),
@@ -418,6 +427,7 @@ export const api = {
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
+  thumb,
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
   // Bot-to-Bot exchanges
   exchanges: (opts: { agentId?: string; crewId?: string; limit?: number } = {}) =>
@@ -438,10 +448,21 @@ export const api = {
   mergeAgent: (id: string, into: string) => req<{ files: number; routines: number; memories: number }>('POST', `/api/agents/${id}/merge`, { into }),
   saveLayout: (layout: CrewLayout) => req<CrewsState>('PUT', '/api/crews/layout', layout),
   /** 409 = changed since baseVersion. */
-  saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
-  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  /** `draft`: rewrite the current text in place (no version); `commitFile` ends the editing session with one. */
+  saveFile: (id: string, baseVersion: number, text: string, draft = false) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text, ...(draft ? { draft } : {}) }),
+  commitFile: (id: string) => req<BotFile>('POST', `/api/files/${id}/commit`, {}),
+  /** Page is closing: fire-and-forget draft (if text is unsaved) and commit, kept alive past unload. */
+  commitOnUnload: (id: string, pending?: { baseVersion: number; text: string }) => void getConnection().then((conn) => {
+    const go = (method: string, path: string, body: unknown) => void fetch(conn.url + path, { method, keepalive: true, headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/json', 'x-boathouse-client': window.desktop.environment.platform }, body: JSON.stringify(body) }).catch(() => {})
+    if (pending) go('PUT', `/api/files/${id}`, { ...pending, draft: true })
+    go('POST', `/api/files/${id}/commit`, {})
+  }).catch(() => {}),
+  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
   deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
+  renameFile: (id: string, name: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/rename`, { name }),
+  duplicateFile: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/duplicate`),
+  renameCanvas: (id: string, title: string) => req<unknown>('POST', `/api/canvases/${id}/rename`, { title }),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
@@ -464,6 +485,10 @@ export const api = {
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   stopBox: (agentId: string) => req<BoxResponse>('POST', `/api/agents/${agentId}/box/stop`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
+  computerBoxes: () => req<BoxInfo[]>('GET', '/api/computer/boxes'),
+  boxAct: (agentId: string, act: 'update' | 'snapshot' | 'cleanup' | 'restore' | 'start', body?: { wipe?: boolean }) => req<{ state: BoxState; freedBytes?: number }>('POST', `/api/agents/${agentId}/box/${act}`, body ?? {}),
+  boxPrefs: (agentId: string, p: BoxPrefs) => req<{ memoryGb: number; dock: boolean }>('PATCH', `/api/agents/${agentId}/box/prefs`, p),
+  cleanupOrphans: () => req<{ removed: string[] }>('POST', '/api/computer/cleanup-orphans'),
   // Chrome import (plugin chromeimport)
   chromeStatus: () => req<{ available: boolean; label?: string; hint?: string }>('GET', '/api/chromeimport/status'),
   chromeOrigins: (profile?: string) => req<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>('GET', `/api/chromeimport/origins${q({ profile })}`),

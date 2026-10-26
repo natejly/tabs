@@ -2,7 +2,10 @@ import { presentVaultHttp } from './present.js'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { vaultFetch } from './http.js'
-import { byName, KINDS, pub, SLUG, secrets, type SecretKind } from './store.js'
+import type { CdpClient } from '../../slots.js'
+import { elementCenter } from '../computer/pagemap.js'
+import { approve, check } from './resolve.js'
+import { byName, fieldKey, fieldList, FIELDS, KINDS, load, pub, SLUG, secrets, type SecretKind } from './store.js'
 
 /** Tools that opted in with `ToolDef.vault`, for the picker and the Bot-initiated request. */
 export function vaultTools(ctx: Ctx): { name: string; plugin: string; site: boolean }[] {
@@ -15,7 +18,63 @@ export const requests = new Map<string, { agentId: string; name: string; kind: S
 export const VAULT_GUIDE = `Vault: saved secrets you can use but never read.
 - Write {{vault:name}} exactly where the secret goes, in vault_http headers/body or a box_shell command. The server fills it in; you cannot see the value and should not ask the owner to type it in chat.
 - vault_list shows the names, what each is for and where it may be used. If you need one that is not listed, call vault_request: the owner types the value into a private card.
+- Logins, cards and contacts have fields: {{vault:name.field}} (password and card number are the default). To type one into the browser, call vault_fill (name, field, optionally the page-map ref); it types into the focused field and never shows you the value.
 - A secret only works on the tools and sites the owner allowed; the owner may be asked to approve each use.`
+
+/** The page the owner sees: first http(s) tab. ponytail: assumes one real tab; pick by focus if multi-tab filling matters. */
+async function pageOf(cdp: CdpClient): Promise<{ host: string; sid: string }> {
+  const r = await cdp.send('Target.getTargets') as { targetInfos?: { type: string; url?: string; targetId: string }[] }
+  const page = (r.targetInfos ?? []).find((x) => x.type === 'page' && /^https?:/.test(x.url ?? ''))
+  if (!page) throw new Error('The browser has no web page open. Open the site first.')
+  const a = await cdp.send('Target.attachToTarget', { targetId: page.targetId, flatten: true }) as { sessionId?: string }
+  if (!a.sessionId) throw new Error('Could not reach the browser page')
+  return { host: new URL(page.url!).hostname.toLowerCase(), sid: a.sessionId }
+}
+
+const vaultFill: ToolDef = {
+  name: 'vault_fill',
+  description: 'Type a saved secret field into the Bot browser (login username/password, card number, contact address...) without seeing it. Give the secret name, the field (default: password for logins, number for cards) and optionally a page-map ref [n] to click first; without ref it types into the focused field. Checks the page\'s current site against the secret\'s allowed sites. Logins, cards, contacts and passwords need no tool listed; other kinds must list vault_fill in their tools. Returns only what was filled.',
+  properties: {
+    name: S('Secret name'),
+    field: S('Field to type, e.g. password, username, number, cvc'),
+    ref: { type: 'integer', description: 'Element number [n] from the latest page map; omit to use the focused field' },
+  },
+  required: ['name'],
+  summary: (i) => `Fill ${String(i.field ?? 'value')} from "${String(i.name)}"`,
+  async run(i, c) {
+    const { ctx, t } = c
+    const id = t.agent.id
+    const s = byName(ctx, str(i.name, 'name'))
+    if (!s) throw new Error(`Secret '${String(i.name)}' does not exist`)
+    if (t.tAgentId !== id && ctx.plugins.threadDriver(t.tAgentId)) throw new Error("Saved secrets can't be used in crew threads")
+    const field = fieldKey(s, typeof i.field === 'string' ? i.field : undefined)
+    if (s.source === 'op' && field !== 'value') throw new Error('A 1Password entry has one value')
+    let cdp: CdpClient | null
+    try { cdp = await ctx.slots.get('browser', { agent: t.agent }).cdp(id) } catch { throw new Error("This Bot has no browser (it needs a computer)") }
+    if (!cdp) throw new Error('The browser is not running. Open it with the computer tool first.')
+    try {
+      const { host, sid } = await pageOf(cdp)
+      await check(ctx, s, 'vault_fill', t.tAgentId, host, true)
+      await approve(ctx, { t, def: vaultFill, turn: c.turn, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, signal: c.signal, source: c.source, isChild: c.isChild }, s, host, field)
+      const ev = async (expression: string) => ((await cdp!.send('Runtime.evaluate', { expression, returnByValue: true }, sid)) as { result?: { value?: unknown } }).result?.value
+      if (i.ref !== undefined) {
+        const at = typeof i.ref === 'number' ? elementCenter(id, i.ref) : undefined
+        if (!at) throw new Error(`No element [${String(i.ref)}]. Take a screenshot first so the page map is current.`)
+        // Page-map points are screen pixels; the page wants viewport pixels.
+        const off = await ev('[window.screenX, window.screenY + window.outerHeight - window.innerHeight]') as number[] | undefined
+        const p = { x: at[0] - (off?.[0] ?? 0), y: at[1] - (off?.[1] ?? 0), button: 'left', clickCount: 1 }
+        for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, ...p }, sid)
+      }
+      // Select what is there so the typed value replaces it.
+      const ok = await ev('(()=>{const e=document.activeElement;if(!e)return false;if(typeof e.select==="function"){e.select();return true}return e.isContentEditable===true})()')
+      if (ok !== true) throw new Error('No text field is focused. Pass the ref of the field, or click it first.')
+      const value = (await load(ctx, s))[field]!
+      await cdp.send('Input.insertText', { text: value }, sid)
+      secrets(ctx).put({ ...s, lastUsedAt: Date.now() })
+      return `Filled ${field} for ${s.name} on ${host}`
+    } finally { cdp.close() }
+  },
+}
 
 const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
@@ -31,12 +90,12 @@ export const vaultToolDefs: ToolDef[] = [
     async run(_i, c) {
       const rows = secrets(c.ctx).list().filter((s) => !s.agents.length || s.agents.includes(c.t.tAgentId))
       if (!rows.length) return 'No saved secrets. Use vault_request to ask the owner to save one.'
-      return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${p.hint ? `, ${p.hint}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
+      return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${p.hint ? `, ${p.hint}` : ''}${FIELDS[p.kind] ? `, fields: ${fieldList(s).join('/')}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
     },
   },
   {
     name: 'vault_request',
-    description: 'Ask the owner to save a secret (API key, password). They type the value into a private card; you never see it. Afterwards use it as {{vault:name}}.',
+    description: 'Ask the owner to save a secret (API key, password, login, card, contact). They type the value or fields into a private card; you never see them. Afterwards use it as {{vault:name}} or {{vault:name.field}}.',
     properties: {
       name: S('Slug: a-z, 0-9, - or _ (up to 40 characters)'),
       kind: { type: 'string', enum: [...KINDS], description: 'Kind of secret' },
@@ -90,4 +149,5 @@ export const vaultToolDefs: ToolDef[] = [
       return `HTTP ${res.status}\n${res.body}`
     },
   },
+  vaultFill,
 ]

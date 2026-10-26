@@ -28,7 +28,7 @@ import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPU
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
-import { SURFACE_TITLES } from '@boathouse/protocol'
+import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, toolWhere, whereOverride } from '@boathouse/protocol'
 import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
@@ -204,7 +204,8 @@ export class BlockStreams implements StreamHandlers {
     if (!this.record || this.hold || !b || b.kind !== kind || (this.pro && kind === 'text')) return
     b.buf += text
     if (!b.entryId) {
-      if (b.buf.trim()) {
+      // NO_REPLY never streams: text that could still become it is held back.
+      if ((kind === 'text' ? noReplyHoldback(b.buf) : b.buf).trim()) {
         b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, true), this.t.author).entryId
         b.last = Date.now()
       }
@@ -250,16 +251,16 @@ export class BlockStreams implements StreamHandlers {
       const b = (this.blocks[i] ??= { kind: fb.type === 'text' ? 'text' : 'thinking', buf: '', last: 0 })
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.hold) {
-        if (b.kind === 'text' && b.buf.trim()) this.hold(b.buf)
+        if (b.kind === 'text' && stripNoReply(b.buf).trim()) this.hold(stripNoReply(b.buf))
         return
       }
       if (!this.record) return
-      if (this.pro && b.kind === 'text' && b.buf.trim() === 'NO_REPLY') {
-        this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
+      if (b.kind === 'text' && isNoReply(b.buf)) {
+        if (this.pro) this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
         return
       }
       if (b.entryId) this.flush(b, false)
-      else if (b.buf.trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, false), this.t.author).entryId
+      else if ((b.kind === 'text' ? stripNoReply(b.buf) : b.buf).trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, false), this.t.author).entryId
     })
   }
   private flush(b: (typeof this.blocks)[number], streaming: boolean): void {
@@ -273,7 +274,7 @@ export class BlockStreams implements StreamHandlers {
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
     const replyTo = this.replyTo?.()
-    return { kind: 'assistant_text', text: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...(replyTo ? { replyTo } : {}), ...extras } as const
+    return { kind: 'assistant_text', text: streaming ? redactStreaming(noReplyHoldback(b.buf)) : redactSecrets(stripNoReply(b.buf)), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...(replyTo ? { replyTo } : {}), ...extras } as const
   }
 }
 
@@ -857,6 +858,8 @@ export class Loop {
           }))
           : Promise.resolve([])
         hint = m.text
+        const where = source === 'user' && !m.from && !m.wrapAs ? whereOverride(m.text) : undefined // owner-authored text only
+        if (source === 'user' && !m.from && !m.wrapAs) ctx.approvals.noteWhere(t.mSessionId, where)
         const view = agentForTurn(ctx, t.agent, t.tSessionId)
         const recallP = source === 'user' ? autorecall(ctx, t.agent, m.text) : Promise.resolve(undefined)
         const [notes, att] = await Promise.all([
@@ -874,6 +877,7 @@ export class Loop {
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
+          ...(where ? [{ type: 'text' as const, text: `<where>${where === 'mac' ? "The owner said to work on their Mac this turn." : "The owner said to work on your computer only this turn: use box_* tools, not host_* tools."}</where>` }] : []),
           ...(m.parallel ? [{ type: 'text' as const, text: m.parallel }] : []),
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...(m.preface ? [{ type: 'text' as const, text: m.preface }] : []),
@@ -984,7 +988,7 @@ export class Loop {
     const startedAt = Date.now()
     let finalText: string
     try {
-      finalText = await this.converse(o, seen)
+      finalText = stripNoReply(await this.converse(o, seen))
     } finally {
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
@@ -1280,6 +1284,8 @@ export class Loop {
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
+    if (u.name.startsWith('host_') && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
+
     try {
       authorizedBy = 'standing'
       if (def.prepare) {
@@ -1320,18 +1326,22 @@ export class Loop {
           // A tool may waive the prompt (the owner's allow-list), but only on an attended owner turn: never past Ask, a blocked surface,
           // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
           const redacted = auditView(def.auditRedact, input)
+          // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
+          const macChat = toolWhere(u.name) === 'mac' && gateSurface.startsWith('host_') && source === 'user' && !o.child && mode !== 'blocked'
           const skip = !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+            || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId))
           if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted) })
           if (!skip) {
             const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] })
             const g = await ctx.approvals.gate({
               t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-              summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
+              ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
               review: def.review && (() => def.review!(ctx, t, input)),
               recheck: recheckFor(ctx, t, turn, def, signal),
             })
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
+            if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
         }

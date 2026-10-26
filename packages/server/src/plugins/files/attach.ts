@@ -1,8 +1,11 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import type { AttachmentRef, UploadKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
+import { BOX_FILES, filesDir } from './paths.js'
 import { HttpError, uid } from '../../util.js'
-import { commitBlob, discardStaged, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
+import { blobPath, commitBlob, discardStaged, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
 import { type Detected } from '../../uploads/detect.js'
 import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
 import { readStaged } from '../../uploads/read.js'
@@ -24,6 +27,25 @@ export interface Attachment extends AttachmentRef {
 const UNSENT_TTL_MS = 24 * 3_600_000
 
 export const attachments = (ctx: Ctx) => ctx.store<Attachment>('attachments')
+const ATT_DIR = '.attachments' // a dot folder: the files scanner, watcher and listings skip it
+/** Where the Bot's computer sees an attachment's copy (see `materialize`). */
+export const boxPath = (a: { id: string; name: string }) => `${BOX_FILES}/${ATT_DIR}/${a.id}/${path.basename(a.name)}`
+/** Copy of the original in the Bot's files folder (hidden), so its computer can open it. A copy, not a link: the box can write there and must not touch the blob. Best effort; returns the file or undefined. */
+export function materialize(ctx: Ctx, a: Attachment): string | undefined {
+  try {
+    const dir = path.join(filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }), ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
+    if (fs.existsSync(dst)) return dst
+    const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
+    if (!src && !a.text) return undefined
+    fs.mkdirSync(dir, { recursive: true })
+    if (src) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE); else fs.writeFileSync(dst, a.text)
+    return dst
+  } catch { return undefined }
+}
+/** Drops the copy made by `materialize`. */
+export const unmaterialize = (ctx: Ctx, a: Attachment): void => {
+  try { fs.rmSync(path.join(filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }), ATT_DIR, a.id), { recursive: true, force: true }) } catch { /* nothing to drop */ }
+}
 export const refOf = (a: Attachment): AttachmentRef => ({ id: a.id, name: a.name, kind: a.kind, size: a.size, ...(a.pages ? { pages: a.pages } : {}) })
 
 /** Every blob a files or attachments row still points at. */
@@ -84,7 +106,7 @@ export function claim(ctx: Ctx, agentId: string, ids: string[], sessionId: strin
     return a
   })
   const now = Date.now()
-  return rows.map((a) => refOf(attachments(ctx).put({ ...a, sentAt: now, sessionId })))
+  return rows.map((a) => { materialize(ctx, a); return refOf(attachments(ctx).put({ ...a, sentAt: now, sessionId })) })
 }
 
 const where = (a: { kind: UploadKind; pages?: number; sheets?: string[] }) =>
@@ -98,8 +120,8 @@ const textBlock = (a: Attachment, room: number, note = ''): { block: ContentBloc
     ? t.length > cap
       ? `${t.slice(0, cap)}\n[${t.length - cap} more characters; read the rest with attachment_read {id: "${a.id}", from, to}; the full ${kb(a.size)} file is attached]`
       : t
-    : a.kind === 'pdf' ? '(no extractable text: this PDF looks scanned or is made of images, so its content cannot be read as text with this model)' : '(no extractable text)'
-  return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}, id ${a.id}):${note}\n${body}` }, used: Math.min(t.length, cap) }
+    : a.kind === 'pdf' ? `(no extractable text: this PDF looks scanned or is made of images; view its pages with attachment_read {id: "${a.id}", page, image: true})` : '(no extractable text)'
+  return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}, id ${a.id}; in your computer at ${boxPath(a)}):${note}\n${body}` }, used: Math.min(t.length, cap) }
 }
 
 /**
@@ -120,7 +142,7 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
     }
     const bytes = a.kind === 'pdf' && caps.documents && (a.pages ?? 0) <= NATIVE_PDF_PAGES && a.blobId && nativeBytes + a.size <= NATIVE_PDF_BYTES ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined
     if (bytes) nativeBytes += a.size
-    const note = a.kind === 'pdf' && caps.documents && !bytes ? `\n(${(a.pages ?? 0) > NATIVE_PDF_PAGES ? `${a.pages} pages` : 'too large to send whole'}: only the text is available, no layout or figures)` : ''
+    const note = a.kind === 'pdf' && caps.documents && !bytes ? `\n(${(a.pages ?? 0) > NATIVE_PDF_PAGES ? `${a.pages} pages` : 'too large to send whole'}: only the text is shown; view a page with attachment_read {id: "${a.id}", page, image: true})` : ''
     if (room < 500 && a.text.trim() && !bytes) { // the message's text budget is spent: list it instead
       skipped.push(`- id ${a.id}: "${a.name}" (${where(a)}, ${kb(a.size)}): not shown here (too much text for one message)`)
       continue
