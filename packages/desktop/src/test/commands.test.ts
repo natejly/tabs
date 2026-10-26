@@ -55,3 +55,10 @@ test('/meeting is a listed owner command, with a description', () => {
   void COMMANDS.find((c) => c.name === 'meeting')!.run('Hi', { meeting: (a: string) => { got = a } } as never)
   assert.equal(got, 'Hi')
 })
+
+test('/plan passes the remaining text, trimmed, and never reaches the model alone', async () => {
+  const got: string[] = []
+  const run = (t: string) => { const p = parseCommand(t)!; return findCommand(p.name, false)!.run(p.args, { plan: (x: string) => { got.push(x) } } as never) }
+  await run('/plan'); await run('/plan  add dark mode ')
+  assert.deepEqual(got, ['', 'add dark mode'])
+})

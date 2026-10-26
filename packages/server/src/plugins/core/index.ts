@@ -14,8 +14,14 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
-import { askOwner, coreWidgets, skipCards, widgetRoutes } from './widgets.js'
+import { askOwner, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
 import { reactTools } from './react.js'
+
+const PLAN_NOTE = `[Plan mode is on. You are read-only until the owner taps Build: only read tools, ask_owner and submit_plan work, anything else is refused.
+1. Explore first with the read-only tools. Never ask what you can find out yourself.
+2. Ask only what you cannot discover, with ask_owner questions[]: rounds of 1-3 multiple-choice questions, 2-4 options each, the recommended option first and labelled "(Recommended)". At most about 3 rounds, or stop as soon as the plan is decision-complete.
+3. Then call submit_plan with a concrete, ordered plan. It ends your turn; the owner builds it or replies with changes, in which case revise and submit again.
+If the owner says "just do it" or similar, call submit_plan right away instead of executing.]`
 
 /** Always on: plan, long-output reader, skills, suggestions. */
 const core: PluginManifest = {
@@ -24,8 +30,8 @@ const core: PluginManifest = {
   icon: 'brain',
   version: '1.0.0',
   description: 'Plan, conversation search, skills and suggestions',
-  tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, ...reactTools, ...ctxTools],
-  hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'react', 'reply_to', 'ctx_search'],
+  tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, submitPlan, ...reactTools, ...ctxTools],
+  hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'submit_plan', 'react', 'reply_to', 'ctx_search'],
   outbound: [],
   defaultEnabled: true,
   guide: CORE_GUIDE,
@@ -44,6 +50,7 @@ const core: PluginManifest = {
     if (tool === LOCAL_SEARCH_NAME) return [...out.matchAll(TOOL_LINE)].map((m) => opened('core', 'tool', m[1]!, `Loaded tool ${m[1]}`))
     return []
   },
+  notes: async (_ctx, agent) => (agent.planMode ? { text: PLAN_NOTE } : undefined),
   index: coreIndex,
   onAgentDelete: (ctx, id) => {
     void forgetSummaries(ctx, id)

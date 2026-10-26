@@ -117,6 +117,7 @@ const fileLines = async function* (file: string): AsyncGenerator<string> {
 /** Ranged reads and search over an attachment's extracted text. Owner uploads are owner content; a source on the row taints the turn like any untrusted read. */
 export const attachmentTool: ToolDef = {
   name: 'attachment_read',
+  readOnly: true,
   description: 'Read a file the owner attached to this conversation, by id (the id is in the "attached file" notes). Text comes back in parts: from/to are 1-based lines (rows for spreadsheets), page is a PDF page, sheet picks a spreadsheet sheet, query returns matching lines (case-insensitive) with their line numbers and pages. With nothing else it returns the start; the header says where to continue. Use it for files that were not shown whole. image:true shows a PDF page as a picture: use it for figures, diagrams, scans, handwriting and layout, which text cannot give. A copy is in your computer at ~/files/.attachments/<id>/<name>.',
   properties: {
     id: S('Attachment id'),
