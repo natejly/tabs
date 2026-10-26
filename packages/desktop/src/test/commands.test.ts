@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { COMMANDS, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { COMMANDS, composerMode, modePatch, nextComposerMode, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -61,4 +61,15 @@ test('/plan passes the remaining text, trimmed, and never reaches the model alon
   const run = (t: string) => { const p = parseCommand(t)!; return findCommand(p.name, false)!.run(p.args, { plan: (x: string) => { got.push(x) } } as never) }
   await run('/plan'); await run('/plan  add dark mode ')
   assert.deepEqual(got, ['', 'add dark mode'])
+})
+
+test('composer mode cycles Normal -> Plan -> Skip -> Normal and patches both flags', () => {
+  assert.equal(composerMode(undefined), 'normal')
+  assert.equal(composerMode({ planMode: true }), 'plan')
+  assert.equal(composerMode({ skipPermissions: true }), 'skip')
+  assert.equal(composerMode({ planMode: true, skipPermissions: true }), 'plan')
+  assert.deepEqual((['normal', 'plan', 'skip'] as const).map(nextComposerMode), ['plan', 'skip', 'normal'])
+  assert.deepEqual(modePatch('plan'), { planMode: true, skipPermissions: false })
+  assert.deepEqual(modePatch('skip'), { planMode: false, skipPermissions: true })
+  assert.deepEqual(modePatch('normal'), { planMode: false, skipPermissions: false })
 })
