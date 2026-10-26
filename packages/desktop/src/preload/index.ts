@@ -32,7 +32,6 @@ const api: DesktopApi = {
   canvasPage: (js) => ipcRenderer.invoke('desktop:canvasPage', js),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
-  openPath: (file) => ipcRenderer.invoke('desktop:openPath', file),
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
   pickPackage: () => ipcRenderer.invoke('desktop:pickPackage'),
