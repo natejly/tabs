@@ -1415,6 +1415,8 @@ export interface DesktopApi {
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
   saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. */
+  exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string): Promise<boolean>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
