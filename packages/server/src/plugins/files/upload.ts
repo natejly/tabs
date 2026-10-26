@@ -6,7 +6,7 @@ import { readUpload } from '../../uploads/multipart.js'
 import { byExt, cleanName } from '../../uploads/detect.js'
 import { grid } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
-import { addAttachment, attachments, prepareStaged, serial, sweep } from './attach.js'
+import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize } from './attach.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
 
 /** `prepare` already stored the blob; when the row is then refused (file cap, image attachment) the blob must not linger. */
@@ -62,6 +62,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const a = att(c.req.param('id'))
     if (a.sentAt) throw new HttpError(400, 'Already sent; it stays with the conversation')
     attachments(ctx).del(a.id)
+    unmaterialize(ctx, a)
     sweep(ctx)
     return c.json({ ok: true })
   })

@@ -7,14 +7,15 @@ import { blobPath } from '../../uploads/blobs.js'
 import { ExtractError, extractFile, gridFile } from '../../uploads/extract.js'
 import { EXTRACT_READ_MAX, MB, READ_CHARS } from '../../uploads/limits.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { attachments, type Attachment } from './attach.js'
+import { renderPdfPage } from '../../uploads/render.js'
+import { attachments, materialize, type Attachment } from './attach.js'
 
 const MATCHES = 40, LINE_CHARS = 300, SCAN_STOP = 1000
 const PAGE = /^--- page (\d+) ---$/
 
-/** True when this Bot's current conversation has sent attachments (also true on the turn that sent them: they are claimed before it runs). */
+/** True when this Bot has ever sent an attachment, in any session (also on the turn that sent it: it is claimed before the turn runs). Older files stay readable after a new session. */
 export const hasAttachments = (ctx: Ctx, agent: Agent): boolean =>
-  !!ctx.db.prepare(`SELECT 1 FROM attachments WHERE agent_id=? AND json_extract(data,'$.sessionId')=? AND json_extract(data,'$.sentAt') IS NOT NULL LIMIT 1`).get(agent.id, agent.currentSessionId)
+  !!ctx.db.prepare(`SELECT 1 FROM attachments WHERE agent_id=? AND json_extract(data,'$.sentAt') IS NOT NULL LIMIT 1`).get(agent.id)
 
 const taint = (c: ToolCtx, source?: string) => { if (source) (c.turn.tainted = true, c.turn.sources.add(source)) }
 const stub = (a: Attachment) => a.text.includes('; the full file is attached]') || a.size > EXTRACT_READ_MAX // the row holds only a preview (or nothing)
@@ -51,6 +52,27 @@ async function wholeText(c: ToolCtx, a: Attachment): Promise<string> {
     if (e instanceof ExtractError) throw new Error(e.code === 'timeout' ? `Reading "${a.name}" took too long. Try a smaller part of it, or ask the owner for a smaller file.` : e.code === 'limit' ? `"${a.name}" is too big to read as text here.` : e.message)
     throw e
   } finally { clearInterval(iv) }
+}
+
+/** One PDF page (or the original png/jpeg) as an image the model sees; the page PNG is cached under pagecache/. */
+async function showImage(c: ToolCtx, a: Attachment, page: number | undefined, head: (n: string) => string): Promise<string> {
+  const root = c.ctx.cfg.dataRoot, src = a.blobId ? blobPath(root, a.blobId) : undefined
+  if (a.kind === 'image') {
+    if (!src || !fs.existsSync(src) || (a.mediaType !== 'image/png' && a.mediaType !== 'image/jpeg')) return head('an image already shown in the message')
+    c.attach?.([{ mediaType: a.mediaType, dataBase64: fs.readFileSync(src).toString('base64') }])
+    return head('the image (attached below)')
+  }
+  if (a.kind !== 'pdf') throw new Error('image only applies to PDFs and images; read the text')
+  if (!src || !fs.existsSync(src)) throw new Error('The original file is gone')
+  const p = page ?? 1, out = path.join(root, 'pagecache', `${a.blobId}-${p}.png`)
+  let pages = a.pages
+  if (!fs.existsSync(out)) {
+    fs.mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 })
+    const tmp = `${out}.${process.pid}.${Date.now()}.tmp.png`
+    try { pages = (await renderPdfPage(src, p, tmp)).pages; fs.renameSync(tmp, out) } finally { fs.rmSync(tmp, { force: true }) }
+  }
+  c.attach?.([{ mediaType: 'image/png', dataBase64: fs.readFileSync(out).toString('base64') }])
+  return `"${a.name}" (pdf, ${pages ?? '?'} pages): page ${p} as an image (attached below)`
 }
 
 interface Want { from?: number; to?: number; page?: number; query?: string }
@@ -96,12 +118,13 @@ const fileLines = async function* (file: string): AsyncGenerator<string> {
 export const attachmentTool: ToolDef = {
   name: 'attachment_read',
   readOnly: true,
-  description: 'Read a file the owner attached to this conversation, by id (the id is in the "attached file" notes). Text comes back in parts: from/to are 1-based lines (rows for spreadsheets), page is a PDF page, sheet picks a spreadsheet sheet, query returns matching lines (case-insensitive) with their line numbers and pages. With nothing else it returns the start; the header says where to continue. Use it for files that were not shown whole.',
+  description: 'Read a file the owner attached to this conversation, by id (the id is in the "attached file" notes). Text comes back in parts: from/to are 1-based lines (rows for spreadsheets), page is a PDF page, sheet picks a spreadsheet sheet, query returns matching lines (case-insensitive) with their line numbers and pages. With nothing else it returns the start; the header says where to continue. Use it for files that were not shown whole. image:true shows a PDF page as a picture: use it for figures, diagrams, scans, handwriting and layout, which text cannot give. A copy is in your computer at ~/files/.attachments/<id>/<name>.',
   properties: {
     id: S('Attachment id'),
     from: { type: 'number', description: 'First line or row (1-based)' },
     to: { type: 'number', description: 'Last line or row (inclusive)' },
     page: { type: 'number', description: 'PDF page number (1-based)' },
+    image: { type: 'boolean', description: 'Return the PDF page (default 1) as an image instead of text' },
     sheet: S('Spreadsheet sheet name (default: the first sheet)'),
     query: S('Only lines containing this text; combine with from/to/page to search a part'),
   },
@@ -115,8 +138,10 @@ export const attachmentTool: ToolDef = {
     const w: Want = { from: optNum(i.from), to: optNum(i.to), page: optNum(i.page), ...(typeof i.query === 'string' && i.query ? { query: i.query } : {}) }
     if (w.page !== undefined && a.kind !== 'pdf') throw new Error('page only applies to PDFs; use from/to lines')
     if (w.page !== undefined && a.pages && (w.page < 1 || w.page > a.pages)) throw new Error(`This PDF has ${a.pages} pages`)
+    if (i.image === true) { if (a.kind !== 'pdf' && a.kind !== 'image') throw new Error('image only applies to PDFs and images; read the text'); return showImage(c, a, w.page, (n) => `"${a.name}" (${a.kind}): ${n}`) }
     const head = (note: string) => `"${a.name}" (${a.kind}${a.pages ? `, ${a.pages} pages` : ''}): ${note}`
-    if (a.kind === 'image') return head('an image: no text to read')
+    if (a.kind === 'image') return head('an image: no text to read; pass image: true to see it')
+    materialize(c.ctx, a) // older attachments predate the copy in the Bot's computer
     const root = c.ctx.cfg.dataRoot
     // Spreadsheets: rows of one sheet from the original (the text on the row is a 200-row preview of every sheet).
     if (a.kind === 'xlsx' && (typeof i.sheet === 'string' || w.from !== undefined || w.to !== undefined || w.query)) {
