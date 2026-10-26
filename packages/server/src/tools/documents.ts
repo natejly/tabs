@@ -18,7 +18,7 @@ export const documentTools: ToolDef[] = [
     properties: {
       title: S('Document title'),
       format: { type: 'string', enum: ['markdown', 'tsx'], description: 'markdown, or a TSX canvas module (see the canvas guide)' },
-      content: S('Full document content'),
+      content: S('Full document content. In markdown, size images with ![[img.png|300]] or ![alt|300x200](img.png); embed live HTML with a ```html preview fence or ![[page.html]]; raw inline HTML is not rendered.'),
       documentId: S('Id of an existing file or canvas to replace'),
     },
     required: ['title', 'format', 'content'],

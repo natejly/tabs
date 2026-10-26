@@ -111,7 +111,7 @@ function MarkdownImpl({ text, streaming, saveTo, mentions, embeds: emb }: Markdo
   const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
   useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
   const withMath = wantsMath && !!math
-  const src = embeds ? prepEmbeds(withMath ? prepMath(text) : text) : withMath ? prepMath(text) : text
+  const src = prepEmbeds(withMath ? prepMath(text) : text, !!embeds)
   const srcRef = useRef(src)
   srcRef.current = src
   const names = mentions?.join('\n')
@@ -119,7 +119,7 @@ function MarkdownImpl({ text, streaming, saveTo, mentions, embeds: emb }: Markdo
   const components = useMemo<NonNullable<Options['components']>>(() => ({
     ...(mentions && hasAt ? mentionComponents(mentions) : {}),
     a: MdLink,
-    ...(embeds ? { img: MdImg } : {}),
+    img: MdImg,
     pre: ({ node, children }) => {
       const code = Children.toArray(children)[0]
       const cls = isValidElement(code) ? ((code.props as { className?: string }).className ?? '') : ''
