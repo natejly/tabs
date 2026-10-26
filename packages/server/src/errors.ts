@@ -18,6 +18,7 @@ export interface ErrorRecord {
   scope: string
   msg: string
   botId?: string
+  stack?: string
 }
 
 const recent: ErrorRecord[] = []
@@ -26,6 +27,20 @@ let root = ''
 
 export function initErrors(dataRoot: string): void {
   root = !dataRoot || dataRoot === ':memory:' ? '' : dataRoot
+  if (!root) return
+  try { // crashes from before a restart stay visible
+    const lines = fs.readFileSync(path.join(root, 'logs', 'errors.jsonl'), 'utf8').split('\n')
+    const seeded: ErrorRecord[] = []
+    for (let i = lines.length - 1; i >= 0 && seeded.length < MAX; i--) {
+      try {
+        const o = JSON.parse(lines[i]) as ErrorRecord & { fields?: { stack?: unknown } }
+        if (typeof o?.ts !== 'string' || typeof o.msg !== 'string') continue
+        const stack = typeof o.fields?.stack === 'string' ? redactSecrets(o.fields.stack) : undefined
+        seeded.push({ ts: o.ts, source: String(o.source), scope: String(o.scope), msg: redactSecrets(o.msg), ...(o.botId ? { botId: o.botId } : {}), ...(stack ? { stack } : {}) })
+      } catch { /* skip bad line */ }
+    }
+    recent.splice(0, recent.length, ...seeded)
+  } catch { /* no file yet */ }
 }
 
 export function clearErrors(): void { recent.length = 0 }
@@ -46,9 +61,10 @@ export function recordError(err: unknown, ctx: { source: string; scope?: string;
     msg: redactSecrets(text(err)),
     ...(ctx.botId ? { botId: ctx.botId } : {}),
   }
+  const fields = redactValue({ ...(err instanceof Error && err.stack ? { stack: err.stack } : {}), ...ctx.fields }) as Record<string, unknown>
+  if (typeof fields.stack === 'string') rec.stack = fields.stack
   recent.unshift(rec)
   if (recent.length > MAX) recent.pop()
-  const fields = redactValue({ ...(err instanceof Error && err.stack ? { stack: err.stack } : {}), ...ctx.fields }) as Record<string, unknown>
   log.error(rec.scope, rec.msg, { source: rec.source, ...(rec.botId ? { botId: rec.botId } : {}), ...fields })
   try { reporter.report(err, { source: rec.source, scope: rec.scope, ...(rec.botId ? { botId: rec.botId } : {}) }) } catch { /* a reporter must not break the caller */ }
   if (!root || !fs.existsSync(root)) return

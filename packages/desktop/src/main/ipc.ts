@@ -5,7 +5,7 @@ import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
 import { machineId } from './daemon'
-import { pairWithHome } from './pairing'
+import { confirmServerSwitch, pairWithHome } from './pairing'
 import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
@@ -98,11 +98,12 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     setDevMode(v)
   })
   handle('desktop:getRemoteServer', () => getRemoteServer())
-  handle('desktop:setRemoteServer', (s) => {
+  handle('desktop:setRemoteServer', async (s) => {
     if (s === null) return setRemoteServer(null)
     const n = normalizeServerUrl(String(s?.url))
     if ('error' in n) throw new Error(n.error)
     if (typeof s.token !== 'string' || !s.token.trim()) throw new Error('Token is required')
+    if (!(await confirmServerSwitch(n.url))) throw new Error('Cancelled')
     setRemoteServer({ url: n.url, token: s.token.trim() })
   })
   handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
@@ -163,10 +164,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
     shell.showItemInFolder(file)
     return true
-  })
-  handle('desktop:openPath', async (file) => {
-    if (typeof file !== 'string' || !path.isAbsolute(file) || !existsSync(file)) return false
-    return !(await shell.openPath(file))
   })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {

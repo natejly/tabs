@@ -7,7 +7,7 @@ import Database from 'better-sqlite3'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { keychain, seal, type KeyStore } from './crypto.js'
-import { openRepo, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
+import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
 import { deps, tick } from './index.js'
 
 const MARKER = 'PLAINTEXT-MARKER-Zq81'
@@ -332,5 +332,71 @@ test('a keychain read failure never mints or overwrites a key; only "not found" 
     assert.notEqual((await s.enable()).status, 200)
     assert.equal(sets, 0)
     assert.deepEqual(s.map.get(s.mid), good)
+  } finally { s.cleanup() }
+})
+
+test('H13: models, speech weights, partial downloads, stale temp folders and job logs are not backed up; unchanged files are not read again', async () => {
+  const s = setup()
+  try {
+    for (const [p, c] of [['whisper/m.bin', 'w'], ['models/x.gguf', 'm'], ['files/dl.bin.part', 'p'], ['backup-tmp-old/z', 'z'], ['jobs/a.log', 'l'], ['jobs/keep.txt', 'k']] as const) {
+      fs.mkdirSync(path.dirname(path.join(s.root, p)), { recursive: true })
+      fs.writeFileSync(path.join(s.root, p), c)
+    }
+    await s.enable()
+    await s.call('POST', '/run', {})
+    const key = s.map.get(s.mid)!
+    const paths = readSnapshot(s.local, key, snapshots(s.local)[0]!).map((e) => e.path)
+    assert.ok(paths.includes('jobs/keep.txt') && paths.includes('files/f0.txt'))
+    for (const gone of ['whisper/m.bin', 'models/x.gguf', 'files/dl.bin.part', 'backup-tmp-old/z', 'jobs/a.log']) assert.ok(!paths.includes(gone), gone)
+    // unchanged since the last snapshot (size + mtime): not read again, so even an unreadable file still backs up
+    const f = path.join(s.root, 'files', 'f3.txt')
+    fs.chmodSync(f, 0)
+    try {
+      await sleep(10)
+      assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok')
+    } finally { fs.chmodSync(f, 0o644) }
+  } finally { s.cleanup() }
+})
+
+test('H14: a truncated object is written again, a damaged one is caught by the daily full verify and repaired by the next run', async () => {
+  const s = setup()
+  try {
+    await s.enable()
+    await s.call('POST', '/run', {})
+    const key = s.map.get(s.mid)!
+    const objOf = (p: string) => { const e = readSnapshot(s.local, key, snapshots(s.local)[0]!).find((x) => x.path === p)!; return path.join(s.local, 'objects', e.object.slice(0, 2), `${e.object}.bin`) }
+    fs.truncateSync(objOf('files/f1.txt'), 10) // power-cut leftover
+    await sleep(10)
+    const r2 = await s.call('POST', '/run', {})
+    assert.equal(r2.json.lastRuns.local.status, 'ok')
+    assert.ok(r2.json.lastRuns.local.newObjects >= 1)
+    assert.equal((await s.call('POST', '/verify', {})).json.ok, true)
+
+    const f2 = objOf('files/f2.txt') // same size, one flipped bit: only a full verify can see it
+    const b = fs.readFileSync(f2); b[b.length - 1] ^= 1; fs.writeFileSync(f2, b)
+    await sleep(10)
+    assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok')
+    const runs = s.ctx.store('backup_config').get('runs') as any
+    s.ctx.store('backup_config').put({ ...runs, targets: { local: { ...runs.targets.local, fullAt: 1 } } })
+    await sleep(10)
+    const bad = await s.call('POST', '/run', {})
+    assert.equal(bad.json.lastRuns.local.status, 'error')
+    assert.ok(fs.readdirSync(path.join(s.local, 'snapshots')).some((f) => f.endsWith('.bad')))
+    await sleep(10)
+    assert.equal((await s.call('POST', '/run', {})).json.lastRuns.local.status, 'ok') // the object is written again
+    assert.equal((await s.call('POST', '/verify', {})).json.ok, true)
+  } finally { s.cleanup() }
+})
+
+test('H14: a quarantined snapshot does not count toward keep, so it cannot push good ones out', async () => {
+  const s = setup()
+  try {
+    await s.enable()
+    for (let i = 0; i < 3; i++) { fs.writeFileSync(path.join(s.root, 'files', 'f1.txt'), `v${i}`); await s.call('POST', '/run', {}); await sleep(10) }
+    const key = s.map.get(s.mid)!
+    const [newest, second, third] = snapshots(s.local)
+    quarantine(s.local, newest!, [])
+    assert.equal(prune(s.local, key, 2), 0)
+    assert.deepEqual(snapshots(s.local), [second, third])
   } finally { s.cleanup() }
 })

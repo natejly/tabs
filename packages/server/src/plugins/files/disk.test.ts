@@ -223,6 +223,21 @@ test('watch: a rename in Finder keeps the id and the history; a delete goes to t
   assert.deepEqual(d.reconcile(ref(a)), [], 'settled')
 }))
 
+test('watch: a folder that cannot be listed (or node_modules) never makes its files look deleted', () => withCtx(async ({ ctx, a, dir }) => {
+  const x = createFile(ctx, a, 'locked/x.md', 'x', 'owner')
+  const y = createFile(ctx, a, 'node_modules/pkg/y.md', 'y', 'owner')
+  const z = createFile(ctx, a, 'open/z.md', 'z', 'owner')
+  const d = diskFiles(ctx)
+  fs.chmodSync(path.join(dir, 'locked'), 0)
+  fs.rmSync(path.join(dir, 'open', 'z.md'))
+  try {
+    assert.deepEqual(d.reconcile(ref(a)).map((c) => [c.type, c.path]), [['deleted', 'open/z.md']])
+  } finally { fs.chmodSync(path.join(dir, 'locked'), 0o755) }
+  assert.ok(files(ctx).get(x.id) && files(ctx).get(y.id))
+  assert.equal(files(ctx).get(z.id), undefined)
+  assert.deepEqual(d.reconcile(ref(a)), [], 'nothing trashed once it is readable again')
+}))
+
 test('watch: what the Bot\'s shell wrote during a turn is attributed to the Bot and carries the turn taint', () => withCtx(async ({ ctx, a, dir }) => {
   fs.mkdirSync(dir, { recursive: true })
   fs.writeFileSync(path.join(dir, 'shell.md'), 'from a tainted turn')
@@ -528,4 +543,10 @@ test('an edit made in an editor a moment ago (watcher not yet run) still makes t
   assert.equal(files(ctx).get(f.id)!.version, 2)
   fs.writeFileSync(path.join(dir, 'race.md'), 'edited again')
   await assert.rejects(call(ctx, a, 'file_edit', { path: 'race.md', baseVersion: 2, ops: [{ op: 'rename', name: 'x.md' }] }), /version 3/)
+}))
+
+test('tools: creating a file publishes no inbox item', () => withCtx(async ({ ctx, a, dir }) => {
+  await call(ctx, a, 'file_create', { path: 'quiet.md', text: 'hi' })
+  assert.equal(fs.readFileSync(path.join(dir, 'quiet.md'), 'utf8'), 'hi')
+  assert.equal(ctx.inbox.list().filter((i) => i.kind === 'file').length, 0)
 }))
