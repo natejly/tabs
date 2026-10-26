@@ -1,5 +1,5 @@
 import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protocol'
-import type { BillingSource, BudgetFeature, ProviderId, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
+import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
 import { priceOf, providerOf } from './providers/models.js'
@@ -41,6 +41,10 @@ export const dayOf = (ms: number, timeZone: string): string => {
   }
 }
 
+/** Who paid: the ChatGPT plan, Claude Code, local, or an API key of the model's provider. */
+export const payerOf = (billing: BillingSource, model: string, source: string): string =>
+  source === 'claude-code' ? 'claude_code' : billing === 'subscription' ? 'chatgpt_plan' : billing === 'local' ? 'local' : `${providerOf(model)}_key`
+
 const usd = (n: number) => `$${n.toFixed(2)}`
 
 /** H1: per-call usage ledger (SQLite) and daily cap checks. Day = settings.timezone. */
@@ -53,6 +57,11 @@ export class Usage {
       cache_write INTEGER NOT NULL DEFAULT 0, server_tools INTEGER NOT NULL DEFAULT 0, usd REAL NOT NULL DEFAULT 0,
       billing TEXT NOT NULL DEFAULT 'api_key',
       PRIMARY KEY(day, agent_id, source, model, billing))`)
+    db.exec(`CREATE TABLE IF NOT EXISTS usage_calls(at INTEGER NOT NULL, day TEXT NOT NULL, agent_id TEXT NOT NULL, session_id TEXT NOT NULL,
+      source TEXT NOT NULL, model TEXT NOT NULL, provider TEXT NOT NULL, billing TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+      input INTEGER NOT NULL, output INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL, usd REAL NOT NULL);
+      CREATE INDEX IF NOT EXISTS usage_calls_day ON usage_calls(day)`)
+    db.prepare('DELETE FROM usage_calls WHERE at<?').run(Date.now() - 90 * 86_400_000)
     const cols = db.prepare('PRAGMA table_info(usage)').all() as { name: string }[]
     if (!cols.some((c) => c.name === 'billing')) {
       db.exec(`ALTER TABLE usage RENAME TO usage_old;
@@ -73,7 +82,7 @@ export class Usage {
 
   today = (): string => dayOf(this.now(), resolveTimezone(this.settings().timezone))
 
-  record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource }): number {
+  record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource; sessionId?: string; reason?: PayReason }): number {
     const billing: BillingSource = o.billing ?? (o.model.startsWith('local:') ? 'local' : 'api_key')
     const cost = billing === 'subscription' ? 0 : estimateUsd(o.model, o.tokens)
     const t = o.tokens
@@ -85,6 +94,9 @@ export class Usage {
          server_tools=server_tools+excluded.server_tools, usd=usd+excluded.usd`,
       )
       .run(this.today(), o.agentId ?? '', o.source ?? 'user', o.model, t.input, t.output, t.cacheRead, t.cacheWrite, t.serverTools, cost, billing)
+    this.db
+      .prepare('INSERT INTO usage_calls(at,day,agent_id,session_id,source,model,provider,billing,reason,input,output,cache_read,cache_write,usd) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(this.now(), this.today(), o.agentId ?? '', o.sessionId ?? '', o.source ?? 'user', o.model, providerOf(o.model), billing, billing === 'api_key' ? o.reason ?? '' : '', t.input, t.output, t.cacheRead, t.cacheWrite, cost)
     try {
       this.onRecord?.(o.agentId)
     } catch {}
@@ -162,7 +174,27 @@ export class Usage {
       ),
       today: this.spentToday(),
       budget: this.settings().budget,
+      breakdown: this.breakdown(first),
     }
+  }
+
+  /** Per-call ledger since `first` (a day), summed per day, model, payer, Bot, feature and chat. */
+  private breakdown(first: string): Record<UsageGroup, UsageBreakdownRow[]> {
+    const calls = this.db.prepare(`SELECT day, agent_id, session_id, source, model, billing, reason, COUNT(*) AS n, SUM(input+cache_read+cache_write) AS i, SUM(output) AS o, SUM(usd) AS usd
+      FROM usage_calls WHERE day>=? GROUP BY day, agent_id, session_id, source, model, billing, reason`).all(first) as { day: string; agent_id: string; session_id: string; source: string; model: string; billing: BillingSource; reason: string; n: number; i: number; o: number; usd: number }[]
+    const out = { day: new Map<string, UsageBreakdownRow>(), model: new Map(), payer: new Map(), bot: new Map(), feature: new Map(), chat: new Map() } as Record<UsageGroup, Map<string, UsageBreakdownRow>>
+    const add = (g: UsageGroup, key: string, r: (typeof calls)[number], reason?: PayReason) => {
+      const row = out[g].get(key) ?? { key, calls: 0, inputTokens: 0, outputTokens: 0, usd: 0, priced: true, ...(reason ? { reason } : {}) }
+      row.calls += r.n; row.inputTokens += r.i; row.outputTokens += r.o; row.usd += r.usd
+      if (r.billing !== 'subscription' && !isPriced(r.model)) row.priced = false
+      out[g].set(key, row)
+    }
+    for (const r of calls) {
+      const payer = payerOf(r.billing, r.model, r.source)
+      add('day', r.day, r); add('model', r.model, r); add('payer', r.reason ? `${payer}:${r.reason}` : payer, r, (r.reason || undefined) as PayReason | undefined)
+      add('bot', r.agent_id, r); add('feature', featureOf(r.source), r); add('chat', r.session_id, r)
+    }
+    return Object.fromEntries(Object.entries(out).map(([g, m]) => [g, [...m.values()].sort((a, b) => g === 'day' ? (a.key < b.key ? 1 : -1) : b.usd - a.usd || b.calls - a.calls)])) as Record<UsageGroup, UsageBreakdownRow[]>
   }
 
   /** Context bar: the session's latest model request (real input size). */
