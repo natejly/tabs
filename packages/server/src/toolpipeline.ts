@@ -15,8 +15,8 @@ const FALLBACK_MAX = 600
  * Is this call outbound (sends, shares or leaks data)? A plugin-listed tool is, unless `outboundIf` says this call is not;
  * a local web tool is only once something tainted the turn, and `taintGate` can clear calls that carry no data out.
  */
-export const isOutbound = (def: ToolDef | undefined, listed: boolean, input: Record<string, unknown>, softTaint: boolean): boolean =>
-  (listed && (def?.outboundIf?.(input) ?? true)) || (!!def?.outboundWhenTainted && softTaint && (def.taintGate?.(input) ?? true))
+export const isOutbound = (def: ToolDef | undefined, listed: boolean, input: Record<string, unknown>, softTaint: boolean, c?: { ctx: Ctx; t: Target; turn: TurnState }): boolean =>
+  (listed && (def?.outboundIf?.(input) ?? true)) || (!!def?.outboundWhenTainted && softTaint && (def.taintGate?.(input, c) ?? true))
 
 /**
  * The approval decision for a gated call, as the loop makes it. 'plan' / 'decide': runs unasked. 'gate': goes to approvals.gate,

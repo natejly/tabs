@@ -209,6 +209,27 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
   }
 })
 
+test('a remember card: always approves, reports always, and leaves the surface mode alone', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    const run = async (remember?: string) => {
+      const tu = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
+      const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+      const p = s.ctx.approvals.gate({ t, surface: 'host_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: tu.entryId, input: {}, summary: 's', detail: 'd', signal: new AbortController().signal, force: true, remember })
+      await waitFor(() => s.approvalEntries().length > 0)
+      const b = s.approvalEntries().at(-1)!.body
+      assert.equal(b.kind === 'approval' && b.remember, remember ?? undefined)
+      s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
+      return p
+    }
+    assert.deepEqual(await run('Always allow example.com'), { ok: true, authorizedBy: 'approval', always: true })
+    assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
+    assert.deepEqual(await run(), { ok: true, authorizedBy: 'approval' }) // no remember: unchanged
+  } finally {
+    s.cleanup()
+  }
+})
+
 test('Always allow on a forced (policy/taint) card approves once and leaves the surface mode alone', async () => {
   const s = setup(() => ({ verdict: 'allow', reason: 'fine' }))
   try {
