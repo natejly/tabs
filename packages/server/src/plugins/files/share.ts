@@ -44,7 +44,6 @@ export const shareTool: ToolDef = {
   async run(i, c: ToolCtx) {
     const title = str(i.title, 'title').slice(0, 120)
     const made = sharePage(c.ctx, c.t.agent.id, title, str(i.text, 'text'), c.t.tSessionId)
-    c.ctx.inbox.publish({ id: `file:${made.id}`, pluginId: 'files', agentId: c.t.agent.id, kind: 'file', title, summary: 'Shareable page', actionable: false, href: `chat/${c.t.tAgentId}` })
     return `Shareable page ${made.path} (${made.id}). Open it in Files. Path: ${made.abs}`
   },
 }

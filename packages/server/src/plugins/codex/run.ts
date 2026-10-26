@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { CodePermissions } from '@boathouse/protocol'
-import { spawnTmux, termAppend, termRegister, termSource, type PtyProc } from '../claude-code/term.js'
+import { ttyEnv } from '../claude-code/runner.js'
+import { childEnv, spawnTmux, termAppend, termRegister, termSource, type PtyProc } from '../claude-code/term.js'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { addWorktree, git } from '../claude-code/git.js'
@@ -180,9 +181,9 @@ export const hooks: Hooks = {
   // ponytail: headless is a plain pipe with stdin closed ('ignore'); codex exec waits on an open stdin. Progress lines are mirrored to the terminal log by spawnOne.
   spawn: (cmd, args, cwd, term) => spawn(cmd, args, {
     cwd, stdio: ['ignore', 'pipe', 'pipe'],
-    ...(term ? { env: { ...process.env, COLUMNS: String(term.cols), LINES: String(term.rows) } } : {}),
+    env: { ...childEnv(), ...(term ? { COLUMNS: String(term.cols), LINES: String(term.rows) } : {}) } as NodeJS.ProcessEnv, // no inherited API keys or tokens
   }) as ChildProcess,
-  spawnPty: (cmd, args, cwd, term) => (process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? null : spawnTmux(cmd, args, cwd, term?.cols, term?.rows)), // tests never open a real TUI
+  spawnPty: (cmd, args, cwd, term) => (process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? null : spawnTmux('env', ['-i', ...Object.entries(ttyEnv(childEnv())).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`])), cmd, ...args], cwd, term?.cols, term?.rows)), // tests never open a real TUI
   worktree: async (repo, name) => (await addWorktree(repo, name, 'HEAD', '.codex')).path,
   gitFiles: async (cwd) => (await git(cwd, ['status', '--porcelain'])).split('\n').map((l) => l.slice(3).trim()).filter(Boolean),
   cwdFor: (id) => remembered.get(id),

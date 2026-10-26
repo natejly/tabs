@@ -111,8 +111,8 @@ const plugin: PluginManifest = {
     })
     app.get('/api/files/:id', (c) => c.json(file(c.req.param('id'))))
     app.put('/api/files/:id', async (c) => {
-      const { baseVersion, text, draft } = z.object({ baseVersion: z.number(), text: z.string(), draft: z.boolean().optional() }).parse(await c.req.json())
-      const next = guard(() => saveFile(ctx, file(c.req.param('id')), baseVersion, text, draft))
+      const { baseVersion, text, draft, baseRev } = z.object({ baseVersion: z.number(), text: z.string(), draft: z.boolean().optional(), baseRev: z.number().optional() }).parse(await c.req.json())
+      const next = guard(() => saveFile(ctx, file(c.req.param('id')), baseVersion, text, draft, baseRev))
       if (!next) throw new HttpError(409, 'Changed since you opened it. Reload.')
       return c.json(next)
     })
