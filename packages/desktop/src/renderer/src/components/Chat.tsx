@@ -31,6 +31,7 @@ import { Presence } from './Presence'
 import { StatusIndicator, TypingIndicator } from './TypingIndicator'
 import { statusBots, typingBots } from '../lib/typing'
 import { childStatus } from '../lib/childStatus'
+import { dedupeArtifacts } from '../lib/artifactCards'
 import { ScreenThumb } from './ScreenCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
@@ -256,7 +257,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, live, agent?.status, floor?.thinking.length])
 
-  const feed = useMemo(() => entries.filter((e) => visibleEntry(e, devMode)), [entries, devMode])
+  const feed = useMemo(() => dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode))), [entries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
