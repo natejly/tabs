@@ -1419,6 +1419,8 @@ export interface DesktopApi {
   saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
   /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. */
   exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string): Promise<boolean>
+  /** Standalone page for a compiled tsx canvas (kit runtime inlined); null when the kit is not built. */
+  canvasPage(js: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
