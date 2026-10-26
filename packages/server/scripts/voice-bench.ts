@@ -4,7 +4,7 @@
  *   pnpm --filter @boathouse/server exec tsx scripts/voice-bench.ts [runs=5]
  *
  * Keys: OPENAI_API_KEY and CLAUDE_KEY / ANTHROPIC_API_KEY from env, else from <repo parent>/.env.
- * Writes docs/voice-latency.md (the Baseline section is replaced, the header kept).
+ * Writes docs/voice-latency.md. `[runs] after` writes/replaces the "After" section instead of "Baseline"; everything else is kept.
  */
 import { execSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -19,13 +19,14 @@ import { resolveKey } from '../src/providers/keys.ts'
 import { bridge } from '../src/plugins/voice/live.ts'
 import { openAiSpeech } from '../src/plugins/voice/speech.ts'
 import { openAiFor } from '../src/plugins/voice/transcriber.ts'
-import { clearVoiceThread, runVoiceTurn } from '../src/plugins/voice/thread.ts'
+import { clearPreface, clearVoiceThread, prewarmVoice, runVoiceTurn } from '../src/plugins/voice/thread.ts'
 import { makeCtx } from '../src/testutil.ts'
 import type { ClaudeClient } from '../src/claude.ts'
 import type { Ctx } from '../src/ctx.ts'
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const N = Number(process.argv[2]) || 5
+const LABEL = process.argv[3] === 'after' ? 'After' : 'Baseline'
 
 // Keys: env first; the .env file only fills what is missing.
 const envFile = (() => { for (let d = repo; d !== path.dirname(d); d = path.dirname(d)) if (fs.existsSync(path.join(d, '.env'))) return path.join(d, '.env'); return '' })()
@@ -51,10 +52,12 @@ const row = (stage: string, xs: number[], note?: string) => { rows.push({ stage,
 // ---- ctx with the real provider clients ----
 let ctx!: Ctx
 let router: ClaudeClient
+let forceEffort: 'low' | 'medium' | 'high' | undefined // the old behaviour was the settings effort (medium)
 const usage: Record<string, unknown>[] = []
 const reqs: { model: string; effort?: unknown; sysChars: number; tools: number }[] = []
 const claude: ClaudeClient = {
-  async stream(req, h) {
+  async stream(req0, h) {
+    const req = forceEffort ? { ...req0, effort: forceEffort } : req0
     reqs.push({ model: req.model, effort: req.effort, sysChars: JSON.stringify(req.system).length, tools: req.tools?.length ?? 0 })
     const m = await router.stream(req, h)
     usage.push((m as unknown as { usage?: Record<string, unknown> }).usage ?? {})
@@ -104,6 +107,29 @@ async function benchModel(tag = '') {
   notes.push(`Prompt cache over ${usage.length} model calls (reused voice turns, fresh thread each): cache_read median ${f(med(cr))} tokens, cache_creation median ${f(med(cc))}, uncached input median ${f(med(it))}; calls with zero cache read: ${cr.filter((x) => !x).length}.`)
   if (errs.length) notes.push(`Model errors (${errs.length}): ${[...new Set(errs)].slice(0, 3).join(' | ')}`)
   return { chunkMed: med(toChunk), ok: total.length }
+}
+
+/** First-turn cost: preface rebuilt (cold) vs built and provider-warmed at call start (warm). Time from the call to the first delta. */
+async function benchPrewarm(tag: string) {
+  const cold: number[] = [], warm: number[] = [], pw: number[] = []
+  const first = async () => {
+    clearVoiceThread(ctx, agent.id)
+    const t0 = now()
+    let at = -1
+    await runVoiceTurn(ctx, agent, 'what time is it in Tokyo', () => { if (at < 0) at = now() - t0 })
+    return at
+  }
+  for (let i = 0; i < N; i++) {
+    try {
+      clearPreface(ctx, agent.id); const c = await first(); if (c >= 0) cold.push(c)
+      clearPreface(ctx, agent.id); const t0 = now(); await prewarmVoice(ctx, agent); pw.push(now() - t0)
+      const w = await first(); if (w >= 0) warm.push(w)
+    } catch (e) { notes.push(`prewarm bench error: ${e instanceof Error ? e.message : e}`) }
+  }
+  row(`first turn to first delta, cold (no prewarm)${tag}`, cold)
+  row(`first turn to first delta, after call-start prewarm${tag}`, warm)
+  row(`prewarmVoice itself (off the critical path)${tag}`, pw, 'preface build + provider cache warm; OpenAI has no cache prewarm, so only the preface part applies on the fallback')
+  notes.push('The TLS pre-connect (warmSpeech) is not measured separately: after the first request the process already holds a keep-alive connection.')
 }
 
 // ---- b. TTS ----
@@ -243,20 +269,29 @@ async function main() {
       ctx.settings.put({ model: tierModel('openai', 'medium') })
       chunkMed = (await benchModel(' [OpenAI fallback]')).chunkMed
     }
+    if (LABEL === 'After') {
+      const t = !r.ok ? ' [OpenAI fallback]' : ''
+      forceEffort = 'medium'
+      await benchModel(`${t} [effort medium, the old setting]`)
+      forceEffort = undefined
+      await benchPrewarm(t)
+    }
   }
   if (process.env.OPENAI_API_KEY) { ttfb = (await benchTts()).ttfbMed; live = (await benchStt()).liveMed }
   perTranscript = endpointing(chunkMed, ttfb, live)
   const table = ['| stage | median ms | p90 ms | n | note |', '|---|---|---|---|---|', ...rows.map((r) => `| ${r.stage} | ${f(r.med)} | ${f(r.p90)} | ${r.n} | ${r.note ?? ''} |`)].join('\n')
   const date = new Date().toISOString().slice(0, 10)
-  const body = `## Baseline (${date}, commit ${sha})\n\nN=${N} per stage (p90 is nearest-rank, so with N=5 it is the maximum). Real providers, no cache warm-up beyond what the stages themselves do.\nEstimates assume the live-STT path: the renderer commits at the end of the hold, so STT final lands after the hold; the model-to-first-chunk and TTS TTFB medians above feed the sums.\n\n${table}\n\n### Per-transcript estimate (medians of the stages above)\n\n${perTranscript}\n\n### Notes\n\n${notes.map((n) => `- ${n}`).join('\n')}\n`
+  const body = `## ${LABEL} (${date}, commit ${sha})\n\nN=${N} per stage (p90 is nearest-rank, so with N=5 it is the maximum). Real providers, no cache warm-up beyond what the stages themselves do.\nEstimates assume the live-STT path: the renderer commits at the end of the hold, so STT final lands after the hold; the model-to-first-chunk and TTS TTFB medians above feed the sums.\n\n${table}\n\n### Per-transcript estimate (medians of the stages above)\n\n${perTranscript}\n\n### Notes\n\n${notes.map((n) => `- ${n}`).join('\n')}\n`
   console.log(body)
   const doc = path.join(repo, 'docs/voice-latency.md')
-  const head = `# Voice latency\n\nEnd-of-speech to first audio, stage by stage. Client marks (\`[voice] latency …\` console line per turn): hold, STT, sent (spec hit or cold), token, chunk, audio. Server: \`runVoiceTurn\` returns \`{ ms: { preface, ttft, total }, model }\` on the ndjson \`done\` line and logs \`voice turn\`; \`/api/voice/speak\` logs \`speak first byte\`.\n\n## How to run\n\n\`\`\`\npnpm --filter @boathouse/server exec tsx scripts/voice-bench.ts [runs]\n\`\`\`\n\nNeeds OPENAI_API_KEY and CLAUDE_KEY (or ANTHROPIC_API_KEY) in the env, else read from the repo parent \`.env\`. Throwaway data root; about 40 paid calls at N=5. Each run replaces the \`## Baseline\` section below.\n\n`
-  const prev = fs.existsSync(doc) ? fs.readFileSync(doc, 'utf8') : ''
-  const old = prev.indexOf('\n## Baseline (') + 1 || -1
-  const keep = old > 0 ? prev.slice(0, old) : head
+  const head = `# Voice latency\n\nEnd-of-speech to first audio, stage by stage. Client marks (\`[voice] latency …\` console line per turn): hold, STT, sent (spec hit or cold), token, chunk, audio. Server: \`runVoiceTurn\` returns \`{ ms: { preface, ttft, total }, model }\` on the ndjson \`done\` line and logs \`voice turn\`; \`/api/voice/speak\` logs \`speak first byte\`.\n\n## How to run\n\n\`\`\`\npnpm --filter @boathouse/server exec tsx scripts/voice-bench.ts [runs]\n\`\`\`\n\nNeeds OPENAI_API_KEY and CLAUDE_KEY (or ANTHROPIC_API_KEY) in the env, else read from the repo parent \`.env\`. Throwaway data root; about 40 paid calls at N=5. \`[runs] after\` adds the extra comparisons (old effort, prewarm) and rewrites the After section; a plain run rewrites Baseline.\n\n`
+  const prev = fs.existsSync(doc) ? fs.readFileSync(doc, 'utf8') : head
+  const at = prev.indexOf(`\n## ${LABEL} (`)
+  let out: string
+  if (at < 0) out = prev.replace(/\n*$/, '\n\n') + body
+  else { const end = prev.indexOf('\n## ', at + 4); out = prev.slice(0, at + 1) + body + (end < 0 ? '' : '\n' + prev.slice(end + 1)) }
   fs.mkdirSync(path.dirname(doc), { recursive: true })
-  fs.writeFileSync(doc, keep + body)
+  fs.writeFileSync(doc, out)
   made.cleanup()
   process.exit(0)
 }
