@@ -14,6 +14,7 @@ import { diskFiles } from './disk.js'
 import { extractAdopted } from './deliver.js'
 import { migrateToDisk } from './migrate.js'
 import { treeRoutes } from './routes.js'
+import { thumbRoutes, warmThumbs } from './thumb.js'
 import { BOX_FILES, SHARED_PREFIX } from './paths.js'
 
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
@@ -77,9 +78,10 @@ const plugin: PluginManifest = {
     d.sweepTrash()
     expire(ctx)
     const stopWatch = d.watch()
+    const stopWarm = warmThumbs(ctx)
     const t = setInterval(() => { d.sweepTrash(); expire(ctx) }, 3_600_000)
     t.unref()
-    return () => { stopWatch(); clearInterval(t); d.adopted = undefined }
+    return () => { stopWatch(); stopWarm(); clearInterval(t); d.adopted = undefined }
   },
   notes: async (ctx, agent, m, has) => {
     const edit = takeOwnerEdits(ctx, agent.id)
@@ -98,6 +100,7 @@ const plugin: PluginManifest = {
   },
   routes: (app, ctx) => {
     const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
+    thumbRoutes(app, ctx)
     treeRoutes(app, ctx) // static paths first: they must not be read as a file id
     app.get('/api/files', (c) => c.json(files(ctx).meta(c.req.query('agentId') || undefined).map(fileMeta).sort((a, b) => b.updatedAt - a.updatedAt)))
     app.post('/api/files', async (c) => {

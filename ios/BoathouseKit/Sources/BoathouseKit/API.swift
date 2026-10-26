@@ -319,6 +319,20 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func audit(agentId: String? = nil, limit: Int = 200, before: String? = nil) async throws -> [AuditEvent] {
         try await call("GET", "/api/audit", query: ["agentId": agentId, "limit": String(limit), "before": before])
     }
+    /// GET /api/thumb/:type/:id?v= (type = file | canvas | doc). 404 -> throws `.notFound`; the caller shows the type icon.
+    public func thumb(type: String, id: String, version: Int? = nil) async throws -> Data {
+        try await perform(request("GET", "/api/thumb/\(type)/\(id)", query: ["v": version.map(String.init)], timeout: 20))
+    }
+    public func renameFile(_ id: String, name: String) async throws -> StoredFile { try await call("POST", "/api/files/\(id)/rename", body: ["name": name]) }
+    public func duplicateFile(_ id: String) async throws -> StoredFile { try await call("POST", "/api/files/\(id)/duplicate") }
+    /// Goes to Trash (restorable for 30 days).
+    public func deleteFile(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/files/\(id)") }
+    public func fileVersions(_ id: String) async throws -> [FileVersion] { try await call("GET", "/api/files/\(id)/versions") }
+    /// POST /api/files/transfer: another Bot, or a crew when `crew` is true.
+    public func transferFile(_ id: String, to agentId: String, crew: Bool = false) async throws {
+        struct Body: Encodable { var id: String; var agentId: String; var ownerKind: String? }
+        let _: JSONValue = try await call("POST", "/api/files/transfer", body: Body(id: id, agentId: agentId, ownerKind: crew ? "crew" : nil))
+    }
     /// Escape hatch for routes without a typed wrapper yet.
     public func json(_ method: String, _ path: String, query: [String: String?] = [:], body: (any Encodable)? = nil) async throws -> JSONValue {
         try await call(method, path, query: query, body: body)
@@ -342,6 +356,13 @@ public final class BoathouseAPI: @unchecked Sendable {
         } catch let e as APIError { throw e }
         catch { throw APIError.transport(error.localizedDescription) }
     }
+}
+
+public struct FileVersion: Codable, Equatable, Sendable, Identifiable {
+    public var version: Int
+    public var createdAt: Double?
+    public var author: String?
+    public var id: Int { version }
 }
 
 /// Subset of an attachment or BotFile row.

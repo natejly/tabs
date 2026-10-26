@@ -1,6 +1,6 @@
 import type { Agent, BoxResponse, Crew, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
 import { Avatar, EmptyState, Skeleton, Tip, useNow } from '../ui'
@@ -10,6 +10,8 @@ import { libraryRows } from '../lib/library'
 import { formatRelative } from '../lib/format'
 import { Splitter, usePane } from './Splitter'
 import { BotFiles } from './BotFiles'
+import { FileMenu } from './FileMenu'
+import { FileThumb } from './FileThumb'
 import { Viewer } from './Viewer'
 import { FullView } from './FullView'
 import type { PanelItem } from '../lib/panel'
@@ -22,6 +24,7 @@ import { codingActive, PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type
 import { CodingSessions, useBotSessions } from './code/BotCoding'
 import { useRecorder } from './meetings/hooks'
 import { notePane } from '../lib/bus'
+import { loadPaneState, savePaneState, type PaneState } from '../lib/paneState'
 import { BackgroundWorkers } from './Workers'
 import { BOX_RESET_FAIL, BOX_STOP_FAIL, RESET_CONFIRM } from '../lib/screen'
 import { ChromeImport } from './ChromeImport'
@@ -49,7 +52,7 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
 
 const maxW = () => Math.max(260, Math.round(window.innerWidth * 0.6))
 
-export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
+export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
   const pane = usePane('boathouse.rightPaneWidth', 340, 260, maxW)
   const { devMode, tasks } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
@@ -66,16 +69,33 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()
   // A file opened from Files fills the whole pane, with a back arrow to the list.
-  const [doc, setDoc] = useState<PanelItem | null>(null)
-  const [docFull, setDocFull] = useState(false)
-  useEffect(() => { setDoc(null); setDocFull(false) }, [id])
+  const ps = useRef<PaneState>(loadPaneState(id)) // remembered per Bot/crew: doc, fullscreen, scroll, open folders
+  const idRef = useRef(id)
+  idRef.current = id
+  const [doc, setDoc] = useState<PanelItem | null>(() => ps.current.doc ?? null)
+  const [docFull, setDocFull] = useState(() => !!ps.current.full && !!ps.current.doc)
+  const patch = (p: Partial<PaneState>) => { ps.current = { ...ps.current, ...p }; savePaneState(idRef.current, ps.current) }
+  const showDoc = (d: PanelItem | null) => { setDoc(d); setDocFull(false); patch({ doc: d ?? undefined, full: false }) }
+  const showFull = (f: boolean) => { setDocFull(f); patch({ full: f }) }
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const tabRef = useRef<Tab>('Details')
+  useEffect(() => {
+    ps.current = loadPaneState(id)
+    const d = ps.current.doc ?? null
+    setDoc(d); setDocFull(!!ps.current.full && !!d)
+    if (d?.type === 'file') api.file(d.id).catch((e) => { if (e instanceof ApiError && e.status === 404) { setDoc(null); setDocFull(false); patch({ doc: undefined, full: false }) } }) // deleted meanwhile: back to the list
+  }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const f = () => savePaneState(idRef.current, ps.current); window.addEventListener('pagehide', f); return () => { f(); window.removeEventListener('pagehide', f) } }, [])
+  useEffect(() => { if (doc) return; const t = setTimeout(() => { if (bodyRef.current && ps.current.scroll) bodyRef.current.scrollTop = ps.current.scroll }, 150); return () => clearTimeout(t) }, [doc])
   const seenReq = useRef<number | null>(null)
   useEffect(() => { setTab(shownPaneTab(loadTab(id, PANE_TABS), TABS)); setFocus(undefined) }, [id, devMode]) // eslint-disable-line react-hooks/exhaustive-deps
   const pick = useCallback((t: Tab) => {
+    if (t !== tabRef.current) ps.current.scroll = 0
     setTab(t)
     try { localStorage.setItem(tabKey(id), t) } catch { /* private mode */ }
     if (t !== 'Coding') { setFocus(undefined); notePane(t) }
   }, [id])
+  tabRef.current = tab
   useEffect(() => { if (tab !== 'Coding') notePane(tab) }, [tab]) // so closing a viewer that covered this pane returns here, even for a tab never clicked
   useEffect(() => {
     if (!request || seenReq.current === request.n) return
@@ -83,11 +103,13 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
     seenReq.current = request.n
     pick(request.tab)
     setFocus(request.focus)
-  }, [request, TABS, pick])
+    if (request.doc) showDoc(request.doc)
+  }, [request, TABS, pick]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const next = shownPaneTab(tab, TABS)
     if (next !== tab) pick(next)
   }, [tab, TABS, pick])
+  const fo = { initialOpen: ps.current.open, onOpenChange: (open: string[]) => patch({ open }) }
   const onKey = (e: React.KeyboardEvent) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
     if (!d && e.key !== 'Home' && e.key !== 'End') return
@@ -102,10 +124,10 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
       {doc ? (
         <div className="right-pane-in pane-doc">
           <div className="pane-doc-bar">
-            <Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => setDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>
+            <Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>
           </div>
-          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen actions={<button type="button" className="btn sm ghost" onClick={() => setDocFull(true)}>Fullscreen</button>} />
-          {docFull && <FullView onBack={() => setDocFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
+          <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen actions={<><button type="button" className="btn sm ghost" onClick={() => showFull(true)}>Fullscreen</button><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open']} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
+          {docFull && <FullView onBack={() => showFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
         </div>
       ) : (
       <div className="right-pane-in">
@@ -116,12 +138,12 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
         <span className="spacer" />
         {onClose && <Tip label="Hide details"><button type="button" className="btn icon sm pane-close" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
-      <div id="pane-body" role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={setDoc} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
+      <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
+        {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
         {agent && tab === 'Meetings' && <Meetings agent={agent} />}
         {agent && tab === 'Subagents' && <Subagents agent={agent} />}
         {agent && tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
-        {agent && tab === 'Library' && <Library agent={agent} onView={setDoc} />}
+        {agent && tab === 'Library' && <Library agent={agent} onView={showDoc} fo={fo} />}
         {agent && tab === 'Computer' && <Computer agent={agent} />}
         {agent && tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
       </div>
@@ -131,7 +153,8 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
   )
 }
 
-function CrewDetails({ crew, onView }: { crew: Crew; onView(item: PanelItem): void }) {
+type FolderState = { initialOpen?: string[]; onOpenChange(o: string[]): void }
+function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem): void; fo: FolderState }) {
   const { agents, routines, select, navigate } = useApp()
   const members = crew.memberIds.map((m) => agents.find((a) => a.id === m)).filter((a) => !!a)
   const mine = routines.filter((r) => crew.memberIds.includes(r.agentId))
@@ -159,7 +182,7 @@ function CrewDetails({ crew, onView }: { crew: Crew; onView(item: PanelItem): vo
       </section>
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
-        <BotFiles section={crew} viewOnly onView={onView} />
+        <BotFiles section={crew} viewOnly onView={onView} {...fo} />
       </section>
       <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
@@ -236,7 +259,7 @@ function Subagents({ agent }: { agent: Agent }) {
   return <SubagentList tasks={running} now={now} onOpen={(t) => setOpenId(t.id)} />
 }
 
-function Library({ agent, onView }: { agent: Agent; onView(item: PanelItem): void }) {
+function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem): void; fo: FolderState }) {
   const { setEditor, devMode } = useApp()
   return (
     <>
@@ -251,7 +274,7 @@ function Library({ agent, onView }: { agent: Agent; onView(item: PanelItem): voi
       )}
       <section className="pane-section">
         <h3 className="pane-title">Files</h3>
-        <BotFiles agent={agent} viewOnly onView={onView} />
+        <BotFiles agent={agent} viewOnly onView={onView} {...fo} />
         <BotLibrary agent={agent} onView={onView} />
       </section>
     </>
@@ -274,10 +297,13 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
       <ul className="list compact">
         {rows.map((r) => (
           <li key={`${r.type}:${r.id}`} className="item-col">
-            <button className="pane-row" onClick={() => onView(r)}>
-              <span className="grow truncate item-title" title={r.title}>{r.title}</span>
-              <span className="hint">{formatRelative(r.updatedAt, now)}</span>
-            </button>
+            <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id }} onChanged={load}>
+              <button className="pane-row" onClick={() => onView(r)}>
+                <FileThumb title={r.title} type="canvas" id={r.id} version={r.version} />
+                <span className="grow truncate item-title" title={r.title}>{r.title}</span>
+                <span className="hint">{formatRelative(r.updatedAt, now)}</span>
+              </button>
+            </FileMenu>
           </li>
         ))}
       </ul>

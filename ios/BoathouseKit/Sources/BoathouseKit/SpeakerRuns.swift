@@ -57,6 +57,15 @@ public enum Typing {
         return []
     }
 
+    /// Shimmer for work still running after the main turn ended: newest child's status, "· +N more" when several run (desktop `childStatus`).
+    public static func childStatus(_ tasks: [TaskItem], agentId: String) -> String? {
+        let run = tasks.filter { $0.agentId == agentId && $0.status == "running" }.sorted { ($0.startedAt ?? 0) > ($1.startedAt ?? 0) }
+        guard let t = run.first else { return nil }
+        let tail = t.kind == "subagent" ? t.result?.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last(where: { !$0.isEmpty }) : nil
+        let label = Visibility.presenceLine(tail) ?? Visibility.presenceLine(t.title) ?? "Working in the background"
+        return run.count > 1 ? "\(label) · +\(run.count - 1) more" : label
+    }
+
     /// Shimmer: active but not yet outputting tokens. Clears when reply completes.
     public static func statusBot(_ agentId: String, busy: Bool, list: [Entry]) -> [String] {
         guard busy else { return [] }
