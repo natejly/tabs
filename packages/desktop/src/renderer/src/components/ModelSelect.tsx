@@ -29,7 +29,15 @@ export function groupModels(list: ProviderInfo[], price = false): { label: strin
       take(m.id, m.label, p.id === 'local' || m.pays === 'local' ? 'local' : 'key', m.price)
     }
   }
-  return (['plan', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
+  const out = (['plan', 'key', 'local'] as const).filter((g) => buckets[g].length).map((g) => ({ label: PAY[g].label, options: buckets[g] }))
+  // Models a key would unlock: shown, never selectable. A model already offered above is not repeated.
+  const locked: ModelPickerOption[] = []
+  for (const p of list) for (const m of p.unavailable ?? []) {
+    if (seen.has(m.id)) continue
+    seen.add(m.id)
+    locked.push({ id: m.id, label: m.label, tag: p.name, disabled: true, reason: m.unavailable })
+  }
+  return locked.length ? [...out, { label: 'Needs an API key', options: locked }] : out
 }
 
 /** Quick-check rows in the same three groups. A plan model is not repeated under the key. */
