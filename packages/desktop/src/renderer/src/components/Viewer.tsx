@@ -14,7 +14,9 @@ const UiView = lazy(() => import('./viewers/UiView').then((m) => ({ default: m.U
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
 const FileViewer = lazy(() => import('./viewers/FileViewer'))
 
-interface Props { item: PanelItem; onClose?: () => void; actions?: ReactNode; fullscreen?: boolean }
+interface Props { item: PanelItem; onClose?: () => void; actions?: ReactNode; fullscreen?: boolean
+  /** Top row before the title (e.g. a back arrow); the title and version move up into it. */
+  lead?: ReactNode }
 
 const loading = <div className="viewer-body"><p className="hint pad">Loading viewer…</p><Skeleton lines={4} /></div>
 
