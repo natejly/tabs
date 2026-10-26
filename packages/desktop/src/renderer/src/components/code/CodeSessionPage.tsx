@@ -127,7 +127,7 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
   return (
     <div className="code-page">
       <SessionChrome title={s.title} badge={stateLabel(s)} badgeClass={stateBadge(s.state)} view={view} onView={setView} onClose={leave} />
-      {s.error && <p className="error-text" role="alert">{s.error}</p>}
+      {s.error && <p className="error-text" role="alert">{errText(s.error)}</p>}
       {actErr && <p className="error-text" role="alert">{actErr}</p>}
       {view === 'terminal'
         ? <SessionTerm id={id} agentId={s.agentId} live={s.live} load={loadTerm} />

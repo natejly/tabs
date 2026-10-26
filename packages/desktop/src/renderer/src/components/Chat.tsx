@@ -163,7 +163,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   )
 
 
-  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(r.message) }), [agentId])
+  useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(errText(r.message)) }), [agentId])
   const prevTabs = useRef(0)
   const prevActive = useRef<string | null>(null)
   const seenSide = useRef(false)

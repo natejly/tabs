@@ -130,7 +130,7 @@ function PairWithHome() {
     setBusy(true); setMsg(null)
     try {
       const r = await window.desktop.pairWithHome!({ url: url.trim(), code: code.trim() })
-      setMsg(r.ok ? { kind: 'ok', text: `Paired. Restart Boathouse to switch to ${url.trim()}.` } : { kind: 'error', text: r.error ?? 'Pairing failed' })
+      setMsg(r.ok ? { kind: 'ok', text: `Paired. Restart Boathouse to switch to ${url.trim()}.` } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
   }
   return (

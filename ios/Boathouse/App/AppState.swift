@@ -564,6 +564,7 @@ final class AppState {
     }
 
     func show(_ message: String) {
+        let message = Visibility.errorText(message)
         toast = message
         Task { try? await Task.sleep(nanoseconds: 3_000_000_000); if toast == message { toast = nil } }
     }

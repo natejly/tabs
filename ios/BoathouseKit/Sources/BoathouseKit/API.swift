@@ -11,14 +11,22 @@ public enum APIError: Error, Equatable, LocalizedError {
     case badURL
     case decoding(String)
 
-    public var errorDescription: String? {
+    /// The raw text, for logs and Dev tooling; `errorDescription` is what the user sees.
+    public var detail: String {
         switch self {
-        case .unauthorized: return "This phone was unpaired."
         case .notFound(let m): return m ?? "Not found."
         case .server(_, let m): return m
         case .transport(let m): return m
+        case .decoding(let m): return m
+        default: return errorDescription ?? ""
+        }
+    }
+
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized: return "This phone was unpaired."
+        case .notFound, .server, .transport, .decoding: return Visibility.errorText(detail)
         case .badURL: return "That server address does not look right."
-        case .decoding(let m): return "Unexpected reply from the server (\(m))."
         }
     }
 

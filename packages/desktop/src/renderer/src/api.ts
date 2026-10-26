@@ -10,6 +10,8 @@ import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type Meeti
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
+import { devModeOn } from './lib/devMode'
+import { shownError } from './lib/visibility'
 import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
 
 declare global {
@@ -535,4 +537,11 @@ export const api = {
   meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
 }
 
-export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** An error for the UI: raw in Dev mode, a plain sentence otherwise (the full error goes to the console). */
+export function errText(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e)
+  if (devModeOn()) return raw
+  const shown = shownError(raw, false)
+  if (shown !== raw) console.error(e)
+  return shown
+}
