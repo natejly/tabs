@@ -1,5 +1,6 @@
 import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { normDomain } from '../../trusted.js'
 
 /** Registrable domains whose query strings are not treated as a leak channel (search, docs, code, news, jobs). Never user-content suffixes (github.io, vercel.app, ...). */
 export const BUILTIN_SITES: ReadonlySet<string> = new Set([
@@ -50,7 +51,7 @@ function suspicious(s: string, nseen: string | undefined): boolean {
  * Should a local fetch in a tainted turn ask the owner? Only query values can carry data out of a GET we control.
  * ponytail: path segments can still carry data on any host (ceiling); upgrade path: run the content check on path segments for unknown hosts.
  */
-export function fetchNeedsAsk(url: string, o: { sites?: readonly string[]; seen?: string }): boolean {
+export function fetchNeedsAsk(url: string, o: { seen?: string }): boolean {
   let u: URL
   try { u = new URL(url) } catch { return true }
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return true
@@ -61,14 +62,13 @@ export function fetchNeedsAsk(url: string, o: { sites?: readonly string[]; seen?
   const nseen = o.seen && !o.seen.includes(clean) && !o.seen.includes(url.split('#')[0]!) ? norm(o.seen) : undefined
   for (const [k, v] of q) if (k.length > 24 || !/^[a-z0-9_.\-[\]]+$/i.test(k) || suspicious(k, nseen) || suspicious(v, nseen)) return true
   const site = registrableDomain(u.hostname)
-  if (BUILTIN_SITES.has(site) || o.sites?.includes(site)) return false
+  if (BUILTIN_SITES.has(site)) return false
   return !q.every(([k, v]) => trivial(k, v))
 }
 
-/** The owner's own allowlist of sites whose query strings never ask (registrable domains). */
-const store = (ctx: Ctx) => ctx.store<{ id: string; sites: string[] }>('web_sites')
-export const getSites = (ctx: Ctx): string[] => store(ctx).get('sites')?.sites ?? []
-export const addSite = (ctx: Ctx, site: string): void => { const s = getSites(ctx); if (!s.includes(site)) store(ctx).put({ id: 'sites', sites: [...s, site].sort() }) }
+/** The owner's trusted domains (Settings; shared with web_search and Chrome). */
+export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
+export const addSite = (ctx: Ctx, site: string): void => { const d = normDomain(site); if (d && !getSites(ctx).includes(d)) ctx.settings.put({ trustedDomains: [...getSites(ctx), d] }) }
 
 /** Registrable domain of an http(s) URL, for the "Always allow" button. */
 export function siteOfUrl(url: string): string | undefined {

@@ -10,7 +10,7 @@ import { rememberSecret } from '../../redact.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, type Kdf, type KeyStore } from './crypto.js'
-import { backup, listFiles, openRepo, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
+import { backup, listFiles, openRepo, prune, quarantine, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
 
 /** Swapped by tests: the key store (keychain), the home folder and the volumes folder. */
 export const deps: { keys: KeyStore; home: string; volumes: string } = { keys: keychain, home: os.homedir(), volumes: '/Volumes' }
@@ -21,7 +21,8 @@ interface Config {
   id: 'main'; repoId?: string; enabled: boolean; mode: Mode; intervalHours: number; keep: number; kdf?: Kdf
   targets: { local: { path: string }; external?: { volume: string }; cloud?: { path: string } }
 }
-interface Run { at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number }
+interface Run { at: number; status: 'ok' | 'skipped' | 'error'; message?: string; snapshot?: string; files?: number; newObjects?: number; /** Last time every object of a snapshot was checked (the rest of the time only what a run wrote). */ fullAt?: number }
+const FULL_VERIFY_MS = 24 * 3600_000
 interface Runs { id: 'runs'; at: number; targets: Partial<Record<TargetId, Run>> }
 
 const store = (ctx: Ctx) => ctx.store<Config | Runs>('backup_config')
@@ -75,9 +76,14 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
       try {
         const repo = path.join(base, REPO_DIR, mid)
         const key = await openRepo(repo, { create: true, mode: c.mode, kdf: c.kdf, passphrase, keys: deps.keys, account: mid })
-        const res = backup(repo, key, ctx.cfg.dataRoot, db, files, c.keep)
-        const v = verify(repo, key, res.snapshot, new Set(res.added)) // only what this run wrote
-        r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, newObjects: res.newObjects } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot }
+        const res = await backup(repo, key, ctx.cfg.dataRoot, db, files)
+        const lastFull = runs(ctx).targets[t]?.fullAt
+        const full = !lastFull || at - lastFull > FULL_VERIFY_MS // otherwise only what this run wrote
+        const v = await verify(repo, key, res.snapshot, full ? undefined : new Set(res.added))
+        if (v.ok) prune(repo, key, c.keep)
+        else quarantine(repo, res.snapshot, v.errors)
+        const fullAt = v.ok && full ? at : lastFull
+        r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
       } catch (e) { r.targets[t] = { at, status: 'error', message: errMsg(e) } }
     }
   } finally {
@@ -188,7 +194,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const id = b.snapshot ?? snapshots(repo)[0]
     if (!id) throw new HttpError(400, 'No snapshots yet')
     let res
-    try { res = verify(repo, key, id) } catch (e) { throw new HttpError(400, errMsg(e)) }
+    try { res = await verify(repo, key, id) } catch (e) { throw new HttpError(400, errMsg(e)) }
     ctx.audit.log('backup_verify', undefined, { ok: res.ok, checked: res.checked, errors: res.errors.length })
     return c.json({ ...res, target: t, message: res.ok ? `Checked ${res.checked} files` : `Damaged: ${res.errors.map((e) => e.path).join(', ')}` })
   })

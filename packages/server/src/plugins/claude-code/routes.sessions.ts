@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'
@@ -51,6 +52,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   })
   app.get('/api/claude-code/config', (c) => c.json(config(ctx)))
   app.put('/api/claude-code/config', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const p = Config.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     for (const r of p.data.repos) {
@@ -82,7 +84,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
   app.get('/api/claude-code/sessions/:id', (c) => c.json(pub(get(c.req.param('id')))))
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
-    if ((c as unknown as { get(k: string): { kind?: string } | undefined }).get('principal')?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
+    const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Steer)
     get(c.req.param('id'))
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
