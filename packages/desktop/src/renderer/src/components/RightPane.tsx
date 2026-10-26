@@ -26,7 +26,8 @@ import { useRecorder } from './meetings/hooks'
 import { notePane } from '../lib/bus'
 import { loadPaneState, savePaneState, type PaneState } from '../lib/paneState'
 import { BackgroundWorkers } from './Workers'
-import { BOX_RESET_FAIL, BOX_STOP_FAIL, RESET_CONFIRM } from '../lib/screen'
+import { BOX_RESET_FAIL, BOX_STOP_FAIL } from '../lib/screen'
+import { clickConfirm, resetCopy } from '../lib/boxes'
 import { ChromeImport } from './ChromeImport'
 import { PlanCard } from './entries/PlanCard'
 import { visibleTasks } from '../lib/tasks'
@@ -316,14 +317,23 @@ function Computer({ agent }: { agent: Agent }) {
   const [box, setBox] = useState<BoxResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
+  const [armed, setArmed] = useState(false) // two-click Reset
+  const [snapAt, setSnapAt] = useState<number | undefined>()
+  const [snap, setSnap] = useState<'loading' | 'ok' | 'err'>('loading')
   const [stopping, setStopping] = useState(false)
   const [view, setView] = useState<'terminal' | 'screen'>('screen') // Screen first; Terminal is one click away
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
+  useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(false), 8000); return () => clearTimeout(h) }, [armed])
   const reset = async () => {
-    if (!confirm(RESET_CONFIRM)) return
-    setResetting(true)
-    try { await api.resetBox(agent.id); await loadBox() } catch { setErr(new Error(BOX_RESET_FAIL)) } finally { setResetting(false) }
+    const c = clickConfirm(armed ? 'reset' : null, 'reset')
+    if (!c.act) {
+      setArmed(true); setSnap('loading')
+      api.computerBoxes().then((bs) => { setSnapAt(bs.find((b) => b.agentId === agent.id)?.snapshotAt); setSnap('ok') }).catch(() => setSnap('err'))
+      return
+    }
+    setArmed(false); setResetting(true)
+    try { await api.boxAct(agent.id, 'restore', { wipe: resetCopy(snapAt).wipe }); await loadBox() } catch { setErr(new Error(BOX_RESET_FAIL)) } finally { setResetting(false) }
   }
   const stop = async () => {
     setStopping(true)
@@ -346,8 +356,10 @@ function Computer({ agent }: { agent: Agent }) {
         <div className="row gap">
           <button className="btn sm" onClick={() => { setBox(null); void loadBox() }}>Refresh</button>
           <button className="btn sm" disabled={stopping || box?.state !== 'running'} aria-busy={stopping} onClick={stop}>Stop</button>
-          <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable'} aria-busy={resetting} onClick={reset}>Reset</button>
+          <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} aria-busy={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</button>
+          {armed && <button className="btn sm" onClick={() => setArmed(false)}>Keep</button>}
         </div>
+        {armed && <div className="hint">{snap === 'loading' ? 'Checking for a snapshot…' : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
     {agent.kind === 'bot' && (
