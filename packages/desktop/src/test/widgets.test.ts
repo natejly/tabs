@@ -34,6 +34,8 @@ const fixtures: Record<string, unknown[]> = {
     { thread: thr({ title: evil }), messages: [msg(1, { text: rtl, sender: evil }), null, 7, { at: 'bad', text: 5 }] },
   ],
   'core.choice': [{ title: 'Pick', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }, { title: long, options: [] }, { title: evil, body: rtl, options: [{ id: 'x', label: evil }] }],
+  'core.plan': [{ title: 'P', summary: 's', steps: ['a', 'b'] }, { title: long, summary: long, steps: Array.from({ length: 30 }, () => long), files: [evil], risks: [rtl], assumptions: [], path: 'plans/x.md' }, {}],
+  'core.questions': [{ title: 'Q', questions: [{ id: 'q1', header: 'H', question: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], multi: false }] }, { title: evil, questions: [{ id: 'q', question: long, options: [], multi: true }] }, {}],
   'core.confirm': [{ title: 'Go?', label: 'Do it' }, { title: rtl, label: evil }],
   'google.email': [email(), email({ subject: long, snippet: long, from: { email: long } }), email({ subject: evil, snippet: rtl, url: 'javascript:alert(1)' }), email({ snippet: '' })],
   'google.thread': [{ threadId: 't', subject: 'S', count: 3, messages: [{ id: 'm', from: { email: 'a@b.c' }, date: 1, snippet: 'hey' }] }, { threadId: 't', subject: evil, count: 0, messages: [] }],

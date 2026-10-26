@@ -75,7 +75,7 @@ public enum Visibility {
     }
 
     private static let decisionWidgets: Set<String> = [
-        "core.choice", "core.confirm", "google.draft", "google.event", "computer.newfiles", "computer.handoff",
+        "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff",
         "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "meetings.card", "ambition.plan",
     ]
     /// Cards the owner approves, edits, or sends (`decisionWidget`).

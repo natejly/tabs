@@ -18,6 +18,8 @@ export interface CommandEnv {
   /** `/code` arguments; the UI decides (open the panel, stop, hint). */
   code(args: string): Promise<void> | void
   toggleTalk(): void
+  /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
+  plan(text: string): Promise<void> | void
   notify(msg: string): void
 }
 export interface Command {
@@ -69,6 +71,7 @@ export const COMMANDS: Command[] = [
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'code', description: 'Open Coding', advancedOnly: true, run: (a, e) => e.code(a) },
+  { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
   { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]

@@ -479,9 +479,11 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// Expressive parts (glyph, hat, eyewear, accessory, accent); nil draws the plain pebble.
     public var avatar: AvatarSpec?
     public var avatarBy: String?
+    /// Plan mode: the Bot explores and asks, then proposes a plan to approve.
+    public var planMode: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case avatar, avatarBy
+        case avatar, avatarBy, planMode
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
         case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
@@ -513,6 +515,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         badge = try? c.decodeIfPresent(String.self, forKey: .badge)
         avatar = try? c.decodeIfPresent(AvatarSpec.self, forKey: .avatar)
         avatarBy = try? c.decodeIfPresent(String.self, forKey: .avatarBy)
+        planMode = try? c.decodeIfPresent(Bool.self, forKey: .planMode)
     }
 }
 
@@ -532,8 +535,9 @@ public struct AgentPatch: Codable, Equatable, Sendable {
     public var blade: String?
     public var avatar: AvatarSpec?
     public var avatarBy: String?
-    public init(name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
-        self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy
+    public var planMode: Bool?
+    public init(planMode: Bool? = nil, name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
+        self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy; self.planMode = planMode
         self.name = name; self.emoji = emoji; self.color = color; self.instructions = instructions; self.proactivity = proactivity
         self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role; self.roleBy = roleBy
     }
