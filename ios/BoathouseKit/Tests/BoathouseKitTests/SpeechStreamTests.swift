@@ -56,7 +56,8 @@ final class SpeechStreamTests: XCTestCase {
         print("TTFA after \(after.firstAudioMs) ms")
         XCTAssertEqual(before, 780)
         XCTAssertEqual(buffered.firstAudioMs, before)
-        XCTAssertEqual(after.firstAudioMs, 300)
+        // "think, " (80 ms) closes the first clause now that trailing whitespace reaches the chunker: 80 + 140 synth.
+        XCTAssertEqual(after.firstAudioMs, 220)
         XCTAssertEqual(after.gapMs, 0)
         XCTAssertGreaterThanOrEqual(after.wpm, 150)
         XCTAssertLessThanOrEqual(after.wpm, 170)

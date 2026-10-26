@@ -109,8 +109,8 @@ export function voiceLive(agentId: string, on: boolean): void {
   void rawFetch('/api/voice/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, on }) }).catch(() => {})
 }
 
-export async function voiceTurn(agentId: string, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean; end: boolean }> {
-  const res = await rawOk(await rawFetch('/api/voice/turn', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, text }), signal }))
+export async function voiceTurn(agentId: string, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean): Promise<{ said: string; handoff: boolean; end: boolean }> {
+  const res = await rawOk(await rawFetch('/api/voice/turn', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, text, ...(barge ? { barge: true } : {}) }), signal }))
   const reader = res.body?.getReader()
   if (!reader) return { said: '', handoff: false, end: false }
   const dec = new TextDecoder()
