@@ -88,12 +88,14 @@ public enum Visibility {
         raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong. Try again."
     }
 
-    /// An error as shown: a plain sentence always (`errorView` with dev off).
+    private static let technicalPattern = #"\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b"#
+
+    /// An error as shown: a plain sentence always (`errorView` with dev off). The raw text is logged when it is hidden. Keep in step with desktop `technicalError`.
     public static func errorText(_ message: String) -> String {
         let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let technical = raw.hasPrefix("{") || raw.hasPrefix("[") || raw.count > 160
-            || raw.range(of: #"\b(ECONN|ETIMEDOUT|ENOTFOUND|stack|TypeError|HTTP \d{3}|status \d{3})\b"#, options: .regularExpression) != nil
-        if technical { return "Something went wrong. Try again." }
-        return raw.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? "Something went wrong. Try again."
+        let clean = raw.replacingOccurrences(of: #"^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$"#, with: "$1$2", options: .regularExpression) // drop the raw cause
+        let technical = clean.hasPrefix("{") || clean.hasPrefix("[") || clean.count > 160 || clean.range(of: technicalPattern, options: [.regularExpression, .caseInsensitive]) != nil
+        if technical || clean.isEmpty { NSLog("Hidden error: %@", raw); return "Something went wrong. Try again." }
+        return clean
     }
 }

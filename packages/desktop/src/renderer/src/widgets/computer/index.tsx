@@ -1,6 +1,6 @@
 import type { FC } from 'react'
 import { useEffect, useState } from 'react'
-import { api } from '../../api'
+import { api, errText } from '../../api'
 import { Icon } from '../../components/icons'
 import { useApp } from '../../context'
 import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
@@ -18,7 +18,7 @@ function Delivered({ data }: WidgetProps) {
   const { openBeside } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const files: DFile[] = Array.isArray(data?.files) ? data.files : []
-  const guard = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(e instanceof Error ? e.message : String(e))) }
+  const guard = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
   return (
     <Card label="Delivered">
       <Row><strong className="wg-title">Delivered</strong><Meta>{files.length} file{files.length === 1 ? '' : 's'}{data?.zipped ? ' (zipped)' : ''}</Meta></Row>

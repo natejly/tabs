@@ -86,6 +86,6 @@ struct LibraryView: View {
         do {
             page = try await api.library(kind: kind.isEmpty ? nil : kind, author: author.isEmpty ? nil : author, agentId: agentId.isEmpty ? nil : agentId, q: query.isEmpty ? nil : query, limit: limit)
             error = nil
-        } catch { self.error = error.localizedDescription; if page == nil { page = LibraryPage(items: [], total: 0) } }
+        } catch { self.error = Visibility.errorText(error.localizedDescription); if page == nil { page = LibraryPage(items: [], total: 0) } }
     }
 }

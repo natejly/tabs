@@ -905,6 +905,7 @@ export class Loop {
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
+      log.error('loop', 'turn failed', { agentId: t.tAgentId, code: err.code, error: e instanceof Error ? e.message : String(e), ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) })
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
       return ''
     } finally {

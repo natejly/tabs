@@ -193,7 +193,7 @@ struct ViewerSheet: View {
             case .canvas(let id):
                 content = .html(try await api.canvas(id).html, live: true)
             }
-        } catch { content = .failed(error.localizedDescription) }
+        } catch { content = .failed(Visibility.errorText(error.localizedDescription)) }
     }
 
     private func show(_ api: BoathouseAPI, _ f: StoredFile) async throws {
