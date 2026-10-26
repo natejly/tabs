@@ -1,4 +1,5 @@
 import { bodyLimit } from 'hono/body-limit'
+import type { MiddlewareHandler } from 'hono'
 import type { PluginManifest } from '../types.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { SlotError } from '../../slots.js'
@@ -85,6 +86,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     hot: [],
     outbound: [],
     suggestable: false,
+    listed: true,
     defaultEnabled: true,
     consumes: ['transcriber'],
     upgrades: (ctx) => liveUpgrades(ctx),
@@ -107,6 +109,9 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     },
     onAgentDelete: (ctx, id) => clearVoiceThread(ctx, id),
     routes: (app, ctx) => {
+      const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('voice') ? c.json({ error: 'off', message: 'Voice is off in Settings > Plugins' }, 404) : next()
+      app.use('/api/voice', guard)
+      app.use('/api/voice/*', guard)
       const allow = slidingLimiter(30, 60_000, deps.now) // final transcripts only: nothing else spends it, so the owner's turn is never starved
       const allowSpeak = slidingLimiter(120, 60_000, deps.now) // clause-sized chunks of a reply: many per minute
       const allowPartial = slidingLimiter(120, 60_000, deps.now) // rolling partials and speculative transcripts (?spec=1; the final redoes it if refused)

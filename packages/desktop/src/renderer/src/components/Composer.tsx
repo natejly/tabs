@@ -104,9 +104,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const matches = typing ? matchCommands(text.slice(1), devMode) : []
+  const noVoice = !pluginsOn.includes('voice')
+  const matches = typing ? matchCommands(text.slice(1), devMode).filter((c) => !(noVoice && c.name === 'talk')) : []
   const parsed = parseCommand(text)
-  const cmd = parsed ? findCommand(parsed.name, devMode) : undefined
+  const found = parsed ? findCommand(parsed.name, devMode) : undefined
+  const cmd = found && !(noVoice && found.name === 'talk') ? found : undefined
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
