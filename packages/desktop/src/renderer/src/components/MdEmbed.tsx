@@ -3,7 +3,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { CANVAS_CSP, canvasUrl, fileUrl, HEIGHT_SCRIPT } from '../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../lib/canvasState'
-import { isEmbedSrc, resolveEmbed, type EmbedRef } from '../lib/embeds'
+import { imgSize, isEmbedSrc, resolveEmbed, type EmbedRef } from '../lib/embeds'
 import { isHtmlName } from '../lib/uploads'
 
 /** Opt-in for `Markdown`: html canvases render inline. `html` set = static export (embed html by name, fixed-height frames). */
@@ -76,9 +76,26 @@ function Embed({ name }: { name: string }) {
 }
 
 const decode = (s: string) => { try { return decodeURIComponent(s) } catch { return s } }
-/** `img` for docs with embeds: an image whose src is a library .html file becomes a live frame. */
+/** Live preview supplies this: an image dragged to a new width (px) is written back to the markdown. */
+export const ImgResizeCtx = createContext<((img: HTMLImageElement, w: number) => void) | null>(null)
+/** `img`: Obsidian sizing (`![alt|300](x.png)`); with embeds, an image whose src is a library .html file becomes a live frame. */
 export function MdImg({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
   const ctx = useContext(EmbedCtx)
+  const rz = useContext(ImgResizeCtx)
   const name = src ? decode(src) : ''
-  return ctx && name && isEmbedSrc(name) ? <Embed name={name} /> : <img src={src} alt={alt} title={title} />
+  if (ctx && name && isEmbedSrc(name)) return <Embed name={name} />
+  const { alt: a, w, h } = imgSize(alt)
+  const img = <img src={src} alt={a} title={title} style={w ? { width: w, height: h ?? 'auto', maxWidth: '100%' } : undefined} />
+  return !rz ? img : (
+    <span className="md-img">
+      {img}
+      <span className="md-img-grip" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => {
+        e.preventDefault(); e.stopPropagation()
+        const el = e.currentTarget, im = el.previousElementSibling as HTMLImageElement, x = e.clientX, w0 = im.offsetWidth
+        el.setPointerCapture(e.pointerId)
+        el.onpointermove = (m) => { im.style.width = `${Math.max(24, w0 + m.clientX - x)}px`; im.style.height = 'auto' }
+        el.onpointerup = () => { el.onpointermove = el.onpointerup = null; rz(im, Math.round(im.offsetWidth)) }
+      }} />
+    </span>
+  )
 }

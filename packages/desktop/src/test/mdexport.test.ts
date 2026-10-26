@@ -15,7 +15,7 @@ test('renderer copies of the canvas CSP and height script match main', () => {
 test('prepEmbeds turns html wiki embeds into images and leaves code alone', () => {
   assert.equal(prepEmbeds('a ![[route.html]] b'), 'a ![route.html](<route.html>) b')
   assert.equal(prepEmbeds('![[My Map.htm|label]]'), '![My Map.htm](<My Map.htm>)')
-  assert.equal(prepEmbeds('![[photo.png]]'), '![[photo.png]]')
+  assert.equal(prepEmbeds('![[notes.md]]'), '![[notes.md]]')
   const fenced = '```md\n![[route.html]]\n```\n~~~\n![[x.html]]\n~~~\nafter ![[y.html]]'
   assert.equal(prepEmbeds(fenced), '```md\n![[route.html]]\n```\n~~~\n![[x.html]]\n~~~\nafter ![y.html](<y.html>)')
   assert.equal(prepEmbeds('use `![[a.html]]` here'), 'use `![[a.html]]` here')
