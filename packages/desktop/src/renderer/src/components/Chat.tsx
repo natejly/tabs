@@ -335,21 +335,23 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       </button>
     </Tip>
   )
-  const header = crew ? crewHeader?.(toggle) : agent && (
+  // A Bot's own chat has no header bar: the pane toggle floats top-right. Split tiles keep a head (name, pop out) to tell the chats apart.
+  const header = crew ? crewHeader?.(toggle) : agent && (tile ? (
     <header className="chat-head">
       <div className="chat-title">
         <h1 className="truncate">{agent.name}</h1>
         <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
       </div>
       <span className="spacer" />
-      {tile && (
-        <>
-          <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
-        </>
-      )}
+      <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
       {toggle}
     </header>
-  )
+  ) : (
+    <>
+      <div className="chat-drag" />
+      <div className="chat-float">{toggle}</div>
+    </>
+  ))
   const body = (
     <>
       <div className="transcript-wrap">
