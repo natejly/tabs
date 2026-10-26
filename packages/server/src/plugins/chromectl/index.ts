@@ -8,7 +8,7 @@ import { chromeTool } from './tool.js'
 
 const chromectl: PluginManifest = {
   id: 'chromectl', name: 'Your Chrome', icon: 'globe', version: '1.0.0',
-  description: "Let a Bot act in your own Chrome (a \"Boathouse\" tab group) through the Boathouse browser extension",
+  description: "Let a Bot act in your own Chrome (a \"Boathouse\" tab group) via the Boathouse extension",
   defaultEnabled: false, tools: [chromeTool], hot: [], outbound: [], collections: ['chromectl'],
   // Page content is untrusted. No gateWhenTainted: the site allowlist is the gate, so reading never makes every click ask.
   untrusted: ['chrome'],

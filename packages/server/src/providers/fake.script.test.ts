@@ -43,7 +43,7 @@ test('BOATHOUSE_FAKE_SCRIPT: a matching prompt makes the fake model call ui_rend
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'something unrelated' })
     await ctx.loop.idle(main.id)
     assert.equal(uis(ctx).list().length, before)
-    assert.ok(JSON.stringify(ctx.db.prepare("SELECT * FROM entries").all()).includes('something unrelated '))
+    assert.ok(JSON.stringify(ctx.db.prepare("SELECT * FROM entries").all()).includes('something unrelated'))
   } finally {
     delete process.env.BOATHOUSE_FAKE_SCRIPT
     cleanup()
