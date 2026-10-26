@@ -43,6 +43,8 @@ export interface StreamHandlers {
   delta(kind: 'text' | 'thinking', text: string): void
   /** A piece of a streamed tool's input JSON (only for `TurnRequest.streamTools`). */
   toolInput?(id: string, name: string, delta: string): void
+  /** A tool_use block has started (its input is still streaming). */
+  tool?(name: string): void
 }
 export interface ReviewRequest {
   model: string
@@ -160,6 +162,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         for await (const ev of s) {
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
+            if (ev.content_block.type === 'tool_use') h.tool?.(ev.content_block.name)
             if (ev.content_block.type === 'tool_use' && req.streamTools?.includes(ev.content_block.name)) uses.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name })
             if (t === 'text' || t === 'thinking') h.start(t)
             else if (t === 'redacted_thinking') h.start('thinking') // no readable text: the UI keeps a bare "Thinking…"
@@ -290,6 +293,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         start(k: Parameters<typeof h.start>[0]) { mark(); h.start(k) },
         delta(k: Parameters<typeof h.delta>[0], t: string) { mark(); h.delta(k, t) },
         toolInput(id: string, name: string, j: unknown) { mark(); h.toolInput?.(id, name, j as never) },
+        tool(name: string) { h.tool?.(name) },
       }
       let m: BetaMessage
       for (let attempt = 1; ; attempt++) {

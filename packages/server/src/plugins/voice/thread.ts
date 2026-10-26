@@ -8,6 +8,9 @@ import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import type { Target, ToolDef, TurnState } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { routeVoiceModel } from '../../voiceRoute.js'
+import { createAck } from './ack.js'
+
+type Ack = ReturnType<typeof createAck>
 
 export const HANDOFF_TOOL = 'voice_task'
 export const END_TOOL = 'voice_end'
@@ -171,7 +174,10 @@ async function preface(ctx: Ctx, agent: Agent) {
 type TurnOut = { said: string; handoff: boolean; end: boolean; task?: string }
 
 /** One spoken turn. History stays on the voice thread. A handoff is one line in the main chat, then the main agent runs the task. */
-export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal): Promise<{ said: string; handoff: boolean; end: boolean }> {
+export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean): Promise<{ said: string; handoff: boolean; end: boolean }> {
+  // First, so the timer also covers the preface and history work. The ack is spoken but never kept in `said` or the history.
+  const ack = createAck({ agentId: agent.id, ms: ctx.settings.get().voiceAckMs ?? 1200, timed: isDelegation(text) ? 'work' : isQuickLookup(text) ? 'lookup' : false, say: onDelta, signal, barge })
+  try {
   const hist = voiceHistory(ctx, agent.id)
   hist.push({ role: 'user', text })
   if (signal?.aborted) return empty
@@ -179,8 +185,8 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
   const known = cachedModels(ctx, providerOf(botModel))
   const system = await preface(ctx, agent)
   const r = isQuickLookup(text)
-    ? await answerLookup(ctx, agent, hist, text, system, botModel, known, onDelta, signal)
-    : await converse(ctx, agent, hist, text, system, botModel, known, onDelta, signal)
+    ? await answerLookup(ctx, agent, hist, text, system, botModel, known, onDelta, ack, signal)
+    : await converse(ctx, agent, hist, text, system, botModel, known, onDelta, ack, signal)
   if (signal?.aborted) return empty
   const said = takeSpoken(r.said).trim()
   if (said) hist.push({ role: 'assistant', text: said }) // an empty line would be a blank turn for the model
@@ -194,6 +200,7 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
     await ctx.loop.sendPrompt({ agentId: agent.id, messageId, text: handoffPrompt(task, text), hidden: true, initiator: 'user' })
   }
   return { said, handoff: r.handoff, end: r.end }
+  } finally { ack.done() }
 }
 
 /** One short line for the main chat: the first sentence, at most 12 words, no trailing period. */
@@ -210,9 +217,10 @@ export function handoffPrompt(task: string, heard = task): string {
 }
 
 /** Calendar-style lookup: the tool, then a streamed answer. Not a main-chat task. */
-async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
+async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, ack: Ack, signal?: AbortSignal): Promise<TurnOut> {
   let said = ''
   const def = pickLookup(text, lookupDefs(ctx, agent))
+  if (def) ack.tool('lookup')
   let data = 'No calendar is connected.'
   if (def && !signal?.aborted) {
     try { data = (await quietRun(ctx, agent, def, dayRange(ctx.settings.timezone()), signal)).slice(0, 2000) }
@@ -226,7 +234,8 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
     model: routed.model, system, messages, tools: [END], effort: ctx.settings.get().effort, agentId: agent.id, source: 'user', signal,
   }, {
     start() {},
-    delta(kind, d) { if (kind === 'text' && !signal?.aborted) { said += d; onDelta(d) } },
+    delta(kind, d) { if (kind === 'text' && !signal?.aborted) { ack.text(); said += d; onDelta(d) } },
+    tool: (n) => { if (n !== END_TOOL) ack.tool('lookup') },
   })
   if (signal?.aborted) return empty
   if (msg.content.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
@@ -234,11 +243,11 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
   return { said, handoff: false, end }
 }
 
-async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, signal?: AbortSignal): Promise<TurnOut> {
+async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string, system: Awaited<ReturnType<typeof preface>>, botModel: string, known: string[] | undefined, onDelta: (d: string) => void, ack: Ack, signal?: AbortSignal): Promise<TurnOut> {
   const defs = [...lookupDefs(ctx, agent), SETTINGS_TOOL]
   const tools = [TOOL, END, ...defs.map(paramOf)]
-  const ack = isDelegation(text)
-  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, handoff: ack })
+  const work = isDelegation(text)
+  const routed = routeVoiceModel({ mode: 'auto', text, botModel, known, handoff: work })
   const messages: Msg[] = hist.map((l) => ({ role: l.role, content: l.text }))
   let said = ''
   let end = false
@@ -251,13 +260,16 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
       start() {},
       delta(kind, d) {
         if (kind !== 'text' || signal?.aborted) return
-        said += d; onDelta(d)
+        ack.text(); said += d; onDelta(d)
       },
+      tool: (n) => { if (n !== END_TOOL) ack.tool(n === HANDOFF_TOOL ? 'work' : 'lookup') },
     })
     if (signal?.aborted) return empty
     const uses = msg.content.filter((b) => b.type === 'tool_use')
     if (!uses.length) break
     if (uses.some((b) => b.type === 'tool_use' && b.name === END_TOOL)) end = true
+    // Providers that never call the early `tool` hook still ack here.
+    for (const u of uses) if (u.type === 'tool_use' && u.name !== END_TOOL) ack.tool(u.name === HANDOFF_TOOL ? 'work' : 'lookup')
     const hand = uses.find((b) => b.type === 'tool_use' && b.name === HANDOFF_TOOL)
     if (hand && hand.type === 'tool_use') {
       const raw = (hand.input as { task?: unknown } | null)?.task
@@ -284,6 +296,6 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
     messages.push({ role: 'assistant', content: msg.content })
     messages.push({ role: 'user', content: results })
   }
-  if (ack && !end && !handoff) { handoff = true; task = text }
+  if (work && !end && !handoff) { handoff = true; task = text }
   return { said, handoff: handoff && !end, end, task }
 }

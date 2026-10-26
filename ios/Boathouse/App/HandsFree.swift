@@ -16,7 +16,7 @@ final class HandsFree {
     var muted = false { didSet { muted ? stopListening() : resumeListening() } }
     var ptt = VoiceStore.pushToTalk { didSet { VoiceStore.pushToTalk = ptt; stopListening(); resumeListening() } }
     var spoken: String?
-    var onTranscript: (String) -> Void = { _ in }
+    var onTranscript: (String, Bool) -> Void = { _, _ in }
     var onInterrupt: () -> Void = {}
     /// First ~80 ms of quiet on a finished-looking phrase: start the answer early (dropped if speech resumes with other words).
     var onSpeculate: (String) -> Void = { _ in }
@@ -93,7 +93,11 @@ final class HandsFree {
         }
     }
 
+    /// The current utterance cut off a playing reply (voice, orb tap, or push-to-talk). Cleared when the turn is sent.
+    private(set) var bargedIn = false
+
     func send(_ event: TalkEvent) {
+        if case .speechStart = event, machine.ttsPlaying { bargedIn = true }
         let r = TalkMachine.reduce(machine, event)
         machine = r.state
         if machine.ttsPlaying {
@@ -103,7 +107,7 @@ final class HandsFree {
             switch a {
             case .stopSpeech: stopSpeaking()
             case .interrupt: onInterrupt()
-            case .send(let text): add(.user, text); onTranscript(text)
+            case .send(let text): add(.user, text); onTranscript(text, bargedIn); bargedIn = false
             case .say(let text): add(.status, text); speak(text, log: false)
             case .end: Task { try? await Task.sleep(for: .seconds(1.5)); onEnd() }
             }
