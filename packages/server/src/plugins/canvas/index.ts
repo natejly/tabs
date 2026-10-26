@@ -3,7 +3,7 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
-import { canvases, canvasRoutes, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
+import { canvases, canvasRoutes, writeVersion, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 
 const canvas: PluginManifest = {
   id: 'canvas',
@@ -47,6 +47,13 @@ const canvas: PluginManifest = {
       if (JSON.stringify(state).length > STATE_MAX) throw new HttpError(413, `State is too large (max ${STATE_MAX} bytes)`)
       states.put({ id, agentId: id, state })
       return c.json({ ok: true })
+    })
+    app.post('/api/canvases/:id/rename', async (c) => {
+      const { title } = z.object({ title: z.string() }).parse(await c.req.json())
+      const cv = canvas(c.req.param('id'))
+      if (!title.trim()) throw new HttpError(400, 'Give a title')
+      const { html: _h, ...meta } = writeVersion(ctx, { ...cv, title: title.trim() }, 'owner')
+      return c.json(meta)
     })
     canvasRoutes(app, ctx, '/api/canvases')
   },

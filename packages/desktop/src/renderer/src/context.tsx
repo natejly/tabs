@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
-import { emit, on, requestSide } from './lib/bus'
+import { emit, on, requestDoc, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
@@ -87,6 +87,8 @@ interface AppState {
   /** Select that Bot's chat and open the item in its side panel. */
   /** Open a doc/canvas in the side panel beside its Bot's chat (agentId omitted: selected Bot, else main). */
   openBeside(item: PanelItem, agentId?: string): void
+  /** Open a file/canvas/doc in that chat's Bot panel Library at its latest version. */
+  openInLibrary(item: PanelItem, agentId?: string): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
   editor: BotEditorState
@@ -384,6 +386,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dispatchPanels({ agentId: id, a: { t: 'open', item } })
       select(id)
       emit('show-side')
+    },
+    openInLibrary: (item, agentId) => {
+      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+      if (!id) return
+      requestDoc(id, { ...item, version: undefined })
+      select(id)
     },
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     editor, setEditor,
