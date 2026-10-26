@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import './styles.css'
 import './motion.css'
 import './widgets/widgets.css'
@@ -16,6 +17,7 @@ const MarkGallery = lazy(() => import('./components/MarkGallery').then((m) => ({
 const QuickEntry = lazy(() => import('./components/QuickEntry').then((m) => ({ default: m.QuickEntry })))
 const Overlay = lazy(() => import('./components/overlay/Overlay').then((m) => ({ default: m.Overlay })))
 
+installErrorReporting()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 
 /** `#rowers` / `#calendar` swap in dev galleries (reached only by the dev screenshot hook); `#mock-imessage-*` shows the iMessage UI from fixtures. */
@@ -37,4 +39,4 @@ const quick = location.hash === '#/quick'
 /** `#/overlay` is the meetings assist window. The main process opens it only while meetings is enabled. */
 const overlay = location.hash === '#/overlay'
 
-createRoot(document.getElementById('root')!).render(<Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : <Root />}</Suspense>)
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : <Root />}</Suspense></ErrorBoundary>)

@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts src/main/*.test.ts src/renderer/src/lib/talk/*.test.ts",
     "e2e": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts",
+    "e2e:smoke": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts --project smoke",
     "build:canvas-kit": "node scripts/build-canvas-kit.mjs"
   },
   "devDependencies": {
