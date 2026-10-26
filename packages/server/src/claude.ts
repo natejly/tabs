@@ -1,6 +1,6 @@
 import { log } from './log.js';
 import Anthropic from '@anthropic-ai/sdk'
-import type { BillingSource, Effort, Initiator, Settings } from '@boathouse/protocol'
+import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
@@ -20,6 +20,8 @@ export interface TurnRequest {
   signal?: AbortSignal
   /** For usage + budget accounting (H1). Omitted = unattributed. */
   agentId?: string
+  /** Chat (session) the call belongs to, for the usage ledger. */
+  sessionId?: string
   source?: Initiator | 'prewarm'
   /** Subagent model call (loop log only). */
   child?: boolean
@@ -35,7 +37,7 @@ export interface TurnRequest {
   /** Tool names whose partial input JSON is forwarded to `StreamHandlers.toolInput`. */
   streamTools?: string[]
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
-  paid?: { billing: BillingSource; notice?: string }
+  paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
 }
 /** Streaming callbacks. `start` fires once per text/thinking block, `delta` carries its text. */
 export interface StreamHandlers {
@@ -52,12 +54,13 @@ export interface ReviewRequest {
   user: string
   schema: Record<string, unknown>
   agentId?: string
+  sessionId?: string
   /** Usage ledger source (default 'reviewer'). */
   source?: string
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
-  paid?: { billing: BillingSource; notice?: string }
+  paid?: { billing: BillingSource; reason?: PayReason; notice?: string }
 }
 
 /** Everything the server needs from Claude. Tests inject a fake. */
@@ -271,10 +274,11 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
     throw new Error(over.message)
   }
   const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
-  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number, billing?: BillingSource) => {
+  const why = (paid?: { reason?: PayReason }) => ({ reason: paid?.reason })
+  const record = (agentId: string | undefined, source: string, model: string, m: BetaMessage, latencyMs: number, child = false, ttftMs?: number, billing?: BillingSource, extra: { sessionId?: string; reason?: PayReason } = {}) => {
     const tokens = tokensOf(m)
     const paid = billing ?? billingOf(model)
-    g.usage.record({ agentId, source, model, tokens, billing: paid })
+    g.usage.record({ agentId, source, model, tokens, billing: paid, ...extra })
     g.trace?.({
       type: 'model', model, agentId, source, latencyMs, child, billing: paid,
       ...(ttftMs !== undefined ? { ttftMs } : {}),
@@ -307,7 +311,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       }
       const latencyMs = Date.now() - t0
       // A tool block that arrives whole has no streamed token; the reply itself is the first byte.
-      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid))
+      record(req.agentId, source, req.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(req.model, req.paid), { sessionId: req.sessionId, ...why(req.paid) })
       return m
     },
     async review(req) {
@@ -316,7 +320,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       const t0 = Date.now()
       let tokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
       const sent: ReviewRequest = { ...req }
-      sent.onUsage = (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t, billing: billingOf(req.model, sent.paid) }) }
+      sent.onUsage = (t) => { tokens = t; g.usage.record({ agentId: req.agentId, source, model: req.model, tokens: t, billing: billingOf(req.model, sent.paid), sessionId: req.sessionId, ...why(sent.paid) }) }
       const out = await inner.review(sent)
       const latencyMs = Date.now() - t0
       const billing = billingOf(req.model, sent.paid)
@@ -332,7 +336,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
         before(req.agentId, 'prewarm', req.model)
         const t0 = Date.now()
         const m = await inner.prewarm!(req)
-        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0, false, undefined, billingOf(req.model, req.paid))
+        record(req.agentId, 'prewarm', req.model, m, Date.now() - t0, false, undefined, billingOf(req.model, req.paid), { sessionId: req.sessionId, ...why(req.paid) })
         return m
       },
     }),
