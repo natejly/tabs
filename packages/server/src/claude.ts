@@ -117,6 +117,10 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
 
 export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Dev mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
 
+/** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
+const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
+const REVIEW_TIMEOUT_MS = 120_000
+
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
     const fail = () => Promise.reject(new Error(NO_KEY_MESSAGE))
@@ -140,7 +144,14 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       const useCompact = compactOn && req.compaction === true
       const betas = [...(fallbackOn ? [FALLBACK_BETA] : []), ...(useEdit ? [CONTEXT_EDIT_BETA] : []), ...(useCompact ? [COMPACT_BETA] : [])]
       const edits = [...(useEdit ? [clearEdit(req.clear)] : []), ...(useCompact ? [{ type: 'compact_20260112' as const }] : [])]
+      const ac = new AbortController()
+      const onAbort = () => ac.abort()
+      if (req.signal?.aborted) ac.abort(); else req.signal?.addEventListener('abort', onAbort, { once: true })
+      let stalled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const arm = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; ac.abort() }, stallMs()) }
       try {
+        arm()
         const s = client.beta.messages.stream(
           {
             model: req.model,
@@ -156,10 +167,11 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             ...(fallbackOn ? { fallbacks: 'default' as const } : {}),
             ...(edits.length ? { context_management: { edits } } : {}),
           },
-          { signal: req.signal },
+          { signal: ac.signal },
         )
         const uses = new Map<number, { id: string; name: string }>()
         for await (const ev of s) {
+          arm()
           if (ev.type === 'content_block_start') {
             const t = ev.content_block.type
             if (ev.content_block.type === 'tool_use') h.tool?.(ev.content_block.name)
@@ -176,6 +188,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         if (process.env.BOATHOUSE_DEBUG_API) log.info('claude', '[claude] betas', { extra: [betas.join(','), 'usage', JSON.stringify(fin.usage)] })
         return fin
       } catch (e) {
+        if (stalled && !req.signal?.aborted) throw new Anthropic.APIConnectionTimeoutError({ message: `no data from the model for ${Math.round(stallMs() / 1000)}s` })
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
           if (fallbackOn && /fallback/.test(m)) {
@@ -207,6 +220,9 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
           }
         }
         throw e
+      } finally {
+        clearTimeout(timer)
+        req.signal?.removeEventListener('abort', onAbort)
       }
     }
   }
@@ -218,7 +234,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       system: req.system,
       messages: [{ role: 'user', content: req.user }],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
-    })
+    }, { signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS) })
     req.onUsage?.(tokensOf(r as unknown as BetaMessage))
     const text = r.content.find((b) => b.type === 'text')
     if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
