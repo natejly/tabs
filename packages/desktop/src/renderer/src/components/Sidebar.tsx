@@ -16,6 +16,7 @@ import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { Icon, type IconName } from './icons'
 import { NewCrew } from './NewCrew'
 import { Splitter, usePane } from './Splitter'
+import { appKey } from '../lib/inEditor'
 
 const RAIL_MAX = () => Math.min(420, Math.round(window.innerWidth * 0.4))
 const RAIL_SNAP = 150 // dragging narrower than this collapses to the icon rail
@@ -386,8 +387,8 @@ export function Sidebar() {
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
-      const id = agentForDigit(e.key, orderRef.current)
+      const k = appKey(e, mac)
+      const id = k && agentForDigit(k, orderRef.current)
       if (id) { e.preventDefault(); select(id) }
     }
     window.addEventListener('keydown', onKey)
