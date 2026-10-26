@@ -48,6 +48,7 @@ export function describeTool(t: Tool): { label: string; preview: string; mono: b
     case 'memory_nap': return { label: 'Compress memories', preview: str(i.range), mono: true }
     case 'memory_zoom': return { label: 'Open memory', preview: str(i.range), mono: true }
     case 'memory_forget': return { label: 'Forget summary', preview: str(i.range), mono: true }
+    case 'log_capability_gap': return { label: 'Logged as improvement idea', preview: str(i.title), mono: false }
     case 'routine_create': return { label: 'Create routine', preview: `${str(i.name)} (${str(i.cron)})`, mono: false }
     case 'routine_update': return { label: 'Update routine', preview: str(i.name) || str(i.id), mono: false }
     case 'routine_delete': return { label: 'Delete routine', preview: str(i.id), mono: true }
