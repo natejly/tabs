@@ -232,7 +232,8 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         const done = (r: { handoff: boolean; end?: boolean }) => {
           if (my !== gen) return
           speakDelta('', true)
-          if (lat.current.toFirstChunk === undefined) cont.settled() // nothing was said: no audio is coming to merge against
+          // Nothing said, or the task already went to the main chat (handoff) or the call is ending: a merge would re-send it.
+          if (lat.current.toFirstChunk === undefined || r.handoff || r.end) cont.settled()
           if (hangUpAfterTurn(r, a.text)) {
             void queue.idle().then(() => { if (my === gen) dispatch({ type: 'end', reason: 'goodbye' }) })
             return
