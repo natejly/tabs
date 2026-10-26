@@ -433,7 +433,7 @@ function LocalSwitch({ label, hint, checked, set }: { label: string; hint?: stri
 
 function LoopLog() {
   const [lines, setLines] = useState<string[] | null>(null)
-  const [errors, setErrors] = useState<{ ts: string; scope: string; msg: string; botId?: string }[] | null>(null)
+  const [errors, setErrors] = useState<Awaited<ReturnType<typeof api.recentErrors>> | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const load = useCallback(() => {
     setErr(null)
@@ -441,6 +441,10 @@ function LoopLog() {
     api.recentErrors().then(setErrors).catch((e) => { setErr(e); setErrors([]) })
   }, [])
   useEffect(() => { load() }, [load])
+  useEffect(() => { // new crashes show up live
+    const t = setInterval(() => { api.recentErrors().then(setErrors).catch(() => {}) }, 5000)
+    return () => clearInterval(t)
+  }, [])
   return (
     <>
       <Sec title="Loop log">

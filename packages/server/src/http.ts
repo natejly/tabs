@@ -222,6 +222,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
   app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)) }))
   app.get('/api/errors', (c) => c.json({ errors: recentErrors() }))
+  app.post('/api/errors', async (c) => {
+    const b = z.object({ source: z.enum(['renderer', 'main', 'server-exit']), msg: z.string(), stack: z.string().optional(), botId: z.string().optional() }).parse(await c.req.json())
+    recordError(b.msg.slice(0, 2000), { source: b.source, scope: 'client', botId: b.botId, fields: b.stack ? { stack: b.stack.slice(0, 8000) } : undefined })
+    return c.json({ ok: true })
+  })
   app.get('/api/search', (c) => c.json({ hits: searchAll(ctx, c.req.query('q') ?? '') }))
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
