@@ -104,6 +104,10 @@ export function removeFromCrew(l: CrewLayout, id: string): CrewLayout {
 }
 
 export type Zone = 'before' | 'after' | 'into'
+/** Drop zone on an expanded-sidebar row: top/bottom half reorders; a Bot dropped on a crew row joins that crew. */
+export const rowZone = (l: CrewLayout, drag: string, target: string, frac: number): Zone =>
+  target in l.members && !(drag in l.members) ? 'into' : frac < 0.5 ? 'before' : 'after'
+
 export type DropTarget = { id: string; zone: Zone } | { pin: true }
 export type DropResult = { layout: CrewLayout } | { createWith: [string, string] } | null
 

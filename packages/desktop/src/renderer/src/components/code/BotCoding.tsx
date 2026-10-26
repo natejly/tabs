@@ -50,7 +50,7 @@ export function CodingSessionList({ rows, focus, onOpen }: { rows: CodingRow[]; 
             <span className="badge">{r.cli}</span>
             {r.status && <span className={`badge ${tone[r.status] ?? ''}`}>{r.status}</span>}
           </div>
-          <span className="hint truncate">{r.place}{r.activity ? ` · ${r.activity}` : ''}{r.commit ? ` · ${r.commit}` : ''}</span>
+          <span className="hint truncate">Your Mac · {r.place}{r.activity ? ` · ${r.activity}` : ''}{r.commit ? ` · ${r.commit}` : ''}</span>
         </button>
       ))}
     </div>
