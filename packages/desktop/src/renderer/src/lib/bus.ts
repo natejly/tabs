@@ -1,6 +1,7 @@
+import type { PanelItem } from './panel'
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'open-doc' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert'
 /** 'dictate-insert' carries { agentId, text } (Fn-hold dictation: the composer inserts it at the cursor, no send). */
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */
@@ -25,6 +26,10 @@ export const consumePane = (): PaneRequest | null => { const p = panePending; pa
 export const notePane = (tab: string, focus?: string): void => { paneNow = { tab, focus }; paneSubs.forEach((f) => f()) }
 export const currentPane = (): PaneRequest | null => paneNow
 export const subscribePane = (cb: () => void): (() => void) => { paneSubs.add(cb); return () => paneSubs.delete(cb) }
+/** 'open-doc': open a file in that chat's Bot panel Library (detail { agentId }). Stored too, for a chat that is not mounted yet. */
+let docPending: { agentId: string; item: PanelItem } | null = null
+export const requestDoc = (agentId: string, item: PanelItem): void => { docPending = { agentId, item }; emit('open-doc', { agentId }) }
+export const consumeDoc = (agentId: string): PanelItem | null => { if (docPending?.agentId !== agentId) return null; const i = docPending.item; docPending = null; return i }
 let sidePending = false
 /** Chat is not mounted yet (another page, or a different Bot is about to take the view). It consumes this on mount. */
 export const requestSide = (): void => { sidePending = true }

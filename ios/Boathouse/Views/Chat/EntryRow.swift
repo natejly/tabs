@@ -50,7 +50,7 @@ struct EntryRow: View, Equatable {
         case .document(let d):
             OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
-            OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized + (a.version.map { " · v\($0)" } ?? "")) {
+            OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized + (a.version.map { " · v\($0)" } ?? ""), fileId: a.type == "canvas" || a.type == "doc" ? nil : a.id) {
                 viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
             }
         case .outbox(let o):
@@ -134,16 +134,29 @@ struct Card<Content: View>: View {
 }
 
 struct OpenRow: View {
+    @Environment(AppState.self) private var state
     let icon: String, title: String, subtitle: String
+    /// When set, a 404 on GET /api/files/:id marks the card deleted.
+    var fileId: String?
     let action: () -> Void
+    @State private var deleted = false
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                BHIcon(name: icon, size: 20).foregroundStyle(Theme.accent)
-                VStack(alignment: .leading, spacing: 1) { Text(title).font(.subheadline.weight(.medium)); Text(subtitle).font(.caption).foregroundStyle(Theme.text3) }
+                BHIcon(name: icon, size: 20).foregroundStyle(deleted ? Theme.text3 : Theme.accent)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.subheadline.weight(.medium)).strikethrough(deleted)
+                    Text(deleted ? "Deleted" : subtitle).font(.caption).foregroundStyle(Theme.text3)
+                }
                 Spacer(); BHIcon(name: "chevron", size: 14).foregroundStyle(Theme.text3)
             }
-            .foregroundStyle(Theme.text).padding(12).card()
+            .foregroundStyle(deleted ? Theme.text3 : Theme.text).padding(12).card()
+        }
+        .task(id: fileId) {
+            guard let fileId, let api = state.api else { return }
+            do { _ = try await api.file(fileId); deleted = false }
+            catch APIError.notFound { deleted = true }
+            catch {}
         }
     }
 }
