@@ -1,4 +1,5 @@
 // All network access lives here. Token is in chrome.storage.local.
+importScripts('control.js');
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const SOURCE = /Safari/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) ? 'safari' : 'chrome';
 
@@ -37,8 +38,10 @@ async function activeTab() {
   return tab;
 }
 
-api.runtime.onMessage.addListener((msg, _sender, reply) => {
+api.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
+    const c = controlMessage(msg, sender);
+    if (c) return c;
     if (msg.type === 'send') return sendTab(await activeTab(), msg.mode, msg.note);
     // Empty body: valid token -> 400, bad token -> 401.
     if (msg.type === 'test') return post({ __test: true, kind: 'bad' });
@@ -64,5 +67,5 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
     api.action.setBadgeText({ text: '!' });
     console.error('Boathouse capture:', e.message);
   }
-  setTimeout(() => api.action.setBadgeText({ text: '' }), 3000);
+  setTimeout(updateBadge, 3000);
 });
