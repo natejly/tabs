@@ -71,7 +71,7 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
 
 const note = (i: Record<string, unknown>): string | undefined => [
   i._sensitive && `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks.`,
-  i._allowed === false && i._site && `Approving also allows ${String(i._site)} for Chrome control. Remove it in the extension popup.`,
+  i._allowed === false && i._site && `Choose "Always allow" to trust ${String(i._site)} for Chrome, web fetch and search. Remove it in Settings.`,
 ].filter(Boolean).join(' ') || undefined
 
 export const chromeTool: ToolDef = {
@@ -106,8 +106,9 @@ export const chromeTool: ToolDef = {
     fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : [])],
     warning: note(i),
   }),
+  rememberLabel: (i) => (i._allowed === false && !i._sensitive && typeof i._site === 'string' && i._site ? `Always allow ${i._site}` : undefined),
+  approved: (i, c) => { if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site) },
   async run(input, c) {
-    if (c.authorizedBy === 'approval' && input._allowed === false && typeof input._site === 'string' && input._site) addSite(c.ctx, input._site)
     return act(c.ctx, input, { signal: c.signal, attach: (dataBase64) => c.attach?.([{ mediaType: 'image/jpeg', dataBase64 }]) })
   },
 }

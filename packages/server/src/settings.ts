@@ -3,6 +3,7 @@ import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT
 import type { Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
 
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
@@ -33,6 +34,7 @@ const patchSchema = z
     messageBubbles: z.enum(['auto', 'on', 'off']),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
     dashboardStylePrompt: z.string().max(8000),
+    trustedDomains: z.array(z.string().max(255)).max(500).transform(normDomains),
     autoReview: z
       .object({ isEnabled: z.boolean(), allowInstructions: rules, blockInstructions: rules })
       .partial(),
@@ -121,6 +123,15 @@ export class SettingsStore {
         if (s.loop?.maxRounds === 40 || s.loop?.subagentMaxRounds === 15) kvSet(db, 'settings', JSON.stringify({ ...s, loop: { ...s.loop, ...(s.loop.maxRounds === 40 ? { maxRounds: 60 } : {}), ...(s.loop.subagentMaxRounds === 15 ? { subagentMaxRounds: 30 } : {}) } }))
       }
       kvSet(db, 'settings_loop_rounds_migrated', '1')
+    }
+    // One trusted-domain list: seed it once from the old web_fetch and Chrome allowlists (never read again).
+    if (!kvGet(db, 'settings_trusted_migrated')) {
+      const raw = kvGet(db, 'settings')
+      const s = (raw ? JSON.parse(raw) : {}) as Partial<Settings>
+      const old = (t: string): string[] => { try { return (JSON.parse((db.prepare(`SELECT data FROM ${t} WHERE id='sites'`).get() as { data: string } | undefined)?.data ?? '{}') as { sites?: string[] }).sites ?? [] } catch { return [] } }
+      const seed = normDomains([...(s.trustedDomains ?? []), ...old('web_sites'), ...old('chromectl')])
+      if (!s.trustedDomains && (raw || seed.length)) kvSet(db, 'settings', JSON.stringify({ ...s, trustedDomains: seed }))
+      kvSet(db, 'settings_trusted_migrated', '1')
     }
   }
 

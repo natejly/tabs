@@ -68,3 +68,13 @@ export const sseBackoffMs = (attempt: number): number => Math.min(15_000, 1000 *
 
 /** Masks a secret anywhere in a log line (updater errors must never carry BOATHOUSE_GH_TOKEN). */
 export const redactToken = (text: string, token: string): string => (token ? text.split(token).join('***') : text)
+
+/** True when a process with this pid exists (signal 0 only probes; EPERM still means it exists). */
+export function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
+}
+
+/** Does a `ps -o command=` line look like our server? Dev: `node --import tsx src/main.ts`; packaged: an Electron utility (node service) helper running server.mjs. */
+export const isServerCommand = (cmd: string): boolean =>
+  /(^|\s)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Boathouse/.test(cmd))
