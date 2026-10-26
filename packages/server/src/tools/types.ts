@@ -97,6 +97,8 @@ export interface ToolDef {
   gateWhenTainted?: boolean
   /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
   streamInput?: true
+  /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
+  readOnly?: boolean
   /** Offered only while this returns true (default: always). */
   when?(ctx: Ctx, agent: Agent): boolean
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */

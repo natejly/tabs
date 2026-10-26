@@ -65,6 +65,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'memory_recall',
+    readOnly: true,
     description: 'Search every memory ever recorded (yours and the shared owner memory), by meaning and by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
     properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
     required: ['query'],

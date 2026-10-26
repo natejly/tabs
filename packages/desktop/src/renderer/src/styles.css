@@ -2017,3 +2017,6 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-menu > summary { list-style: none; cursor: pointer; }
 .version-menu > summary::-webkit-details-marker { display: none; }
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
+.plan-pill { flex: none; padding: 2px var(--s-2); font-size: var(--fs-2); color: var(--text-3); background: transparent; border: 1px solid var(--border); border-radius: var(--radius-full); cursor: pointer; }
+.plan-pill:hover { color: var(--text); }
+.plan-pill.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
