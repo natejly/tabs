@@ -11,7 +11,7 @@ import type { Embedder } from './embedder.js'
 import { FireworksEmbedder, NO_KEY } from './fireworks.js'
 import { localEmbedCold, runtimeFor } from '../local/index.js'
 import { DIMS, truncateNormalize } from './embedder.js'
-import { embedDownload, embedServer, MODEL, llamaInfo, llamaRerank, setModelsDir } from './llama.js'
+import { embedDownload, embedServer, MODEL, llamaInfo, llamaRerank, setModelsDir, warmLlamaInfo } from './llama.js'
 import path from 'node:path'
 import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
@@ -135,6 +135,7 @@ export async function sweep(ctx: Ctx): Promise<void> {
   } catch { /* no memory provider: nothing to index */ }
 }
 
+const SWEEP_DELAY_MS = 3000
 const retrieval: PluginManifest = {
   id: 'retrieval',
   name: 'Document search',
@@ -174,6 +175,7 @@ const retrieval: PluginManifest = {
   },
   start: (ctx) => {
     setModelsDir(path.join(ctx.cfg.dataRoot, 'models'))
+    void warmLlamaInfo()
     const s = state(ctx)
     let dead = false
     const unsub = ctx.hub.subscribe((channel, payload) => {
@@ -186,7 +188,7 @@ const retrieval: PluginManifest = {
       } catch (e) { log.error('retrieval', `[retrieval] index update failed: ${errMsg(e)}`) }
     })
     const run = () => { if (dead) return; sweep(ctx).then(() => { if (!dead) s.queue.kick() }).catch((e) => log.error('retrieval', `[retrieval] sweep failed: ${errMsg(e)}`)) }
-    run()
+    setTimeout(run, SWEEP_DELAY_MS).unref() // off the boot path: the first sweep hashes every file synchronously
     const hourly = setInterval(run, 3_600_000)
     const idle = setInterval(() => { if (!dead && s.lastEmbed && Date.now() - s.lastEmbed > IDLE_STOP_MS && embedServer.state() !== 'off') { embedServer.stop(); s.lastEmbed = 0 } }, 60_000)
     hourly.unref(); idle.unref()

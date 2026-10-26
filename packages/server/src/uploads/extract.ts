@@ -2,7 +2,8 @@ import { log } from '../log.js';
 import type { UploadKind } from '@boathouse/protocol'
 import { Worker } from 'node:worker_threads'
 import { EXTRACT_TIMEOUT_MS, FULL_TEXT_CHARS, ON_DEMAND_TIMEOUT_MS } from './limits.js'
-import { ExtractError, type Extracted, type Grid } from './parse.js'
+import { ExtractError } from './errors.js'
+import type { Extracted, Grid } from './parse.js'
 
 export { ExtractError, type Extracted, type Grid }
 
