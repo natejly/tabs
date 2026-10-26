@@ -9,6 +9,8 @@ import { cleanForSpeech } from '../lib/speech'
 import { speak } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { getPanel, patchPanel, pushLine } from '../lib/talk/panel'
+import { LocalFallbackBanner } from './LocalFallbacks'
+import { clipToWav } from '../lib/talk/wav'
 import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, spokenVoice, takeTurn } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
@@ -67,7 +69,7 @@ export function VoiceHost() {
     const engine = dictationEngine(s?.stt ?? 'auto', !!info?.transcriber.openaiReady, !!info?.local.ready)
     if (!engine) return
     let text = ''
-    try { text = (await transcribe(blob, { engine })).trim() } catch { return }
+    try { text = (await transcribe(engine === 'local' ? await clipToWav(blob).catch(() => blob) : blob, { engine })).trim() } catch { return }
     if (!text) return
     // Fn hold dictates into the focused composer; it never sends.
     emit('dictate-insert', { agentId: id, text })
@@ -113,5 +115,5 @@ export function VoiceHost() {
       if (shouldPlayTts(turn.origin, turn.text, talkOn.current) && !getPanel().muted) void speak(said, settingsRef.current)
     },
   }, [selected?.id])
-  return null
+  return <LocalFallbackBanner />
 }

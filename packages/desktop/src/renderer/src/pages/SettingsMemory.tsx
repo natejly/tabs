@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../lib/memoryView'
 import { ErrorBanner, Sec } from './common'
+import { LocalFallbackHint, SearchModelStatus } from '../components/LocalFallbacks'
 import { Field } from '../ui'
 
 /** What each Bot remembers, and the notes shared by every Bot. */
@@ -38,6 +39,8 @@ export function MemoryPage() {
   const rows = [...(own ?? []), ...shared]
   return (
     <Sec title="Memory">
+      <LocalFallbackHint feature="search" />
+      <SearchModelStatus />
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {bots.length === 0 ? <p className="hint">No Bots.</p> : (
         <>
