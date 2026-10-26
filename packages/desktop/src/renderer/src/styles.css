@@ -2019,6 +2019,10 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-menu > summary { list-style: none; cursor: pointer; }
 .version-menu > summary::-webkit-details-marker { display: none; }
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
-.plan-pill { flex: none; padding: 2px var(--s-2); font-size: var(--fs-2); color: var(--text-3); background: transparent; border: 1px solid var(--border); border-radius: var(--radius-full); cursor: pointer; }
-.plan-pill:hover { color: var(--text); }
-.plan-pill.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.mode-label { flex: none; font-size: var(--fs-2); font-weight: 500; padding: 0 var(--s-2); }
+.composer.mode-plan, .composer.mode-plan:focus-within { border-color: #f08a24; box-shadow: 0 0 0 3px rgba(240, 138, 36, 0.16); }
+.composer.mode-skip, .composer.mode-skip:focus-within { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.composer.mode-plan .mode-label { color: #f08a24; }
+.composer.mode-skip .mode-label { color: var(--bad); }
+.skip-tag { flex: none; font-size: var(--fs-1); font-weight: 500; color: var(--bad); background: var(--bad-soft); border-radius: var(--radius-full); padding: 1px var(--s-2); }
+.chat-float { display: flex; align-items: center; gap: var(--s-2); }

@@ -243,6 +243,7 @@ export class Approvals {
     const { t } = p
     // Re-read the Bot: "always allow" may have been granted earlier in this same turn.
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
+    if (mode !== 'blocked' && p.source === 'user' && ctx.agents.get(t.agent.id)?.skipPermissions) mode = 'always-allow' // attended owner turns only; `force`/`strict` below still ask
     if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
     let d = decide(p.surface, p.strict ? 'needs-approval' : mode)

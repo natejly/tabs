@@ -318,3 +318,35 @@ test('edited inputs honour auditRedact: the audit keeps the length of a redacted
     s.cleanup()
   }
 })
+
+test('skip permissions: attended owner turns auto-approve; force, unattended and blocked still hold', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    s.ctx.agents.update(s.agent.id, { skipPermissions: true, approvalModes: { host_shell: 'needs-approval', box_shell: 'blocked' } })
+    assert.deepEqual(await s.gate('host_shell', undefined, 'user'), { ok: true, authorizedBy: 'standing' })
+    assert.equal(s.approvalEntries().length, 0)
+    assert.equal((await s.gate('box_shell', undefined, 'user')).ok, false) // blocked stays blocked
+    const before = s.approvalEntries().length
+    const ctrl = new AbortController()
+    const pend = [s.gate('host_shell', ctrl.signal, 'user', true), s.gate('host_shell', ctrl.signal, 'routine')]
+    await waitFor(() => s.approvalEntries().length === before + 2)
+    assert.ok(s.approvalEntries().slice(before).every((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    ctrl.abort()
+    assert.deepEqual((await Promise.all(pend)).map((r) => r.ok), [false, false])
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('a new chat clears skipPermissions', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.agents.update(a.id, { skipPermissions: true })
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, true)
+    ctx.agents.fresh(a.id)
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
+  } finally {
+    cleanup()
+  }
+})
