@@ -349,7 +349,6 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     </header>
   ) : (
     <>
-      <div className="chat-drag" />
       <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}{toggle}</div>
     </>
   ))
