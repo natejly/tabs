@@ -1,4 +1,4 @@
-import { PERSISTENCE, type Agent, type BoxResponse, type ConciergeMode, type BoxState, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { ModelPicker } from '../components/ModelPicker'
@@ -301,45 +301,6 @@ function NumberInput({ id, value, min, max, int, unit, onCommit }: { id: string;
       <input id={id} type="number" inputMode="decimal" min={min} max={max} step={int ? 1 : 0.5} value={draft} aria-invalid={bad}
         onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
     </div>
-  )
-}
-
-const BOX_LABEL: Record<BoxState, { text: string; badge: string }> = {
-  running: { text: 'Running', badge: 'ok' },
-  stopped: { text: 'Stopped', badge: '' },
-  absent: { text: 'Not created yet', badge: '' },
-  unavailable: { text: 'Unavailable', badge: 'warn' },
-}
-
-/** Each Bot's sandbox box: state, refresh, reset. */
-export function BotBoxes() {
-  const { agents } = useApp()
-  const bots = agents.filter((a) => a.kind === 'bot')
-  if (bots.length === 0) return <EmptyState title="No Bots" />
-  return <ul className="plain">{bots.map((a) => <BoxRow key={a.id} agent={a} />)}</ul>
-}
-
-function BoxRow({ agent }: { agent: Agent }) {
-  const [box, setBox] = useState<BoxResponse | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  const load = useCallback(() => { setErr(null); api.box(agent.id).then(setBox).catch((e) => { setErr(errText(e)); setBox(null) }) }, [agent.id])
-  useEffect(load, [load])
-  const reset = async () => {
-    setBusy(true); setErr(null)
-    try { await api.resetBox(agent.id); load() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
-  }
-  const lab = box && BOX_LABEL[box.state]
-  return (
-    <li className="stack">
-      <div className="row gap-3">
-        <span className="grow item-title">{agent.name}</span>
-        {lab ? <span className={`badge ${lab.badge}`}>{lab.text}</span> : !err && <Skeleton lines={1} />}
-        <button className="btn sm" onClick={() => { setBox(null); load() }}>Refresh</button>
-        <button className="btn sm danger" disabled={busy || box?.state === 'unavailable' || !box} aria-busy={busy} onClick={reset}>Reset</button>
-      </div>
-      {err && <div className="error-text" role="alert">{err}</div>}
-    </li>
   )
 }
 

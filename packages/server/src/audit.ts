@@ -44,13 +44,13 @@ export class Audit {
   }
 
   /** Newest first. `before` is the id of the oldest event already seen. */
-  list(o: { agentId?: string; limit?: number; before?: string } = {}): AuditEvent[] {
+  list(o: { agentId?: string; limit?: number; before?: string; /** Only these event kinds. */ kinds?: string[] } = {}): AuditEvent[] {
     const beforeSeq = o.before
       ? ((this.db.prepare('SELECT seq FROM audit WHERE id=?').get(o.before) as { seq: number } | undefined)?.seq ?? Number.MAX_SAFE_INTEGER)
       : Number.MAX_SAFE_INTEGER
     const rows = this.db
-      .prepare(`SELECT id,ts,kind,agent_id,data FROM audit WHERE seq<? ${o.agentId ? 'AND agent_id=?' : ''} ORDER BY seq DESC LIMIT ?`)
-      .all(...[beforeSeq, ...(o.agentId ? [o.agentId] : []), Math.min(Math.max(o.limit ?? 200, 1), 1000)]) as
+      .prepare(`SELECT id,ts,kind,agent_id,data FROM audit WHERE seq<? ${o.agentId ? 'AND agent_id=?' : ''} ${o.kinds?.length ? `AND kind IN (${o.kinds.map(() => '?').join(',')})` : ''} ORDER BY seq DESC LIMIT ?`)
+      .all(...[beforeSeq, ...(o.agentId ? [o.agentId] : []), ...(o.kinds?.length ? o.kinds : []), Math.min(Math.max(o.limit ?? 200, 1), 1000)]) as
       { id: string; ts: number; kind: string; agent_id: string | null; data: string }[]
     return rows.map((r) => ({ id: r.id, ts: r.ts, kind: r.kind, ...(r.agent_id ? { agentId: r.agent_id } : {}), data: JSON.parse(r.data) }))
   }
