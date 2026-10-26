@@ -301,6 +301,7 @@ final class AppState {
 
     /// Siri and `boathouse://talk` land here. If the Bot list is not in yet, it waits for the next refresh.
     func beginTalk(agentId: String? = nil) {
+        guard !locked else { return }  // dropped, not deferred: no live mic behind Face ID
         let id = agentId ?? agents.first?.id
         guard let id else { pendingTalk = true; return }
         pendingTalk = false
