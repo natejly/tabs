@@ -1,9 +1,10 @@
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
-import { emit, on, requestSide } from './lib/bus'
+import { emit, on, requestDoc, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
+import { replyText } from './lib/visibility'
 import { appearanceVars, themeAttrs } from './lib/appearance'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
@@ -86,6 +87,8 @@ interface AppState {
   /** Select that Bot's chat and open the item in its side panel. */
   /** Open a doc/canvas in the side panel beside its Bot's chat (agentId omitted: selected Bot, else main). */
   openBeside(item: PanelItem, agentId?: string): void
+  /** Open a file/canvas/doc in that chat's Bot panel Library at its latest version. */
+  openInLibrary(item: PanelItem, agentId?: string): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
   editor: BotEditorState
@@ -333,7 +336,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
-        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && b.text) setPreviews((p) => ({ ...p, [e.agentId]: b.text.slice(0, 400) }))
+        const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
+        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
         const ev = b.kind === 'error' ? 'failed' : (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) ? 'finished' : null
         if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
         const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
@@ -382,6 +386,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       dispatchPanels({ agentId: id, a: { t: 'open', item } })
       select(id)
       emit('show-side')
+    },
+    openInLibrary: (item, agentId) => {
+      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+      if (!id) return
+      requestDoc(id, { ...item, version: undefined })
+      select(id)
     },
     subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
     editor, setEditor,
