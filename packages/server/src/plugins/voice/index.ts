@@ -2,14 +2,15 @@ import { bodyLimit } from 'hono/body-limit'
 import type { MiddlewareHandler } from 'hono'
 import type { PluginManifest } from '../types.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
+import { VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
 import { log } from '../../log.js'
 import { SlotError } from '../../slots.js'
 import { VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
 import { shouldEndCall } from '../../../../desktop/src/renderer/src/lib/talk/endCall.js'
-import { OPENAI_VOICES, speechFor } from './speech.js'
-import { clearVoiceThread, noteVoiceSummary, pushVoiceSummary, runVoiceTurn, setVoiceLive, voiceCallLive } from './thread.js'
+import { OPENAI_VOICES, speechFor, warmSpeech } from './speech.js'
+import { clearPreface, clearVoiceThread, noteVoiceSummary, prewarmVoice, pushVoiceSummary, runVoiceTurn, setVoiceLive, voiceCallLive } from './thread.js'
 import { triage } from '../../decisions.js'
 import { openAiFor, type Deps } from './transcriber.js'
 import { liveUpgrades } from './live.js'
@@ -135,7 +136,14 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; on?: unknown }
         const id = typeof b.agentId === 'string' ? b.agentId : ''
         if (!id || !ctx.agents.get(id)) return c.json({ error: 'no_agent', message: 'No such Bot.' }, 404)
-        setVoiceLive(id, b.on !== false)
+        const on = b.on !== false
+        setVoiceLive(id, on)
+        if (!on) clearPreface(ctx, id)
+        else { // fire and forget; neither touches the rate limiters
+          void prewarmVoice(ctx, ctx.agents.get(id)!)
+          const key = getOpenAiKey(ctx)
+          if (key) warmSpeech(key, deps.fetch ?? ((u, i) => globalThis.fetch(u, i)))
+        }
         return c.json({ ok: true })
       })
 
@@ -195,7 +203,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
       })
 
       app.post('/api/voice/turn', async (c) => {
-        const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; text?: unknown; barge?: unknown }
+        const b = (await c.req.json().catch(() => ({}))) as { agentId?: unknown; text?: unknown; barge?: unknown; model?: unknown }
         const agent = typeof b.agentId === 'string' ? ctx.agents.get(b.agentId) : undefined
         if (!agent) return c.json({ error: 'no_agent', message: 'No such Bot.' }, 404)
         const text = typeof b.text === 'string' ? b.text.trim().slice(0, 2000) : ''
@@ -206,7 +214,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
           async start(controller) {
             const send = (o: unknown) => controller.enqueue(enc.encode(JSON.stringify(o) + '\n'))
             try {
-              const r = await runVoiceTurn(ctx, agent, text, (d) => { if (!c.req.raw.signal.aborted) send({ t: d }) }, c.req.raw.signal, b.barge === true)
+              const r = await runVoiceTurn(ctx, agent, text, (d) => { if (!c.req.raw.signal.aborted) send({ t: d }) }, c.req.raw.signal, b.barge === true, VOICE_MODEL_MODES.includes(b.model as VoiceModelMode) ? (b.model as VoiceModelMode) : 'auto')
               if (c.req.raw.signal.aborted) return
               send({ done: true, said: r.said, handoff: r.handoff, end: r.end, ms: r.ms, model: r.model })
             } catch (e) {

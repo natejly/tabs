@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canSpeculate, completeness, firstAudioMs, holdFor, MIN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
+import { createContinuation } from '../renderer/src/lib/talk/continuation'
+import { canSpeculate, completeness, firstAudioMs, holdFor, MIN_HOLD_MS, OPEN_HOLD_MS } from '../renderer/src/lib/talk/endpoint'
 import { createSegmenter } from '../renderer/src/lib/talk/vad'
 import { createBargeIn } from '../renderer/src/lib/talk/bargein'
 import { createEarlyTurn } from '../renderer/src/lib/talk/early'
@@ -18,11 +19,11 @@ test('endpoint: completeness reads punctuation and trailing connectors', () => {
   assert.equal(completeness('Remind me about the dentist'), 'neutral')
 })
 test('endpoint: hold is the floor for a finished sentence, longer when trailing off, scales with length', () => {
-  assert.ok(MIN_HOLD_MS >= 1200) // a brief mid-thought pause must not end the turn
+  assert.ok(MIN_HOLD_MS >= 500 && MIN_HOLD_MS <= 700) // short, because the continuation safety net covers a too-early end
   assert.equal(holdFor({ text: 'Okay, thanks.', maxMs: 1000 }), MIN_HOLD_MS)
-  assert.equal(holdFor({ text: 'and then', maxMs: 700 }), MIN_HOLD_MS * 1.5) // open: the ceiling, never below 1.5x floor
+  assert.equal(holdFor({ text: 'and then', maxMs: 700 }), OPEN_HOLD_MS) // open: the ceiling, unchanged by the shorter floor
   assert.equal(holdFor({ text: 'and then', maxMs: 3000 }), 3000)
-  assert.equal(holdFor({ maxMs: 700 }), Math.round((MIN_HOLD_MS + MIN_HOLD_MS * 1.5) / 2)) // no transcript yet: the middle
+  assert.equal(holdFor({ maxMs: 700 }), Math.round((MIN_HOLD_MS + OPEN_HOLD_MS) / 2)) // no transcript yet: the middle
   assert.ok(holdFor({ text: 'remind me about the dentist', maxMs: 700 }) > MIN_HOLD_MS) // unfinished wording waits longer
   const short = holdFor({ text: 'remind me about the dentist', maxMs: 700 })
   const long = holdFor({ text: 'I wanted to talk through the whole plan for the trip before we book anything at all tomorrow', maxMs: 700 })
@@ -140,6 +141,32 @@ test('early turn: the same phrase is one model call; more speech drops it', asyn
   release({ said: 'Hi.', handoff: false })
   assert.deepEqual(await pending, { said: 'Hi.', handoff: false })
   assert.equal(early.take('what time is it'), null)
+})
+test('early turn: a final that differs only in case and punctuation still takes the speculative call', () => {
+  const calls: string[] = []
+  const early = createEarlyTurn((text) => { calls.push(text); return new Promise(() => {}) })
+  early.note('what time is it in tokyo')
+  early.note('What time is it in Tokyo?') // same words: no second call
+  assert.equal(calls.length, 1)
+  assert.ok(early.take('What time is it in Tokyo?'))
+  early.note('what time is it')
+  assert.equal(early.take('What time was it?'), null) // different words: dropped
+})
+test('continuation: speaking again before reply audio cancels the turn and merges the text', () => {
+  const c = createContinuation()
+  assert.equal(c.speech(), false) // nothing sent
+  c.sent('what is the weather')
+  assert.equal(c.speech(), true)
+  assert.equal(c.speech(), false) // only once
+  assert.equal(c.merge(' in Boston tomorrow.'), 'what is the weather in Boston tomorrow.')
+  assert.equal(c.merge('next'), 'next') // carry used up
+  c.sent('hello there')
+  c.settled() // reply audio started: this is a barge-in, not a continuation
+  assert.equal(c.speech(), false)
+  c.sent('and also')
+  c.speech()
+  assert.equal(c.merge(''), 'and also') // noise: the carried turn is sent again alone
+  assert.equal(c.carrying, false)
 })
 test('barge-in: a cough ducks then restores, and never cuts', () => {
   const { b, log } = barge()

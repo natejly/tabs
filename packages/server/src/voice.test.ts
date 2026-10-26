@@ -6,7 +6,7 @@ import { OPENAI_VOICES, TTS_INSTRUCTIONS, TTS_SPEED, openAiSpeech } from './plug
 import { openAiTranscriber, resetTranscriberFallback } from './plugins/voice/transcriber.js'
 import { VoiceError } from './plugins/voice/errors.js'
 import { storeKey } from './providers/keys.js'
-import { FakeClaude, makeCtx } from './testutil.js'
+import { FakeClaude, makeCtx, text } from './testutil.js'
 
 const KEY = 'sk-test-SECRETKEY1234'
 const real = globalThis.fetch
@@ -288,4 +288,43 @@ test('Voice is listed as a plugin; off: routes 404, tools gone, local engine not
     t.ctx.settings.put({ disabledPlugins: [] })
     assert.equal((await t.tr()).status, 200)
   } finally { t.cleanup() }
+})
+
+test('call start warms the TTS connection only with a key and only while voice is on; call off drops nothing it should not', async () => {
+  const t = mk(true)
+  try {
+    const main = t.ctx.agents.list().find((a) => a.isMain)!
+    const live = (on: boolean) => t.app.request('/api/voice/live', { method: 'POST', headers: { ...t.auth, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: main.id, on }) })
+    assert.equal((await live(true)).status, 200)
+    assert.ok(calls.some((c) => c.url === 'https://api.openai.com/v1/models'))
+    calls = []
+    assert.equal((await live(false)).status, 200)
+    assert.equal(calls.length, 0)
+    t.ctx.settings.put({ disabledPlugins: ['voice'] })
+    assert.equal((await live(true)).status, 404)
+    assert.equal(calls.length, 0)
+  } finally { t.cleanup() }
+  const none = mk(false)
+  try {
+    const main = none.ctx.agents.list().find((a) => a.isMain)!
+    await none.app.request('/api/voice/live', { method: 'POST', headers: { ...none.auth, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: main.id, on: true }) })
+    assert.equal(calls.length, 0)
+  } finally { none.cleanup() }
+})
+
+test('/api/voice/turn takes an optional model mode and falls back to auto for anything else', async () => {
+  const claude = new FakeClaude([() => [text('One.')], () => [text('Two.')], () => [text('Three.')]])
+  const m = makeCtx(claude)
+  try {
+    const main = m.ctx.agents.ensureMain()
+    const app = createApp(m.ctx, 'tok')
+    const turn = async (model: unknown) => (await app.request('/api/voice/turn', { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ agentId: main.id, text: 'hi there', model }) })).text()
+    assert.match(await turn('same'), /"done":true/)
+    assert.match(await turn('bogus'), /"done":true/)
+    assert.match(await turn(undefined), /"done":true/)
+    const [same, bogus, auto] = claude.calls.map((c) => c.model)
+    assert.equal(same, m.ctx.settings.modelFor(main))
+    assert.notEqual(bogus, same)
+    assert.equal(bogus, auto)
+  } finally { m.cleanup() }
 })
