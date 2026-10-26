@@ -211,18 +211,18 @@ export function isReversibleConfirm(i: { title?: unknown; body?: unknown }): boo
 export const askOwner: ToolDef = {
   name: 'ask_owner',
   readOnly: true, // it only posts a card for the owner
-  description: 'Ask the owner to pick an option or confirm, as a tap card. questions (1-3) gathers several decisions in one card; options (2-6) is a choice; confirm is yes/no. Choices offer free-text "Other" unless other is false. Use only when you can\'t tell what they want and the answer changes what you do; never to confirm a reversible change (archive, label, draft, file, note, routine, task): just do it and say so. The answer arrives as their next message; end your turn after asking.',
+  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
-    options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Button text') }, required: ['id', 'label'] }, description: '2-6 choices (omit for yes/no)' },
+    options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Button text') }, required: ['id', 'label'] }, description: '2-6 choices' },
     multi: { type: 'boolean', description: 'Allow several picks' },
     other: { type: 'boolean', description: 'Free-text "Other" (default true)' },
     confirm: { type: 'object', properties: { label: S('Button text, e.g. "Go ahead"') }, description: 'Yes/no card; label is the yes button' },
     questions: {
       type: 'array',
-      description: '1-3 questions in one card (instead of options/confirm); 2-4 options each, recommended first, labelled "(Recommended)"',
-      items: { type: 'object', properties: { id: S('Short id'), header: S('Chip label, 1-2 words'), question: S('The question'), options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Option text') }, required: ['label'] } }, multi: { type: 'boolean' } }, required: ['question', 'options'] },
+      description: '1-3 questions in one card (instead of options/confirm); 2-4 options each, recommended first, "(Recommended)"',
+      items: { type: 'object', properties: { id: { type: 'string' }, header: S('Chip label, 1-2 words'), question: { type: 'string' }, options: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' } }, required: ['label'] } }, multi: { type: 'boolean' } }, required: ['question', 'options'] },
     },
   },
   required: ['title'],

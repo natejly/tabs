@@ -8,7 +8,7 @@ import { ProviderError } from '../../providers/wire.js'
 import { createOpenAI } from '../../providers/openai.js'
 import { Usage } from '../../usage.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { IMAGE_NEEDS_KEY, PLAN_NOTICE, PLAN_STOPPED, PlanStop, payFor, type PlanSource } from './pay.js'
+import { IMAGE_NEEDS_KEY, PLAN_NOTICE, PLAN_ONLY_STOPPED, PLAN_STOPPED, PlanStop, SKIPPED, payFor, type PlanSource } from './pay.js'
 import { postNote } from './session.js'
 
 const tokens = { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
@@ -21,6 +21,7 @@ function source(over: Partial<PlanSource> = {}): PlanSource & { notes: string[];
     serves: async () => true,
     token: async () => ({ token: 'plan-token' }),
     allowFallback: () => false,
+    planOnly: () => false,
     apiKey: () => 'sk-test' as string | undefined,
     needsSignIn() { s.signedOut++ },
     note(_id: string | undefined, text: string) { s.notes.push(text) },
@@ -61,8 +62,7 @@ test('images never ask the plan for a token', async () => {
     modelId: 'gpt-5', images: true, plan: source({ token: async () => { asked++; return { token: 'plan-token' } } }),
     apiKey: () => 'sk-test', noKey: 'no', run: async (t) => t,
   })
-  assert.equal(asked, 0)
-  assert.equal(out.value, 'sk-test')
+  assert.equal(out.value, 'sk-test') // the token may be looked at to see if the plan is signed in, never used
   await assert.rejects(payFor({ modelId: 'gpt-5', images: true, plan: source({ apiKey: () => undefined }), apiKey: () => undefined, noKey: 'no', run: async () => 1 }), (e: unknown) => e instanceof Error && e.message === IMAGE_NEEDS_KEY)
 })
 
@@ -143,7 +143,7 @@ test('the client records who paid, and a local model is never chosen here', asyn
   pictured.messages = [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] }] as TurnRequest['messages']
   await client.stream(pictured, sink)
   assert.equal(bearers[1], 'Bearer sk-test')
-  assert.equal(asked, 1)
+  assert.equal(asked, 2) // one plan call, plus a sign-in check for the image
   const stopped = textReq()
   const stopping = createOpenAI({
     key: () => undefined, plan: () => source({ token: async () => ({ failed: true }) }), fetch: (async () => sse()) as typeof fetch,
@@ -152,6 +152,66 @@ test('the client records who paid, and a local model is never chosen here', asyn
   assert.equal(describeApiError(new PlanStop()).message, PLAN_STOPPED)
   assert.equal(describeApiError(new PlanStop()).code, 'plan_limit')
   assert.doesNotMatch(describeApiError(new PlanStop()).message, /HTTP|status|stack/i)
+})
+
+const png = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }
+
+test('only the newest turn decides: an old image stays off the plan request, a new one goes to the key', async () => {
+  const bodies: { auth: string; body: string }[] = []
+  const client = createOpenAI({
+    key: () => 'sk-test', plan: () => source(),
+    fetch: (async (_u: string, init: { headers: { authorization: string }; body: string }) => { bodies.push({ auth: init.headers.authorization, body: init.body }); return sse() }) as typeof fetch,
+  })
+  const old = textReq()
+  old.messages = [
+    { role: 'user', content: [png, { type: 'text', text: 'look' }] },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'x', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [png] }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'seen' }] },
+    { role: 'user', content: 'and now text' },
+  ] as TurnRequest['messages']
+  await client.stream(old, sink)
+  assert.equal(bodies[0]!.auth, 'Bearer plan-token')
+  assert.equal(old.paid?.billing, 'subscription')
+  assert.equal(old.paid?.reason, undefined)
+  assert.doesNotMatch(bodies[0]!.body, /input_image|base64/)
+  assert.match(bodies[0]!.body, /\[image omitted\]/)
+  assert.equal(old.messages.length, 5)
+  assert.equal(JSON.stringify(old.messages).includes('base64'), true) // the caller's history is untouched
+
+  const fresh = textReq()
+  fresh.messages = [...old.messages.slice(0, 4), { role: 'user', content: [png] }] as TurnRequest['messages']
+  await client.stream(fresh, sink)
+  assert.equal(bodies[1]!.auth, 'Bearer sk-test')
+  assert.equal(fresh.paid?.reason, 'image')
+
+  // A tool call later in the same turn still sees the owner's image, so it stays on the key.
+  const midTurn = textReq()
+  midTurn.messages = [...fresh.messages, { role: 'assistant', content: [{ type: 'tool_use', id: 't2', name: 'x', input: {} }] }, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't2', content: 'ok' }] }] as TurnRequest['messages']
+  await client.stream(midTurn, sink)
+  assert.equal(bodies[2]!.auth, 'Bearer sk-test')
+  assert.equal(midTurn.paid?.reason, 'image')
+})
+
+test('ChatGPT plan only never reaches for the key while signed in', async () => {
+  let ran = 0
+  const base = { modelId: 'gpt-5', images: false, apiKey: () => 'sk-test', noKey: 'no', run: async () => { ran++; return 1 } }
+  const only = (over: Partial<PlanSource> = {}) => source({ planOnly: () => true, allowFallback: () => true, ...over })
+  const stops = (e: unknown) => e instanceof PlanStop && e.message === PLAN_ONLY_STOPPED
+  await assert.rejects(payFor({ ...base, images: true, plan: only() }), stops)
+  await assert.rejects(payFor({ ...base, plan: only({ serves: async () => false }) }), stops)
+  await assert.rejects(payFor({ ...base, plan: only({ token: async () => ({ failed: true }) }) }), stops)
+  await assert.rejects(payFor({ ...base, run: async (t) => { ran++; if (t === 'plan-token') throw new ProviderError('OpenAI', 429, 'x'); return 1 }, plan: only() }), stops)
+  assert.equal(ran, 1) // only the plan attempt that hit its limit
+  // signed out: nothing to protect, the key is the only way
+  assert.equal((await payFor({ ...base, plan: only({ serves: async () => false, token: async () => ({}) }) })).billing, 'api_key')
+})
+
+test('the skip notice is posted once per agent per reason', async () => {
+  const plan = source({ serves: async () => false })
+  const go = (agentId: string, images = false) => payFor({ modelId: 'gpt-5', images, agentId, plan, apiKey: () => 'sk-test', noKey: 'no', run: async () => 1 })
+  await go('once'); await go('once'); await go('once', true); await go('once', true); await go('other')
+  assert.deepEqual(plan.notes, [SKIPPED.not_on_plan, SKIPPED.image, SKIPPED.not_on_plan])
 })
 
 test('usage rows keep subscription, API key, and local apart', () => {

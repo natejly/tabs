@@ -78,7 +78,7 @@ test('note: nap becomes due on the second memory, one merge at a time, with OptM
     assert.equal(await call(ctx, a, 'memory_note', { text: 'one' }), 'Saved as #0.')
     const r = await call(ctx, a, 'memory_note', { text: 'two' })
     assert.match(r, /^Saved as #1\./)
-    assert.match(r, /Compress memories #0-1 into one line of at most 280 bytes\.\nKeep what has lasting effect, drop what does not\. Invent nothing\./)
+    assert.match(r, /Compress memories #0-1 into one line of at most 280 bytes\.\nKeep lasting facts, names, preferences and decisions; drop one-off status\. Invent nothing\./)
     assert.match(r, /#0 \d{4}-\d\d-\d\d one\n  #1 \d{4}-\d\d-\d\d two/)
     const r3 = await call(ctx, a, 'memory_nap', { range: '0-1', text: 'one and two' })
     assert.match(r3, /^0-1 saved\.\nNothing left to compress\./)

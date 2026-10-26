@@ -17,7 +17,7 @@ const agents: PluginManifest = {
   version: '1.1.0',
   description: 'Ask or message other Bots and crews, or hand jobs to background workers',
   tools: [...taskTools, ...botMessageTools],
-  hot: ['ask_bot', 'message_bot', 'task'],
+  hot: ['ask_bot', 'task'],
   collections: ['exchanges'],
   context(ctx, agent, has) {
     if (!has('ask_bot') && !has('message_bot') && !has('task')) return
