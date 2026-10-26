@@ -10,7 +10,7 @@ import { formatRelative } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { openEventLine } from '../../lib/eventline'
-import { costLabel, decisionWidget, errorView, formatMs, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -228,8 +228,9 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           </div>
         </div>
       )
-    case 'assistant_text':
-      if (!b.text && b.streaming) return null
+    case 'assistant_text': {
+      const text = replyText(b)
+      if (!text && b.streaming) return null
       return (
         <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
           {byline}
@@ -244,13 +245,14 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
                 {b.proactive && <ProactiveBadge source={b.proactive.source} why={b.proactive.why} held={devMode && b.held} />}
                 {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
-          {b.plain ? <p className="pre-wrap">{b.text}</p> : <Markdown text={b.text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
           {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
           {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />
-          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={!b.streaming && b.text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
+          <ReactionBar entry={entry} reactions={b.reactions} quote={text} saveTo={!b.streaming && text.length > 200 ? (entry.authorAgentId ?? entry.agentId) : undefined} />
         </div>
       )
+    }
     case 'thinking':
       return <Thinking summary={b.summary} streaming={b.streaming} />
     case 'tool_call':
