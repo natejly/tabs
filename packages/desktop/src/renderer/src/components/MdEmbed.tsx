@@ -11,15 +11,20 @@ export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<strin
 export const EmbedCtx = createContext<Embeds | null>(null)
 
 const cache = new Map<string, { at: number; p: Promise<EmbedRef[]> }>()
-/** The owner's html files and canvases; shared by every block of a doc for a few seconds. */
+/** html files and canvases a doc can embed, by tier: the owner's library, shared crew files (`@crew/…`), then every other library. */
 export function embedIndex(agentId: string, ownerKind?: 'crew'): Promise<EmbedRef[]> {
   const k = `${agentId}:${ownerKind ?? ''}`
   const hit = cache.get(k)
   if (hit && Date.now() - hit.at < 15_000) return hit.p
+  const fileRef = (f: { id: string; name: string; path?: string; version: number; agentId: string }, tier: number, pre = ''): EmbedRef => ({ id: f.id, type: 'file', name: f.name, path: pre ? pre + (f.path ?? f.name) : f.path, version: f.version, tier, agentId: f.agentId })
+  const crewRefs = (crewId: string) => api.fileTree(crewId, 'crew').then((t) => t.files.filter((f) => isHtmlName(f.name)).map((f) => fileRef(f, 1, '@crew/'))).catch((): EmbedRef[] => [])
   const p = Promise.all([
-    api.fileTree(agentId, ownerKind).then((t) => t.files.filter((f) => isHtmlName(f.name)).map((f): EmbedRef => ({ id: f.id, type: 'file', name: f.name, path: f.path, version: f.version }))),
-    api.canvases(agentId).then((cs) => cs.map((c): EmbedRef => ({ id: c.id, type: 'canvas', name: c.title, version: c.version }))).catch((): EmbedRef[] => []),
-  ]).then(([a, b]) => [...a, ...b])
+    api.fileTree(agentId, ownerKind).then((t) => t.files.filter((f) => isHtmlName(f.name)).map((f) => fileRef(f, 0))),
+    api.canvases(agentId).then((cs) => cs.map((c): EmbedRef => ({ id: c.id, type: 'canvas', name: c.title, version: c.version, tier: 0 }))).catch((): EmbedRef[] => []),
+    (ownerKind === 'crew' ? Promise.resolve([agentId]) : api.crews().then((s) => s.crews.filter((c) => c.memberIds.includes(agentId)).map((c) => c.id)).catch((): string[] => [])).then((ids) => Promise.all(ids.map(crewRefs))).then((l) => l.flat()),
+    api.files().then((fs) => fs.filter((f) => isHtmlName(f.name)).map((f) => fileRef(f, 2))).catch((): EmbedRef[] => []),
+    api.canvases().then((cs) => cs.map((c): EmbedRef => ({ id: c.id, type: 'canvas', name: c.title, version: c.version, tier: 2, agentId: c.agentId }))).catch((): EmbedRef[] => []),
+  ]).then((l) => { const all = l.flat(), known = new Set(all.filter((r) => r.tier !== 2).map((r) => r.id)); return all.filter((r) => r.tier !== 2 || !known.has(r.id)) })
   p.catch(() => cache.delete(k))
   cache.set(k, { at: Date.now(), p })
   return p
@@ -47,7 +52,7 @@ function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src
   return (
     <span className="md-embed">
       <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} style={{ height: h }} {...frame} />
-      {item && <button type="button" className="btn ghost sm md-embed-open" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, agentId) }}>Open</button>}
+      {item && <button type="button" className="btn ghost sm md-embed-open" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId) }}>Open</button>}
     </span>
   )
 }

@@ -52,3 +52,9 @@ test('file urls: canvas://f/<id>/<version> round-trips and is kept apart from ca
   assert.equal(parseFileUrl(canvasUrl('abc', 1)), null)
   for (const bad of ['canvas://f/../x/1', 'canvas://f/abc/0', 'canvas://f/abc', 'canvas://f/abc/1/', 'canvas://f/abc/1?x=1', 'canvas://f/abc/1#h', `canvas://f/${'a'.repeat(65)}/1`, 'canvas://f/a%2Fb/1']) assert.equal(parseFileUrl(bad), null, bad)
 })
+
+test('tsxShell inlines the kit and cannot be closed early by it', () => {
+  const p = tsxShell('x', 'a</SCRIPT><b>')
+  assert.ok(!p.includes('canvas://kit') && p.includes('<script>a<\\/script><b></script>'))
+  assert.ok(tsxShell('x').includes(KIT_URL))
+})

@@ -29,6 +29,7 @@ const api: DesktopApi = {
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
   exportDoc: (name, format, payload) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload),
+  canvasPage: (js) => ipcRenderer.invoke('desktop:canvasPage', js),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
   openPath: (file) => ipcRenderer.invoke('desktop:openPath', file),

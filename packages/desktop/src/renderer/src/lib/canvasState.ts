@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from 'react'
 import { api } from '../api'
 
-export type CanvasMsg = { t: 'canvas-ready' } | { t: 'canvas-set'; key: string; value: unknown } | { t: 'canvas-height'; h: number }
+export type CanvasMsg = { t: 'canvas-ready' } | { t: 'canvas-set'; key: string; value: unknown } | { t: 'canvas-height'; h: number } | { t: 'canvas-scroll'; y: number } | { t: 'canvas-scroll-to'; y: number }
 /** Validates a postMessage from a canvas frame; anything else is dropped. */
 export function parseCanvasMsg(d: unknown): CanvasMsg | null {
   if (!d || typeof d !== 'object') return null
@@ -9,6 +9,7 @@ export function parseCanvasMsg(d: unknown): CanvasMsg | null {
   if (m.t === 'canvas-ready') return { t: 'canvas-ready' }
   if (m.t === 'canvas-set' && typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 200 && 'value' in m) return { t: 'canvas-set', key: m.key, value: m.value }
   if (m.t === 'canvas-height' && typeof m.h === 'number' && Number.isFinite(m.h)) return { t: 'canvas-height', h: Math.min(Math.max(m.h, 0), 10_000) }
+  if ((m.t === 'canvas-scroll' || m.t === 'canvas-scroll-to') && typeof m.y === 'number' && Number.isFinite(m.y)) return { t: m.t, y: Math.min(Math.max(m.y, 0), 1e7) }
   return null
 }
 

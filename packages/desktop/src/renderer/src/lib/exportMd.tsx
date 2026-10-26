@@ -18,7 +18,7 @@ const pageCss = async () => (await Promise.all([...document.styleSheets].map(asy
 // Exports are always light, whatever the app theme (mermaid still draws in the live theme).
 const htmlAttrs = () => [...document.documentElement.attributes].filter((a) => a.name !== 'data-theme').map((a) => `${a.name}="${a.value.replace(/"/g, '&quot;')}"`).concat('data-theme="light"').join(' ')
 
-/** Html of each embed the doc names, by name; canvases written in tsx need the app's runtime, so they stay out. */
+/** Html of each embed the doc names, by name; tsx canvases become a page with the kit runtime inlined (none if the kit is not built). */
 async function embedHtml(text: string, agentId?: string, ownerKind?: 'crew'): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
   const names = embedNames(text)
@@ -29,7 +29,11 @@ async function embedHtml(text: string, agentId?: string, ownerKind?: 'crew'): Pr
     if (!r) return
     try {
       if (r.type === 'file') out[n] = (await api.file(r.id)).text
-      else { const c = await api.canvas(r.id); if (c.format !== 'tsx') out[n] = c.html }
+      else {
+        const c = await api.canvas(r.id)
+        if (c.format !== 'tsx') out[n] = c.html
+        else { const v = await api.canvasVersion(r.id, c.version); const pg = v.js ? await window.desktop.canvasPage(v.js) : null; if (pg) out[n] = pg }
+      }
     } catch { /* left as "Not found" */ }
   }))
   return out
