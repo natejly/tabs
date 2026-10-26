@@ -237,9 +237,11 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func contextWindow(agentId: String) async throws -> ContextResponse { try await call("GET", "/api/agents/\(agentId)/context") }
     /// GET /api/agents/:id/ctxpanel -> manifest + hasRequest.
     public func ctxPanel(agentId: String) async throws -> CtxPanelResponse { try await call("GET", "/api/agents/\(agentId)/ctxpanel") }
-    public func saveFile(_ id: String, baseVersion: Int, text: String) async throws -> StoredFile {
-        try await call("PUT", "/api/files/\(id)", body: FileSaveBody(baseVersion: baseVersion, text: text))
+    public func saveFile(_ id: String, baseVersion: Int, text: String, draft: Bool = false) async throws -> StoredFile {
+        try await call("PUT", "/api/files/\(id)", body: FileSaveBody(baseVersion: baseVersion, text: text, draft: draft ? true : nil))
     }
+    /// POST /api/files/:id/commit: the drafts of an editing session become one version (nothing when the text is unchanged).
+    public func commitFile(_ id: String) async throws -> StoredFile { try await call("POST", "/api/files/\(id)/commit") }
     /// GET /api/canvases/:id -> Canvas {title, html, version}.
     public func canvas(_ id: String) async throws -> CanvasDoc { try await call("GET", "/api/canvases/\(id)") }
     public func react(_ entryId: String, emoji: String, on: Bool) async throws {
