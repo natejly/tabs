@@ -44,7 +44,7 @@ export const FILES_GUIDE = `Files: real files in a folder of this Bot (md, txt, 
 - Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create {path, text}; folders are made as needed ("notes/plan.md"). Move with file_move {from, to}, remove with file_delete {path} (the owner can restore it from Trash). Find text with file_search {q, folder?}.
 - Files marked (crew) are shared with your crew: address them as "${SHARED_PREFIX}path" or by id. Everything else is yours alone. Crew files are not in your computer: use the file tools for them.
 - PDF, DOCX, XLSX and image files the owner uploaded are read-only: file_read gives their extracted text (a spreadsheet as a markdown table of its first rows per sheet). For exact cell values or formulas, use code on the file in your box.
-- Files the owner attached to a message that were not shown whole are opened with attachment_read {id, from?, to?, page?, sheet?, query?}: line, page or row ranges, or a search inside the file.`
+- Attachments the owner sent are stored with the chat (copy in your computer at ~/files/.attachments/<id>/), never on the owner's Mac: open them with attachment_read {id, from?, to?, page?, sheet?, query?}; for diagrams, figures or scans use {id, page, image: true}. Try these before asking for a re-upload.`
 
 const kindOf = (name: string): BotFile['kind'] => textKindOf(name) ?? (CODE_EXT.has(extOf(name)) ? 'txt' : (() => { throw new Error(BAD_TYPE) })())
 const textOk = (t: string) => {
@@ -250,6 +250,7 @@ const nameOf = (i: Record<string, unknown>) => String(i.path ?? i.name ?? i.id ?
 export const fileTools: ToolDef[] = [
   {
     name: 'file_list',
+    readOnly: true,
     description: 'List this Bot\'s files (and the crew\'s): id, path, size, version. Optional folder to list only what is inside it.',
     properties: { folder: S('Folder path, e.g. notes (default: everything)') },
     required: [],
@@ -264,6 +265,7 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_read',
+    readOnly: true,
     description: 'Read a file by path (or id): current version number, then its text. Optional from/to (1-based inclusive lines) or heading read just that part.',
     properties: { path: S('File path, e.g. notes/plan.md (@crew/... for a shared file)'), id: S('File id (instead of path)'), ...RANGE_PROPS },
     required: [],
@@ -364,6 +366,7 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_search',
+    readOnly: true,
     description: 'Search the text of this Bot\'s files (and the crew\'s, and the text of uploaded PDF/DOCX/XLSX) by meaning and by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches the literal string instead.',
     properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal string match, e.g. an id or a phone number' } },
     required: ['q'],

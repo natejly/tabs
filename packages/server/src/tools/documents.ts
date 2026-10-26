@@ -59,6 +59,7 @@ export const documentTools: ToolDef[] = [
   },
   {
     name: 'document_read',
+    readOnly: true,
     description: "Read a document from the owner's Library (its id is in the context index or the document card). Optional from/to (1-based inclusive lines) or heading read just that part.",
     properties: { id: S('Document id'), ...RANGE_PROPS },
     required: ['id'],

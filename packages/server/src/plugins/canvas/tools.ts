@@ -111,6 +111,7 @@ export const canvasTools: ToolDef[] = [
   },
   {
     name: 'canvas_read',
+    readOnly: true,
     description: 'Read the current version and source of a canvas. Optional from/to (1-based inclusive lines) or heading read just that part.',
     properties: { id: S('Canvas id'), ...RANGE_PROPS },
     required: ['id'],
@@ -132,6 +133,7 @@ export const canvasTools: ToolDef[] = [
   },
   {
     name: 'canvas_list',
+    readOnly: true,
     description: 'List your canvases: id, title, version, last update.',
     properties: {},
     required: [],

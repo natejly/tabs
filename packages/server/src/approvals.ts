@@ -186,6 +186,19 @@ export class Approvals {
   private steers = new Map<string, { id: string; text: string }[]>()
   /** Messages already delivered inside a decline note: the loop must not repeat them as a message. */
   private told = new Set<string>()
+  /** Chats (by session) where the owner allowed their Mac: in memory, so a restart asks again. */
+  private macChats = new Set<string>()
+  /** Chats whose current turn the owner pinned to the Bot's own computer. */
+  private boxChats = new Set<string>()
+  macAllowed = (sid: string): boolean => this.macChats.has(sid)
+  allowMac = (sid: string): void => void this.macChats.add(sid)
+  boxOnly = (sid: string): boolean => this.boxChats.has(sid)
+  /** An owner message's `whereOverride`: 'mac' counts as the chat's Mac approval, 'box' bars host_* for this turn, anything else resets the turn. */
+  noteWhere(sid: string, w: 'mac' | 'box' | undefined): void {
+    if (w === 'box') this.boxChats.add(sid)
+    else this.boxChats.delete(sid)
+    if (w === 'mac') this.macChats.add(sid)
+  }
   constructor(private ctx: Ctx) {
     this.coll = new Coll<ApprovalRec>(ctx.db, 'approvals')
   }

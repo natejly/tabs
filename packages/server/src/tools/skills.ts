@@ -17,6 +17,7 @@ const MAX_FILE = 200_000
 export const skillTools: ToolDef[] = [
   {
     name: 'skill',
+    readOnly: true,
     description: 'Load one of your enabled skills by name (listed in your instructions). Returns its instructions and the files that ship with it. Scripts are never run automatically; run them yourself on your computer if the skill says so.',
     properties: { name: S('Skill name') },
     required: ['name'],
@@ -32,6 +33,7 @@ export const skillTools: ToolDef[] = [
   },
   {
     name: 'skill_file',
+    readOnly: true,
     description: 'Read a file that ships with one of your enabled skills (a reference, template or script), by the path listed by the skill tool.',
     properties: { name: S('Skill name'), path: S('Relative path inside the skill folder') },
     required: ['name', 'path'],

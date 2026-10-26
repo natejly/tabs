@@ -36,6 +36,22 @@ test('fn hold sends down then up; a failed tap falls back to a toggling shortcut
   assert.equal(ptt.mode(), 'shortcut')
 })
 
+test('permission granted while running: READY after NEED_INPUT switches back to fn', () => {
+  const phases: string[] = []
+  const bound = new Set<string>()
+  const ptt = createPttController({ onPhase: (p) => phases.push(p), register: (a) => { bound.add(a); return true }, unregister: (a) => bound.delete(a) })
+  ptt.line('NEED_INPUT')
+  ptt.armShortcut('Control+Option+Space')
+  assert.equal(ptt.mode(), 'shortcut')
+  assert.equal(bound.size, 1)
+  ptt.line('READY')
+  assert.equal(ptt.mode(), 'fn')
+  assert.equal(bound.size, 0)
+  ptt.line('DOWN')
+  ptt.line('UP')
+  assert.deepEqual(phases, ['down', 'up'])
+})
+
 test('wake phrase stays local to the words Hey Boathouse', () => {
   assert.equal(heardWake('Hey Boathouse, what is on today?'), true)
   assert.equal(heardWake('hey boat house'), true)
