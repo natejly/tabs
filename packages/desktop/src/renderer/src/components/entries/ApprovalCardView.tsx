@@ -236,7 +236,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
                 <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={remember}>{remember}</button>
               )}
               {canAlways && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title="Always allow for this Bot">
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={`Always allow ${approval.toolName ?? 'this tool'} for this Bot`}>
                   Always allow
                 </button>
               )}

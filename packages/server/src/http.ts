@@ -52,6 +52,7 @@ const agentPatch = z.object({
   ambition: z.enum(AMBITION_LEVELS as [AmbitionLevel, ...AmbitionLevel[]]),
   planMode: z.boolean(),
   skipPermissions: z.boolean(),
+  allowTools: z.array(z.string().max(200)).max(500),
   avatar: z.object({ glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }) }),
   avatarBy: z.enum(['auto', 'owner']),
   avatarFrom: z.string().max(2000),
@@ -265,6 +266,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const { agentId, messageId } = z.object({ agentId: z.string(), messageId: z.string().optional() }).parse(await c.req.json())
     return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId) })
   })
+  app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
+  app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
     const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())

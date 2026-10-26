@@ -1337,9 +1337,12 @@ export class Loop {
           const redacted = auditView(def.auditRedact, input)
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
           const macChat = toolWhere(u.name) === 'mac' && gateSurface.startsWith('host_') && source === 'user' && !o.child && mode !== 'blocked'
-          const skip = !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+          // A standing grant ("Always allow <tool> for this Bot") waives the card on any source, but never past taint, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
+          const grantable = !tainted && !destructive && !hit && policy !== 'ask' && mode !== 'blocked'
+          const standing = grantable && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name)
+          const skip = standing || !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId))
-          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted) })
+          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : {}) })
           if (!skip) {
             const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] })
             const g = await ctx.approvals.gate({
@@ -1347,6 +1350,7 @@ export class Loop {
               ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
               review: def.review && (() => def.review!(ctx, t, input)),
               recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
+              grant: grantable && !def.rememberLabel?.(input),
             })
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy

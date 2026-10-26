@@ -13,7 +13,7 @@ const html = (a: A, dev = false, extra: Record<string, unknown> = {}) => renderT
 const P: Presentation = { title: 'Archive 2 emails', summary: 'Moves them out of the inbox.', items: [{ icon: 'mail', primary: 'Hello there', secondary: 'a@b.example', meta: 'Oct 3' }, { icon: 'weird', primary: 'Second' }] }
 
 test('renders title, summary, items with secondary and meta, and the actions', () => {
-  const h = html(mk(P))
+  const h = html(mk(P, { grant: true, toolName: 'gmail_archive' }))
   for (const t of ['Archive 2 emails', 'Moves them out', 'Hello there', 'a@b.example', 'Oct 3', 'Second', 'Approve', 'Deny', 'Always allow']) assert.ok(h.includes(t), t)
   assert.ok(!h.includes('Server title'))
 })
