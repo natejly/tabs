@@ -554,19 +554,24 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   return (
     <>
       <Sec title="Autonomy">
-        <SettingRow label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some settings below differ from this level. Pick a level to reset them.' : LEVELS[shown].desc}>
+        <SettingRow label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some switches below are set by hand (Set these myself). Pick a level to reset them.' : LEVELS[shown].desc}>
           {(id) => (
             <select id={id} aria-label="Autonomy level" value={shown} onChange={(e) => {
               const l = e.target.value as Autonomy
               if (!(AUTONOMY_LEVELS as readonly string[]).includes(l)) return
               const p = autonomyPatch(l)
-              void save({ ...p, assistant: { ...a, decide: p.assistant.decide } })
+              void save({ ...p, assistant: { ...a, decide: p.assistant.decide }, autoReview: { ...settings.autoReview, isEnabled: p.autoReview.isEnabled } })
             }}>
               {shown === 'custom' && <option value="custom">Custom</option>}
               {AUTONOMY_LEVELS.map((l) => <option key={l} value={l}>{LEVELS[l].label}</option>)}
             </select>
           )}
         </SettingRow>
+        {(devMode || settings.autonomyOverride) && (
+          <SettingRow label="Set these myself" desc="Advanced. Off: the level sets the switches below.">
+            <Switch checked={!!settings.autonomyOverride} label="Set these myself" onChange={(v) => save({ autonomyOverride: v })} />
+          </SettingRow>
+        )}
       </Sec>
       <Sec title="Waiting for you"><Waiting /></Sec>
       <Sec title="Standing permissions"><StandingPermissions /></Sec>
@@ -668,7 +673,7 @@ function ApprovalSection({ save }: { save: Save }) {
       {SURFACES.map((s: Surface) => (
         <SettingRow key={s} label={SURFACE_TITLES[s]}>
           {(id) => (
-            <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
+            <select id={id} disabled={!settings.autonomyOverride} value={settings.approvalModes[s]} onChange={(e) => save({ approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
               {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>Unknown ({settings.approvalModes[s]})</option>}
               {MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
             </select>
@@ -688,8 +693,8 @@ function DangerList({ save }: { save: Save }) {
   }
   return (
     <>
-      <SettingRow label="Let the Bot decide" desc="Auto-approves tool calls except the ones checked below.">
-        <Switch checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
+      <SettingRow label="Let the Bot decide" desc={settings.autonomyOverride ? 'Auto-approves tool calls except the ones checked below.' : 'Set by your autonomy level.'}>
+        <Switch disabled={!settings.autonomyOverride} checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
       </SettingRow>
       {DANGER_IDS.map((id) => (
         <label key={id} className="check"><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
@@ -738,8 +743,9 @@ function AutoReview({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <SettingRow label="Review actions automatically" desc="A second pass checks actions before they run.">
+      <SettingRow label="Review actions automatically" desc={settings.autonomyOverride ? 'A second pass checks actions before they run.' : 'Set by your autonomy level.'}>
         <Switch
+          disabled={!settings.autonomyOverride}
           checked={settings.autoReview.isEnabled} label="Review actions automatically"
           onChange={(v) => save({ autoReview: { ...settings.autoReview, isEnabled: v } })}
         />

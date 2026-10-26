@@ -46,9 +46,10 @@ export const viewTarget = (target: string): string =>
   : target === 'tasks' || target === 'routines' ? 'settings:routines'
   : target
 
-/** The level shown on Settings > Autonomy: 'custom' once the stored modes or Bot-decides switch no longer match the level's preset. */
-export function displayedAutonomy(s: { autonomy: Autonomy; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean } }): Autonomy | 'custom' {
+/** The level shown on Settings > Autonomy: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
+export function displayedAutonomy(s: { autonomy: Autonomy; autonomyOverride?: boolean; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean }; autoReview?: { isEnabled: boolean } }): Autonomy | 'custom' {
+  if (!s.autonomyOverride) return s.autonomy
   const p = autonomyPatch(s.autonomy)
-  const same = s.assistant.decide === p.assistant.decide && SURFACES.every((x) => s.approvalModes[x] === p.approvalModes[x])
+  const same = s.assistant.decide === p.assistant.decide && (s.autoReview?.isEnabled ?? true) === p.autoReview.isEnabled && SURFACES.every((x) => s.approvalModes[x] === p.approvalModes[x])
   return same ? s.autonomy : 'custom'
 }

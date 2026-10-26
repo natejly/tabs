@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DANGER_IDS, SURFACES, autonomyPatch } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from './testutil.js' // first: loads the plugin graph in its normal order
+import { kvGet, kvSet } from './db.js'
+import { SettingsStore } from './settings.js'
 import { irreversible } from './checkpoint.js'
 import { dangerHit } from './feel.js'
 import google from './plugins/google/index.js'
@@ -21,6 +23,9 @@ const tool = (n: string) => defs.get(n)!
 test('autonomyPatch: high decides and allows everything; balanced auto-reviews writes/outbound; careful asks for everything', () => {
   const h = autonomyPatch('high')
   assert.equal(h.assistant.decide, true)
+  assert.equal(h.autoReview.isEnabled, true)
+  assert.equal(autonomyPatch('balanced').autoReview.isEnabled, true)
+  assert.equal(autonomyPatch('careful').autoReview.isEnabled, false)
   assert.ok(SURFACES.every((s) => h.approvalModes[s] === 'always-allow'))
   const b = autonomyPatch('balanced')
   assert.equal(b.assistant.decide, true)
@@ -31,18 +36,63 @@ test('autonomyPatch: high decides and allows everything; balanced auto-reviews w
   assert.ok(SURFACES.every((s) => c.approvalModes[s] === 'needs-approval'))
 })
 
-test('settings: defaults to high without rewriting stored modes; PUT of a different level applies it, the same level does not', () => {
+test('settings: the level derives decide/auto-review/modes; whole-object PUT-back keeps override off; a level change re-derives', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    assert.equal(ctx.settings.get().autonomy, 'high')
-    ctx.settings.put({ approvalModes: { outbound: 'needs-approval' } })
-    assert.equal(ctx.settings.put({ ...ctx.settings.get(), autonomy: 'high' }).approvalModes.outbound, 'needs-approval') // whole-object PUT back: untouched
-    const c = ctx.settings.put({ autonomy: 'careful' })
+    const g = ctx.settings.put({ autonomyOverride: false }) // makeCtx hand-sets decide=false for the other tests
+    assert.equal(g.autonomy, 'high')
+    assert.equal(g.autonomyOverride, false)
+    assert.ok(SURFACES.every((s) => g.approvalModes[s] === 'always-allow'))
+    assert.equal(ctx.settings.put({ ...g }).autonomyOverride, false)
+    const c = ctx.settings.put({ ...g, autonomy: 'careful' })
     assert.equal(c.assistant.decide, false)
+    assert.equal(c.autoReview.isEnabled, false)
     assert.equal(c.approvalModes.host_read, 'needs-approval')
+    assert.equal(c.autonomyOverride, false)
     assert.deepEqual(c.assistant.danger, [...DANGER_IDS]) // the danger list survives
-    assert.equal(ctx.settings.put({ autonomy: 'high' }).assistant.decide, true)
+    const h = ctx.settings.put({ autonomy: 'high' })
+    assert.equal(h.assistant.decide, true)
+    assert.equal(h.autoReview.isEnabled, true)
     assert.throws(() => ctx.settings.put({ autonomy: 'wild' }), /autonomy/)
+  } finally { cleanup() }
+})
+
+test('settings: an explicit differing value turns the override on and is honored; override off re-derives', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ autonomyOverride: false })
+    const o = ctx.settings.put({ assistant: { decide: false } })
+    assert.equal(o.autonomyOverride, true)
+    assert.equal(o.assistant.decide, false)
+    assert.equal(ctx.settings.put({ approvalModes: { outbound: 'needs-approval' } }).approvalModes.outbound, 'needs-approval')
+    assert.equal(ctx.settings.put({ ...ctx.settings.get() }).assistant.decide, false) // PUT-back keeps the hand-set value
+    const off = ctx.settings.put({ autonomyOverride: false })
+    assert.equal(off.assistant.decide, true)
+    assert.equal(off.approvalModes.outbound, 'always-allow')
+    assert.equal(ctx.settings.put({ autoReview: { isEnabled: false } }).autonomyOverride, true)
+  } finally { cleanup() }
+})
+
+test('settings migration: matching stays derived; stale defaults rise to high; custom configs are kept with override on', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const run = (raw: object) => { kvSet(ctx.db, 'settings', JSON.stringify(raw)); ctx.db.prepare("DELETE FROM settings WHERE key='settings_autonomy_source_migrated'").run(); new SettingsStore(ctx.db); return JSON.parse(kvGet(ctx.db, 'settings')!) }
+  try {
+    assert.ok(kvGet(ctx.db, 'settings_autonomy_source_migrated'))
+    const c = run({ autonomy: 'careful', assistant: { decide: false, danger: [] }, autoReview: { isEnabled: false }, approvalModes: autonomyPatch('careful').approvalModes })
+    assert.equal(c.autonomyOverride, false) // case c
+    assert.equal(c.autonomy, 'careful')
+    const d = run({ model: 'x' }) // case d: no level, never customized
+    assert.equal(d.autonomy, 'high')
+    assert.equal(d.autonomyOverride, false)
+    const e = run({ autonomy: 'high', assistant: { decide: false, danger: [] }, approvalModes: { outbound: 'needs-approval' } }) // case e
+    assert.equal(e.autonomy, 'high')
+    assert.equal(e.autonomyOverride, true)
+    assert.equal(e.assistant.decide, false)
+    assert.equal(e.approvalModes.outbound, 'needs-approval')
+    assert.equal(ctx.settings.get().assistant.decide, false)
+    const e2 = run({ autonomy: undefined, assistant: { decide: false } }) // customized without a level: kept, not raised
+    assert.equal(e2.autonomyOverride, true)
+    assert.equal(e2.assistant.decide, false)
   } finally { cleanup() }
 })
 
