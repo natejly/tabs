@@ -5,13 +5,17 @@ import { mem, OWNER } from './plugins/optmem/optmem.js'
 import { accounts, FULL_PERMS, scopesFor } from './plugins/google/client.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
+// Env keys must not leak into `detected.models`.
+for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FIREWORKS_API_KEY']) delete process.env[k]
+
 const mk = () => {
   const m = makeCtx(new FakeClaude([]))
   const app = createApp(m.ctx, 'tok')
   const h = { authorization: 'Bearer tok' }
-  const get = async () => (await app.request('/api/onboarding', { headers: h })).json() as Promise<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null }>
+  const get = async () => (await app.request('/api/onboarding', { headers: h })).json() as Promise<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null; wizardStep: string; wizardSkipped: string[]; wizardStarted: boolean; detected: Record<string, boolean>; templates: { id: string }[]; phoneDone: boolean }>
+  const post = async (path: string, body?: object) => app.request(`/api/onboarding/${path}`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) })
   const complete = async () => (await app.request('/api/onboarding/complete', { method: 'POST', headers: h })).json() as Promise<{ done: boolean; at: number }>
-  return { ...m, get, complete }
+  return { ...m, get, complete, post }
 }
 
 test('Transcript.count is per agent', () => {
@@ -27,7 +31,13 @@ test('Transcript.count is per agent', () => {
 test('a fresh install shows onboarding and the main Bot has no seeded entry', async () => {
   const { ctx, get, cleanup } = mk()
   assert.equal(ctx.tx.count(ctx.agents.ensureMain().id), 0)
-  assert.deepEqual(await get(), { show: true, done: false, step: 'gmail', paused: false, entryId: null, phoneDone: false })
+  assert.deepEqual(await get(), {
+    show: true, done: false, step: 'gmail', paused: false, entryId: null, phoneDone: false,
+    wizardStep: 'welcome', wizardSkipped: [], wizardStarted: false,
+    detected: { models: false, google: false, phone: false, bot: false },
+    templates: (await get()).templates,
+  })
+  assert.deepEqual((await get()).templates.map((t) => t.id), ['coding', 'inbox', 'research'])
   cleanup()
 })
 
@@ -50,7 +60,8 @@ test('each condition alone hides it; a room does not count as a Bot', async () =
   d.cleanup()
   const e = mk()
   await e.complete()
-  assert.deepEqual(await e.get(), { show: false, done: true, step: 'done', paused: false, entryId: null, phoneDone: false })
+  const eg = await e.get()
+  assert.deepEqual([eg.show, eg.done, eg.step], [false, true, 'done'])
   e.cleanup()
 })
 
@@ -206,4 +217,70 @@ test('a skipped step is still the current step after a restart', async () => {
   assert.deepEqual(body, { ...body, step: 'calendar', done: false, paused: false })
   ctx2.plugins.stop(); ctx2.scheduler.stop(); ctx2.db.close()
   const fs = await import('node:fs'); fs.rmSync(a.root, { recursive: true, force: true })
+})
+
+test('wizard progress saves, resumes after a restart, keeps showing until done', async () => {
+  const a = mk()
+  assert.equal((await a.post('progress', { step: 'apps', skipped: ['models', 'nope'] })).status, 200)
+  const g = await a.get()
+  assert.deepEqual([g.wizardStep, g.wizardSkipped, g.wizardStarted, g.show], ['apps', ['models'], true, true])
+  assert.equal((await a.post('progress', { step: 'bogus' })).status, 400)
+  // started + not done keeps it open even once the install is no longer fresh
+  a.ctx.tx.add(a.ctx.agents.ensureMain().id, 's', { kind: 'notice', text: 'hi' })
+  assert.equal((await a.get()).show, true)
+  a.ctx.db.close()
+  const { createCtx } = await import('./ctx.js')
+  const { loadConfig } = await import('./config.js')
+  const ctx2 = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, a.root) })
+  const body = await (await createApp(ctx2, 'tok').request('/api/onboarding', { headers: { authorization: 'Bearer tok' } })).json() as { wizardStep: string; show: boolean }
+  assert.deepEqual([body.wizardStep, body.show], ['apps', true])
+  ctx2.plugins.stop(); ctx2.scheduler.stop(); ctx2.db.close()
+  const fs = await import('node:fs'); fs.rmSync(a.root, { recursive: true, force: true })
+})
+
+test('an existing install with a transcript never shows, progress write or not', async () => {
+  const a = mk()
+  a.ctx.tx.add(a.ctx.agents.ensureMain().id, 's', { kind: 'notice', text: 'hi' })
+  assert.equal((await a.get()).show, false)
+  a.cleanup()
+})
+
+test('complete ends the wizard; progress after done is ignored; reset reopens it and keeps phoneDone', async () => {
+  const a = mk()
+  await a.post('phone')
+  await a.post('progress', { step: 'tour' })
+  await a.complete()
+  await a.post('progress', { step: 'welcome' })
+  assert.deepEqual([(await a.get()).done, (await a.get()).wizardStep], [true, 'tour'])
+  const r = await a.post('reset')
+  assert.equal(r.status, 200)
+  const g = await a.get()
+  assert.deepEqual([g.done, g.show, g.wizardStep, g.wizardSkipped, g.phoneDone], [false, true, 'welcome', [], true])
+  a.cleanup()
+})
+
+test('detected: a second Bot, an API key, a Google account and a paired iPhone', async () => {
+  const a = mk()
+  a.ctx.agents.create({ name: 'Second' })
+  assert.equal((await a.get()).detected.bot, true)
+  accounts(a.ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, perms: FULL_PERMS, granted: scopesFor(FULL_PERMS) })
+  assert.equal((await a.get()).detected.google, true)
+  a.ctx.store('devices').put({ id: 'd1', label: 'iPhone', platform: 'ios', tokenHash: 'x', createdAt: 1, lastSeenAt: 1 })
+  assert.equal((await a.get()).detected.phone, true)
+  a.ctx.store('devices').put({ id: 'd1', label: 'iPhone', platform: 'ios', tokenHash: 'x', createdAt: 1, lastSeenAt: 1, revokedAt: 2 })
+  assert.equal((await a.get()).detected.phone, false)
+  assert.equal((await a.get()).detected.models, false)
+  process.env.OPENAI_API_KEY = 'sk-test-detected'
+  try { assert.equal((await a.get()).detected.models, true) } finally { delete process.env.OPENAI_API_KEY }
+  a.cleanup()
+})
+
+test('template route creates the preset Bot and rejects unknown ids', async () => {
+  const a = mk()
+  assert.equal((await a.post('template', { id: 'nope' })).status, 400)
+  const r = await a.post('template', { id: 'research' })
+  assert.equal(r.status, 201)
+  assert.equal(((await r.json()) as { name: string }).name, 'Research')
+  assert.equal((await a.get()).detected.bot, true)
+  a.cleanup()
 })

@@ -53,7 +53,8 @@ export function DevicesPage() {
   )
 }
 
-function PairDevice() {
+/** Also used by the first-run wizard. */
+export function PairDevice() {
   const { devMode } = useApp()
   const [local, setLocal] = useState<boolean | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
