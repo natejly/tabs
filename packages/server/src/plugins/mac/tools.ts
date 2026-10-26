@@ -34,7 +34,7 @@ export const hostTools: ToolDef[] = [
   {
     name: 'host_shell',
     description:
-      "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps. Returns combined stdout/stderr and the exit code.",
+      "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer (box_shell). Returns combined stdout/stderr and the exit code.",
     properties: {
       command: S('Shell command'),
       cwd: S('Working directory on the owner computer'),

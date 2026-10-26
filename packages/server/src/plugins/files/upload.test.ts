@@ -209,7 +209,7 @@ test('anthropic + pdf: native document block this turn only; history and the nex
   assert.deepEqual({ ...block.source, data: undefined }, { type: 'base64', media_type: 'application/pdf', data: undefined })
   assert.equal(Buffer.from(block.source.data, 'base64').equals(hello()), true)
   assert.equal(docBlock(ctx.msgs.load(ctx.agents.get(a)!.currentSessionId)), false)
-  assert.match(JSON.stringify(ctx.msgs.load(ctx.agents.get(a)!.currentSessionId)), /Attached file \\"hello\.pdf\\" \(pdf, 2 pages, id [0-9a-f-]+\)/)
+  assert.match(JSON.stringify(ctx.msgs.load(ctx.agents.get(a)!.currentSessionId)), /Attached file \\"hello\.pdf\\" \(pdf, 2 pages, id [0-9a-f-]+; in your computer at [^)]+\)/)
   const entry = ctx.tx.page(a).find((e) => e.body.kind === 'user_message')!.body
   assert.deepEqual(entry.kind === 'user_message' && entry.attachments, [ref])
   assert.equal(docBlock(entry), false)
