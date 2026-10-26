@@ -48,7 +48,9 @@ public struct FileTree: Codable, Equatable, Sendable {
 public struct FileSaveBody: Codable, Equatable, Sendable {
     public var baseVersion: Int
     public var text: String
-    public init(baseVersion: Int, text: String) { self.baseVersion = baseVersion; self.text = text }
+    /// true: rewrite the text in place without making a version; `commitFile` ends the editing session with one.
+    public var draft: Bool?
+    public init(baseVersion: Int, text: String, draft: Bool? = nil) { self.baseVersion = baseVersion; self.text = text; self.draft = draft }
 }
 
 /// Fast / Standard / Best. Empty or unknown stays Standard. Never the model id.
@@ -173,7 +175,7 @@ public enum ChatParity {
         let raw: String?
         switch body {
         case .userMessage(let m): raw = m.text
-        case .assistantText(let m): raw = m.text
+        case .assistantText(let m): raw = NoReply.strip(m.text)
         case .widget(let w): raw = w.data?["title"]?.stringValue ?? (w.fallback.isEmpty ? nil : w.fallback)
         default: raw = nil
         }

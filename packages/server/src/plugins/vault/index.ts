@@ -5,15 +5,19 @@ import { isLoopback } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { makeHooks } from './resolve.js'
-import { byName, KINDS, pub, secrets, upsert, valueOf } from './store.js'
+import { deps } from './secure.js'
+import { byName, KINDS, pub, secrets, textOf, upsert } from './store.js'
 import { challenge, enroll, redeem } from './touchid.js'
 import { requests, VAULT_GUIDE, vaultToolDefs, vaultTools } from './tools.js'
 
 const body = z.object({
   name: z.string().optional(), kind: z.enum(KINDS).optional(), value: z.string().optional(),
+  fields: z.record(z.string().max(5000)).optional(), source: z.enum(['local', 'op']).optional(), ref: z.string().max(1000).optional(),
   tools: z.array(z.string()).optional(), sites: z.array(z.string()).optional(), note: z.string().optional(),
   useWithoutAsking: z.boolean().optional(), touchid: z.boolean().optional(), agents: z.array(z.string()).optional(),
 })
+
+const LOG_KINDS = ['vault_use', 'vault_save', 'vault_delete', 'vault_reveal', 'vault_touchid_enroll']
 
 function routes(app: Hono, ctx: Ctx): void {
   const find = (id: string) => secrets(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such secret') })()
@@ -21,7 +25,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.get('/api/vault/tools', (c) => c.json(vaultTools(ctx)))
   app.post('/api/vault', async (c) => {
     const b = body.parse(await c.req.json())
-    if (b.value === undefined) throw new HttpError(400, 'Value is required')
+    if (b.value === undefined && b.fields === undefined && b.ref === undefined) throw new HttpError(400, 'Value is required')
     const s = upsert(ctx, b)
     ctx.audit.log('vault_save', undefined, { name: s.name, kind: s.kind, created: true })
     return c.json(pub(s))
@@ -37,13 +41,23 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('vault_delete', undefined, { name: s.name })
     return c.json({ ok: true })
   })
+  app.get('/api/vault/op', async (c) => c.json({ installed: await deps.opInstalled() }))
+  // Recent vault events for the Access log: names, tool, site, field and how it was authorized. Never values.
+  app.get('/api/vault/log', (c) => {
+    const limit = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 200)
+    return c.json(ctx.audit.list({ limit, kinds: LOG_KINDS }).map((e) => {
+      const d = e.data as Record<string, unknown>
+      const pick = (k: string) => (typeof d[k] === 'string' ? { [k]: d[k] } : {})
+      return { id: e.id, ts: e.ts, kind: e.kind, ...(e.agentId ? { agentId: e.agentId, agentName: ctx.agents.get(e.agentId)?.name } : {}), ...pick('name'), ...pick('tool'), ...pick('host'), ...pick('field'), ...pick('authorizedBy') }
+    }))
+  })
   app.post('/api/vault/:id/reveal-challenge', (c) => c.json({ nonce: challenge(find(c.req.param('id')).id) }))
   app.post('/api/vault/:id/reveal', async (c) => {
     const s = find(c.req.param('id'))
     const { nonce, proof } = z.object({ nonce: z.string().max(100), proof: z.string().max(200) }).parse(await c.req.json())
     if (!redeem(ctx, s.id, nonce, proof)) throw new HttpError(403, 'Touch ID is needed to reveal a secret')
     ctx.audit.log('vault_reveal', undefined, { name: s.name })
-    return c.json({ value: valueOf(ctx, s) })
+    return c.json({ value: await textOf(ctx, s).catch((e) => { throw new HttpError(503, e instanceof Error ? e.message : 'Could not read the secret') }) })
   })
   app.post('/api/vault/touchid/enroll', async (c) => {
     if (!isLoopback(c)) throw new HttpError(403, 'Touch ID can only be set up from the Mac itself')

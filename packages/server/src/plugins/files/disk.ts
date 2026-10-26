@@ -347,23 +347,23 @@ export class FileStore {
   }
 
   // ---- history ----
-  private snap(o: Owner, e: Entry, v: { version: number; text: string; name: string; author: 'agent' | 'owner'; createdAt: number }): void {
+  private snap(o: Owner, e: Entry, v: { version: number; text: string; name: string; author: 'agent' | 'owner'; createdAt: number; label?: string }): void {
     const dir = o.hist(e.path)
     fs.mkdirSync(dir, { recursive: true, mode: 0o755 })
     atomicWrite(path.join(dir, String(v.version)), v.text, o.files)
-    const meta = readJson<Record<string, { at: number; author: string; name: string }>>(path.join(dir, 'meta.json')) ?? {}
-    meta[v.version] = { at: v.createdAt, author: v.author, name: v.name }
+    const meta = readJson<Record<string, { at: number; author: string; name: string; label?: string }>>(path.join(dir, 'meta.json')) ?? {}
+    meta[v.version] = { at: v.createdAt, author: v.author, name: v.name, ...(v.label ? { label: v.label } : {}) }
     const keep = Object.keys(meta).map(Number).sort((a, b) => a - b)
     for (const n of keep.slice(0, -KEEP_VERSIONS)) { delete meta[n]; fs.rmSync(path.join(dir, String(n)), { force: true }) }
     atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta), o.files)
   }
   private histRows(o: Owner, e: Entry, withText: boolean): Row[] {
     const dir = o.hist(e.path)
-    const meta = readJson<Record<string, { at: number; author: 'agent' | 'owner'; name: string }>>(path.join(dir, 'meta.json')) ?? {}
+    const meta = readJson<Record<string, { at: number; author: 'agent' | 'owner'; name: string; label?: string }>>(path.join(dir, 'meta.json')) ?? {}
     return Object.keys(meta).map(Number).sort((a, b) => a - b).map((n) => {
       let text = ''
       if (withText) text = readFileSafe(path.join(dir, String(n)), MAX_TEXT)?.toString('utf8') ?? '' // pruned, or not a plain file
-      return { id: `${e.id}:${n}`, agentId: e.id, fileId: e.id, version: n, text, name: meta[n]!.name, createdAt: meta[n]!.at, author: meta[n]!.author } as Row
+      return { id: `${e.id}:${n}`, agentId: e.id, fileId: e.id, version: n, text, name: meta[n]!.name, createdAt: meta[n]!.at, author: meta[n]!.author, ...(meta[n]!.label ? { label: meta[n]!.label } : {}) } as Row
     })
   }
   /** The version rows of one file, as the stores of the versioned module see them. `list` leaves the text out; `get` has it. */
@@ -382,7 +382,7 @@ export class FileStore {
         const o = this.byId.get(fileId), e = o?.entries.get(fileId)
         return o && e ? this.histRows(o, e, false) : []
       },
-      put: (r: BotFileVersion): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt }); return r },
+      put: (r: BotFileVersion): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt, label: r.label }); return r },
       del: (rid: string): boolean => {
         const s = split(rid)
         if (!s) return false

@@ -26,12 +26,7 @@ struct BotEditorView: View {
                     }
                     Section("Routines") {
                         if agentRoutines.isEmpty { Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3) }
-                        ForEach(agentRoutines) { r in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(r.name).font(.body)
-                                Text(RoutineText.trigger(r)).font(.caption).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.tail)
-                            }
-                        }
+                        ForEach(agentRoutines) { r in RoutineCard(routine: r) }
                     }
                     lookSection(agent)
                 }

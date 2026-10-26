@@ -1,9 +1,17 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
+import path from 'node:path'
+import { downloadFile } from '../../download.js'
 import { DIMS, QUERY_PREFIX, truncateNormalize, type Embedder } from './embedder.js'
 
 export const MODEL = { hf: 'ggml-org/embeddinggemma-2-GGUF:Q8_0', id: 'local:embeddinggemma-2-270m-q8' }
+// Pinned HF commit of ggml-org/embeddinggemma-2-GGUF; sha256 = the LFS oid of the Q8_0 file there.
+export const MODEL_FILE = {
+  name: 'embeddinggemma-2-Q8_0.gguf',
+  url: 'https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/58faf90940886df2d62be555c8765d00dac362c5/embeddinggemma-2-Q8_0.gguf',
+  sha256: '2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135',
+}
 export const TOO_OLD = 'llama-server is too old for EmbeddingGemma 2: brew upgrade llama.cpp (or set BOATHOUSE_LLAMA_SERVER)'
 
 const BREW = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew']
@@ -12,10 +20,10 @@ export const NO_BREW = 'Needs llama-server: install Homebrew from https://brew.s
 export const NO_LLAMA_BREW = 'Needs llama-server: run `brew install llama.cpp` in Terminal (or set BOATHOUSE_LLAMA_SERVER)'
 export const noLlamaHint = (brew = hasBrew()): string => (brew ? NO_LLAMA_BREW : NO_BREW)
 
-/** Where llama-server may live, best first: env override, Homebrew (Apple silicon, Intel), PATH, the packaged app's bundle. */
+/** Where llama-server may live, best first: env override, the packaged app's bundle (a known-new build; Homebrew's may be too old for EmbeddingGemma 2), Homebrew (Apple silicon, Intel), PATH. */
 export function llamaCandidates(): string[] {
   const res = (process as { resourcesPath?: string }).resourcesPath
-  return [process.env.BOATHOUSE_LLAMA_SERVER, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', res ? `${res}/bin/llama-server` : undefined].filter((c): c is string => !!c)
+  return [process.env.BOATHOUSE_LLAMA_SERVER, res ? `${res}/bin/llama-server` : undefined, '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server'].filter((c): c is string => !!c)
 }
 const probeBin = (c: string): string | null => {
   const r = spawnSync(c, ['--version'], { encoding: 'utf8', timeout: 10_000 })
@@ -139,9 +147,44 @@ export class LlamaServer {
   }
 }
 
-const modelArgs = () => (process.env.BOATHOUSE_LLAMA_MODEL ? ['-m', process.env.BOATHOUSE_LLAMA_MODEL] : ['-hf', MODEL.hf])
+// ---- the embedding model file: ours to download (sha256-checked, with progress) instead of llama-server's own -hf fetch ----
+let modelsDir: string | undefined
+/** Where the GGUF is kept (`${dataRoot}/models`). Unset (tests, eval): llama-server downloads it itself with -hf. */
+export const setModelsDir = (dir: string | undefined): void => { modelsDir = dir }
+const modelPath = (): string | undefined => (modelsDir ? path.join(modelsDir, MODEL_FILE.name) : undefined)
+let dl: { received: number; total: number | null; p: Promise<void> } | undefined
+let dlError: { msg: string; at: number } | undefined
+const DL_RETRY_MS = 60_000
+/** Bytes so far while the embedding model downloads. */
+export const embedDownload = (): { received: number; total: number | null } | undefined => (dl ? { received: dl.received, total: dl.total } : undefined)
+const needsModel = (): boolean => { const f = modelPath(); return !!f && !process.env.BOATHOUSE_LLAMA_MODEL && !fs.existsSync(f) }
+
+/** Resolves once the model file is there (or none is managed). Starts the download if needed; a failed one is not retried for a minute. */
+async function ensureModel(): Promise<void> {
+  const f = modelPath()
+  if (!needsModel() || !f) return
+  if (!dl) {
+    if (dlError && Date.now() - dlError.at < DL_RETRY_MS) throw new Error(dlError.msg)
+    const d = { received: 0, total: null as number | null, p: Promise.resolve() }
+    d.p = downloadFile({ url: MODEL_FILE.url, dest: f, sha256: MODEL_FILE.sha256, onProgress: (r, t) => { d.received = r; d.total = t } })
+      .then(() => { dlError = undefined }, (e) => { dlError = { msg: `Downloading the search model failed: ${e?.message ?? e}`, at: Date.now() } })
+      .finally(() => { dl = undefined })
+    dl = d
+  }
+  await dl.p
+  if (dlError) throw new Error(dlError.msg)
+}
+
+const modelArgs = () => (process.env.BOATHOUSE_LLAMA_MODEL ? ['-m', process.env.BOATHOUSE_LLAMA_MODEL] : modelPath() ? ['-m', modelPath()!] : ['-hf', MODEL.hf])
+class EmbedServer extends LlamaServer {
+  override state(): LlamaState { return dl ? 'downloading' : needsModel() && dlError && Date.now() - dlError.at < DL_RETRY_MS ? 'failed' : super.state() }
+  override ensure(): Promise<{ port: number }> {
+    if (!needsModel() || !llamaPath()) return super.ensure() // no binary: the usual "needs llama-server" error, no 300 MB fetch
+    return ensureModel().then(() => super.ensure(), (e) => { this.error = e.message; throw e })
+  }
+}
 /** The shared embedding server. */
-export const embedServer = new LlamaServer(() => ['--embeddings', ...modelArgs()])
+export const embedServer = new EmbedServer(() => ['--embeddings', ...modelArgs()])
 
 async function post(port: number, path: string, body: unknown, signal?: AbortSignal): Promise<any> {
   const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })

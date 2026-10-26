@@ -1,4 +1,4 @@
-import type { Entry, EntryBody } from '@boathouse/protocol'
+import { isNoReply, type Entry, type EntryBody } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
@@ -80,7 +80,7 @@ export class Transcript {
 
   /** Newest owner/assistant text per agent (raw, capped): the expanded sidebar's preview line. Held and still-empty entries are skipped. */
   lastTexts(): Record<string, string> {
-    const w = "kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.text')<>'' AND COALESCE(json_extract(data,'$.body.held'),0)=0"
+    const w = "kind IN ('user_message','assistant_text') AND json_extract(data,'$.body.text')<>'' AND COALESCE(json_extract(data,'$.body.held'),0)=0 AND json_extract(data,'$.body.text') NOT LIKE '%NO!_REPLY%' ESCAPE '!'"
     // bare column + MAX(seq): SQLite takes t from the max row, one pass
     const rows = this.db.prepare(`SELECT agent_id AS id, substr(json_extract(data,'$.body.text'),1,400) AS t, MAX(seq) FROM entries WHERE ${w} GROUP BY agent_id`).all() as { id: string; t: string }[]
     return Object.fromEntries(rows.map((r) => [r.id, r.t]))
@@ -101,7 +101,7 @@ export class Transcript {
       .map(row)
     const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
     return rows
-      .filter((e) => e.createdAt >= sinceMs && !(e.body.kind === 'assistant_text' && e.body.streaming))
+      .filter((e) => e.createdAt >= sinceMs && !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text))))
       .map((e) => ({ e, n: words.filter((w) => textOf(e).includes(w)).length }))
       .filter((x) => x.n > 0)
       .sort((a, b) => b.n - a.n) // stable: newest first within equal scores
@@ -118,7 +118,7 @@ export class Transcript {
       .prepare("SELECT data FROM entries WHERE kind IN ('user_message','assistant_text') ORDER BY updated_seq DESC LIMIT 4000")
       .all()
       .map(row)
-      .filter((e) => !(e.body.kind === 'assistant_text' && e.body.streaming) && words.every((w) => textOf(e).includes(w)))
+      .filter((e) => !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text))) && words.every((w) => textOf(e).includes(w)))
       .slice(0, limit)
   }
 

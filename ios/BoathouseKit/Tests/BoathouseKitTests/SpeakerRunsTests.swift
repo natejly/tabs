@@ -73,3 +73,23 @@ final class JpegLatestTests: XCTestCase {
     }
     func testGarbage() { XCTAssertNil(JpegFrames.latest(Data("nope".utf8))) }
 }
+
+final class ChildStatusTests: XCTestCase {
+    private func t(_ title: String, _ status: String, _ started: Double, agent: String = "a") -> TaskItem {
+        try! JSONDecoder().decode(TaskItem.self, from: Data(#"{"id":"\#(title)","agentId":"\#(agent)","kind":"subagent","title":"\#(title)","status":"\#(status)","startedAt":\#(started)}"#.utf8))
+    }
+    func testChildStatus() {
+        XCTAssertNil(Typing.childStatus([t("x", "done", 1), t("y", "running", 1, agent: "b")], agentId: "a"))
+        XCTAssertEqual(Typing.childStatus([t("Old", "running", 1), t("Researching WHOOP churn…", "running", 5)], agentId: "a"), "Researching WHOOP churn · +1 more")
+    }
+}
+
+final class ArtifactDedupeTests: XCTestCase {
+    private func a(_ i: Int, _ id: String, _ v: Int) -> Entry {
+        try! JSONDecoder().decode(Entry.self, from: Data(#"{"seq":\#(i),"entryId":"e\#(i)","agentId":"a","createdAt":0,"body":{"kind":"artifact","type":"file","id":"\#(id)","title":"\#(id)","version":\#(v)}}"#.utf8))
+    }
+    func testOneCardPerArtifact() {
+        let list = [a(1, "a", 1), a(2, "b", 1), a(3, "a", 2)]
+        XCTAssertEqual(Visibility.feed(list).map(\.entryId), ["e2", "e3"])
+    }
+}

@@ -20,6 +20,12 @@ const BODY_MAX = 2 * 1024 * 1024
 const TEXT_MAX = 1024 * 1024
 const KINDS = ['page', 'selection', 'link', 'text', 'file'] as const
 
+/** Does `token` match the paired capture token? (The Chrome-control socket reuses it.) */
+export function verifyCaptureToken(ctx: Ctx, token: unknown): boolean {
+  const want = row(ctx).tokenHash
+  return typeof token === 'string' && !!want && crypto.timingSafeEqual(sha(token), Buffer.from(want, 'hex'))
+}
+
 /** The saved Bot if it still exists, else the main Bot. */
 const target = (ctx: Ctx) => ctx.agents.get(row(ctx).targetAgentId ?? '') ?? ctx.agents.list().find((a) => a.isMain) ?? ctx.agents.list()[0]
 
@@ -52,8 +58,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const ip = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown'
     if (!allow(ip)) return c.json({ error: 'Too many attempts' }, 429)
     const given = /^Bearer (.+)$/.exec(c.req.header('authorization') ?? '')?.[1]
-    const want = row(ctx).tokenHash
-    if (!given || !want || !crypto.timingSafeEqual(sha(given), Buffer.from(want, 'hex'))) return c.json({ error: 'Unauthorized' }, 401)
+    if (!verifyCaptureToken(ctx, given)) return c.json({ error: 'Unauthorized' }, 401)
     const agent = target(ctx)
     if (!agent) throw new HttpError(400, 'No Bot to receive captures')
 

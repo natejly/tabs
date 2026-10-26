@@ -1,13 +1,39 @@
 {
   "manifest_version": 3,
   "name": "Boathouse Capture",
-  "version": "0.1.0",
-  "description": "Send the page, selection or link to Boathouse.",
-  "permissions": ["activeTab", "scripting", "contextMenus", "storage"],
-  "host_permissions": ["http://localhost:4000/*", "http://127.0.0.1:4000/*"],
-  "optional_host_permissions": ["https://*.ts.net/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_popup": "popup.html", "default_title": "Send to Boathouse" },
-  "options_ui": { "page": "options.html", "open_in_tab": true },
-  "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }
+  "version": "0.2.0",
+  "description": "Send the page, selection or link to Boathouse. Optionally let Boathouse act in a tab group in your Chrome.",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "storage",
+    "tabs",
+    "tabGroups",
+    "debugger"
+  ],
+  "host_permissions": [
+    "http://localhost:4000/*",
+    "http://127.0.0.1:4000/*"
+  ],
+  "optional_host_permissions": [
+    "https://*.ts.net/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Send to Boathouse"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  }
 }

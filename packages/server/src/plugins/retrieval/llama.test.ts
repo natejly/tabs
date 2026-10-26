@@ -85,7 +85,7 @@ test('lookup order: env, Homebrew, PATH, bundled', () => {
   process.env.BOATHOUSE_LLAMA_SERVER = '/x/llama-server'
   ;(process as { resourcesPath?: string }).resourcesPath = '/app/res'
   try {
-    assert.deepEqual(llamaCandidates(), ['/x/llama-server', '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server', '/app/res/bin/llama-server'])
+    assert.deepEqual(llamaCandidates(), ['/x/llama-server', '/app/res/bin/llama-server', '/opt/homebrew/bin/llama-server', '/usr/local/bin/llama-server', 'llama-server'])
   } finally {
     if (env === undefined) delete process.env.BOATHOUSE_LLAMA_SERVER; else process.env.BOATHOUSE_LLAMA_SERVER = env
     ;(process as { resourcesPath?: string }).resourcesPath = res
@@ -141,4 +141,22 @@ test('idle stop: a ready server stops after idleMs without a request, and the ne
     assert.equal(s.state(), 'ready')
     assert.ok(a.port && b.port)
   } finally { s.stop(); fs.rmSync(dir, { recursive: true }) }
+})
+
+test('embed model: downloaded to the models dir with progress before the server starts; -m replaces -hf', async () => {
+  const { setModelsDir, embedDownload, MODEL_FILE } = await import('./llama.js')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'models-'))
+  const prev = process.env.BOATHOUSE_LLAMA_MODEL
+  delete process.env.BOATHOUSE_LLAMA_MODEL
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async () => new Response('nope', { status: 503 })) as typeof fetch
+  setModelsDir(dir)
+  try {
+    assert.equal(embedServer.state(), 'off')
+    await assert.rejects(embedServer.ensure(), /Downloading the search model failed/)
+    assert.equal(embedServer.state(), 'failed') // not retried for a minute
+    assert.match(embedServer.error ?? '', /503/)
+    assert.equal(embedDownload(), undefined)
+    assert.ok(!fs.existsSync(path.join(dir, MODEL_FILE.name)) && !fs.existsSync(path.join(dir, `${MODEL_FILE.name}.part`)))
+  } finally { globalThis.fetch = realFetch; setModelsDir(undefined); if (prev !== undefined) process.env.BOATHOUSE_LLAMA_MODEL = prev; embedServer.error = undefined }
 })
