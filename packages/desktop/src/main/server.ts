@@ -1,7 +1,7 @@
-import { spawn } from 'node:child_process'
-import { closeSync, openSync, readFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { getRemoteServer } from './local-settings'
-import { sseBackoffMs } from './logic'
+import { isServerCommand, pidAlive, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
@@ -10,7 +10,17 @@ import { lifecycle } from './state'
 
 const scrubUndefined = (e: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-let spawned: { kill(): unknown } | null = null
+let spawned: { kill(): unknown; pid?: number } | null = null
+let stopping = false
+let failures = 0 // consecutive short-lived server runs
+
+const pidFile = () => dataFile('server.pid')
+/** A live pid that is not a Boathouse server (pid reuse after a reboot or force-kill) is a stale lock. */
+function ownsLock(pid: number): boolean {
+  if (!pidAlive(pid)) return false
+  try { return isServerCommand(execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8', timeout: 2000 })) } catch { return false }
+}
+const lockedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
 
 async function healthy(): Promise<boolean> {
   try {
@@ -20,7 +30,7 @@ async function healthy(): Promise<boolean> {
   }
 }
 
-/** Resolves once the server answers /health; spawns it if it is down (rejects after 20 s). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
+/** Resolves once the server answers /health; spawns and supervises it if it is down (rejects only on a crash loop or quit). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
   if (await healthy()) return
   if (process.env.BOATHOUSE_E2E === '1') {
@@ -40,30 +50,52 @@ export async function ensureServer(): Promise<void> {
   }
   const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
   const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot() })
-  let exited = false
+  // A live pid on the lock means another server owns this data folder (maybe still booting): wait for it, never start a second.
+  const other = lockedPid()
+  let waitingOnOther = !!other && ownsLock(other)
+  if (!waitingOnOther) supervise(env)
+  // ponytail: waits until healthy; only a crash loop (5 quick exits) gives up. No overall deadline, a slow migration is fine.
+  while (!lifecycle.isQuitting) {
+    if (await healthy()) return
+    if (waitingOnOther && !ownsLock(lockedPid())) (waitingOnOther = false, supervise(env)) // the other server died
+    if (failures >= 5) throw new Error('Server keeps exiting during startup (see logs/server.log)')
+    await sleep(400)
+  }
+  throw new Error('Quit while waiting for the server')
+}
+
+/** Spawns the server and respawns it with backoff whenever it exits on its own. */
+function supervise(env: Record<string, string>): void {
+  const started = Date.now()
+  const onExit = (code: number | null, signal: string | null) => {
+    reportServerExit(code, signal, stopping || lifecycle.isQuitting)
+    if (spawned?.pid === pid) spawned = null
+    try { if (lockedPid() === pid) rmSync(pidFile()) } catch { /* already gone */ }
+    if (stopping || lifecycle.isQuitting) return
+    failures = Date.now() - started > 60_000 ? 1 : failures + 1
+    setTimeout(() => { if (!stopping && !lifecycle.isQuitting && !spawned) supervise(env) }, sseBackoffMs(failures - 1))
+  }
+  let child: { kill(): unknown; pid?: number }
   if (app.isPackaged) {
-    const child = forkPackaged('server', [], scrubUndefined(env))
-    spawned = child
-    child.on('exit', (code) => { exited = true; reportServerExit(code, null, lifecycle.isQuitting) })
+    const c = forkPackaged('server', [], env)
+    c.on('exit', (code) => onExit(code, null))
+    child = c
   } else {
     const log = openSync(`${logsDir()}/server.log`, 'a')
     const l = launchSpec('server')
-    const child = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env })
-    spawned = child
+    const c = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env })
     closeSync(log)
-    child.on('exit', (code, signal) => { exited = true; reportServerExit(code, signal, lifecycle.isQuitting) })
-    child.on('error', () => { exited = true })
+    c.on('exit', (code, signal) => onExit(code, signal))
+    c.on('error', () => onExit(null, null))
+    child = c
   }
-  const deadline = Date.now() + 20_000
-  while (Date.now() < deadline) {
-    if (await healthy()) return
-    if (exited) throw new Error('Server process exited during startup (see logs/server.log)')
-    await sleep(400)
-  }
-  throw new Error('Server did not become healthy within 20 s')
+  spawned = child
+  const pid = child.pid
+  if (pid) try { writeFileSync(pidFile(), String(pid)) } catch { /* lock is best effort */ }
 }
 
 export function stopSpawnedServer(): void {
+  stopping = true
   spawned?.kill()
 }
 
