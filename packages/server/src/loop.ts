@@ -1246,11 +1246,12 @@ export class Loop {
     const started = Date.now()
     const { ctx } = this
     const { t, signal } = o
+    const srcBefore = turn.sources.size
     guard.used.add(u.name)
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
-    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint)
+    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint, { ctx, t, turn })
     // A connected app's outbound tool defaults to Ask; a call its `outboundIf` clears (no attendees) is just a write. The owner's own override still wins.
     const policy = def?.outboundIf && !outbound && !ctx.settings.get().toolPolicy[u.name] ? 'allow' : ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = surfaceOf(def, outbound, policy, input)
@@ -1266,6 +1267,8 @@ export class Loop {
     let edited: string[] = []
     const finish = (s: ToolStatus, output: string, isError: boolean, forModel?: string): ToolResult => {
       closed = true
+      // P5 plumbing: keep what untrusted calls returned (or calls that tainted the turn) so taint gates can spot it echoed in outbound values.
+      if (snap.untrusted.has(u.name) || turn.sources.size > srcBefore) turn.seen = ((turn.seen ?? '') + '\n' + output).slice(-200_000)
       if (editNote) { output = `${editNote}\n${output}`; if (forModel) forModel = `${editNote}\n${forModel}` } // tell the model what the owner changed
       if (s === 'denied') {
         guard.denied++
@@ -1342,11 +1345,12 @@ export class Loop {
               t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
               ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
               review: def.review && (() => def.review!(ctx, t, input)),
-              recheck: recheckFor(ctx, t, turn, def, signal),
+              recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
             })
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
+            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, always: !!g.always }) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
         }

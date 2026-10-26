@@ -906,6 +906,8 @@ export type EntryBody =
       vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
       /** A plugin-built, editable preview (renderer looks `type` up in the widget registry). Built from server data, never from model text. */
       review?: { type: string; data: unknown }
+      /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
+      remember?: string
       /** Input fields the owner changed before approving. */
       edited?: string[]
     }
