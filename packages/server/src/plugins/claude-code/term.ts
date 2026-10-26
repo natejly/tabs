@@ -7,6 +7,15 @@ import { PassThrough } from 'node:stream'
 import type { CodeEvent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
+/** A copy of the environment for an agent CLI child: no Anthropic keys, nothing credential-named, and none of a parent Claude Code session's identity (CLAUDE_CODE_CHILD_SESSION stops the child persisting its transcript, so --resume fails). */
+export function childEnv(base: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  const e = { ...base }
+  delete e.ANTHROPIC_API_KEY
+  delete e.CLAUDE_KEY
+  for (const k of Object.keys(e)) if (/^(CLAUDECODE|CLAUDE_PID|CLAUDE_JOB_DIR|AI_AGENT|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|EXECPATH|REMOTE_SESSION_ID|CONTAINER_ID|MESSAGING_.*))$/.test(k) || /(KEY|TOKEN|SECRET|PASSWORD|PASSWD)/i.test(k)) delete e[k]
+  return e
+}
+
 /** In-memory scrollback. A live pty's pipe and a session without one share this. */
 export const TERM_CAP = 512 * 1024
 export const TERM_PAGE = 32 * 1024
