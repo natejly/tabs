@@ -9,7 +9,7 @@ import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
 import { codingDesktop, desktopPlugins, meetingsDesktop, notchDesktop, voiceDesktop } from './lib/pluginHost'
 import { clearHelp, useHelpLine } from './lib/helpme'
-import { Avatar, EmptyState, MarkOnWater } from './ui'
+import { Avatar, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -55,7 +55,7 @@ function Shell() {
         <HelpNote />
         <PluginPanels slot="shell" />
         {view === 'chat' && (selectedCrew
-          ? <Suspense fallback={null}><CrewView key={selectedCrew.id} /></Suspense>
+          ? <Suspense fallback={<PageFallback />}><CrewView key={selectedCrew.id} /></Suspense>
           : selected
           ? <ChatArea />
           : (
@@ -65,9 +65,9 @@ function Shell() {
               action={<button className="btn primary" onClick={() => setEditor({})}>Create a Bot</button>}
             />
           ))}
-        {view === 'inbox' && <Suspense fallback={null}><Inbox /></Suspense>}
-        {view === 'library' && <Suspense fallback={null}><Library /></Suspense>}
-        {view === 'settings' && <Suspense fallback={null}><Settings /></Suspense>}
+        {view === 'inbox' && <Suspense fallback={<PageFallback />}><Inbox /></Suspense>}
+        {view === 'library' && <Suspense fallback={<PageFallback />}><Library /></Suspense>}
+        {view === 'settings' && <Suspense fallback={<PageFallback />}><Settings /></Suspense>}
       </main>
       <Dock />
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}
@@ -82,6 +82,7 @@ export function App() {
   return (
     <AppProvider>
       <VoiceGate><Shell /></VoiceGate>
+      <ConfirmHost />
     </AppProvider>
   )
 }

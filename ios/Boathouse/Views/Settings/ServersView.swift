@@ -23,7 +23,7 @@ struct ServersView: View {
                                 Text(c.url.absoluteString).font(.caption).foregroundStyle(Theme.text3)
                             }
                             Spacer()
-                            if active { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+                            if active { Image(systemName: "checkmark").foregroundStyle(Theme.accent).accessibilityLabel("Current server") }
                         }
                     }
                     .swipeActions { Button("Forget", role: .destructive) { forgetting = c } }

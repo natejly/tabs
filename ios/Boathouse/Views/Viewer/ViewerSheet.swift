@@ -94,7 +94,7 @@ struct ViewerSheet: View {
             ToolbarItem(placement: .principal) {
                 Button { withAnimation { collapsed.toggle() } } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "chevron.right").font(.caption2).rotationEffect(.degrees(collapsed ? 0 : 90))
+                        Image(systemName: "chevron.right").font(.caption2).rotationEffect(.degrees(collapsed ? 0 : 90)).accessibilityHidden(true)
                         Text(item.title).font(.headline).lineLimit(1)
                     }
                 }.buttonStyle(.plain).accessibilityLabel(item.title).accessibilityValue(collapsed ? "collapsed" : "expanded")

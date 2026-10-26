@@ -62,7 +62,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
             <table className="ctx-toc">
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.kind} className={active === r.kind ? 'active' : ''} onClick={() => setActive(r.kind)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setActive(r.kind) }}>
+                  <tr key={r.kind} className={active === r.kind ? 'active' : ''} onClick={() => setActive(r.kind)} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(r.kind) } }}>
                     <td>{r.label}</td>
                     <td className="tnum">{r.count > 0 ? r.count : ''}</td>
                     <td className="tnum">{r.tokens > 0 ? tok(r.tokens) : '—'}</td>

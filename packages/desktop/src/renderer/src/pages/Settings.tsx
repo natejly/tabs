@@ -73,7 +73,7 @@ function Placed({ title, place }: { title: string; place: string }) {
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { settings, patchSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
+  const { settings, patchSettings, reloadSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
@@ -85,7 +85,11 @@ export function Settings() {
     const prev = Object.fromEntries(Object.keys(patch).map((k) => [k, settings[k as keyof SettingsT]])) as Partial<SettingsT>
     try { await patchSettings(patch) } catch (e) {
       setErr(errText(e))
-      void patchSettings(prev).catch(() => {})
+      void patchSettings(prev).catch(() => {
+        setErr(`${errText(e)}. The change couldn't be undone; showing the saved settings.`)
+        // re-read what the server has (no write)
+        void reloadSettings().catch(() => {})
+      })
     }
   }
 

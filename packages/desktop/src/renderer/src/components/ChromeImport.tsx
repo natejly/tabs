@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, WARNING } from '../lib/chromeimport'
 import { ErrorBanner } from '../pages/common'
-import { Banner, Combobox, Field, Modal, useNow } from '../ui'
+import { askConfirm, Banner, Combobox, Field, Modal, useNow } from '../ui'
 
 /** Computer tab: import logins from Chrome on this Mac, then revoke or re-import them. */
 export function ChromeImport({ agent }: { agent: Agent }) {
@@ -17,8 +17,8 @@ export function ChromeImport({ agent }: { agent: Agent }) {
   useEffect(() => { void reload() }, [agent.id])
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); await reload() } catch (e) { setErr(e) } finally { setBusy(false) } }
   const again = grants ? reimportSites(grants) : []
-  const reimport = () => {
-    if (!again.length || !confirm(KEYCHAIN)) return
+  const reimport = async () => {
+    if (!again.length || !await askConfirm({ title: 'Re-import logins?', body: KEYCHAIN, confirmLabel: 'Re-import' })) return
     void act(() => api.chromeImport({ agentId: agent.id, sites: again }))
   }
   return (
@@ -37,14 +37,14 @@ export function ChromeImport({ agent }: { agent: Agent }) {
                     <div className="hint">{grantLine(g, now)}</div>
                   </div>
                   <div className="row gap">
-                    <button className="btn sm danger" disabled={busy} onClick={() => { if (confirm(confirmRevoke(g.site))) void act(() => api.chromeRevoke(g.id)) }}>Revoke</button>
+                    <button className="btn sm danger" disabled={busy} onClick={() => void askConfirm({ title: 'Revoke login?', body: confirmRevoke(g.site), confirmLabel: 'Revoke', danger: true }).then((ok) => { if (ok) void act(() => api.chromeRevoke(g.id)) })}>Revoke</button>
                   </div>
                 </li>
               ))}
             </ul>
             <div className="row gap wrap">
               <button className="btn sm" disabled={busy || !again.length} aria-busy={busy} onClick={reimport}>Re-import</button>
-              <button className="btn sm danger" disabled={busy} onClick={() => { if (confirm(confirmForget(grants.length))) void act(() => api.chromeForget(agent.id)) }}>Forget imported sessions</button>
+              <button className="btn sm danger" disabled={busy} onClick={() => void askConfirm({ title: 'Forget sessions?', body: confirmForget(grants.length), confirmLabel: 'Forget', danger: true }).then((ok) => { if (ok) void act(() => api.chromeForget(agent.id)) })}>Forget imported sessions</button>
             </div>
           </>
         )}

@@ -13,7 +13,7 @@ import { OverlapDialog } from './OverlapDialog'
 import { BADGE_ICON } from './RoleBadge'
 import { useApp } from '../context'
 import { intervalLabel, isValidHHMM } from '../lib/format'
-import { Avatar, Field, Modal, Switch } from '../ui'
+import { Avatar, askConfirm, Field, Modal, Spinner, Switch } from '../ui'
 import { ModelField } from './ModelSelect'
 import { overrideOf } from '../lib/context'
 import { ContextFields, ContextPreview, resolvedGlobal } from '../pages/SettingsContext'
@@ -30,14 +30,14 @@ function BotEngines({ agentId, current, onSaved }: { agentId: string; current: R
   const set = async (s: CapabilitySlot, v: string) => {
     setErr(null)
     const warn = confirmText(s.id, labelOf(s, mine[s.id] ?? s.global) ?? '', labelOf(s, v || s.global) ?? '')
-    if (warn && !window.confirm(warn)) return
+    if (warn && !await askConfirm({ title: 'Switch engine?', body: warn })) return
     try { await api.setCapability(s.id, v || null, agentId); setMine((m) => { const n = { ...m }; if (v) n[s.id] = v; else delete n[s.id]; return n }); await onSaved() } catch (e) { setErr(errText(e)) }
   }
   return (
     <details className="card" onToggle={load}>
       <summary><strong>Engines</strong></summary>
       <div className="stack gap">
-        {!slots && !err && <span className="hint">Loading…</span>}
+        {!slots && !err && <Spinner label="Loading engines" />}
         {err && <span className="hint" role="alert">{err}</span>}
         {slots && visibleSlots(slots).filter((s) => !s.appWide).map((s) => (
           <Field key={s.id} label={s.label}>{(id) => (
@@ -183,7 +183,7 @@ export function BotEditor() {
   }
 
   const del = async () => {
-    if (!existing || !confirm(`Delete ${existing.name}? Its transcript will be removed.`)) return
+    if (!existing || !await askConfirm({ title: `Delete ${existing.name}?`, body: 'Its transcript will be removed.', confirmLabel: 'Delete', danger: true })) return
     try {
       await api.deleteAgent(existing.id)
       removeAgent(existing.id)

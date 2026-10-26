@@ -134,8 +134,8 @@ export function VoicePanel({ agentId }: { agentId: string }) {
               {(openai.length ? openai : [vs.openaiVoice]).map((v) => <option key={v} value={`openai:${v}`}>{v}</option>)}
             </select>
           </label>
-          <label className="field">Pause before I finish
-            <select aria-label="Endpointing" value={vs.vadSilenceMs} onChange={(e) => save({ vadSilenceMs: Number(e.target.value) })}>
+          <label className="field">Pause before done
+            <select aria-label="Pause before done" value={vs.vadSilenceMs} onChange={(e) => save({ vadSilenceMs: Number(e.target.value) })}>
               {PAUSES.map((p) => <option key={p} value={p}>{p / 1000}s</option>)}
             </select>
           </label>

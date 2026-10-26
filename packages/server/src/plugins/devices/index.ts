@@ -86,7 +86,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const agent = c.req.query('agent') ?? '', entry = c.req.query('entry')
     if (!ID.test(agent) || (entry !== undefined && !ID.test(entry))) return c.text('Bad link', 400)
     const url = `boathouse://chat/${agent}${entry ? `?entry=${entry}` : ''}`
-    return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Boathouse</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Boathouse</a></p>`)
+    return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Boathouse</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Boathouse</a></p><p style="font:14px system-ui;text-align:center;opacity:.7">Nothing happened? Install Boathouse on this phone first.</p>`)
   })
   app.post('/pair/complete', async (c) => {
     const login = c.req.header('tailscale-user-login')

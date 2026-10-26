@@ -1,7 +1,7 @@
 import type { Agent, AgentStatus, AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
-import { useApp } from '../../context'
+import { notifyError, useApp } from '../../context'
 import { COLORS } from '../../lib/bean'
 import { emit, on } from '../../lib/bus'
 import { openAppNext } from '../../lib/tour'
@@ -61,7 +61,7 @@ export function Onboarding() {
   }, [])
   useEffect(() => on('open-onboarding', () => { void start() }), [start])
   useEffect(() => on('resume-setup', () => {
-    void api.startOnboarding(true).then(() => emit('refresh-chat')).catch(() => {})
+    void api.startOnboarding(true).then(() => emit('refresh-chat')).catch(notifyError)
   }), [])
 
   // Step 4: pick up a connection finished in Settings > Apps.
@@ -73,7 +73,7 @@ export function Onboarding() {
 
   const cards = onboardingCards(rows)
   const hasCards = cards.length > 0
-  const finish = useCallback(() => { setMode('closed'); void api.completeOnboarding().catch(() => {}) }, [])
+  const finish = useCallback(() => { setMode('closed'); void api.completeOnboarding().catch(notifyError) }, [])
 
   const run = async (f: () => Promise<void>) => {
     setBusy(true); setErr(null)

@@ -10,7 +10,7 @@ test('recent errors list the bot id and are empty when there are none', () => {
   assert.match(html, /docker exploded/)
   assert.match(html, /bot-9/)
   assert.match(html, /box/)
-  assert.match(renderToStaticMarkup(createElement(RecentErrors, { rows: [] })), />Empty</)
+  assert.match(renderToStaticMarkup(createElement(RecentErrors, { rows: [] })), /No recent errors/)
 })
 
 test('the loop page that hosts recent errors is dev-only', () => {

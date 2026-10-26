@@ -17,7 +17,7 @@ export default function ImageView({ load, mediaType, name }: { load(): Promise<A
   if (!url) return <Skeleton lines={5} />
   return (
     <div className={`image-view${full ? ' full' : ''}`}>
-      <img src={url} alt={name} onClick={() => setFull((v) => !v)} title={full ? 'Click to fit' : 'Click for 100%'} />
+      <button type="button" className="img-fit" aria-label="Toggle fit" onClick={() => setFull((v) => !v)} title={full ? 'Click to fit' : 'Click for 100%'}><img src={url} alt={name} /></button>
     </div>
   )
 }

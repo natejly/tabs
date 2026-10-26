@@ -85,7 +85,7 @@ test.describe('Chrome import', () => {
     test.setTimeout(240_000)
     const chrome = fixtureChrome()
     const stop = await pair(env.url, env.token, chrome)
-    page.on('dialog', (d) => void d.accept())
+    const ok = (name: string) => page.getByRole('dialog').getByRole('button', { name }).click()
     try {
       const imported = await fetch(`${env.url}/api/chromeimport/import`, {
         method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' },
@@ -100,8 +100,10 @@ test.describe('Chrome import', () => {
       await expect(page.getByRole('region', { name: 'Chrome logins' }).getByText('These sites will treat the Bot as you.')).toBeVisible()
       await shot(page, info, '6-grants')
       await grants.locator('li', { hasText: 'notion.test' }).getByRole('button', { name: 'Revoke' }).click()
+      await ok('Revoke')
       await expect(grants.locator('li')).toHaveCount(1)
       await page.getByRole('button', { name: 'Forget imported sessions' }).click()
+      await ok('Forget')
       await expect(page.getByRole('list', { name: 'Imported logins' })).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Import from Chrome…' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Re-import' })).toHaveCount(0)
