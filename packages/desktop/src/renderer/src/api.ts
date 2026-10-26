@@ -446,8 +446,16 @@ export const api = {
   mergeAgent: (id: string, into: string) => req<{ files: number; routines: number; memories: number }>('POST', `/api/agents/${id}/merge`, { into }),
   saveLayout: (layout: CrewLayout) => req<CrewsState>('PUT', '/api/crews/layout', layout),
   /** 409 = changed since baseVersion. */
-  saveFile: (id: string, baseVersion: number, text: string) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text }),
-  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  /** `draft`: rewrite the current text in place (no version); `commitFile` ends the editing session with one. */
+  saveFile: (id: string, baseVersion: number, text: string, draft = false) => req<BotFile>('PUT', `/api/files/${id}`, { baseVersion, text, ...(draft ? { draft } : {}) }),
+  commitFile: (id: string) => req<BotFile>('POST', `/api/files/${id}/commit`, {}),
+  /** Page is closing: fire-and-forget draft (if text is unsaved) and commit, kept alive past unload. */
+  commitOnUnload: (id: string, pending?: { baseVersion: number; text: string }) => void getConnection().then((conn) => {
+    const go = (method: string, path: string, body: unknown) => void fetch(conn.url + path, { method, keepalive: true, headers: { authorization: `Bearer ${conn.token}`, 'content-type': 'application/json', 'x-boathouse-client': window.desktop.environment.platform }, body: JSON.stringify(body) }).catch(() => {})
+    if (pending) go('PUT', `/api/files/${id}`, { ...pending, draft: true })
+    go('POST', `/api/files/${id}/commit`, {})
+  }).catch(() => {}),
+  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
   deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
   renameFile: (id: string, name: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/rename`, { name }),

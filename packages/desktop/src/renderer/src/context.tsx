@@ -13,6 +13,7 @@ import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKe
 import { VIEWS, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { BoathouseMark } from './ui'
 import { useEvents } from './useEvents'
+import { appKey } from './lib/inEditor'
 
 let appliedVars: string[] = []
 
@@ -314,15 +315,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
-      if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
-      if (e.key === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
-      else if (e.key === 'n') {
+      const k = appKey(e, mac)
+      if (!k) return
+      if (k === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
+      else if (k === 'n') {
         e.preventDefault()
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }
         else emit('new-conversation')
       }
-      else if (e.key === ',') { e.preventDefault(); setView('settings') }
-      else if (e.key === '.') { e.preventDefault(); emit('stop-run') }
+      else if (k === ',') { e.preventDefault(); setView('settings') }
+      else if (k === '.') { e.preventDefault(); emit('stop-run') }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
