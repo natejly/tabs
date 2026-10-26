@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -161,4 +161,17 @@ test('exec with a shell the daemon lacks is refused; shell zsh runs as before', 
   const z = setup()
   await z.ex.handle({ ...exec('z', 'echo zsh-ok'), shell: 'zsh' } as RequestFrame)
   assert.match(out(z.frames), /zsh-ok/)
+})
+
+test('upload replaces atomically and keeps the existing mode', async () => {
+  settings.halted = false
+  const f = h('atomic/script.sh')
+  mkdirSync(h('atomic'), { recursive: true })
+  writeFileSync(f, 'old', { mode: 0o755 })
+  const { frames, ex } = setup()
+  await ex.handle({ type: 'upload', requestId: 'at', path: f, contentBase64: Buffer.from('new').toString('base64'), authorizedBy: 'approval' })
+  assert.equal(frames[0]?.type, 'file')
+  assert.equal(readFileSync(f, 'utf8'), 'new')
+  assert.equal(statSync(f).mode & 0o777, 0o755)
+  assert.deepEqual(readdirSync(h('atomic')), ['script.sh']) // no temp file left behind
 })

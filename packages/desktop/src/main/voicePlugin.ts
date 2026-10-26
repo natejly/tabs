@@ -56,7 +56,10 @@ export function voiceMainPlugin(d: {
       const apple = createAppleSttHost((e) => { const w = d.getWindow(); if (w && !w.isDestroyed()) w.webContents.send('voice:appleStt', e) })
       h('voice:appleSttOpen', () => apple.open())
       h('voice:appleSttClose', () => apple.close())
-      const onSend = (_e: unknown, kind: unknown, payload: unknown) => {
+      // Raw ipcMain.on has no `handle` sender check: only the main window may feed audio to the Apple STT host.
+      const onSend = (e: { sender: unknown }, kind: unknown, payload: unknown) => {
+        const w = d.getWindow()
+        if (!w || e.sender !== w.webContents) return
         if (kind !== 'S' && kind !== 'A' && kind !== 'C' && kind !== 'D') return
         apple.send(kind, payload instanceof Uint8Array ? payload : undefined)
       }

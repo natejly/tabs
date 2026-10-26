@@ -37,6 +37,13 @@ export class Transcript {
     return entry
   }
 
+  /** Boot: a crash mid-reply leaves streaming entries open forever; close them (partial text stays) so clients and search see them. */
+  closeStreaming(): number {
+    const rows = this.db.prepare("SELECT entry_id FROM entries WHERE kind IN ('assistant_text','thinking') AND json_extract(data,'$.body.streaming')=1").all() as { entry_id: string }[]
+    for (const r of rows) this.update(r.entry_id, { streaming: false })
+    return rows.length
+  }
+
   get(entryId: string): Entry | undefined {
     const r = this.db.prepare('SELECT data FROM entries WHERE entry_id=?').get(entryId)
     return r ? row(r) : undefined

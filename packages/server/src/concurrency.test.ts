@@ -359,3 +359,23 @@ test('write lock: two turns writing the same resource serialize; different resou
   assert.deepEqual((await twoWriters('/x', '/x')).map((e) => e[0]), ['s', 'e', 's', 'e'])
   assert.deepEqual((await twoWriters('/x', '/y')).map((e) => e[0]), ['s', 's', 'e', 'e'])
 })
+
+test('burst: Stop inside the batch window cancels the waiting message; a later message still starts a turn', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A')]), c: () => [text('C')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.loop.batchMs = 80
+    await send(ctx, main.id, 'a', 'alpha')
+    await started(claude, 'a')
+    const waiting = send(ctx, main.id, 'b', 'beta') // enters the burst window behind the live turn
+    ctx.loop.interrupt(main.id)
+    g.open()
+    await waiting
+    await ctx.loop.idle(main.id)
+    await new Promise((r) => setTimeout(r, 200)) // past the window
+    assert.deepEqual([...claude.seen.keys()], ['a']) // no model call for b
+    await send(ctx, main.id, 'c', 'gamma')
+    await ctx.loop.idle(main.id)
+    assert.ok(claude.seen.has('c'))
+  })
+})
