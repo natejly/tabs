@@ -19,6 +19,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @State private var confirmStop = false
+    @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
     @State private var childTasks: [TaskItem] = []
     private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
@@ -103,6 +104,9 @@ struct ChatView: View {
         }
         .sheet(item: $viewing) { ViewerSheet(item: $0) }
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
+        .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
+            Button("Turn on", role: .destructive) { setMode(plan: false, skip: true) }
+        } message: { Text("This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).") }
         .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
             Button("Cancel", role: .cancel) {}
@@ -219,9 +223,15 @@ struct ChatView: View {
 
     private func modeButton(_ title: String, plan: Bool, skip: Bool) -> some View {
         let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip
-        return Button { Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip)); return nil } } } label: {
+        return Button {
+            if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip) }
+        } label: {
             Label(title, systemImage: current ? "checkmark" : "circle")
         }.disabled(!state.canWrite)
+    }
+
+    private func setMode(plan: Bool, skip: Bool) {
+        Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip)); return nil } }
     }
 
     private var topBar: some View {
