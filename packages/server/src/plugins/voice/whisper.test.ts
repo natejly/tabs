@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from '../../http.js'
@@ -97,18 +98,22 @@ test('download: progress while streaming, rename on success; failure leaves no .
     })
     let url = ''
     const fetch = (async (u: string) => { url = u; return new Response(body, { headers: { 'content-length': '5' } }) }) as unknown as typeof globalThis.fetch
-    const done = downloadModel(ctx, 'base.en', { fetch })
+    const done = downloadModel(ctx, 'small.en-tdrz', { fetch })
     const t0 = Date.now()
     while (localStatus(ctx).download?.received !== 3) { if (Date.now() - t0 > 3000) assert.fail('no progress'); await new Promise((r) => setTimeout(r, 10)) }
-    assert.deepEqual(localStatus(ctx).download, { model: 'base.en', received: 3, total: 5 })
+    assert.deepEqual(localStatus(ctx).download, { model: 'small.en-tdrz', received: 3, total: 5 })
     release()
     await done
-    const file = path.join(root, 'whisper', 'ggml-base.en.bin')
-    assert.equal(url, 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin')
+    const file = path.join(root, 'whisper', 'ggml-small.en-tdrz.bin')
+    assert.equal(url, 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-tdrz.bin')
     assert.equal(fs.readFileSync(file).length, 5)
     assert.ok(!fs.existsSync(`${file}.part`))
     assert.equal(localStatus(ctx).download, undefined)
 
+    fs.rmSync(path.join(root, 'whisper', 'ggml-base.en.bin'), { force: true })
+    await downloadModel(ctx, 'base.en', { fetch: (async () => { url = ''; return new Response('wrong bytes') }) as unknown as typeof globalThis.fetch })
+    assert.ok(!fs.existsSync(path.join(root, 'whisper', 'ggml-base.en.bin'))) // pinned model: wrong checksum keeps nothing
+    assert.match(localStatus(ctx).error ?? '', /Downloading the model failed/)
     await downloadModel(ctx, 'tiny.en', { fetch: (async () => new Response('no', { status: 500 })) as typeof globalThis.fetch })
     assert.ok(!fs.existsSync(path.join(root, 'whisper', 'ggml-tiny.en.bin.part')))
     assert.match(localStatus(ctx).error ?? '', /Downloading the model failed/)
@@ -197,4 +202,36 @@ test('a -tdrz model runs without -nt and returns turns plus the wav; partial sta
     await t.partial!(wav)
     assert.ok(f.calls[1]!.args.includes('-nt'))
   } finally { cleanup() }
+})
+
+test('no OpenAI key: unchosen transcriber resolves to local whisper once ready; /api/voice says local; a key flips unchosen to openai only when local is not ready', async () => {
+  const { transcriberFor } = await import('./index.js')
+  const a = mk(false), b = mk(true)
+  try {
+    assert.throws(() => transcriberFor(a.ctx))
+    assert.equal(typeof transcriberFor(b.ctx).transcribe, 'function') // the slot default is local, so no key needed
+    const app = createApp(b.ctx, 'tok')
+    const j = (await (await app.request('/api/voice', { headers: { authorization: 'Bearer tok' } })).json()) as { transcriber: { effective?: string }; dictation: { available: boolean } }
+    assert.equal(j.transcriber.effective, 'local')
+    assert.equal(j.dictation.available, true)
+    storeKey(a.ctx, 'openai', 'sk-test-1234567890')
+    const ja = (await (await createApp(a.ctx, 'tok').request('/api/voice', { headers: { authorization: 'Bearer tok' } })).json()) as { transcriber: { effective?: string } }
+    assert.equal(ja.transcriber.effective, 'openai')
+  } finally { a.cleanup(); b.cleanup() }
+})
+
+test('binary lookup: env override, then the bundled Resources/bin, then PATH', async () => {
+  const { findBinary, findServer } = await import('./whisper.js')
+  setTools(undefined)
+  const res = fs.mkdtempSync(path.join(os.tmpdir(), 'res-')), bin = path.join(res, 'bin')
+  fs.mkdirSync(bin)
+  for (const n of ['whisper-cli', 'whisper-server']) fs.writeFileSync(path.join(bin, n), '#!/bin/sh\n', { mode: 0o755 })
+  const p = process as { resourcesPath?: string }, prev = p.resourcesPath, envPrev = process.env.BOATHOUSE_WHISPER_CLI
+  p.resourcesPath = res
+  try {
+    assert.equal(findBinary(), path.join(bin, 'whisper-cli'))
+    assert.equal(findServer(), path.join(bin, 'whisper-server'))
+    process.env.BOATHOUSE_WHISPER_CLI = '/bin/sh'
+    assert.equal(findBinary(), '/bin/sh')
+  } finally { p.resourcesPath = prev; if (envPrev === undefined) delete process.env.BOATHOUSE_WHISPER_CLI; else process.env.BOATHOUSE_WHISPER_CLI = envPrev }
 })

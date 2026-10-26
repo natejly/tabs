@@ -65,6 +65,10 @@ struct VoiceSettingsSection: View {
                 }
             }
             Toggle("On-device transcription", isOn: $onDevice)
+            // No Models page on the phone, so the hint has no button: the key is added on the Mac.
+            ForEach(LocalFallback.list(for: info).filter { $0.feature != .search }, id: \.title) { f in
+                Text(f.note + " Add an API key in Settings > Models on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
+            }
         } header: { Text("Voice") }
         .onChange(of: picked) { _, v in VoiceStore.picked = v }
         .onChange(of: onDevice) { _, v in VoiceStore.transcriber = v ? .apple : .live }

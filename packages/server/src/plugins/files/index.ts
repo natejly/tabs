@@ -7,13 +7,14 @@ import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
 import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
-import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
+import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
 import { autoSaveTurn, libraryItems, libraryRoutes } from './library.js'
 import { uploadRoutes } from './upload.js'
 import { diskFiles } from './disk.js'
 import { extractAdopted } from './deliver.js'
 import { migrateToDisk } from './migrate.js'
 import { treeRoutes } from './routes.js'
+import { thumbRoutes, warmThumbs } from './thumb.js'
 import { BOX_FILES, SHARED_PREFIX } from './paths.js'
 
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new HttpError(400, (e as Error).message) } }
@@ -77,9 +78,10 @@ const plugin: PluginManifest = {
     d.sweepTrash()
     expire(ctx)
     const stopWatch = d.watch()
+    const stopWarm = warmThumbs(ctx)
     const t = setInterval(() => { d.sweepTrash(); expire(ctx) }, 3_600_000)
     t.unref()
-    return () => { stopWatch(); clearInterval(t); d.adopted = undefined }
+    return () => { stopWatch(); stopWarm(); clearInterval(t); d.adopted = undefined }
   },
   notes: async (ctx, agent, m, has) => {
     const edit = takeOwnerEdits(ctx, agent.id)
@@ -98,6 +100,7 @@ const plugin: PluginManifest = {
   },
   routes: (app, ctx) => {
     const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
+    thumbRoutes(app, ctx)
     treeRoutes(app, ctx) // static paths first: they must not be read as a file id
     app.get('/api/files', (c) => c.json(files(ctx).meta(c.req.query('agentId') || undefined).map(fileMeta).sort((a, b) => b.updatedAt - a.updatedAt)))
     app.post('/api/files', async (c) => {
@@ -108,10 +111,16 @@ const plugin: PluginManifest = {
     })
     app.get('/api/files/:id', (c) => c.json(file(c.req.param('id'))))
     app.put('/api/files/:id', async (c) => {
-      const { baseVersion, text } = z.object({ baseVersion: z.number(), text: z.string() }).parse(await c.req.json())
-      const next = guard(() => saveFile(ctx, file(c.req.param('id')), baseVersion, text))
+      const { baseVersion, text, draft } = z.object({ baseVersion: z.number(), text: z.string(), draft: z.boolean().optional() }).parse(await c.req.json())
+      const next = guard(() => saveFile(ctx, file(c.req.param('id')), baseVersion, text, draft))
       if (!next) throw new HttpError(409, 'Changed since you opened it. Reload.')
       return c.json(next)
+    })
+    // End of an editing session: the drafts so far become one owner version (nothing, when the text is unchanged).
+    app.post('/api/files/:id/commit', async (c) => {
+      const { label } = z.object({ label: z.string().max(40).optional() }).parse(await c.req.json().catch(() => ({})))
+      const id = file(c.req.param('id')).id
+      return c.json(guard(() => commitDraft(ctx, id, label) ?? file(id)))
     })
     uploadRoutes(app, ctx)
     libraryRoutes(app, ctx)
