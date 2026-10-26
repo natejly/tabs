@@ -356,6 +356,8 @@ export interface Agent {
   proactivity?: Proactivity
   /** How hard the Bot aims on a task (ambition plugin). Missing = 'high'. */
   ambition?: AmbitionLevel
+  /** Plan mode: the Bot explores read-only, asks, then submits a plan for approval. Cleared by Build or a new chat. */
+  planMode?: boolean
   lastHeartbeatAt?: number
   /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
   plugins?: string[]
@@ -407,7 +409,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -841,6 +843,10 @@ export interface ManifestItem {
 }
 
 export type WidgetState = 'active' | 'done' | 'failed'
+/** `core.plan` widget data (submit_plan). */
+export interface PlanWidgetData { title: string; summary: string; steps: string[]; files?: string[]; risks?: string[]; assumptions?: string[]; path?: string }
+/** `core.questions` widget data (ask_owner with `questions`). Answer action `answer` takes input `{ answers: JSON.stringify(Record<id, { options?: string[]; other?: string }>) }`. */
+export interface QuestionsWidgetData { title: string; questions: { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }[] }
 export interface WidgetActionRequest { action: string; input?: Record<string, unknown> }
 export interface WidgetActionResponse { entry: Entry }
 

@@ -250,6 +250,7 @@ const nameOf = (i: Record<string, unknown>) => String(i.path ?? i.name ?? i.id ?
 export const fileTools: ToolDef[] = [
   {
     name: 'file_list',
+    readOnly: true,
     description: 'List this Bot\'s files (and the crew\'s): id, path, size, version. Optional folder to list only what is inside it.',
     properties: { folder: S('Folder path, e.g. notes (default: everything)') },
     required: [],
@@ -264,6 +265,7 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_read',
+    readOnly: true,
     description: 'Read a file by path (or id): current version number, then its text. Optional from/to (1-based inclusive lines) or heading read just that part.',
     properties: { path: S('File path, e.g. notes/plan.md (@crew/... for a shared file)'), id: S('File id (instead of path)'), ...RANGE_PROPS },
     required: [],
@@ -364,6 +366,7 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_search',
+    readOnly: true,
     description: 'Search the text of this Bot\'s files (and the crew\'s, and the text of uploaded PDF/DOCX/XLSX) by meaning and by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches the literal string instead.',
     properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal string match, e.g. an id or a phone number' } },
     required: ['q'],

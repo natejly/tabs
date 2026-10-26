@@ -114,6 +114,7 @@ export async function braveSearch(query: string, key: string, f: typeof fetch = 
 
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
+  readOnly: true,
   description: 'Fetch a web page by URL and return its text. Only public http(s) pages.',
   properties: { url: S('Full http(s) URL') },
   required: ['url'],
@@ -126,6 +127,7 @@ export const webFetchTool: ToolDef = {
 }
 export const webSearchTool: ToolDef = {
   name: 'web_search',
+  readOnly: true,
   description: 'Search the web and return titles, links and snippets.',
   properties: { query: S('Search query') },
   required: ['query'],
