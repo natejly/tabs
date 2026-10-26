@@ -120,6 +120,13 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
 
 /** Boot-time recovery. In-process work does not survive; a job with a live pid is reattached. */
 export async function recover(ctx: Ctx): Promise<void> {
+  // A side turn that died with the process leaves ~p rows nobody will fold back: drop them and tell the chat.
+  for (const { session_id } of ctx.db.prepare("SELECT DISTINCT session_id FROM messages WHERE session_id LIKE '%~p%'").all() as { session_id: string }[]) {
+    const main = session_id.slice(0, session_id.indexOf('~p'))
+    const a = ctx.agents.list().find((x) => x.currentSessionId === main)
+    if (a) ctx.tx.add(a.id, main, { kind: 'assistant_text', text: 'A side request was interrupted by a restart. Send it again if you still need it.', streaming: false })
+  }
+  ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
   ctx.approvals.recover()
   ctx.tasks.recover()
   ctx.agents.resetStatuses()

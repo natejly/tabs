@@ -45,7 +45,7 @@ struct BoathouseApp: App {
                         if state.locked { Task { if await Lock.authenticate() { state.locked = false } } }
                     case .background:
                         state.background()
-                        if state.lockEnabled && state.phase == .ready { state.locked = true }
+                        if state.lockEnabled && state.phase == .ready { state.locked = true; state.talk = nil }
                     default: break
                     }
                 }

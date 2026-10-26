@@ -74,3 +74,16 @@ test('draft: restore commits a pending draft first and labels itself', () => wit
   assert.deepEqual(rows(ctx, f.id).map((v) => [v.version, v.label]), [[1, undefined], [2, 'manual'], [3, 'restore']])
   assert.equal(files(ctx).get(f.id)!.text, 'one')
 }))
+
+test('draft: a second device saving a draft from a stale revision is a 409; clients that send no revision still work', () => withCtx(async ({ ctx, a }) => {
+  const f = createFile(ctx, a, 'n.md', 'one', 'owner')
+  const app = createApp(ctx, 'tok')
+  const put = (body: object) => app.request(`/api/files/${f.id}`, { method: 'PUT', headers: A, body: JSON.stringify({ baseVersion: 1, draft: true, ...body }) })
+  const first = await put({ text: 'phone edit', baseRev: f.updatedAt })
+  assert.equal(first.status, 200)
+  const { updatedAt } = await first.json() as { updatedAt: number }
+  assert.equal((await put({ text: 'desktop edit', baseRev: f.updatedAt })).status, 409)
+  assert.equal(files(ctx).get(f.id)!.text, 'phone edit')
+  assert.equal((await put({ text: 'desktop edit', baseRev: updatedAt })).status, 200)
+  assert.equal((await put({ text: 'old client' })).status, 200)
+}))
