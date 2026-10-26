@@ -10,7 +10,7 @@ import type { AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
-import { makeAuthenticate, ownerOnly, type Principal } from './auth.js'
+import { denyNonOwner, makeAuthenticate, ownerOnly, type Principal } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
@@ -153,7 +153,9 @@ export function createApp(ctx: Ctx, token: string): Hono {
     for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
     return c.json(a, 201)
   })
-  app.patch('/api/agents/:id', async (c) => c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json()))))
+  app.patch('/api/agents/:id', async (c) => {
+    return c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json())))
+  })
   app.delete('/api/agents/:id', async (c) => {
     const id = c.req.param('id')
     const a = ctx.agents.get(id)
@@ -295,6 +297,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
   app.post('/api/skills/install', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = installBody.parse(await c.req.json())
     if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
     const s = ctx.skills.installFromPath(b.path, 'folder', b.replace)
