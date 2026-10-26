@@ -129,6 +129,8 @@ export const containerCli = namedCli('container', 'Apple containers are not inst
 export const HARDENING_FLAGS = [
   '--security-opt', 'no-new-privileges', '--pids-limit', '512', '--cap-drop', 'NET_RAW', '--cap-drop', 'SYS_ADMIN', '--label', 'boathouse.clone=1',
 ]
+/** box-display's tint2 line, run as `chrome` to bring a hidden dock back. */
+export const DOCK_UP = 'export DISPLAY=:1; pgrep -r R,S,D -u chrome -x tint2 >/dev/null || (nohup tint2 -c /etc/xdg/tint2/tint2rc >/home/chrome/log/tint2.log 2>&1 &)'
 export const BOX_IDLE_MS = 30 * 60_000
 /** The display image's long-lived screen daemons (box-display, and box-browser's chromium, its children and box-cdp-broker); they never count as work. A viewer or CDP pipe is a `socat`, which does. */
 const SCREEN_DAEMON = /^((\S*\/)?(Xvfb|openbox|tint2|x11vnc|chromium|chrome_crashpad_handler)|node \S*box-cdp-broker)(\s|$)/
@@ -152,8 +154,27 @@ export async function resolveImage(configured: string, run: DockerFn): Promise<s
   return configured
 }
 
-export function createDockerBox(image: string, o: { /** Stop a box nothing has used for this long (30 min when omitted). */ idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number } = {}): Sandbox {
+export const MEMORY_GB = [1, 2, 4, 8]
+const kb = (out: string): number => (Number(out.trim().split(/\s+/)[0]) || 0) * 1024
+const UNITS: Record<string, number> = { b: 1, kb: 1e3, mb: 1e6, gb: 1e9, kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3 }
+const bytesOf = (s: string): number | undefined => { const m = /^([\d.]+)\s*([a-z]+)$/i.exec(s.trim()); const u = m && UNITS[m[2]!.toLowerCase()]; return m && u ? Math.round(Number(m[1]) * u) : undefined }
+/** `docker stats --no-stream --format '{{json .}}'` -> numbers; fields that do not parse stay undefined. */
+export function parseStats(out: string): { cpuPct?: number; memBytes?: number; memLimitBytes?: number } {
+  try {
+    const j = JSON.parse(out.trim().split('\n')[0] ?? '') as { CPUPerc?: string; MemUsage?: string }
+    const cpu = parseFloat(j.CPUPerc ?? ''), [used, lim] = (j.MemUsage ?? '').split('/')
+    return { cpuPct: Number.isFinite(cpu) ? cpu : undefined, memBytes: bytesOf(used ?? ''), memLimitBytes: bytesOf(lim ?? '') }
+  } catch { return {} }
+}
+/** Bot id for volumes made for a Bot's box (home, browser, and their `-snap` copies); undefined for any other volume. */
+export function boxVolumeId(v: string): string | undefined {
+  const p = BOX_PREFIXES.find((x) => v.startsWith(x))
+  return p ? v.slice(p.length).replace(/-snap$/, '').replace(/-chrome$/, '') || undefined : undefined
+}
+
+export function createDockerBox(image: string, o: { /** Stop a box nothing has used for this long (30 min when omitted). */ idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number; /** Per-Bot limits read when a container is created (memoryGb: 1, 2, 4 or 8; default 2). */ limits?: (agentId: string) => { memoryGb?: number } } = {}): Sandbox {
   const backend = o.backend ?? dockerBackend
+  const memGb = (id: string): number => { const g = o.limits?.(id).memoryGb; return g !== undefined && MEMORY_GB.includes(g) ? g : 2 }
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
   const run: DockerFn = wrapBackend(backend, raw)
   /** `docker exec` that failed to run (spawn error or no exit status). A command's own non-zero exit is not recorded. */
@@ -329,7 +350,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     const r =
       s === 'stopped'
         ? await run(['start', name])
-        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', '2g', '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
+        : await run(['run', '-d', '--name', name, '-v', `${homeVol}:/home/box`, '-v', `${chromeVol}:/home/chrome`, ...mounts.flatMap((x) => ['-v', `${x.host}:${x.dest}`]), '-w', '/home/box', '--memory', `${memGb(agentId)}g`, '--cpus', '2', '--shm-size', '512m', '--init', ...HARDENING_FLAGS, await startImage(), 'sleep', 'infinity'])
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
@@ -400,6 +421,29 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     return { write: (s) => void child.stdin.write(s), end: () => void child.stdin.end(), kill: () => void child.kill('SIGKILL'), exited }
   }
 
+  const has = async (v: string) => (await run(['volume', 'inspect', v]).catch(() => undefined))?.code === 0
+  /** [live volume, snapshot volume] for the home and browser volumes (legacy names when those are what exist). */
+  async function volumes(agentId: string): Promise<[string, string][]> {
+    const home = await volumeFor(boxName(agentId), `${legacyBoxName(agentId)}`), chrome = await volumeFor(chromeVolume(agentId), `${legacyBoxName(agentId)}-chrome`)
+    return [[home, `${boxName(agentId)}-snap`], [chrome, `${chromeVolume(agentId)}-snap`]]
+  }
+  /** Replace the contents of `to` with `from` using a throwaway container as root (the box must not be using them). */
+  async function copyVol(from: string, to: string): Promise<void> {
+    await run(['volume', 'create', to])
+    const r = await run(['run', '--rm', '-u', 'root', '-v', `${from}:/from`, '-v', `${to}:/to`, await startImage(), 'sh', '-c', 'find /to -mindepth 1 -delete; cp -a /from/. /to/'])
+    if (r.code !== 0) throw new Error(`Could not copy the computer's files: ${(r.stderr || r.stdout).trim().slice(-300)}`)
+  }
+  const forget = (agentId: string) => { mounted.delete(agentId); stale.delete(agentId); iso.delete(agentId) }
+  /** Stop the box, then copy its home and browser volumes into `<volume>-snap` volumes. */
+  async function snapshot(agentId: string): Promise<void> {
+    const s = await state(agentId)
+    if (s === 'unavailable') throw new Error('Docker is not available')
+    if (s === 'absent') throw new Error('This computer has not been started yet, so there is nothing to snapshot')
+    clearTimeout(idle.get(agentId)); idle.delete(agentId)
+    if (s === 'running') { const r = await run(['stop', boxName(agentId)]); if (r.code !== 0) throw new Error(`Could not stop the box: ${r.stderr.trim()}`); iso.delete(agentId); lastTouch.delete(agentId) }
+    for (const [vol, snap] of await volumes(agentId)) await copyVol(vol, snap)
+  }
+
   return {
     state,
     isolated: async (agentId) => (await ensure(agentId), iso.get(agentId) === true),
@@ -441,6 +485,51 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       if (r.code !== 0 && !/no such (object|container)/i.test(r.stderr)) throw new Error(`Could not stop the box: ${r.stderr.trim()}`)
       iso.delete(agentId)
       lastTouch.delete(agentId)
+    },
+    async update(agentId) {
+      await snapshot(agentId)
+      await run(['rm', '-f', boxName(agentId), legacyBoxName(agentId)])
+      forget(agentId)
+    },
+    snapshot,
+    async restore(agentId) {
+      const pairs = await volumes(agentId)
+      for (const [, snap] of pairs) if (!(await has(snap))) throw new Error('No snapshot yet for this computer')
+      await run(['rm', '-f', boxName(agentId), legacyBoxName(agentId)])
+      forget(agentId)
+      for (const [vol, snap] of pairs) await copyVol(snap, vol)
+    },
+    async stats(agentId) {
+      if ((await state(agentId)) !== 'running') return undefined
+      const name = boxName(agentId)
+      const st = backend.kind === 'docker' ? await run(['stats', '--no-stream', '--format', '{{json .}}', name]).catch(() => undefined) : undefined
+      const du = await run(['exec', '-u', 'root', name, 'du', '-sk', BOX_HOME]).catch(() => undefined)
+      return { ...(st?.code === 0 ? parseStats(st.stdout) : {}), ...(du?.code === 0 ? { diskBytes: kb(du.stdout) } : {}) }
+    },
+    async cleanup(agentId) {
+      if ((await state(agentId)) !== 'running') throw new Error('Start this computer first (clean up runs inside it)')
+      const name = boxName(agentId), sh = (cmd: string) => run(['exec', ...who(agentId), name, 'sh', '-c', cmd])
+      const used = async () => kb((await sh('du -sk /home/box /tmp 2>/dev/null | awk \'{s+=$1}END{print s}\'')).stdout)
+      const before = await used()
+      await sh('rm -rf /home/box/.cache/* /home/box/.cache/.[!.]* /tmp/* 2>/dev/null; true')
+      return { freedBytes: Math.max(0, before - (await used())) }
+    },
+    async dock(agentId, show) {
+      if ((await state(agentId)) !== 'running') return
+      const name = boxName(agentId)
+      if (!show) return void (await run(['exec', '-u', 'root', name, 'pkill', '-u', 'chrome', '-x', 'tint2']))
+      // Same line box-display uses; as chrome, on the screen's DISPLAY.
+      await run(['exec', '-u', 'chrome', name, 'sh', '-c', DOCK_UP])
+    },
+    async removeOrphans(keep) {
+      const r = await run(['volume', 'ls', '-q'])
+      const removed: string[] = []
+      for (const v of r.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) {
+        const id = boxVolumeId(v)
+        if (id === undefined || keep.has(id)) continue
+        if ((await run(['volume', 'rm', v])).code === 0) removed.push(v)
+      }
+      return removed
     },
     async reset(agentId) {
       const name = boxName(agentId)
