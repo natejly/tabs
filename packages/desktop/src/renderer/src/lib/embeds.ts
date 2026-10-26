@@ -1,19 +1,43 @@
-import { isHtmlName } from './uploads'
+import { isHtmlName, kindOfName } from './uploads'
 
 /** An html file or canvas of the doc owner's library that a markdown doc can embed. */
 export type EmbedRef = { id: string; type: 'file' | 'canvas'; name: string; path?: string; version: number }
 
-const WIKI = /!\[\[([^\][|\n<>]+)(?:\|[^\][\n]*)?\]\]/g
-/** `![[route.html]]` becomes `![route.html](<route.html>)`; fenced and inline code are left alone. */
-export function prepEmbeds(text: string): string {
-  if (!text.includes('![[')) return text
+const WIKI = /!\[\[([^\][|\n<>]+)(?:\|([^\][\n]*))?\]\]/g
+/** `f` applied to the text outside fenced and inline code. */
+function outsideCode(text: string, f: (s: string) => string): string {
   let fence = ''
   return text.split('\n').map((l) => {
     const m = /^\s*(`{3,}|~{3,})(.*)$/.exec(l)
     if (fence) { if (m && m[1]![0] === fence[0] && m[1]!.length >= fence.length && !m[2]!.trim()) fence = ''; return l }
     if (m) { fence = m[1]!; return l }
-    return l.split(/(`+[^`]*`+)/).map((s, i) => (i % 2 ? s : s.replace(WIKI, (a, n: string) => (isHtmlName(n.trim()) ? `![${n.trim()}](<${n.trim()}>)` : a)))).join('')
+    return l.split(/(`+[^`]*`+)/).map((s, i) => (i % 2 ? s : f(s))).join('')
   }).join('\n')
+}
+/** `![[route.html]]` becomes `![route.html](<route.html>)`, `![[pic.png|300]]` becomes `![pic.png|300](<pic.png>)`; fenced and inline code are left alone. Without `html`, html embeds stay as written. */
+export function prepEmbeds(text: string, html = true): string {
+  if (!text.includes('![[')) return text
+  return outsideCode(text, (s) => s.replace(WIKI, (a, n: string, z?: string) => {
+    n = n.trim()
+    return (html && isHtmlName(n)) || kindOfName(n) === 'image' ? `![${n}${/^\s*\d+(?:x\d+)?\s*$/.test(z ?? '') ? `|${z!.trim()}` : ''}](<${n}>)` : a
+  }))
+}
+
+/** Obsidian sizing in alt text: `name|300` or `name|300x200`; any other alt is untouched. */
+export function imgSize(alt = ''): { alt: string; w?: number; h?: number } {
+  const m = /^(.*)\|(\d+)(?:x(\d+))?$/.exec(alt)
+  return m ? { alt: m[1]!, w: +m[2]!, ...(m[3] ? { h: +m[3] } : {}) } : { alt }
+}
+
+const IMG = /!\[\[([^\][|\n<>]+)(?:\|[^\][\n]*)?\]\]|!\[([^\]\n]*)\]\(<?([^)>\n]+)/g
+/** Sets the width of the `index`th rendered image in `block` (`![[x.png]]` or `![alt](x.png)`, outside code) to `|w`, replacing any size. */
+export function setImgWidth(block: string, index: number, w: number): string {
+  let k = 0
+  return outsideCode(block, (s) => s.replace(IMG, (a, wn?: string, alt?: string, src?: string) => {
+    if (wn !== undefined ? kindOfName(wn.trim()) !== 'image' : isEmbedSrc(src!.trim())) return a
+    if (k++ !== index) return a
+    return wn !== undefined ? `![[${wn.trim()}|${w}]]` : `![${imgSize(alt).alt}|${w}]${a.slice(alt!.length + 3)}`
+  }))
 }
 
 /** An image src that names a library html file or canvas (not a URL). */
