@@ -271,12 +271,12 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
       )}
       {live ? (
         <div className="lp-scroll">
-          <LiveDoc text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
+          <LiveDoc embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
         </div>
       ) : (
         <div className={`editor-panes${view === 'split' ? ' split' : ''}`}>
           <div className="editor-src" ref={host} />
-          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} /></div>}
+          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} embeds={isMd ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /></div>}
         </div>
       )}
     </div>

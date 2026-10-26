@@ -2022,3 +2022,8 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .plan-pill { flex: none; padding: 2px var(--s-2); font-size: var(--fs-2); color: var(--text-3); background: transparent; border: 1px solid var(--border); border-radius: var(--radius-full); cursor: pointer; }
 .plan-pill:hover { color: var(--text); }
 .plan-pill.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+/* html canvases embedded in markdown */
+.md-embed { display: block; position: relative; margin: 0 0 var(--s-3); }
+.md-embed iframe { display: block; width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.md-embed-open { position: absolute; top: var(--s-2); right: var(--s-2); }

@@ -28,6 +28,7 @@ const api: DesktopApi = {
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
+  exportDoc: (name, format, payload) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
   openPath: (file) => ipcRenderer.invoke('desktop:openPath', file),
