@@ -42,12 +42,16 @@ struct TalkView: View {
             }
             if let api = state.api {
                 let id = agentId
-                early = EarlyTurn { text, onDelta in try await api.voiceTurn(agentId: id, text: text, onDelta: onDelta) }
+                let h = hands
+                early = EarlyTurn { text, onDelta in
+                    let barge = await MainActor.run { h.bargedIn }
+                    return try await api.voiceTurn(agentId: id, text: text, barge: barge, onDelta: onDelta)
+                }
             }
             hands.onSpeculate = { early?.note($0) }
             hands.onInterrupt = { early?.stop(); turn?.cancel(); turn = nil }
             hands.onEnd = end
-            hands.onTranscript = { text in turn = Task { await run(text) } }
+            hands.onTranscript = { text, barge in turn = Task { await run(text, barge: barge) } }
         }
         .task {
             guard let api = state.api else { hands.setProblem(.offline); return }
@@ -72,7 +76,7 @@ struct TalkView: View {
     }
 
     /// One voice-thread turn: speak what it said, hang up when it decides the call is over.
-    private func run(_ text: String) async {
+    private func run(_ text: String, barge: Bool) async {
         if await state.api?.voiceEnding(text) == true {
             early?.stop()
             hands.send(.botBusy(false))
@@ -90,7 +94,7 @@ struct TalkView: View {
             if let pre = early?.take(text, onDelta: { delta in self.hands.enqueueSpeech(feed.push(delta), gen: gen) }) {
                 r = try await withTaskCancellationHandler { try await pre.value } onCancel: { pre.cancel() }
             } else {
-                r = try await api.voiceTurn(agentId: agentId, text: text) { delta in
+                r = try await api.voiceTurn(agentId: agentId, text: text, barge: barge) { delta in
                     let parts = feed.push(delta)
                     await MainActor.run { self.hands.enqueueSpeech(parts, gen: gen) }
                 }
