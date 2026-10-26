@@ -36,6 +36,21 @@ final class ThumbnailCache {
         }
     }
 
+    /// Server-rendered preview (GET /api/thumb). nil on 404 / undecodable so callers fall back to the type icon.
+    func image(thumb type: String, id: String, version: Int?, api: BoathouseAPI?, side: CGFloat) async -> UIImage? {
+        let key = "thumb-\(type)-\(id)-\(version ?? 0)"
+        if let hit = cache.object(forKey: "\(key)@\(Int(side))" as NSString) { return hit }
+        guard let api, let data = try? await api.thumb(type: type, id: id, version: version) else { return nil }
+        if let img = UIImage(data: data) { cache.setObject(img, forKey: "\(key)@\(Int(side))" as NSString); return img }
+        // SVG: let QuickLook rasterize it from a temp file.
+        return await image(key: key, side: side, tempDir: true) {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let url = dir.appendingPathComponent("thumb.svg")
+            guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil, (try? data.write(to: url)) != nil else { return nil }
+            return url
+        }
+    }
+
     private static func tempFile(_ api: BoathouseAPI, _ f: StoredFile) async -> URL? {
         guard let blob = f.blobId, let data = try? await api.blob(blob, name: f.name) else { return nil }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

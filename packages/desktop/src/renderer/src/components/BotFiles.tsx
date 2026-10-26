@@ -2,10 +2,11 @@ import type { Agent, BotFile, Crew, TrashItem } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, folderChoices, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
+import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { EmptyState, Skeleton, Tip } from '../ui'
+import { FileMenu } from './FileMenu'
 import { FileThumb } from './FileThumb'
 import { kindIcon } from '../lib/thumb'
 import { Icon } from './icons'
@@ -18,16 +19,16 @@ const DAY = 86_400_000
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
-export function BotFiles({ agent, section, onOpen, viewOnly, onView }: { agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean; /** View-only: hand the opened file to the parent, which shows it full-pane. */ onView?(item: PanelItem): void }) {
+export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen, onOpenChange }: { /** Restored expanded folders, and a change callback (the pane remembers them). */ initialOpen?: string[]; onOpenChange?(o: string[]): void; agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean; /** View-only: hand the opened file to the parent, which shows it full-pane. */ onView?(item: PanelItem): void }) {
   const owner = (section ?? agent)!
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
   const { openBeside, subscribeCanvas } = useApp()
   const [files, setFiles] = useState<FileRow[] | null>(null)
   const [folders, setFolders] = useState<string[]>([])
-  const [open, setOpen] = useState<Set<string> | null>(null) // null until the first load decides (small trees start open)
+  const initOpen = useRef(initialOpen)
+  const [open, setOpen] = useState<Set<string> | null>(() => (initialOpen ? new Set(initialOpen) : null)) // null until the first load decides (small trees start open)
   const [over, setOver] = useState<string | null>(null) // folder path being dragged over ('' = the top)
-  const [more, setMore] = useState<string | null>(null) // file id whose actions are showing
   const [naming, setNaming] = useState<string | null>(null) // new folder name being typed
   const [trash, setTrash] = useState<TrashItem[] | null>(null)
   const [showTrash, setShowTrash] = useState(false)
@@ -45,11 +46,11 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView }: { agent?:
     void api.trash(owner.id, ownerKind).then(setTrash).catch(() => setTrash([]))
   }, [owner.id, ownerKind])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t) }, [toast])
-  useEffect(() => { if (!on) return; setFiles(null); setOpen(null); void load() }, [on, load])
+  useEffect(() => { if (!on) return; setFiles(null); setOpen(initOpen.current ? new Set(initOpen.current) : null); initOpen.current = undefined; void load() }, [on, load])
   useEffect(() => (on ? subscribeCanvas(() => void load()) : undefined), [on, subscribeCanvas, load])
+  useEffect(() => { if (open) onOpenChange?.([...open]) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const tree = useMemo(() => buildTree(files ?? [], folders), [files, folders])
   const rows = useMemo(() => visible(tree, open ?? new Set()), [tree, open])
-  const choices = useMemo(() => folderChoices(files ?? [], folders), [files, folders])
   if (!on) return <p className="hint">Turn on the Files plugin to give {owner.name} files that are always available.</p>
   if (viewOnly && viewing) return (
     <div className="pane-file">
@@ -91,9 +92,6 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView }: { agent?:
   const reveal = async (id?: string) => {
     try { await window.desktop.revealPath(await place(id)) } catch (e) { fail(e) }
   }
-  const trashFile = async (f: FileRow) => {
-    try { await api.deleteFile(f.id); setToast(`${displayName(f.name)} moved to Trash. Restore it there for 30 days.`); setMore(null); void load() } catch (e) { fail(e) }
-  }
   const trashFolder = async (p: string) => {
     try { const r = await api.deleteFolder(owner.id, p, ownerKind); setToast(`${r.removed} file${r.removed === 1 ? '' : 's'} moved to Trash.`); void load() } catch (e) { fail(e) }
   }
@@ -111,35 +109,25 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView }: { agent?:
   const fileRow = (n: Extract<TreeNode<FileRow>, { type: 'file' }>, depth: number) => {
     const f = n.file
     return (
-      <li key={f.id} className={`ftree-item${more === f.id ? ' expanded' : ''}`}>
+      <li key={f.id} className="ftree-item">
         <div className={`ftree-row${over === `file:${f.id}` ? ' drop-over' : ''}`} draggable={!viewOnly}
           onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: f.id, agentId: owner.id, ownerKind })); e.dataTransfer.effectAllowed = 'copyMove' }}
           onDragOver={(e) => dragOver(e, `file:${f.id}`)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
+          <FileMenu f={{ type: 'file', id: f.id, name: f.name, version: f.version, agentId: owner.id, ownerKind: f.ownerKind, kind: f.kind }} onChanged={load} onDeleted={() => setToast(`${displayName(f.name)} moved to Trash. Restore it there for 30 days.`)} hide={viewOnly ? ['open'] : []}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
             onClick={() => {
               const item: PanelItem = { type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }
               if (viewOnly) { if (onView) onView(item); else setViewing(item) }
               else { onOpen?.(); openBeside(item, agent?.id) }
             }}>
-            {viewOnly ? <FileThumb preview={f.preview} title={n.name} kind={f.kind} mediaType={f.mediaType} id={f.id} /> : <Icon name={kindIcon(f.kind)} size={13} />}
+            {viewOnly ? <FileThumb preview={f.preview} title={n.name} kind={f.kind} id={f.id} version={f.version} /> : <Icon name={kindIcon(f.kind)} size={13} />}
             <span className="truncate item-title grow">{displayName(n.name)}</span>
             {!viewOnly && BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}
             {!viewOnly && f.delivered && <span className="badge ok">Delivered</span>}
             {!viewOnly && <span className="hint tnum">{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>}
           </button>
-          {(!viewOnly || canReveal()) && <Tip label="More"><button type="button" className="btn ghost sm icon" aria-label={`More for ${n.name}`} aria-expanded={more === f.id} aria-haspopup="menu" onClick={() => setMore(more === f.id ? null : f.id)}>⋯</button></Tip>}
+          </FileMenu>
         </div>
-        {more === f.id && (
-          <div className="ftree-more row gap" style={{ ['--depth' as string]: depth }} role="menu">
-            {!viewOnly && <label className="check hint">Move to
-              <select className="select" aria-label={`Move ${n.name} to`} value={dirOf(n.path)} onChange={(e) => void move(f, e.target.value)}>
-                {choices.map((c) => <option key={c} value={c}>{c || 'Top level'}</option>)}
-              </select>
-            </label>}
-            {canReveal() && <button type="button" className="btn sm" role="menuitem" onClick={() => void reveal(f.id)}>Reveal in Finder</button>}
-            {!viewOnly && <button type="button" className="btn sm danger" role="menuitem" onClick={() => void trashFile(f)}>Move to Trash</button>}
-          </div>
-        )}
       </li>
     )
   }
