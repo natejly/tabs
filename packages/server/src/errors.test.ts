@@ -6,7 +6,8 @@ import { createDockerBox, type DockerFn } from './plugins/computer/docker.js'
 import type { PluginManifest } from './plugins/types.js'
 import { createApp } from './http.js'
 import { FakeClaude, makeCtx } from './testutil.js'
-import { clearErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, setErrorReporter } from './errors.js'
+import os from 'node:os'
+import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, setErrorReporter } from './errors.js'
 
 describe('errors', { concurrency: 1 }, () => {
 const boom: PluginManifest = {
@@ -81,6 +82,47 @@ test('a failed container exec is recorded with the bot id', async () => {
     const hit = recentErrors().find((e) => e.botId === 'bot-9')
     assert.equal(hit?.source, 'exec')
     assert.match(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'logs', 'errors.jsonl'), 'utf8'), /bot-9/)
+  } finally { cleanup() }
+})
+
+test('initErrors seeds recent from the tail of errors.jsonl, newest first, skipping bad lines', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'errs-'))
+  try {
+    fs.mkdirSync(path.join(dir, 'logs'))
+    const rec = (n: number) => JSON.stringify({ ts: `t${n}`, source: 'main', scope: 'client', msg: `m${n}`, fields: { stack: `s${n}` } })
+    const lines = Array.from({ length: 120 }, (_, i) => rec(i))
+    lines.splice(50, 0, '{not json', '{"x":1}')
+    lines.push(JSON.stringify({ ts: 'tk', source: 'main', scope: 'client', msg: 'boom sk-abcdefghijklmnopqrstuvwxyz12', fields: { stack: 'at x Bearer abcdefghijklmnopqrstuvwxyz1234' } }))
+    fs.writeFileSync(path.join(dir, 'logs', 'errors.jsonl'), `${lines.join('\n')}\n`)
+    clearErrors()
+    initErrors(dir)
+    const got = recentErrors()
+    assert.equal(got.length, 100)
+    assert.equal(got[0].msg, 'boom [secret hidden]')
+    assert.equal(got[0].stack, 'at x Bearer [secret hidden]')
+    assert.equal(got[1].msg, 'm119')
+    assert.equal(got[1].stack, 's119')
+    assert.equal(got[99].msg, 'm21')
+    initErrors(':memory:')
+  } finally { clearErrors(); fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('POST /api/errors records allowed sources, truncates, redacts, rejects others', async () => {
+  clearErrors()
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok')
+    const post = (b: unknown, auth = true) => app.request('/api/errors', { method: 'POST', headers: { ...(auth ? { authorization: 'Bearer tok' } : {}), 'content-type': 'application/json' }, body: JSON.stringify(b) })
+    assert.equal((await post({ source: 'renderer', msg: 'x' }, false)).status, 401)
+    assert.equal((await post({ source: 'evil', msg: 'x' })).status, 400)
+    const ok = await post({ source: 'renderer', msg: `${'a'.repeat(3000)} sk-abcdefghijklmnopqrstuvwxyz12`, stack: 'b'.repeat(9000) })
+    assert.equal(ok.status, 200)
+    const hit = recentErrors()[0]
+    assert.equal(hit.source, 'renderer')
+    assert.equal(hit.scope, 'client')
+    assert.equal(hit.msg.length <= 2000, true)
+    assert.equal(hit.stack?.length, 8000)
+    assert.match(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'logs', 'errors.jsonl'), 'utf8'), /"source":"renderer"/)
   } finally { cleanup() }
 })
 })
