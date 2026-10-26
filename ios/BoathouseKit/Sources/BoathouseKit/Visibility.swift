@@ -21,6 +21,7 @@ public enum Visibility {
             return m.initiator == "user" || m.from != nil // "Routine fired" prompts are noise
         case .assistantText(let m):
             if m.streaming != true && m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false } // a dropped narration
+            if !m.text.isEmpty && NoReply.strip(m.text).isEmpty { return false } // NO_REPLY
             return !isStockAck(m.text) // the status line shows the wait; the real reply is the bubble
         case .widget(let w):
             return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
@@ -50,11 +51,20 @@ public enum Visibility {
 
     /// Shown rows, minus a create/update approval that already has its event card.
     public static func feed(_ entries: [Entry]) -> [Entry] {
-        entries.filter { e in
+        let latest = latestArtifacts(entries)
+        return entries.filter { e in
             guard isShown(e) else { return false }
             if case .approval(let a) = e.body { return !ChatCards.folded(a, in: entries) }
+            if case .artifact(let a) = e.body { return latest["\(a.type):\(a.id)"] == e.entryId }
             return true
         }
+    }
+
+    /// One card per file/canvas: the entryId of the newest write of each "type:id" (render-level only; the transcript keeps every version).
+    public static func latestArtifacts(_ entries: [Entry]) -> [String: String] {
+        var out: [String: String] = [:]
+        for e in entries { if case .artifact(let a) = e.body { out["\(a.type):\(a.id)"] = e.entryId } }
+        return out
     }
 
     /// The status line under a Bot's name while it works; blank for a stock line so "Thinking" shows instead (`presenceLine`).

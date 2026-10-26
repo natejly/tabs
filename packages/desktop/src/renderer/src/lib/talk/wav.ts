@@ -14,3 +14,14 @@ export function encodeWav(pcm: Float32Array, sampleRate: number): Uint8Array {
   return out
 }
 export const wavBlob = (pcm: Float32Array, sampleRate: number): Blob => new Blob([encodeWav(pcm, sampleRate) as BlobPart], { type: 'audio/wav' })
+
+/** Any recorded clip to 16 kHz mono WAV in the page, so local whisper needs no ffmpeg. Throws when the browser cannot decode it. */
+export async function clipToWav(blob: Blob): Promise<Blob> {
+  if (blob.type.startsWith('audio/wav')) return blob
+  const ctx = new OfflineAudioContext(1, 1, 16000)
+  const buf = await ctx.decodeAudioData(await blob.arrayBuffer())
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * 16000)), 16000)
+  const src = off.createBufferSource()
+  src.buffer = buf; src.connect(off.destination); src.start()
+  return wavBlob((await off.startRendering()).getChannelData(0), 16000)
+}

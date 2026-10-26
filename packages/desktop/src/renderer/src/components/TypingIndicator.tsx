@@ -17,9 +17,11 @@ export function TypingIndicator({ agent, showAvatar }: { agent: Agent; showAvata
 }
 
 /** Shimmer status while a Bot is active but not yet outputting tokens (thinking, tool calls, waits). */
-export function StatusIndicator({ agent, activity, showAvatar }: { agent: Agent; activity?: string; showAvatar?: boolean }) {
-  const label = presenceLine(true, activity) ?? 'Thinking'
-  const content = <div className="activity-line shimmer" role="status" aria-label={`${agent.name}: ${label}`}>{label}</div>
+export function StatusIndicator({ agent, activity, label: given, onClick, showAvatar }: { agent: Agent; activity?: string; /** Ready-made line (child work after the turn ended). */ label?: string; onClick?: () => void; showAvatar?: boolean }) {
+  const label = given ?? presenceLine(true, activity) ?? 'Thinking'
+  const content = onClick
+    ? <button type="button" className="activity-line shimmer status-link" aria-label={`${agent.name}: ${label}. Open tasks`} onClick={onClick}>{label}</button>
+    : <div className="activity-line shimmer" role="status" aria-label={`${agent.name}: ${label}`}>{label}</div>
   if (showAvatar) {
     return (
       <div className="sender-run" data-bot={agent.id}>
