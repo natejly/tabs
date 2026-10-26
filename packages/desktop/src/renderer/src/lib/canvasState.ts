@@ -1,13 +1,14 @@
 import { useEffect, type RefObject } from 'react'
 import { api } from '../api'
 
-export type CanvasMsg = { t: 'canvas-ready' } | { t: 'canvas-set'; key: string; value: unknown }
+export type CanvasMsg = { t: 'canvas-ready' } | { t: 'canvas-set'; key: string; value: unknown } | { t: 'canvas-height'; h: number }
 /** Validates a postMessage from a canvas frame; anything else is dropped. */
 export function parseCanvasMsg(d: unknown): CanvasMsg | null {
   if (!d || typeof d !== 'object') return null
   const m = d as Record<string, unknown>
   if (m.t === 'canvas-ready') return { t: 'canvas-ready' }
   if (m.t === 'canvas-set' && typeof m.key === 'string' && m.key.length > 0 && m.key.length <= 200 && 'value' in m) return { t: 'canvas-set', key: m.key, value: m.value }
+  if (m.t === 'canvas-height' && typeof m.h === 'number' && Number.isFinite(m.h)) return { t: 'canvas-height', h: Math.min(Math.max(m.h, 0), 10_000) }
   return null
 }
 
@@ -26,7 +27,7 @@ export function useCanvasHost(frame: RefObject<HTMLIFrameElement | null>, canvas
       if (!m) return
       if (m.t === 'canvas-ready') {
         loaded = api.canvasState(canvasId).then((r) => { state = r.state }, () => {}).then(() => { w.postMessage({ t: 'canvas-state', state }, '*') })
-      } else void (loaded ?? Promise.resolve()).then(() => { state = { ...state, [m.key]: m.value }; clearTimeout(timer); timer = setTimeout(flush, 500) })
+      } else if (m.t === 'canvas-set') void (loaded ?? Promise.resolve()).then(() => { state = { ...state, [m.key]: m.value }; clearTimeout(timer); timer = setTimeout(flush, 500) })
     }
     window.addEventListener('message', on)
     return () => { window.removeEventListener('message', on); flush() }
