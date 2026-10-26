@@ -619,6 +619,7 @@ button.sysline:hover { color: var(--text-2); }
 .presence { width: 64px; transition: opacity 0.2s var(--ease); }
 .presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
 .activity-line { font-size: var(--fs-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-line.status-link { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; max-width: 100%; }
 .workers-fold { margin: var(--s-2) 0; }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
@@ -1903,17 +1904,20 @@ button.reaction-pill { cursor: pointer; }
 .vover-bot .bubble { background: var(--bg); border: 1px solid var(--border); border-radius: 18px 18px 18px 6px; padding: var(--s-2) var(--s-4); max-width: 82%; }
 .vover-status { margin: 0; text-align: center; }
 
-/* routines: one grouped card, name + muted subtitle, green switch, hover actions */
-.routine-card { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; }
-.routine-row { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); }
-.routine-row + .routine-row { border-top: 1px solid var(--border); }
-.routine-row .row { align-items: center; }
-.routine-main { min-width: 0; gap: 2px; }
-.routine-main .hint { color: var(--text-3); }
-.routine-actions { width: auto !important; flex: none; opacity: 0; transition: opacity var(--dur-1) var(--ease); }
-.routine-row:hover .routine-actions, .routine-row:focus-within .routine-actions { opacity: 1; }
-.routine-row .switch[aria-checked='true'] { background: var(--ok); border-color: var(--ok); }
-.routine-row .switch[aria-checked='true']::after { background: #fff; }
+/* routines: one card per routine; title + switch on top, muted lines, 2-line prompt preview, footer actions */
+.routine-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-3); }
+.routine-item { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); text-align: left; min-width: 0; }
+.routine-item.clickable { cursor: pointer; }
+.routine-item.clickable:hover { border-color: var(--border-strong, var(--border)); }
+.routine-item.dim > :not(.routine-top):not(.routine-foot) { opacity: 0.6; }
+.routine-top { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.routine-title { flex: 1; min-width: 0; }
+.routine-item .hint { color: var(--text-3); }
+.routine-prompt { all: unset; box-sizing: border-box; cursor: pointer; color: var(--text-2); font-size: var(--fs-1); line-height: var(--lh-1); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: var(--s-1); }
+.routine-prompt.open { display: block; -webkit-line-clamp: unset; }
+.routine-foot { justify-content: flex-end; gap: var(--s-1); margin-top: var(--s-1); }
+.routine-item .switch[aria-checked='true'] { background: var(--ok); border-color: var(--ok); }
+.routine-item .switch[aria-checked='true']::after { background: #fff; }
 .file-thumb-icon { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 100%; color: var(--text-2); }
 .file-thumb { position: relative; }
 .file-thumb-wait { display: block; width: 100%; height: 100%; border-radius: 0; }
@@ -1985,3 +1989,7 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 }
 /* Long transcripts: rows far above the newest skip layout and paint (the last three, streaming included, always render). */
 .entry-row { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.version-menu { position: relative; }
+.version-menu > summary { list-style: none; cursor: pointer; }
+.version-menu > summary::-webkit-details-marker { display: none; }
+.version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
