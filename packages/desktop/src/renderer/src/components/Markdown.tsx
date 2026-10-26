@@ -2,6 +2,8 @@ import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, t
 import { api, errText } from '../api'
 import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import rehypeRaw from 'rehype-raw'
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import { containsMath, mermaidClosed, prepMath } from '../lib/md'
 import { isHtmlPreview, prepEmbeds } from '../lib/embeds'
 import { emit } from '../lib/bus'
@@ -23,6 +25,49 @@ const loadMath = () => (mathLoad ??= Promise.all([import('remark-math'), import(
 /** Rehype: top-level blocks carry their source start line, for the editor's synced scrolling. */
 type HNode = { type: string; properties?: Record<string, unknown>; position?: { start: { line: number } }; children?: HNode[] }
 const lineAnchors = () => (tree: HNode) => { for (const n of tree.children ?? []) if (n.type === 'element' && n.position) n.properties = { ...n.properties, 'data-line': n.position.start.line } }
+
+/** Rehype before raw: hast-util-raw drops node.data, so a fence's meta (```html preview) rides along as a property. */
+const keepMeta = () => (tree: { children?: unknown[] }) => {
+  const walk = (n: { type?: string; tagName?: string; data?: { meta?: string }; properties?: Record<string, unknown>; children?: unknown[] }) => {
+    if (n.type === 'element' && n.tagName === 'code' && n.data?.meta) n.properties = { ...n.properties, dataMeta: n.data.meta }
+    n.children?.forEach((c) => walk(c as typeof n))
+  }
+  walk(tree)
+}
+
+/** Safe raw HTML: the default schema (no script/iframe/style/form, no on*, http/https/mailto/... hrefs) plus a few tags; `style` is never allowed. */
+const sanitizeSchema = {
+  ...defaultSchema,
+  // ids are kept as-is (footnote ids arrive prefixed already; the default would double the prefix) but only `user-content-` ones, so page html cannot clobber DOM globals
+  clobber: ['name'],
+  // meeting: and boathouse: links are ours; the default drops them
+  protocols: { ...defaultSchema.protocols, href: [...(defaultSchema.protocols?.href ?? []), 'meeting', 'boathouse'] },
+  tagNames: [...(defaultSchema.tagNames ?? []), 'mark', 'kbd', 'sub', 'sup', 'details', 'summary', 'br'],
+  attributes: {
+    ...defaultSchema.attributes,
+    '*': [...(defaultSchema.attributes?.['*'] ?? []).filter((a) => a !== 'id'), ['id', /^(user-content-|footnote-label$)/]],
+    details: ['open'],
+    img: [...(defaultSchema.attributes?.img ?? []), 'width', 'height'],
+    code: [...(defaultSchema.attributes?.code ?? []), 'dataMeta'],
+    // remark-math's classes; katex runs after sanitize
+    span: [...(defaultSchema.attributes?.span ?? []), ['className', 'math', 'math-inline']],
+    div: [...(defaultSchema.attributes?.div ?? []), ['className', 'math', 'math-display']],
+  },
+}
+
+/** Rehype after sanitize: the only inputs are GFM task checkboxes, so drop any other one (the default schema allows a disabled checkbox from `<form><input>`). */
+const taskInputsOnly = () => (tree: HNode) => {
+  const walk = (n: HNode & { tagName?: string }, task: boolean) => {
+    task ||= n.tagName === 'li' && String(n.properties?.className ?? '').includes('task-list-item')
+    n.children = n.children?.filter((c) => (c as { tagName?: string }).tagName !== 'input' || task)
+    for (const c of n.children ?? []) walk(c, task)
+  }
+  walk(tree, false)
+}
+
+/** Order matters: raw, then sanitize, then our own, then katex (its output must not be sanitized). Without a tag-like `<` in the source, raw + sanitize are skipped. */
+export const mdRehype = (html: boolean, math?: Plug): NonNullable<Options['rehypePlugins']> =>
+  [keepMeta, ...(html ? [rehypeRaw, [rehypeSanitize, sanitizeSchema] as Plug, taskInputsOnly] : []), lineAnchors, ...(math ? [math] : [])]
 
 const textOf = (n: ReactNode): string =>
   typeof n === 'string' || typeof n === 'number' ? String(n)
@@ -125,7 +170,7 @@ function MarkdownImpl({ text, streaming, saveTo, mentions, embeds: emb }: Markdo
       const cls = isValidElement(code) ? ((code.props as { className?: string }).className ?? '') : ''
       const lang = /language-([\w+-]+)/.exec(cls)?.[1] ?? ''
       const body = textOf(children).replace(/\n$/, '')
-      if (embeds && isHtmlPreview(lang, (node?.children?.[0] as { data?: { meta?: string } } | undefined)?.data?.meta)) return <HtmlPreview code={body} />
+      if (embeds && isHtmlPreview(lang, (node?.children?.[0] as { properties?: { dataMeta?: string } } | undefined)?.properties?.dataMeta)) return <HtmlPreview code={body} />
       const block = <CodeBlock lang={lang} code={body} saveTo={streaming ? undefined : saveTo} />
       if (lang !== 'mermaid') return block
       const end = node?.position?.end.offset ?? srcRef.current.length
@@ -139,7 +184,7 @@ function MarkdownImpl({ text, streaming, saveTo, mentions, embeds: emb }: Markdo
       <EmbedCtx.Provider value={embeds ?? null}>
       <ReactMarkdown
         remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
-        rehypePlugins={withMath ? [lineAnchors, math.rehype] : [lineAnchors]}
+        rehypePlugins={mdRehype(/<[a-z!/?]/i.test(src), withMath ? math.rehype : undefined)}
         urlTransform={(u) => (parseMeetingLink(u) || parseConnectLink(u) ? u : defaultUrlTransform(u))} // the default drops `meeting:` and `boathouse:` links
         components={components}
       >
