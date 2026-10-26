@@ -1058,6 +1058,11 @@ export interface ExactRequest {
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; provider: string; label: string }
+/** Resource use of a running Bot computer; fields are missing when the runtime cannot tell. */
+export interface BoxStats { cpuPct?: number; memBytes?: number; memLimitBytes?: number; diskBytes?: number }
+/** Settings > Computer: one Bot's computer. `GET /api/computer/boxes`. */
+export interface BoxInfo extends BoxResponse { agentId: string; name: string; stats?: BoxStats; memoryGb: number; dock: boolean; snapshotAt?: number }
+export interface BoxPrefs { memoryGb?: 1 | 2 | 4 | 8; dock?: boolean }
 /** Settings > System: Bot computer setup (container runtime + box image). `GET /api/setup/box`. */
 export interface BoxRuntimeInfo { id: 'apple-container' | 'docker'; label: string; installed: boolean; running: boolean; flavor?: 'colima' | 'orbstack' | 'docker-desktop' }
 export interface BoxImageInfo { state: 'idle' | 'building' | 'ready' | 'error'; tag: string; lines: string[]; step?: number; steps?: number; error?: string }

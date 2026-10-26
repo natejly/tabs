@@ -1,10 +1,10 @@
 import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
-import type { SecretBody, SecretRow, VaultTool } from './lib/vault'
+import type { LogRow, SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './lib/meetings/mock'
@@ -339,11 +339,13 @@ export const api = {
   imessageContacts: (query: string) => (isMock() ? Promise.resolve({ people: mockImsgPeople }) : req<{ people: ImsgPerson[] }>('GET', `/api/apps/imessage/contacts${q({ q: query })}`)),
   vault: () => req<SecretRow[]>('GET', '/api/vault'),
   vaultTools: () => req<VaultTool[]>('GET', '/api/vault/tools'),
+  vaultLog: (limit = 50) => req<LogRow[]>('GET', `/api/vault/log?limit=${limit}`),
+  vaultOp: () => req<{ installed: boolean }>('GET', '/api/vault/op'),
   saveSecret: (b: SecretBody) => req<SecretRow>('POST', '/api/vault', b),
   updateSecret: (id: string, b: Partial<SecretBody>) => req<SecretRow>('PATCH', `/api/vault/${id}`, b),
   deleteSecret: (id: string) => req<unknown>('DELETE', `/api/vault/${id}`),
   /** The owner's typed value for a Bot-initiated save; resolves the approval. */
-  answerVaultRequest: (approvalId: string, b: { value: string; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${approvalId}`, b),
+  answerVaultRequest: (approvalId: string, b: { value?: string; fields?: Record<string, string>; tools?: string[]; sites?: string[]; note?: string }) => req<SecretRow>('POST', `/api/vault/requests/${approvalId}`, b),
   setAppAgent: (id: string, agentId: string, enabled: boolean) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/agents/${agentId}`, { enabled }),
   setToolPolicy: (id: string, tool: string, policy: ToolPolicy) => req<unknown>('PUT', `/api/apps/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, { policy }),
   connectApp: (id: string, body: Record<string, unknown>) => req<ConnectStep>('POST', `/api/apps/${encodeURIComponent(id)}/connect`, body),
@@ -464,6 +466,10 @@ export const api = {
   box: (agentId: string) => req<BoxResponse>('GET', `/api/agents/${agentId}/box`),
   stopBox: (agentId: string) => req<BoxResponse>('POST', `/api/agents/${agentId}/box/stop`),
   resetBox: (agentId: string) => req<unknown>('POST', `/api/agents/${agentId}/box/reset`),
+  computerBoxes: () => req<BoxInfo[]>('GET', '/api/computer/boxes'),
+  boxAct: (agentId: string, act: 'update' | 'snapshot' | 'cleanup' | 'restore' | 'start', body?: { wipe?: boolean }) => req<{ state: BoxState; freedBytes?: number }>('POST', `/api/agents/${agentId}/box/${act}`, body ?? {}),
+  boxPrefs: (agentId: string, p: BoxPrefs) => req<{ memoryGb: number; dock: boolean }>('PATCH', `/api/agents/${agentId}/box/prefs`, p),
+  cleanupOrphans: () => req<{ removed: string[] }>('POST', '/api/computer/cleanup-orphans'),
   // Chrome import (plugin chromeimport)
   chromeStatus: () => req<{ available: boolean; label?: string; hint?: string }>('GET', '/api/chromeimport/status'),
   chromeOrigins: (profile?: string) => req<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>('GET', `/api/chromeimport/origins${q({ profile })}`),
