@@ -41,7 +41,10 @@ enum Keychain {
     @discardableResult
     static func save(_ l: SavedServers) -> Bool {
         guard let d = try? JSONEncoder().encode(l) else { return false }
-        SecItemDelete(query("servers") as CFDictionary)
+        // Update in place: delete-then-add would lose every paired server if the add failed.
+        let u = SecItemUpdate(query("servers") as CFDictionary, [kSecValueData as String: d] as CFDictionary)
+        if u == errSecSuccess { return true }
+        guard u == errSecItemNotFound else { return false }
         var q = query("servers")
         q[kSecValueData as String] = d
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly

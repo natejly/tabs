@@ -300,7 +300,7 @@ export class Loop {
   /** Triage runs one message at a time per Bot, so handling order is arrival order. */
   private triageTail = new Map<string, Promise<unknown>>()
   /** Mid-turn owner messages waiting out the batch window, triaged together as one. */
-  private bursts = new Map<string, { qs: Queued[]; first: number; last: number; done: Promise<SendPromptResponse> }>()
+  private bursts = new Map<string, { qs: Queued[]; first: number; last: number; done: Promise<SendPromptResponse>; stopped?: boolean }>()
   /** Write locks, per Bot and `<plugin>:<resource>`. */
   private locks = new Map<string, Promise<void>>()
   /** P2 window in ms (tests shrink it). */
@@ -408,9 +408,10 @@ export class Loop {
     }
     const b: NonNullable<ReturnType<typeof this.bursts.get>> = { qs: [q], first: Date.now(), last: Date.now(), done: undefined as never }
     this.bursts.set(agent.id, b)
-    const mine = (this.triageTail.get(agent.id) ?? Promise.resolve()).then(async () => {
+    const mine = (this.triageTail.get(agent.id) ?? Promise.resolve()).then(async (): Promise<SendPromptResponse> => {
       while (Date.now() - b.last < this.batchMs && Date.now() - b.first < BATCH_CAP_MS) await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - b.last))))
-      this.bursts.delete(agent.id)
+      if (this.bursts.get(agent.id) === b) this.bursts.delete(agent.id)
+      if (b.stopped) return { dispatched: true, mode: 'queued' } // Stop landed inside the window: the messages stay in the transcript, no turn starts
       return this.triageBurst(agent, b.qs)
     })
     b.done = mine
@@ -629,6 +630,7 @@ export class Loop {
     const driver = this.ctx.plugins.threadDriver(agentId)
     if (driver) return driver.threads!.interrupt(this.ctx, agentId)
     const sides = [...(this.sides.get(agentId) ?? [])]
+    if (!messageId) { const b = this.bursts.get(agentId); if (b) { b.stopped = true; this.bursts.delete(agentId) } }
     if (messageId) {
       const ac = sides.find((s) => s.messageId === messageId)?.ac ?? (this.runs.get(agentId)?.turn?.messageId === messageId ? this.runs.get(agentId)!.turn!.ac : undefined)
       if (!ac || ac.signal.aborted) return false
@@ -653,7 +655,7 @@ export class Loop {
     for (const a of this.isolated) a.abort()
     for (const set of this.aux.values()) for (const a of set) a.abort()
     for (const p of this.ctx.plugins.list()) p.threads?.interruptAll?.(this.ctx)
-    return [...new Set([...this.runs.keys(), ...this.sides.keys()])].filter((id) => this.interrupt(id)).length
+    return [...new Set([...this.runs.keys(), ...this.sides.keys(), ...this.bursts.keys()])].filter((id) => this.interrupt(id)).length
   }
 
   /**
@@ -1073,7 +1075,7 @@ export class Loop {
           if (providerOf(model) === 'anthropic') messages = stampHistoryCache(messages)
           const request: TurnRequest = {
               model, system, messages, tools: snap.params,
-              effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
+              effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, sessionId: t.mSessionId, source,
               thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: compactionOf(ctx, t.agent, t.mSessionId, cx.compaction, messages), clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
               ...(snap.defs.some((d) => d.streamInput) ? { streamTools: snap.defs.filter((d) => d.streamInput).map((d) => d.name) } : {}),
