@@ -181,10 +181,10 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
             : isCanvas ? (canvas
               ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
               : !err && <Skeleton lines={6} />)
-            : isFile ? (file ? htmlFile ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} /> : !err && <Skeleton lines={6} />)
+            : isFile ? (file ? htmlFile ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : !err && <Skeleton lines={6} />)
             : doc ? (doc.format === 'html'
               ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
-              : <div className="viewer-doc"><Markdown text={doc.content} /></div>)
+              : <div className="viewer-doc"><Markdown text={doc.content} embeds={{ agentId: selectedId ?? undefined }} /></div>)
             : !err && <Skeleton lines={6} />}
         </div>
       )}

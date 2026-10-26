@@ -20,6 +20,8 @@ struct ComposerView: View {
 
     private var agent: Agent? { state.agent(agentId) }
     private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
+    /// Orange for Plan, red for Skip permissions; nil in Normal (and crews).
+    private var modeTint: Color? { isCrew ? nil : agent?.planMode == true ? Color.orange : agent?.skipPermissions == true ? Theme.bad : nil }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
     private var pendingApproval: Bool {
         (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
@@ -39,8 +41,8 @@ struct ComposerView: View {
                 }
                 .padding(.horizontal, 12)
             }
-            if !isCrew && agent?.planMode == true {
-                HStack { Pill(text: "Plan", tone: .info); Spacer() }.padding(.horizontal, 16)
+            if let tint = modeTint {
+                HStack { Text(agent?.planMode == true ? "Plan" : "Skip permissions").font(.caption.weight(.medium)).foregroundStyle(tint); Spacer() }.padding(.horizontal, 16)
             }
             if !images.isEmpty || !files.isEmpty { chips }
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
@@ -54,7 +56,7 @@ struct ComposerView: View {
                     micButton
                 }
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.borderStrong, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(modeTint ?? Theme.borderStrong, lineWidth: modeTint == nil ? 1 : 1.5))
                 actionButton
             }
             .padding(.horizontal, 12)

@@ -358,6 +358,8 @@ export interface Agent {
   ambition?: AmbitionLevel
   /** Plan mode: the Bot explores read-only, asks, then submits a plan for approval. Cleared by Build or a new chat. */
   planMode?: boolean
+  /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
+  skipPermissions?: boolean
   lastHeartbeatAt?: number
   /** Enabled plugin ids (v3 P2). `core` is always on whether listed or not. Absent on pre-v3 Bots until migrated. */
   plugins?: string[]
@@ -409,7 +411,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'skipPermissions' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -1415,6 +1417,8 @@ export interface DesktopApi {
   openWidgetUrl(url: string): Promise<void>
   /** Delivered files: native Save dialog (the owner picks the path); true once written. `key` only labels the file for a later reveal. */
   saveDelivered(key: string, name: string, data: ArrayBuffer): Promise<boolean>
+  /** Export a markdown doc: native Save dialog, then writes the markdown / standalone html, or prints the html to PDF. false = cancelled. */
+  exportDoc(name: string, format: 'md' | 'html' | 'pdf', payload: string): Promise<boolean>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */

@@ -22,6 +22,12 @@ export interface CommandEnv {
   plan(text: string): Promise<void> | void
   notify(msg: string): void
 }
+/** Per-chat composer mode, cycled by Shift+Tab: Normal -> Plan -> Skip permissions -> Normal. */
+export type ComposerMode = 'normal' | 'plan' | 'skip'
+export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : 'normal')
+export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'normal' ? 'plan' : m === 'plan' ? 'skip' : 'normal')
+export const modePatch = (m: ComposerMode): { planMode: boolean; skipPermissions: boolean } => ({ planMode: m === 'plan', skipPermissions: m === 'skip' })
+export const MODE_LABEL: Record<ComposerMode, string> = { normal: '', plan: 'Plan', skip: 'Skip permissions' }
 export interface Command {
   name: string
   aliases?: string[]

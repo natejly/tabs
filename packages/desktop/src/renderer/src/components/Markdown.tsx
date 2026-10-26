@@ -3,6 +3,7 @@ import { api, errText } from '../api'
 import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { containsMath, mermaidClosed, prepMath } from '../lib/md'
+import { isHtmlPreview, prepEmbeds } from '../lib/embeds'
 import { emit } from '../lib/bus'
 import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../lib/meetings/text'
@@ -10,6 +11,7 @@ import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
 import { LinkIcon } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
+import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
 
 // KaTeX and its plugins load the first time a reply has math in it.
 type Plug = NonNullable<Options['remarkPlugins']>[number]
@@ -99,15 +101,17 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
 
 /** Links open in the system browser through the preload bridge. */
 /** `mentions`: Bot/crew names whose `@Name` shows as a chip (plain text only). */
-type MarkdownProps = { text: string; streaming?: boolean; saveTo?: string; mentions?: string[] }
+/** `embeds`: markdown docs only; html canvases (`![[x.html]]`, `![](x.html)`, ```html preview) render as live frames. */
+type MarkdownProps = { text: string; streaming?: boolean; saveTo?: string; mentions?: string[]; embeds?: Embeds }
 /** Memoised on content: a streamed token re-renders Chat, but only the entry whose text changed re-parses. */
-export const Markdown = memo(MarkdownImpl, (a, b) => a.text === b.text && a.streaming === b.streaming && a.saveTo === b.saveTo && a.mentions?.join('\n') === b.mentions?.join('\n'))
-function MarkdownImpl({ text, streaming, saveTo, mentions }: MarkdownProps) {
+export const Markdown = memo(MarkdownImpl, (a, b) => a.text === b.text && a.streaming === b.streaming && a.saveTo === b.saveTo && a.mentions?.join('\n') === b.mentions?.join('\n') && a.embeds?.agentId === b.embeds?.agentId && a.embeds?.ownerKind === b.embeds?.ownerKind && a.embeds?.html === b.embeds?.html)
+function MarkdownImpl({ text, streaming, saveTo, mentions, embeds: emb }: MarkdownProps) {
+  const embeds = useMemo(() => emb, [emb?.agentId, emb?.ownerKind, emb?.html]) // eslint-disable-line react-hooks/exhaustive-deps -- new object each render
   const wantsMath = containsMath(text)
   const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
   useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])
   const withMath = wantsMath && !!math
-  const src = withMath ? prepMath(text) : text
+  const src = embeds ? prepEmbeds(withMath ? prepMath(text) : text) : withMath ? prepMath(text) : text
   const srcRef = useRef(src)
   srcRef.current = src
   const names = mentions?.join('\n')
@@ -115,11 +119,13 @@ function MarkdownImpl({ text, streaming, saveTo, mentions }: MarkdownProps) {
   const components = useMemo<NonNullable<Options['components']>>(() => ({
     ...(mentions && hasAt ? mentionComponents(mentions) : {}),
     a: MdLink,
+    ...(embeds ? { img: MdImg } : {}),
     pre: ({ node, children }) => {
       const code = Children.toArray(children)[0]
       const cls = isValidElement(code) ? ((code.props as { className?: string }).className ?? '') : ''
       const lang = /language-([\w+-]+)/.exec(cls)?.[1] ?? ''
       const body = textOf(children).replace(/\n$/, '')
+      if (embeds && isHtmlPreview(lang, (node?.children?.[0] as { data?: { meta?: string } } | undefined)?.data?.meta)) return <HtmlPreview code={body} />
       const block = <CodeBlock lang={lang} code={body} saveTo={streaming ? undefined : saveTo} />
       if (lang !== 'mermaid') return block
       const end = node?.position?.end.offset ?? srcRef.current.length
@@ -127,9 +133,10 @@ function MarkdownImpl({ text, streaming, saveTo, mentions }: MarkdownProps) {
     },
     table: ({ children }) => <MdTable saveTo={streaming ? undefined : saveTo}>{children}</MdTable>,
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `names` stands in for `mentions` (new array each render)
-  }), [names, hasAt, streaming, saveTo])
+  }), [names, hasAt, streaming, saveTo, !!embeds])
   return (
     <div className={streaming ? 'md streaming' : 'md'}>
+      <EmbedCtx.Provider value={embeds ?? null}>
       <ReactMarkdown
         remarkPlugins={withMath ? [remarkGfm, math.remark] : [remarkGfm]}
         rehypePlugins={withMath ? [lineAnchors, math.rehype] : [lineAnchors]}
@@ -138,6 +145,7 @@ function MarkdownImpl({ text, streaming, saveTo, mentions }: MarkdownProps) {
       >
         {src}
       </ReactMarkdown>
+      </EmbedCtx.Provider>
     </div>
   )
 }

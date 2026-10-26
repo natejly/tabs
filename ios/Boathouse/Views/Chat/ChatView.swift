@@ -217,6 +217,13 @@ struct ChatView: View {
             .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
     }
 
+    private func modeButton(_ title: String, plan: Bool, skip: Bool) -> some View {
+        let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip
+        return Button { Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip)); return nil } } } label: {
+            Label(title, systemImage: current ? "checkmark" : "circle")
+        }.disabled(!state.canWrite)
+    }
+
     private var topBar: some View {
         HStack {
             Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
@@ -225,9 +232,9 @@ struct ChatView: View {
             Spacer(minLength: 8)
             Menu {
                 if !isCrew {
-                    Button { Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: agent?.planMode != true)); return nil } } } label: {
-                        Label(agent?.planMode == true ? "Plan: on" : "Plan", systemImage: agent?.planMode == true ? "checkmark.circle" : "list.bullet.clipboard")
-                    }.disabled(!state.canWrite)
+                    modeButton("Normal", plan: false, skip: false)
+                    modeButton("Plan", plan: true, skip: false)
+                    modeButton("Skip permissions", plan: false, skip: true)
                     NavigationLink(value: NavDestination.files(id)) { Label("Files", systemImage: "folder") }
                     NavigationLink(value: NavDestination.botEditor(id)) { Label("Bot details", systemImage: "info.circle") }
                     Button { state.screen = ScreenRoute(id: id) } label: { Label("Bot's computer", systemImage: "display") }
