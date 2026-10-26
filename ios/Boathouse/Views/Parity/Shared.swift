@@ -31,8 +31,11 @@ struct LoadNote: View {
     let error: String?
     let empty: String?
     var retry: (() -> Void)?
+    var loading = false
     var body: some View {
-        if let error {
+        if error == nil, empty == nil, loading {
+            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+        } else if let error {
             VStack(spacing: 6) {
                 Text(Visibility.surfaceError(error)).font(.footnote).foregroundStyle(Theme.bad).multilineTextAlignment(.center)
                 if let retry { Button("Try again", action: retry).font(.footnote.weight(.semibold)) }

@@ -4,7 +4,7 @@ import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../lib/screen'
 import { approvalOf, fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../lib/vault'
-import { Banner, Field, Kbd, useNow } from '../../ui'
+import { Banner, Field, Kbd, Spinner, useNow } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
 import { PresentationView, TechnicalDetails } from './PresentationView'
@@ -115,7 +115,7 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
     return () => { live = false; if (url) URL.revokeObjectURL(url) }
   }, [agentId])
   const at = coordFromDetail(detail)
-  if (!src) return <p className="hint" role="status">{shotCaption(failed, false)}</p>
+  if (!src) return failed ? <p className="hint" role="status">{shotCaption(true, false)}</p> : <p className="hint" role="status"><Spinner label="Loading" /> {shotCaption(false, false)}</p>
   return (
     <div className="approval-shot">
       <img src={src} alt="The Bot's screen right now" />

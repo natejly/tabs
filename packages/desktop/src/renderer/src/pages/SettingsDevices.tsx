@@ -5,7 +5,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { deviceKindLabel, pairGate, pairLink } from '../lib/devices'
 import { formatRelative } from '../lib/format'
-import { Banner, EmptyState, Field, useNow } from '../ui'
+import { Banner, EmptyState, Field, Spinner, useNow } from '../ui'
 import { Sec } from './common'
 
 export function DevicesPage() {
@@ -22,7 +22,7 @@ export function DevicesPage() {
       <Sec title="Paired devices">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {devices && devices.length === 0 && <EmptyState title="No devices yet" />}
-        {!devices && !err && <span className="hint">Loading…</span>}
+        {!devices && !err && <Spinner label="Loading…" />}
         <ul className="plain">
           {(devices ?? []).map((d) => {
             const isBox = settings.agentBox ? settings.agentBox === d.id : d.kind === 'home'

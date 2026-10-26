@@ -646,7 +646,7 @@ struct WidgetModelCard: View {
 
     private func rowLabel(_ r: WidgetCardModel.Row) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if let d = r.done { Image(systemName: d ? "checkmark.circle.fill" : "circle").foregroundStyle(d ? Theme.ok : Theme.text3) }
+            if let d = r.done { Image(systemName: d ? "checkmark.circle.fill" : "circle").foregroundStyle(d ? Theme.ok : Theme.text3).accessibilityLabel(d ? "Done" : "Not done") }
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.title).font(.subheadline).strikethrough(r.done == true).foregroundStyle(Theme.text)
                 if let d = r.detail { Text(d).font(.caption).foregroundStyle(Theme.text3).lineLimit(3) }
@@ -700,7 +700,7 @@ struct EventLineRow: View {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 4) {
                         base
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.text3)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.text3).accessibilityHidden(true)
                     }.frame(maxWidth: .infinity)
                 }.buttonStyle(.plain)
                 if expanded {

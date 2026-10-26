@@ -210,7 +210,7 @@ export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
             <BlockEditor value={text.slice(b.from, b.to)} caret={act!.caret} onChange={change} onNav={go} onEnd={newBlock} onEsc={() => { exit(); onEsc?.() }} onBlur={blur} />
           </div>
         : <div key={`v${i}`} className="lp-block" data-from={b.from} data-to={b.to} onClick={press(b)}><ImgResizeCtx.Provider value={resize}><Markdown text={text.slice(b.from, b.to)} embeds={embeds} /></ImgResizeCtx.Provider></div>)}
-      {!items.length && <p className="hint lp-empty" onClick={() => start({ from: 0, to: 0 }, 0)}>Click to start writing</p>}
+      {!items.length && <button type="button" className="hint lp-empty" onClick={() => start({ from: 0, to: 0 }, 0)}>Click to start writing</button>}
       <div className="lp-fill" onClick={() => { const l = items.at(-1); if (l) start(l, l.to - l.from) }} />
     </div>
   )

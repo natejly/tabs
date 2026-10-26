@@ -4,7 +4,7 @@ import { useApp } from '../context'
 import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../lib/memoryView'
 import { ErrorBanner, Sec } from './common'
 import { LocalFallbackHint, SearchModelStatus } from '../components/LocalFallbacks'
-import { Field } from '../ui'
+import { askConfirm, Field } from '../ui'
 
 /** What each Bot remembers, and the notes shared by every Bot. */
 export function MemoryPage() {
@@ -33,7 +33,7 @@ export function MemoryPage() {
     try { await api.updateMemory(edit.id, edit.text.trim()); setEdit(null); load() } catch (e) { setErr(e) }
   }
   const del = async (rowId: string) => {
-    if (!confirm('Delete this memory?')) return
+    if (!await askConfirm({ title: 'Delete memory?', body: 'Delete this memory?', confirmLabel: 'Delete', danger: true })) return
     try { await api.deleteMemory(rowId); load() } catch (e) { setErr(e) }
   }
   const rows = [...(own ?? []), ...shared]

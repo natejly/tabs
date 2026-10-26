@@ -28,26 +28,31 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         Form {
-            if let error { Text(Visibility.surfaceError(error)).foregroundStyle(Theme.bad).font(.footnote) }
+            if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
             Section {
                 Toggle("Notifications", isOn: $notify)
             }
+            .disabled(!loaded || !state.canWrite)
             if !state.canWrite { Text("Changes are off while you are offline.").font(.footnote).foregroundStyle(Theme.warn) }
         }
         .parityChrome("General")
-        .disabled(!loaded || !state.canWrite)
-        .task {
-            guard let s = try? await state.api?.settings() else { error = "Could not load settings."; return }
-            if case .object(let b)? = s["budget"] { budget = b }
-            notify = budget["ntfy"]?.boolValue ?? false
-            loaded = true
-        }
+        .task { await load() }
         .onChange(of: notify) { _, v in
             guard loaded else { return }
             budget["ntfy"] = .bool(v)
             let b = budget
             Task { await state.attempt { _ = try await state.api?.patchSettings(["budget": .object(b)]) } }
         }
+    }
+
+    private func load() async {
+        do {
+            guard let s = try await state.api?.settings() else { error = "Not connected."; return }
+            error = nil
+            if case .object(let b)? = s["budget"] { budget = b }
+            notify = budget["ntfy"]?.boolValue ?? false
+            loaded = true
+        } catch { self.error = error.localizedDescription }
     }
 }
 

@@ -35,6 +35,7 @@ struct PlanCardView: View {
                 else if bad { Image(systemName: "xmark").foregroundStyle(Theme.bad) }
                 else { Image(systemName: "circle").foregroundStyle(Theme.text3) }
             }.font(.system(size: 11, weight: .semibold)).frame(width: 16, height: 18)
+            .accessibilityLabel(r.state == "in_progress" ? "In progress" : r.state == "completed" ? "Done" : bad ? "Blocked" : "Pending")
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.item.content).font(.subheadline).foregroundStyle(r.state == "completed" ? Theme.text3 : Theme.text)
                 if let detail, r.state != "completed", r.state != "in_progress" {

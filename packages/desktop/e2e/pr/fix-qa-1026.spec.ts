@@ -25,12 +25,12 @@ test('#253 composer: Shift+Tab cycles Normal > Plan > Skip permissions > Normal,
   expect(await flags()).toEqual([true, false])
 
   // Skip permissions asks once per chat per run: accept the confirm.
-  let confirmText = ''
-  page.once('dialog', (d) => { confirmText = d.message(); void d.accept() })
   await box.press('Shift+Tab')
+  const dlg = page.getByRole('dialog', { name: /Skip permissions/ })
+  await expect(dlg).toBeVisible()
+  await dlg.getByRole('button', { name: 'Turn on' }).click()
   await expect(label).toHaveText('Skip permissions')
   await expect(composer).toHaveClass(/mode-skip/)
-  expect(confirmText).toMatch(/Skip permissions/)
   expect(await flags()).toEqual([false, true])
 
   await box.press('Shift+Tab')
@@ -45,8 +45,8 @@ test('#253 composer: declining the Skip confirm leaves Plan on', async ({ page, 
   await box.click()
   await box.press('Shift+Tab')
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
-  page.once('dialog', (d) => { void d.dismiss() })
   await box.press('Shift+Tab')
+  await page.getByRole('dialog', { name: /Skip permissions/ }).getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/agents')) as any[]).find((x) => x.id === id).skipPermissions ?? false).toBe(false)
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
 })

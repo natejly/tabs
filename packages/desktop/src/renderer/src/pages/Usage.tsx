@@ -7,7 +7,7 @@ import { isMock, mockUsage } from '../lib/mock'
 import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS, spendLabel, summarizeUsage } from '../lib/format'
 import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch } from '../ui'
 import { SettingRow } from './settingRow'
-import { ErrorBanner } from './common'
+import { ErrorBanner, Sec } from './common'
 
 const DAY_OPTIONS = [{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]
 
@@ -68,8 +68,7 @@ export function Usage() {
       )}
 
       {!unavailable && (<>
-      <section className="sec">
-        <h2 className="sec-title">Today</h2>
+      <Sec title="Today">
         {!data && !error ? <SkeletonList rows={3} /> : data && (
           <div className="stack gap-1">
             <div className="stack gap-1">
@@ -77,7 +76,7 @@ export function Usage() {
               <Bar spent={total} cap={budget.dailyUsdTotal} />
             </div>
             {rows.length === 0 ? (
-              <EmptyState title="No Bots" />
+              <EmptyState title="No Bots yet" />
             ) : (
               <div className="usage-rows">
                 {rows.map((a) => (
@@ -90,32 +89,12 @@ export function Usage() {
             )}
           </div>
         )}
-      </section>
-
-      {devMode && <section className="sec">
-        <h2 className="sec-title">Budget</h2>
-        {!data && !error ? <SkeletonList rows={3} /> : data && (
-          <div>
-            {limitRows.length === 0 ? (
-              <EmptyState title="No provider or feature limits yet" />
-            ) : (
-              <div className="usage-rows">
-                {limitRows.map((r) => (
-                  <div key={`${r.kind}:${r.id}`} className="usage-row">
-                    <div className="row gap usage-who"><span className="truncate">{r.name}</span><span className="hint">{r.kind === 'provider' ? 'Provider' : 'Feature'}</span></div>
-                    <Bar spent={r.spent} cap={r.cap} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>}
+      </Sec>
 
       <section className="sec">
         <h2 className="sec-title">Last {days} days{data && <span className="hint tnum"> · {formatUsd(summary.totalUsd)} total</span>}</h2>
         {!data && !error ? <Skeleton height={140} /> : data && (summary.byDay.length === 0 ? (
-          <EmptyState title="No usage" />
+          <EmptyState title="No usage yet" />
         ) : (
           <div className="stack">
             <div className="day-chart" role="img" aria-label={`Daily spend, ${summary.byDay.length} days`}>
@@ -138,7 +117,7 @@ export function Usage() {
       </section>
       </>)}
 
-      <BudgetEditor />
+      <BudgetEditor spend={limitRows} />
     </>
   )
 }
@@ -165,14 +144,14 @@ function BreakdownTable({ title, rows }: { title: string; rows: { key: string; n
 const cleaned = (rec: Record<string, string>) => Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, Number(v)]).filter(([, n]) => n !== 0))
 const toStr = (r: Record<string, number | undefined> | undefined, ids: readonly string[]) => Object.fromEntries(ids.map((k) => [k, String(r?.[k] ?? 0)]))
 
-function BudgetEditor() {
+function BudgetEditor({ spend }: { spend: ReturnType<typeof budgetRows> }) {
   const { settings, patchSettings, devMode } = useApp()
   const sb = settings.budget
   const [perBot, setPerBot] = useState(String(sb.dailyUsdPerBot))
   const [totalCap, setTotalCap] = useState(String(sb.dailyUsdTotal))
   const [prov, setProv] = useState(() => toStr(sb.perProvider, PROVIDER_IDS))
   const [feat, setFeat] = useState(() => toStr(sb.perFeature, BUDGET_FEATURES))
-  const [hardStop, setHardStop] = useState(sb.hardStop)
+  const hardStop = sb.hardStop
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -192,15 +171,22 @@ function BudgetEditor() {
     catch (e) { setErr(errText(e)) }
     finally { setBusy(false) }
   }
-  const num = (label: string, value: string, set: (v: string) => void) => (
-    <Field key={label} label={label}>
-      {(id) => <input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={value} aria-invalid={bad(value)} onChange={(e) => { set(e.target.value); setErr(null) }} />}
-    </Field>
+  const setHardStop = async (v: boolean) => {
+    setErr(null)
+    try { await patchSettings({ budget: { ...sb, hardStop: v } }) } catch (e) { setErr(errText(e)) }
+  }
+  const row = (kind: string, id: string) => spend.find((r) => r.kind === kind && r.id === id)
+  const num = (label: string, value: string, set: (v: string) => void, r?: ReturnType<typeof row>) => (
+    <div key={label} className="stack gap-1">
+      <Field label={label}>
+        {(id) => <input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={value} aria-invalid={bad(value)} onChange={(e) => { set(e.target.value); setErr(null) }} />}
+      </Field>
+      {r && <Bar spent={r.spent} cap={r.cap} />}
+    </div>
   )
 
   return (
-    <section className="sec">
-      <h2 className="sec-title">Limits</h2>
+    <Sec title="Limits">
       <div className="stack">
         <div className="budget-grid">
           {num('Per Bot (USD)', perBot, setPerBot)}
@@ -209,12 +195,15 @@ function BudgetEditor() {
         {devMode && <>
           <span className="hint">Per provider, USD per day (0 = off)</span>
           <div className="budget-grid cols-4">
-            {PROVIDER_IDS.filter((id) => id !== 'local').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v }))))}
+            {PROVIDER_IDS.filter((id) => id !== 'local').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v })), row('provider', id)))}
           </div>
           <span className="hint">Per feature, USD per day (0 = off)</span>
           <div className="budget-grid cols-4">
-            {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v }))))}
+            {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v })), row('feature', id)))}
           </div>
+          {spend.filter((r) => r.kind === 'provider' && r.id === 'local').map((r) => (
+            <div key={r.id} className="usage-row"><div className="row gap usage-who"><span className="truncate">{r.name}</span><span className="hint">Provider</span></div><Bar spent={r.spent} cap={r.cap} /></div>
+          ))}
         </>}
         <SettingRow label="Stop calls at the limit" desc="Stops model calls once a daily limit is reached.">
           <Switch checked={hardStop} onChange={setHardStop} label="Stop calls at the limit" />
@@ -226,6 +215,6 @@ function BudgetEditor() {
           <button className="btn primary" onClick={save} disabled={busy || !dirty} aria-busy={busy}>Save limits</button>
         </div>
       </div>
-    </section>
+    </Sec>
   )
 }

@@ -18,7 +18,7 @@ export function pageHtml(title: string, md: string): string {
     if (lines.every((l) => /^[-*] /.test(l))) return `<ul>${lines.map((l) => `<li>${esc(l.slice(2))}</li>`).join('')}</ul>`
     return `<p>${esc(t).replace(/\n/g, '<br>')}</p>`
   }).join('\n')
-  return `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#222}pre{white-space:pre-wrap;background:#f4f4f4;padding:1rem}</style><h1>${esc(title)}</h1>\n${blocks}\n`
+  return `<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>${esc(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}pre{white-space:pre-wrap;background:rgba(128,128,128,.15);padding:1rem}</style><h1>${esc(title)}</h1>\n${blocks}\n`
 }
 
 /** The owner asked for a report or a plan, not a question that merely mentions one. */

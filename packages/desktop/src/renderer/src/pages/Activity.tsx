@@ -131,7 +131,7 @@ export function Activity() {
 
       {loading && !error ? <SkeletonList rows={8} /> : shown.length === 0 ? (
         error ? null : (
-          <EmptyState title={events.length ? 'No matches' : 'No activity'} />
+          <EmptyState title={events.length ? 'No matches' : 'No activity yet'} />
         )
       ) : (
         <>
