@@ -297,7 +297,6 @@ export class Loop {
   /** Untrusted sources a finished turn had read, by model session, until a caller takes them (see `takeSources`). */
   private turnSources = new Map<string, string[]>()
   private sides = new Map<string, Set<Side>>()
-  private sideN = 0
   /** Triage runs one message at a time per Bot, so handling order is arrival order. */
   private triageTail = new Map<string, Promise<unknown>>()
   /** Mid-turn owner messages waiting out the batch window, triaged together as one. */
@@ -495,7 +494,7 @@ export class Loop {
    */
   private startSide(agent: Agent, q: Queued, live: TriageInput['live'], handled?: string, long?: boolean, several?: boolean): void {
     const { ctx } = this
-    const side: Side = { messageId: q.messageId, text: q.text, sid: `${agent.currentSessionId}~p${++this.sideN}`, ac: new AbortController(), steers: [], startedAt: Date.now(), done: Promise.resolve() }
+    const side: Side = { messageId: q.messageId, text: q.text, sid: `${agent.currentSessionId}~p${uid()}`, ac: new AbortController(), steers: [], startedAt: Date.now(), done: Promise.resolve() }
     const set = this.sides.get(agent.id) ?? this.sides.set(agent.id, new Set()).get(agent.id)!
     set.add(side)
     ctx.agents.setStatus(agent.id, 'thinking')
@@ -834,6 +833,7 @@ export class Loop {
   ): Promise<string> {
     const { ctx } = this
     const inflight = `inflight:${t.tAgentId}`
+    const side = t.mSessionId.includes('~p') // a side turn must not touch the main turn's crash-recovery marker
     let native: ConversationOpts['native']
     let system: SystemBlock[] | undefined
     let hint: string | undefined
@@ -849,7 +849,7 @@ export class Loop {
         if (block) ctx.msgs.appendNote(t.mSessionId, block)
       }
       const step = nextStep(loadCheckpoint(ctx.db, t.agent.id)?.todos ?? [])
-      kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
+      if (!side) kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
       if (m) {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
         const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
@@ -909,7 +909,7 @@ export class Loop {
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
       return ''
     } finally {
-      kvSet(ctx.db, inflight, '')
+      if (!side) kvSet(ctx.db, inflight, '')
     }
   }
 
@@ -1422,7 +1422,7 @@ export class Loop {
 
   /** Refresh the in-flight step id so a crash mid-step still knows where the plan was. */
   private touchInflight(t: Target): void {
-    const raw = kvGet(this.ctx.db, `inflight:${t.tAgentId}`)
+    const raw = t.mSessionId.includes('~p') ? undefined : kvGet(this.ctx.db, `inflight:${t.tAgentId}`)
     if (!raw) return
     try {
       const cur = JSON.parse(raw) as { session: string; source: Initiator }

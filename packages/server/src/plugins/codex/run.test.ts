@@ -4,6 +4,7 @@ import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { blockDelegatedCli } from '../coding/gate.js'
+import { childEnv } from '../claude-code/term.js'
 import plugin from './index.js'
 import { beginRun, codexArgs, ingest, ownerInput, reportOf, resolveCodexBin, sandboxFor, type Job, type Parsed, type Sink } from './run.js'
 
@@ -148,4 +149,9 @@ test('a follow-up is a new exec resume process with stdin never touched; the bin
   procs[1]!.close(1)
   await new Promise((r) => setImmediate(r))
   assert.match(done[1]!, /^t2:false:/)
+})
+
+test('childEnv keeps the plain environment and drops API keys and tokens', () => {
+  const e = childEnv({ OPENAI_API_KEY: 'x', ANTHROPIC_API_KEY: 'y', FIREWORKS_API_KEY: 'z', GH_TOKEN: 't', CLAUDECODE: '1', PATH: '/bin', HOME: '/h' })
+  assert.deepEqual(e, { PATH: '/bin', HOME: '/h' })
 })
