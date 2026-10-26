@@ -9,7 +9,7 @@ import { autoLabel, confirmText, optionDisabled, optionLabel, providerPill, visi
 import { originLabel } from '../lib/plugins'
 import { Banner, EmptyState, Field, Switch } from '../ui'
 import { SearchModelStatus } from '../components/LocalFallbacks'
-import { ErrorBanner } from './common'
+import { ErrorBanner, Sec } from './common'
 
 function Skills({ preview }: { preview: PackagePreview }) {
   return (
@@ -63,13 +63,12 @@ export function PluginAdmin({ r, onBack, reload, onStage }: { r: AppRow; onBack(
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {note && <Banner kind="info" onDismiss={() => setNote(null)}>{note}</Banner>}
       {r.package?.needsReview && <Banner kind="warn">Its files on this computer no longer match what you approved, so it is switched off for every Bot. Check for updates to compare and restore it.</Banner>}
-      <section className="sec" aria-label="Availability">
-        <h2 className="sec-title">Availability</h2>
+      <Sec title="Availability">
         {r.alwaysOn ? <p className="hint">Always on.</p> : (
           <div className="row gap-3"><span className="grow">On for the whole app</span>
             <Switch label={`${r.name} on for the whole app`} checked={r.enabledGlobally} disabled={busy} onChange={(v) => act(async () => { await api.setPluginEnabled(r.id, v); reload() })} /></div>
         )}
-      </section>
+      </Sec>
       {r.package && (
         <section className="stack gap" aria-label="Source">
           <h3 className="sec-title">Source</h3>

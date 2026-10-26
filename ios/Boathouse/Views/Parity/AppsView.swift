@@ -11,7 +11,7 @@ struct AppsView: View {
 
     var body: some View {
         List {
-            if apps.isEmpty && skills.isEmpty { LoadNote(error: error, empty: loaded ? "No apps" : nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            if apps.isEmpty && skills.isEmpty { LoadNote(error: error, empty: loaded ? "No apps" : nil, retry: { Task { await load() } }, loading: true).listRowBackground(Color.clear) }
             group("Connected accounts", apps.filter { $0.kind == "account" })
             group("MCP servers", apps.filter { $0.kind == "mcp" })
             if !skills.isEmpty {

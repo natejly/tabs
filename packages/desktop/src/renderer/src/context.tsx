@@ -23,7 +23,14 @@ export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** New Bot created inside this crew. */ homeCrewId?: string }
 
+// Set by AppProvider so non-component code can `.catch(notifyError)`.
+let toastSink: ((m: string, ms?: number) => void) | null = null
+/** Toast an action failure (4s). */
+export function notifyError(e: unknown) { toastSink?.(errText(e), 4000) }
+
 interface AppState {
+  /** Transient bottom toast (4s for errors via notifyError, 2s otherwise). */
+  toast: (msg: string) => void
   agents: Agent[]
   /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
   crews: CrewsState
@@ -42,6 +49,8 @@ interface AppState {
   machines: Machine[]
   settings: Settings
   saveSettings(s: Settings): Promise<void>
+  /** Re-read settings from the server without writing. */
+  reloadSettings(): Promise<void>
   /** Shallow-merges onto the latest settings and saves (PUT whole object). */
   patchSettings(patch: Partial<Settings>): Promise<void>
   /** Desktop-local display preference (main/local-settings.ts). */
@@ -149,7 +158,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [devMode, setDevModeState] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2000); return () => clearTimeout(t) }, [toast])
+  const [toastMs, setToastMs] = useState(2000)
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toastMs); return () => clearTimeout(t) }, [toast, toastMs])
+  useEffect(() => { toastSink = (m, ms = 2000) => { setToastMs(ms); setToast(m) }; return () => { toastSink = null } }, [])
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
@@ -362,7 +373,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [ready, devMode])
 
   const value = useMemo<AppState>(() => ({
+    toast: (m) => { setToastMs(2000); setToast(m) },
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
+    reloadSettings: refreshSettings,
     saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
     patchSettings: async (patch) => {
       const cur = settingsRef.current

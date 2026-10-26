@@ -76,7 +76,7 @@ function Preview({ agentId }: { agentId: string }) {
     const t = setInterval(tick, 5000)
     return () => { dead = true; clearInterval(t); if (last.current) URL.revokeObjectURL(last.current) }
   }, [agentId])
-  return src ? <img src={src} alt="" style={{ width: 128, borderRadius: 6, border: '1px solid var(--line, #8884)' }} /> : null
+  return src ? <img src={src} alt="" className="box-thumb" /> : null
 }
 
 /** Settings › Computer › Bot computers: state, usage, memory limit, dock, snapshot, cleanup, update, reset. */
@@ -107,7 +107,7 @@ function BotComputers() {
       <h3 className="item-title">Bot computers</h3>
       {err && <p className="error-text" role="alert">{err}</p>}
       {note && <p className="hint" role="status">{note}</p>}
-      {!rows ? null : rows.length === 0 ? <EmptyState title="No Bots" /> : (
+      {!rows ? null : rows.length === 0 ? <EmptyState title="No Bots yet" /> : (
         <ul className="plain">
           {rows.map((b) => {
             const on = b.state === 'running', mine = armed?.id === b.agentId ? armed.kind : null, off = busy !== null || b.state === 'unavailable'

@@ -2,7 +2,7 @@ import type { SkillDetail as SkillDetailT } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
-import { ErrorBanner } from '../../pages/common'
+import { ErrorBanner, Sec } from '../../pages/common'
 import { Avatar, SkeletonList, Switch } from '../../ui'
 import { Markdown } from '../Markdown'
 import { AppIcon } from './AppIcon'
@@ -60,23 +60,21 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
               <div><button className="btn primary" disabled={busy} onClick={() => act(async () => { await api.acceptSkillChanges(name); await load() })}>Accept changes</button></div>
             </div>
           )}
-          <section className="sec" aria-label="Used by">
-            <h2 className="sec-title">Used by</h2>
+          <Sec title="Used by">
             <ul className="list">
               {bots.map((a) => (
                 <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
                   <Switch label={`${a.name} can use ${name}`} checked={!!a.skills?.includes(name)} disabled={busy || s.status !== 'ok'} onChange={(v) => toggle(a.id, v)} /></li>
               ))}
             </ul>
-          </section>
+          </Sec>
           <section className="sec" aria-label="Instructions">
             <h2 className="sec-title">SKILL.md</h2>
             <div className="card"><Markdown text={s.body} /></div>
           </section>
-          <section className="sec" aria-label="Files">
-            <h2 className="sec-title">Files</h2>
+          <Sec title="Files">
             <ul className="list">{s.files.map((f) => <li key={f}><span className="mono truncate">{f}</span></li>)}</ul>
-          </section>
+          </Sec>
         </>
       )}
     </div>

@@ -1,7 +1,7 @@
 import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
-import { useActivePanelItem, useApp } from '../context'
+import { notifyError, useActivePanelItem, useApp } from '../context'
 import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
@@ -9,7 +9,7 @@ import { FILE_MIME, unpackDrag } from '../lib/filetree'
 import { prepareImage } from '../lib/image'
 import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
 import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
-import { Avatar, Banner, CrewAvatar, Tip } from '../ui'
+import { askConfirm, Avatar, Banner, CrewAvatar, Tip } from '../ui'
 import { ContextBar } from './ContextBar'
 import { ModelField, useProviders } from './ModelSelect'
 import { Icon } from './icons'
@@ -145,7 +145,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const mode = isCrew ? 'normal' : composerMode(agents.find((x) => x.id === agentId))
   const sessionId = agents.find((x) => x.id === agentId)?.currentSessionId ?? ''
   const setMode = async (m: ComposerMode) => {
-    if (m === 'skip' && !skipOk.has(sessionId)) { if (!confirm('Skip permissions: this Bot will run tools without asking in this chat (risky actions and unattended runs still ask). Turn on?')) return; skipOk.add(sessionId) }
+    if (m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: 'This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).', confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
     await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
   }
   const cycleMode = () => { setMode(nextComposerMode(mode)).catch((e) => setError(errText(e))) }
@@ -246,7 +246,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }, [])
   const removeDoc = (d: Doc) => {
     setDocs((cur) => cur.filter((x) => x.key !== d.key))
-    if (d.ref) void api.deleteAttachment(d.ref.id).catch(() => {})
+    if (d.ref) void api.deleteAttachment(d.ref.id).catch(notifyError)
     else dropped.current.add(d.key)
   }
 
@@ -402,7 +402,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             </span>
           )}
           {voiceOn && !isCrew && (
-            <Tip label={push ? 'Hold the mic or the fn key to talk.' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
+            <Tip label={push ? 'Push to talk: hold the mic or fn' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
               onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
               onPointerUp={() => { if (push) talk.hold(false) }}
               onPointerLeave={() => { if (push) talk.hold(false) }}
