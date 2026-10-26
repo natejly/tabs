@@ -72,6 +72,8 @@ export interface Settings {
   /** Model for the approval reviewer; if its provider has no key, approvals need the owner. */
   reviewerModel: string
   effort: Effort
+  /** Voice calls: ms of silence on a work turn before a spoken "on it". 0 = off, 0..5000. */
+  voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: 'dark' | 'light' | 'system' | 'cream'
@@ -306,6 +308,7 @@ export const DEFAULT_SETTINGS: Settings = {
   agentBox: null,
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
+  voiceAckMs: 1200,
   timezone: '',
   theme: 'dark',
   fontFamily: 'system',
@@ -906,6 +909,8 @@ export type EntryBody =
       vault?: { secret: string; request?: { kind: string; note: string; tools: string[]; sites: string[] } }
       /** A plugin-built, editable preview (renderer looks `type` up in the widget registry). Built from server data, never from model text. */
       review?: { type: string; data: unknown }
+      /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
+      remember?: string
       /** Input fields the owner changed before approving. */
       edited?: string[]
     }
