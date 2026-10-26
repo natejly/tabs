@@ -137,3 +137,8 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 
 .cr-lite { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .cr-when { font-size: var(--fs-1); color: var(--text-2); }
+.wg-plan-steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 2px; }
+.wg-plan-sec { margin: 0; padding-left: 1.2em; }
+.wg-q { display: flex; flex-direction: column; gap: var(--s-1); padding-top: var(--s-1); }
+.wg-q + .wg-q { border-top: 1px solid var(--border); }
+.wg-q-head { align-self: flex-start; font-size: var(--fs-2); color: var(--text-2); background: var(--surface-3, var(--accent-soft)); border-radius: var(--radius-full); padding: 0 var(--s-2); }

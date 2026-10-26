@@ -3,6 +3,7 @@ import { optNum, S, str, type ToolDef } from './types.js'
 export const conversationTools: ToolDef[] = [
   {
     name: 'conversation_search',
+    readOnly: true,
     description:
       'Search your past conversations with the owner (their messages and your replies, with dates). Use for "what did we do last week" or to recall earlier details. Matches any word of the query; best match first.',
     properties: { query: S('Words to look for'), days: { type: 'number', description: 'Only look this many days back (default: all)' } },

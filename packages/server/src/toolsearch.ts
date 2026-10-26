@@ -38,6 +38,7 @@ export function loadToolsDef(namespaces: Namespace[]): ToolDef {
   const list = [...namespaces].sort((a, b) => (a.id < b.id ? -1 : 1))
   return {
     name: LOAD_TOOLS_NAME,
+    readOnly: true,
     description: `Load one tool namespace for the rest of this chat. Namespaces: ${list.map((n) => `${n.id} (${n.name})`).join(', ')}.`,
     properties: { namespace: S('Namespace id from the list above') },
     required: ['namespace'],
@@ -75,6 +76,7 @@ export function rank(docs: Doc[], query: string, limit = SEARCH_RESULTS): Doc[] 
 export function searchDef(lazy: Doc[]): ToolDef {
   return {
     name: LOCAL_SEARCH_NAME,
+    readOnly: true,
     description: 'Find more tools by keyword (e.g. "calendar", "run a shell command on the owner\'s Mac"). Matches are loaded and callable on your next step. load_tools loads one namespace.',
     properties: { query: S('What you want to do, in a few words') },
     required: ['query'],

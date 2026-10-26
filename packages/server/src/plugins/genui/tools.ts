@@ -85,6 +85,7 @@ export const genuiTools: ToolDef[] = [
   },
   {
     name: 'ui_read',
+    readOnly: true,
     description: 'Read the current version, spec and data of a generated UI.',
     properties: { id: S('UI id') },
     required: ['id'],
@@ -97,6 +98,7 @@ export const genuiTools: ToolDef[] = [
   },
   {
     name: 'ui_list',
+    readOnly: true,
     description: 'List your generated UIs: id, title, version, last update.',
     properties: {},
     required: [],
@@ -122,6 +124,7 @@ export const genuiTools: ToolDef[] = [
   },
   {
     name: 'ui_components',
+    readOnly: true,
     description: 'Component and function reference for writing ui_render specs, with examples. Read it before your first UI.',
     properties: {},
     required: [],
