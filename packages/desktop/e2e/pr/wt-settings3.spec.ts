@@ -7,7 +7,7 @@ import { expect, test } from '../fixtures'
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = join(import.meta.dirname, '..', 'artifacts', 'settings3-qa', SHOTS)
 
-const PLAIN = ['General', 'Appearance', 'Apps', 'Devices', 'Usage', 'Models', 'System']
+const PLAIN = ['General', 'Appearance', 'Apps', 'Devices', 'Usage', 'System']
 const DEV = ['Memory', 'Computer', 'Activity', 'Routines', 'Context', 'Approvals & review', 'Limits', 'Loop log']
 
 async function setDev(page: Page, on: boolean) {
