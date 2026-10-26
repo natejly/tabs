@@ -1,7 +1,7 @@
 import { isHtmlName, kindOfName } from './uploads'
 
-/** An html file or canvas of the doc owner's library that a markdown doc can embed. */
-export type EmbedRef = { id: string; type: 'file' | 'canvas'; name: string; path?: string; version: number }
+/** An html file or canvas a markdown doc can embed. `tier` 0 = the owner's library (default), 1 = shared crew (`@crew/` paths), 2 = any other library; lower tiers win. */
+export type EmbedRef = { id: string; type: 'file' | 'canvas'; name: string; path?: string; version: number; tier?: number; agentId?: string }
 
 const WIKI = /!\[\[([^\][|\n<>]+)(?:\|([^\][\n]*))?\]\]/g
 /** `f` applied to the text outside fenced and inline code. */
@@ -52,11 +52,16 @@ export const embedNames = (text: string): string[] => [...new Set([
 /** A fenced block `html preview` is a live preview; plain `html` stays code. */
 export const isHtmlPreview = (lang: string, meta?: string): boolean => lang === 'html' && /(^|\s)preview(\s|$)/.test(meta ?? '')
 
-/** Library name or path, case-insensitive; canvases also match by title with or without `.html`. */
+/** Library name or path, case-insensitive; canvases also match by title with or without `.html`. The lowest tier with a match wins. */
 export function resolveEmbed(name: string, items: EmbedRef[]): EmbedRef | null {
   const n = name.trim().replace(/^\.?\//, '').toLowerCase()
   const bare = (s: string) => s.toLowerCase().replace(/\.html?$/, '')
-  return items.find((i) => i.type === 'file' && (i.path ?? i.name).toLowerCase() === n)
-    ?? items.find((i) => i.type === 'file' && i.name.toLowerCase() === n)
-    ?? items.find((i) => i.type === 'canvas' && bare(i.name) === bare(n)) ?? null
+  for (const tier of [...new Set(items.map((i) => i.tier ?? 0))].sort((a, b) => a - b)) {
+    const l = items.filter((i) => (i.tier ?? 0) === tier)
+    const r = l.find((i) => i.type === 'file' && (i.path ?? i.name).toLowerCase() === n)
+      ?? l.find((i) => i.type === 'file' && i.name.toLowerCase() === n)
+      ?? l.find((i) => i.type === 'canvas' && bare(i.name) === bare(n))
+    if (r) return r
+  }
+  return null
 }

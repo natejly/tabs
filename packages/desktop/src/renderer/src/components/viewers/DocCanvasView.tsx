@@ -2,7 +2,7 @@ import type { BotFile, Canvas, CanvasVersion, LibraryDocument } from '@boathouse
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { canvasUrl, fileUrl } from '../../lib/canvasUrl'
-import { useCanvasHost } from '../../lib/canvasState'
+import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
 import { formatRelative } from '../../lib/format'
 import { isBigFile, pushedFor } from '../../lib/fileview'
 import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
@@ -78,6 +78,15 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const isCanvas = item.type === 'canvas'
   const isFile = item.type === 'file'
   useCanvasHost(frame, item.id, isCanvas)
+  // The frame reloads on every version; remember its scroll and hand it back on load.
+  const scroll = useRef({ id: item.id, y: 0 })
+  useEffect(() => {
+    scroll.current = { id: item.id, y: 0 }
+    const on = (e: MessageEvent) => { const m = e.source && e.source === frame.current?.contentWindow ? parseCanvasMsg(e.data) : null; if (m?.t === 'canvas-scroll') scroll.current = { id: item.id, y: m.y } }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [item.id])
+  const restoreScroll = () => { if (scroll.current.id === item.id && scroll.current.y > 0) frame.current?.contentWindow?.postMessage({ t: 'canvas-scroll-to', y: scroll.current.y }, '*') }
 
   // Refetch when the tab's version changes (live update) so the frame URL, source and header stay coherent.
   const load = useCallback(() => {
@@ -179,9 +188,9 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
               </ul>
             )
             : isCanvas ? (canvas
-              ? <iframe ref={frame} key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
+              ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
               : !err && <Skeleton lines={6} />)
-            : isFile ? (file ? htmlFile ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : !err && <Skeleton lines={6} />)
+            : isFile ? (file ? htmlFile ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={fileUrl(file.id, file.version)} /> : <FileBody text={file.text} markdown={markdownNotes(file.kind, file.name)} embeds={markdownNotes(file.kind, file.name) ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /> : !err && <Skeleton lines={6} />)
             : doc ? (doc.format === 'html'
               ? <iframe key={nonce} className="viewer-frame" title={title} sandbox="" srcDoc={doc.content} />
               : <div className="viewer-doc"><Markdown text={doc.content} embeds={{ agentId: selectedId ?? undefined }} /></div>)
