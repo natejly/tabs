@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef, ContextSource } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef, ContextSource, SearchHit } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -132,6 +132,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   migrate?(ctx: Ctx): void | Promise<void>
   /** What this plugin holds that belongs in the Library. `text` (never sent to the client) is searched along with the title. */
   library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
+  /** Hits for the ⌘K palette; `q` is trimmed and non-empty. Errors are logged, not fatal. */
+  search?(ctx: Ctx, q: string): SearchHit[] | Promise<SearchHit[]>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
   /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns in a Bot's own chat. Must be fast; never throws (errors are logged). */
