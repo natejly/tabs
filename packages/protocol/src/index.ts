@@ -1970,7 +1970,7 @@ export interface MeetingsDesktopApi {
   }
 }
 /** `GET /api/search?q=` hit. `fileType` set for library docs, canvases, and Bot files. */
-export type SearchKind = 'chat' | 'file' | 'task' | 'routine'
+export type SearchKind = 'chat' | 'file' | 'library' | 'memory' | 'task' | 'routine'
 export interface SearchHit {
   kind: SearchKind
   id: string
@@ -1981,6 +1981,9 @@ export interface SearchHit {
   entryId?: string
   fileType?: 'doc' | 'canvas' | 'file'
   version?: number
+  /** Library hits: how the item opens (side panel, or outside the app). */
+  open?: LibraryItem['open']
+  external?: LibraryItem['external']
 }
 
 export { isPublicSuffix, registrableDomain } from './psl.js'

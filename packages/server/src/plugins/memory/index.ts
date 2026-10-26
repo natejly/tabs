@@ -8,6 +8,7 @@ import { errMsg, HttpError } from '../../util.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
+import { snippet } from '../../search.js'
 import { rememberLine } from './decide.js'
 import { captureTurn } from './facts.js'
 import { presentNote } from './present.js'
@@ -129,6 +130,11 @@ const memory: PluginManifest = {
     if (kvGet(ctx.db, 'memory.plugin_given')) return
     if (!kvGet(ctx.db, 'memory.migrated')) for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('memory')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'memory'] })
     kvSet(ctx.db, 'memory.plugin_given', '1')
+  },
+  search: async (ctx, q) => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
+    const lines = (await ctx.slots.get('memory').list({})).filter((l) => words.every((w) => l.text.toLowerCase().includes(w))).slice(0, 8)
+    return lines.map((l) => ({ kind: 'memory' as const, id: l.id, title: snippet(l.text, words[0]!), detail: l.scope === 'owner' ? 'Shared memory' : ctx.agents.get(l.agentId)?.name ?? 'Memory', agentId: l.scope === 'owner' ? undefined : l.agentId }))
   },
   onAgentDelete: (ctx, id) => viaProvider(ctx, 'onAgentDelete', undefined, (m) => m.onAgentDelete(id)),
   purgeSource: (ctx, src) => viaProvider(ctx, 'purgeSource', 0, (m) => m.purgeSource(src)),
