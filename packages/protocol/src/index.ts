@@ -40,6 +40,17 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
+/** First-run wizard steps, in order. Server persists the current one; the desktop decides which to show. */
+export const ONBOARDING_STEPS = ['welcome', 'models', 'apps', 'permissions', 'phone', 'bot', 'tour'] as const
+export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
+/** What GET /api/onboarding found already set up, so the wizard can skip those steps. */
+export interface OnboardingDetected { models: boolean; google: boolean; phone: boolean; bot: boolean }
+export interface OnboardingStatus {
+  show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null; phoneDone?: boolean
+  wizardStep?: OnboardingStep; wizardSkipped?: OnboardingStep[]; wizardStarted?: boolean
+  detected?: OnboardingDetected
+  templates?: { id: string; label: string; description: string }[]
+}
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export type BillingSource = 'subscription' | 'api_key' | 'local'
@@ -1409,6 +1420,9 @@ export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential';
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
+export type PermKind = 'mic' | 'notifications' | 'files'
+export type PermState = 'granted' | 'denied' | 'unknown'
+export type PermsStatus = Record<PermKind, PermState>
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true }
   getServerConnection(): Promise<ServerConnection>
@@ -1452,6 +1466,11 @@ export interface DesktopApi {
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
+  /** First-run permissions: mic, notifications and Full Disk Access ('granted' off macOS). */
+  perms?: {
+    status(): Promise<PermsStatus>
+    ask(kind: PermKind): Promise<PermsStatus>
+  }
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
   /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */

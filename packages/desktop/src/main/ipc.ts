@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, Notification, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
@@ -20,6 +20,9 @@ import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
+import { filesState, micState, notifState } from './permsProbe'
+import { homedir } from 'node:os'
+import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
@@ -126,6 +129,23 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
   handle('desktop:machineId', () => machineId())
+  // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.
+  let notified = false
+  const permsStatus = () => ({
+    mic: micState(process.platform, process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'),
+    notifications: notifState(Notification.isSupported(), notified),
+    files: filesState(process.platform, homedir()),
+  })
+  handle('perms:status', () => permsStatus())
+  handle('perms:ask', async (kind: PermKind) => {
+    if (kind === 'mic') { if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone') }
+    else if (kind === 'notifications') {
+      if (Notification.isSupported()) { new Notification({ title: 'Boathouse', body: 'Notifications are on.' }).show(); notified = true }
+    } else if (kind === 'files') {
+      if (process.platform === 'darwin') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+    } else throw new Error('unknown permission')
+    return permsStatus()
+  })
   handle('desktop:stopAll', () => stopAll())
   handle('desktop:resume', () => resume())
   handle('desktop:pickFolder', async () => {
