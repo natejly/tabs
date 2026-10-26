@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clearPaneState, loadPaneState, sanitize, savePaneState } from '../renderer/src/lib/paneState'
+import { clearPaneState, loadPaneState, rightPaneMax, sanitize, savePaneState } from '../renderer/src/lib/paneState'
 
 const mem = () => { const m = new Map<string, string>(); return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
 
@@ -21,4 +21,14 @@ test('paneState: sanitises junk and survives bad JSON / throwing storage', () =>
   const bad = { getItem: () => { throw new Error('x') }, setItem: () => { throw new Error('x') }, removeItem: () => { throw new Error('x') } }
   assert.deepEqual(loadPaneState('a', bad), {})
   savePaneState('a', { tab: 'Details' }, bad); clearPaneState('a', bad)
+})
+
+test('paneState: right pane width is kept per id and the max leaves a 360 px chat column', () => {
+  const st = mem()
+  savePaneState('a', { w: 812.4 }, st)
+  assert.equal(loadPaneState('a', st).w, 812)
+  assert.equal(loadPaneState('b', st).w, undefined)
+  assert.equal(sanitize({ w: -5 }).w, undefined)
+  assert.equal(rightPaneMax(1400), 1040)
+  assert.equal(rightPaneMax(500), 260)
 })
