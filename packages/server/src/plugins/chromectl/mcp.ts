@@ -5,7 +5,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
 import { brokerFor } from './broker.js'
-import { addSite, decide, READ_ONLY, type Sensitive } from './policy.js'
+import { addSite, canTrust, decide, READ_ONLY, type Sensitive } from './policy.js'
 import { act, chromeTool, label, prepareChrome } from './tool.js'
 
 const CONFIRM_MS = 70_000 // the extension window times out at 60 s
@@ -22,7 +22,7 @@ export async function callChrome(ctx: Ctx, args: Record<string, unknown>, signal
     const allowed = i._allowed === true
     if (decide({ allowed, sensitive: i._sensitive as Sensitive | undefined, readOnly: READ_ONLY.has(i.action as string) }) === 'ask') {
       const text = `${label(i)}${site ? ` on ${site}` : ''}${i._sensitive ? ` (${i._sensitive === 'password' ? 'password field' : String(i._sensitive)})` : ''}`
-      const r = await brokerFor(ctx).send<{ ok: boolean; allowSite?: boolean }>('confirm', { text, site, offerAllowSite: !allowed && !!site }, { signal, timeoutMs: CONFIRM_MS })
+      const r = await brokerFor(ctx).send<{ ok: boolean; allowSite?: boolean }>('confirm', { text, site, offerAllowSite: !allowed && canTrust(site) }, { signal, timeoutMs: CONFIRM_MS })
       if (!r.ok) return fail('The owner declined.')
       if (r.allowSite && site && !allowed) addSite(ctx, site)
     }

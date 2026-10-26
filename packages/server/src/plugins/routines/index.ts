@@ -8,8 +8,8 @@ import { migrateRoutines, newSecret, pub, triggerSchema, webhookPath, type Store
 
 const GUIDE = `Reminders: for "remind me to X at T" call routine_create with reminder (the exact message to send the owner, written now, e.g. "Time to look for jobs.") and a once or cron trigger. No prompt: nothing runs at fire time, the Bot just sends that text.
 Routines: routine_create makes a recurring (cron), one-shot (trigger {kind:"once", at}), webhook or app-event routine; until:true makes it a watch.
-A triggered run is silent unless you call routine_report. Call it only on a change, decision, or blocker. Write the message as if speaking directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked", "I can help right now" offers). For a watch, call it with done:true when the thing you were waiting for has happened. Write the report so your next run can pick up from it.
-Outcomes: outcome_set {goal, check} makes you own a standing result: a routine that runs the check, fixes what is in scope and tightens the check with outcome_update.`
+A triggered run is silent unless you call routine_report, only on a change, decision, or blocker. Speak directly to the owner: short, plain, no meta narration ("Reminder delivered", "as you asked"). For a watch, pass done:true when what you waited for has happened. Write the report so your next run can pick up from it.
+Outcomes: outcome_set {goal, check} makes you own a standing result: a routine that runs the check, fixes what is in scope and tightens it with outcome_update.`
 
 const routines: PluginManifest = {
   id: 'routines',

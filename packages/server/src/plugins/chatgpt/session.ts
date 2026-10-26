@@ -166,6 +166,7 @@ export function planHooks(ctx: Ctx): PlanSource {
       }
     },
     allowFallback: () => ctx.settings.get().planFallback === true,
+    planOnly: () => ctx.settings.get().planOnly === true,
     apiKey: () => resolveKey(ctx, 'openai')?.key,
     needsSignIn: () => markNeedsSignIn(ctx),
     note: (agentId, text) => postNote(ctx, agentId, text),

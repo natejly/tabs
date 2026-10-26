@@ -237,3 +237,22 @@ test('mcp: tools/list has chrome; an ask goes to the extension and a deny is an 
   await call({ action: 'click', ref: '1' })
   assert.equal(ext.sent.filter((m) => m.cmd === 'confirm').length, 2)
 })
+
+test('tool: a redirect to an untrusted site closes the tab; localhost cannot be trusted', async () => {
+  const { ctx, connect, prepare, tc } = await mk()
+  setSites(ctx, ['good.com'])
+  const ext = connect()
+  let landed = 'https://evil.org/'
+  ext.handle = (cmd) => (cmd === 'navigate' ? { text: 'Tab 7: "x" ' + landed, url: landed, tabId: 7 } : cmd === 'info' ? { url: landed } : { text: 'ok' })
+  const nav = await prepare({ action: 'navigate', url: 'https://good.com/r' })
+  assert.match(await chromeTool.run(nav, tc()), /redirected to evil\.org.*closed/)
+  assert.deepEqual(ext.sent.at(-1)!.cmd, 'tab_close')
+  assert.equal(ext.sent.at(-1)!.args.tabId, 7)
+  landed = 'https://www.good.com/home' // same site: fine
+  assert.match(await chromeTool.run(nav, tc()), /good\.com/)
+  // an approved-once untrusted site may land on itself
+  landed = 'https://other.net/a'
+  assert.match(await chromeTool.run(await prepare({ action: 'navigate', url: 'https://other.net/' }), tc('approval')), /other\.net/)
+  // localhost is not storable, so "Always allow" is not offered
+  assert.equal(chromeTool.rememberLabel!({ _allowed: false, _site: 'localhost' }), undefined)
+})

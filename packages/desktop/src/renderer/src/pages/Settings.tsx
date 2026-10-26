@@ -4,7 +4,7 @@ import {
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { ACCENTS } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
@@ -140,6 +140,9 @@ export function Settings() {
               <TimezoneSection save={save} />
               <Webhooks save={save} />
               <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
+              <SettingRow label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
+                <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Set up again</button>
+              </SettingRow>
             </Sec>
             <Placed title="Voice" place="voice" />
             <Placed title="Coding" place="coding" />
@@ -149,9 +152,6 @@ export function Settings() {
                 <PluginSettings place="voice-advanced" />
                 <PromptSize save={save} />
                 <QuickChecks save={save} part="model" />
-                <SettingRow label="Welcome tour">
-                  <button className="btn" onClick={() => emit('open-onboarding')}>Replay</button>
-                </SettingRow>
               </Sec>
             )}
             </>
