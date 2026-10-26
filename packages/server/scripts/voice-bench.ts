@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_VOICE_SETTINGS } from '@boathouse/protocol'
-import { canSpeculate, firstAudioMs, holdFor, QUIET_MS } from '../../desktop/src/renderer/src/lib/talk/endpoint.ts'
+import { canSpeculate, firstAudioMs, holdFor, MIN_HOLD_MS, QUIET_MS } from '../../desktop/src/renderer/src/lib/talk/endpoint.ts'
 import { createSentenceChunker } from '../../desktop/src/renderer/src/lib/talk/chunk.ts'
 import { createRouter } from '../src/providers/router.ts'
 import { tierModel } from '../src/providers/models.ts'
@@ -250,7 +250,7 @@ function endpointing(chunkMed: number, ttfb: number, sttFinal: number) {
     lines.push(`| ${t ? `"${t}"` : '(empty / unknown)'} | ${hold} | ${spec ? 'yes' : 'no'} | ${f(no)} | ${f(sp)} |`)
     holds.push(hold); nos.push(no); sps.push(sp)
   }
-  rows.push({ stage: `endpoint hold (holdFor, vadSilenceMs=${max}, MIN_HOLD 1200, QUIET ${QUIET_MS})`, med: med(holds), p90: p90(holds), n: holds.length, note: 'deterministic, 10 transcripts' })
+  rows.push({ stage: `endpoint hold (holdFor, vadSilenceMs=${max}, MIN_HOLD ${MIN_HOLD_MS}, QUIET ${QUIET_MS})`, med: med(holds), p90: p90(holds), n: holds.length, note: 'deterministic, 10 transcripts' })
   rows.push({ stage: 'ESTIMATE end-of-speech to first audio, no speculation', med: med(nos), p90: p90(nos), n: nos.length, note: 'hold + live STT final + (preface+chunk) + TTS TTFB' })
   rows.push({ stage: 'ESTIMATE end-of-speech to first audio, with speculation', med: med(sps), p90: p90(sps), n: sps.length, note: 'max(hold + STT final, firstAudioMs(speculative start))' })
   return lines.join('\n')

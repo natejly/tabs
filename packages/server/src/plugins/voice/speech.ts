@@ -29,7 +29,7 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
       // Measured: about 1 in 5-10 requests sat 15-190 s before headers. Give up on the headers early and ask once more.
       for (let attempt = 0; !res; attempt++) {
         const stall = new AbortController()
-        const timer = setTimeout(() => stall.abort(), o.headersMs ?? HEADERS_MS)
+        const timer = setTimeout(() => stall.abort(), (o.headersMs ?? HEADERS_MS) * (attempt ? 3 : 1)) // the retry gets longer: a second failure drops the sentence
         try {
           res = await o.fetch('https://api.openai.com/v1/audio/speech', {
             method: 'POST',
