@@ -50,6 +50,7 @@ const agentPatch = z.object({
   roleFrom: z.string().max(2000),
   badge: z.enum(BADGE_CHOICES),
   ambition: z.enum(AMBITION_LEVELS as [AmbitionLevel, ...AmbitionLevel[]]),
+  planMode: z.boolean(),
   avatar: z.object({ glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }) }),
   avatarBy: z.enum(['auto', 'owner']),
   avatarFrom: z.string().max(2000),

@@ -1,5 +1,5 @@
 import type { BotFile } from '@boathouse/protocol'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { renameKeepingExt, stemOf } from '../lib/fileActions'
@@ -21,7 +21,6 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [dlg, setDlg] = useState<Dialog>(null)
   const [msg, setMsg] = useState<string | null>(null)
-  const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 4000); return () => clearTimeout(t) }, [msg])
   const isFile = f.type === 'file'
   const fail = (e: unknown) => setMsg(errText(e))
@@ -54,8 +53,8 @@ export function FileMenu({ f, hide = [], onChanged, onRenamed, onDeleted, button
   return (
     <span style={{ display: 'contents' }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }) }}>
       {children}
-      {button && <Tip label="More"><button ref={btn} type="button" className="btn ghost sm icon" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at}
-        onClick={(e) => { e.stopPropagation(); const r = btn.current!.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>}
+      {button && <Tip label="More"><button type="button" className="btn ghost sm icon" aria-label={`More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at}
+        onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }) }}><Icon name="moreH" size={14} /></button></Tip>}
       {at && <ContextMenu x={at.x} y={at.y} items={items()} onClose={() => setAt(null)} />}
       {msg && <span className="hint" role="status">{msg}</span>}
       {dlg === 'rename' && <RenameDialog f={f} onClose={() => setDlg(null)} onDone={(n) => { setDlg(null); onRenamed?.(n); onChanged?.() }} />}

@@ -52,6 +52,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Set false for plugins that are not Bot-facing (voice).
    */
   suggestable?: boolean
+  /** Still shown on the Plugins page (with its on/off switch) although `suggestable: false` keeps it out of the Bot's prompt. */
+  listed?: boolean
   /** A runtime plugin that still needs its first connection (an MCP server a package declared): shown on Apps with a Connect button. */
   connectFirst?(ctx: Ctx): { auth: 'none' | 'bearer' } | undefined
   /** How the owner connects this plugin while it needs_connection (default: Google -> oauth, MCP -> mcp, else open its app page). */

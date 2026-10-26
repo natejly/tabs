@@ -1,5 +1,5 @@
 // boathouse-ptt: global fn (Globe) hold. stderr lines: READY, DOWN, UP, NEED_INPUT, ERR <sentence>.
-// CGEventTap needs Accessibility. IOHIDRequestAccess prompts for Input Monitoring. Neither sends audio anywhere.
+// NEED_INPUT until Input Monitoring is granted, then READY. Nothing here sends audio anywhere.
 import Foundation
 import CoreGraphics
 import ApplicationServices
@@ -8,14 +8,7 @@ func say(_ s: String) {
   FileHandle.standardError.write((s + "\n").data(using: .utf8)!)
 }
 
-typealias HidReq = @convention(c) (Int32) -> Bool
-if let h = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW),
-   let sym = dlsym(h, "IOHIDRequestAccess") {
-  _ = unsafeBitCast(sym, to: HidReq.self)(1) // kIOHIDRequestTypeListenEvent
-}
-
-let prompt = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-_ = AXIsProcessTrustedWithOptions(prompt)
+func allowed() -> Bool { CGPreflightListenEventAccess() || AXIsProcessTrusted() }
 
 let fnBit = CGEventFlags(rawValue: 1 << 23) // maskSecondaryFn, the fn / Globe modifier
 let fnCode: Int64 = 63
@@ -26,6 +19,12 @@ func setDown(_ next: Bool) {
   if next == down { return }
   down = next
   say(next ? "DOWN" : "UP")
+}
+
+if !allowed() {
+  _ = CGRequestListenEventAccess()
+  say("NEED_INPUT")
+  while !allowed() { sleep(2) }
 }
 
 let mask = CGEventMask((1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue))

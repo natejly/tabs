@@ -75,6 +75,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); area.current?.focus() } }), [agentId])
+  useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
   useEffect(() => on('prefill', (t) => { if (typeof t === 'string') { setText(t); area.current?.focus() } }), [])
   useEffect(() => on('quote-text', (d) => {
     const r = d as { agentId: string; text: string }
@@ -104,9 +105,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const matches = typing ? matchCommands(text.slice(1), devMode) : []
+  const noVoice = !pluginsOn.includes('voice')
+  const matches = typing ? matchCommands(text.slice(1), devMode).filter((c) => !(noVoice && c.name === 'talk')) : []
   const parsed = parseCommand(text)
-  const cmd = parsed ? findCommand(parsed.name, devMode) : undefined
+  const found = parsed ? findCommand(parsed.name, devMode) : undefined
+  const cmd = found && !(noVoice && found.name === 'talk') ? found : undefined
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
@@ -137,6 +140,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   useEffect(() => { if (popup) document.getElementById(`slash-${idx}`)?.scrollIntoView?.({ block: 'nearest' }) }, [popup, idx])
   const listId = 'slash-list'
+  const planOn = !isCrew && agents.find((x) => x.id === agentId)?.planMode === true
+  const setPlan = async (on: boolean) => { await api.updateAgent(agentId, { planMode: on }); await refreshAgents() }
+  const togglePlan = () => { setPlan(!planOn).catch((e) => setError(errText(e))) }
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
     try {
@@ -145,6 +151,12 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Apps'),
         code: (a) => runCodeCommand(a, agentId, setToast),
         toggleTalk: () => emit('talk:toggle', agentId),
+        plan: async (t) => {
+          if (isCrew) return setToast('Plan mode works in a Bot chat')
+          await setPlan(true)
+          if (t) void submit({ text: t, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false })
+          else setToast('Plan mode on')
+        },
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
@@ -366,6 +378,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               if (files.length) { e.preventDefault(); void addFiles(files) }
             }}
             onKeyDown={(e) => {
+              if (e.key === 'Tab' && e.shiftKey && !isCrew) { e.preventDefault(); togglePlan(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
@@ -376,6 +389,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+          {!isCrew && (
+            <Tip label="Plan first, then build (Shift+Tab)" side="top"><button type="button" className={`plan-pill${planOn ? ' on' : ''}`} aria-pressed={planOn} disabled={halted} onClick={togglePlan}>Plan</button></Tip>
+          )}
           {devMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />

@@ -35,6 +35,7 @@ const tools: ToolDef[] = [
   },
   {
     name: 'ctx_search',
+    readOnly: true,
     description: 'Search summary blocks and the full transcript, including messages that are folded away.',
     properties: { query: S('Words to find') },
     required: ['query'],
