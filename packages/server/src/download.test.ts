@@ -31,3 +31,15 @@ test('HTTP error cleans up; no sha256 keeps the file unchecked', async () => {
   await downloadFile({ url: 'x', dest, fetch: fake })
   assert.ok(fs.existsSync(dest))
 })
+test('a stalled body aborts after idleMs, cleans up, and a retry then succeeds', async () => {
+  const dir = tmp(), dest = path.join(dir, 'm.bin')
+  const stall = (async () => new Response(new ReadableStream({ start(c) { c.enqueue(body.subarray(0, 100)) } }))) as unknown as typeof fetch
+  await assert.rejects(downloadFile({ url: 'x', dest, fetch: stall, idleMs: 50 }), /stalled/)
+  assert.deepEqual(fs.readdirSync(dir), [])
+  await downloadFile({ url: 'x', dest, sha256: sha, fetch: fake, idleMs: 50 })
+  assert.ok(fs.existsSync(dest))
+})
+test('no response headers aborts after connectMs', async () => {
+  const hang = ((_u: unknown, i: RequestInit) => new Promise((_, rej) => i.signal!.addEventListener('abort', () => rej(i.signal!.reason)))) as unknown as typeof fetch
+  await assert.rejects(downloadFile({ url: 'x', dest: path.join(tmp(), 'm.bin'), fetch: hang, connectMs: 50 }), /stalled/)
+})

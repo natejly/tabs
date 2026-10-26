@@ -13,7 +13,7 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'system'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
   for (const hidden of ['memory', 'computer', 'activity'] as const) {
     assert.equal(visibleSettingsPages(false).includes(hidden), false)
   }
