@@ -156,7 +156,8 @@ test('approval: asks by default (strict, even with always-allow); useWithoutAski
     assert.equal(a.title, 'Use a saved secret')
     assert.deepEqual(a.vault, { secret: 'gh' })
     assert.ok(!JSON.stringify(a).includes(VALUE))
-    s.ctx.approvals.resolve(a.approvalId, 'always') // strict: must not flip the surface mode
+    assert.throws(() => s.ctx.approvals.resolve(a.approvalId, 'always'), /cannot be always-allowed/) // strict: never a standing allow
+    s.ctx.approvals.resolve(a.approvalId, 'allow-once')
     assert.equal((await p).input.command, `echo ${VALUE}`)
     assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.outbound, 'always-allow')
 

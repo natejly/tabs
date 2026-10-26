@@ -224,14 +224,15 @@ test('authority: a finished background task (or any non-owner post) reaching a c
   assert.equal(entry.kind === 'user_message' && entry.initiator, 'task')
 }))
 
-test('approvals: "Always allow" on a card in a crew thread sets the Bot\'s mode, not the thread\'s', run(async (s) => {
+test('approvals: "Always allow" on a card in a crew thread grants the tool to the Bot, not the thread\'s', run(async (s) => {
   guard(s, s.b.id)
   s.cast.route = () => []
-  s.cast.say(s.b.id, { tool: { name: 'box_shell', input: { command: 'ls' } } }, { text: 'listed' })
+  s.cast.say(s.b.id, { tool: { name: 'box_write_file', input: { path: 'a.txt', content: 'x' } } }, { text: 'listed' })
   await s.owner(s.crew.id, '@Ben list files', 'al1')
   await waitFor(() => s.approvals().some((x) => x.status === 'pending'))
   s.ctx.approvals.resolve(s.approvals().find((x) => x.status === 'pending')!.approvalId, 'always')
   await s.idle()
-  assert.equal(s.ctx.agents.get(s.b.id)!.approvalModes?.box_shell, 'always-allow')
-  assert.deepEqual(s.box.commands, ['ls'])
+  assert.deepEqual(s.ctx.agents.get(s.b.id)!.allowTools, ['box_write_file'])
+  assert.equal(s.ctx.agents.get(s.b.id)!.approvalModes?.box_shell, 'needs-approval') // the surface mode is untouched
+  assert.equal(s.approvals().find((x) => x.approvalId)!.status, 'approved')
 }))
