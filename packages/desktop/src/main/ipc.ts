@@ -34,7 +34,9 @@ async function htmlToPdf(html: string): Promise<Buffer> {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     writeFileSync(path.join(dir, 'doc.html'), html)
     await win.loadFile(path.join(dir, 'doc.html'))
-    await new Promise((r) => setTimeout(r, 800)) // embedded frames paint after the load event
+    // wait for fonts and images, then a beat for embedded frames to paint
+    await Promise.race([win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => true)').catch(() => {}), new Promise((r) => setTimeout(r, 5000))])
+    await new Promise((r) => setTimeout(r, 300))
     return await win.webContents.printToPDF({ printBackground: true, pageSize: 'A4' })
   } finally { win.destroy(); rmSync(dir, { recursive: true, force: true }) }
 }
