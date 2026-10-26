@@ -10,7 +10,6 @@ import { registerIpc } from './ipc'
 import { notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
-import { pairWithHome } from './pairing'
 import { parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
 import { codingMainPlugin } from './codingPlugin'
@@ -116,6 +115,8 @@ function open(): BrowserWindow {
     // While recording, ask first; "Stop and close" stops capture, then hides as usual.
     void meetingsSlot.onClose().then((keep) => { if (!keep) win.hide() }) // stay alive in the tray
   })
+  // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
+  win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
   win.on('closed', () => { mainWindow = null })
   return win
 }
@@ -148,17 +149,13 @@ function navigate(view: string) {
 
 /** A boathouse://pair link that arrived before the app was ready. */
 let pendingPair: { url: string; code: string } | null = null
+/** The link's code is never used: the user reads the host here, then types the code in Settings > Devices, where pairWithHome asks for the final confirmation. */
 async function handlePairLink(p: { url: string; code: string }) {
   if (!app.isReady()) return void (pendingPair = p)
   showMain()
-  const ask = { type: 'question' as const, message: `Pair this computer with ${p.url}?`, detail: 'Boathouse on this computer will switch to that home device and run the commands it sends. Only continue if you opened this link from your own Boathouse pairing screen.', buttons: ['Pair', 'Cancel'], defaultId: 1, cancelId: 1 }
-  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response !== 0) return
-  const r = await pairWithHome(p)
-  const opts = r.ok
-    ? { type: 'info' as const, message: `Paired with ${p.url}`, detail: 'Restart Boathouse to switch to the home device.', buttons: ['Restart now', 'Later'], defaultId: 0, cancelId: 1 }
-    : { type: 'error' as const, message: 'Pairing failed', detail: r.error ?? 'Unknown error' }
-  const { response } = await (mainWindow ? dialog.showMessageBox(mainWindow, opts) : dialog.showMessageBox(opts))
-  if (r.ok && response === 0) (app.relaunch(), quit())
+  const host = new URL(p.url).host
+  const ask = { type: 'question' as const, message: `Pair this computer with ${host}?`, detail: `${p.url}\n\nOnly continue if you opened this link from your own Boathouse pairing screen. Next, enter the home address and the 6-digit code shown there under Settings > Devices.`, buttons: ['Open Devices', 'Cancel'], defaultId: 1, cancelId: 1 }
+  if ((await (mainWindow ? dialog.showMessageBox(mainWindow, ask) : dialog.showMessageBox(ask))).response === 0) navigate('settings:devices')
 }
 
 if (!e2e && !app.requestSingleInstanceLock()) {
@@ -226,8 +223,16 @@ if (!e2e && !app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => { /* tray keeps the app alive; only Quit quits */ })
+  let quitTimer: NodeJS.Timeout | undefined
   app.on('before-quit', () => {
     lifecycle.isQuitting = true
+    // If something cancels the quit, will-quit never fires: undo the flag so the window hides to tray again.
+    clearTimeout(quitTimer)
+    quitTimer = setTimeout(() => { lifecycle.isQuitting = false }, 10_000)
+    quitTimer.unref()
+  })
+  app.on('will-quit', () => {
+    clearTimeout(quitTimer)
     desktopPlugins.release()
     quick.release()
     globalShortcut.unregisterAll()
