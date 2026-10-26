@@ -55,15 +55,15 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
 
 const tools: ToolDef[] = [{
   name: 'cursor_run',
-  description: 'Start cursor-agent headless in a new git worktree. Follow the cursor_run rules in your instructions. Pass resume (session id) to continue. Report only the files and output this call returns.',
+  description: 'Start cursor-agent headless in a new git worktree. Follow the cursor_run rules. resume continues a session. Report only what this call returns.',
   parentOnly: true,
   surface: 'host_shell',
   properties: {
     repo: S('Absolute path of the git repo'),
     prompt: S('Self-contained instructions for this run'),
     title: S('Short title for the task list'),
-    resume: S('Session id from an earlier cursor_run result. Starts a new process with --resume in the same worktree.'),
-    model: S('Optional cursor-agent model id (for example grok-4.7-high or auto) when the owner names one or the default is rejected. Leave empty for the Bot default.'),
+    resume: S('Session id from an earlier cursor_run'),
+    model: S('cursor-agent model id (e.g. auto), only if the owner names one or the default is rejected'),
   },
   required: ['repo', 'prompt'],
   summary: (i) => `Cursor: ${String(i.title || i.prompt || '').slice(0, 80)}`,

@@ -58,15 +58,15 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox'>): P
 
 const tools: ToolDef[] = [{
   name: 'codex_run',
-  description: 'Start the OpenAI Codex CLI in a new git worktree (workspace-write sandbox). Follow the codex_run rules in your instructions. Pass resume (session id) to continue. Report only the files and output this call returns.',
+  description: 'Start the OpenAI Codex CLI in a new git worktree (workspace-write sandbox). Follow the codex_run rules. resume continues a session. Report only what this call returns.',
   parentOnly: true,
   surface: 'host_shell',
   properties: {
     repo: S('Absolute path of the git repo'),
     prompt: S('Self-contained instructions for this run'),
     title: S('Short title for the task list'),
-    resume: S('Session id from an earlier codex_run result. Starts a new process with exec resume in the same worktree.'),
-    model: S('Optional Codex model id when the owner names one. Leave empty to use Codex\'s own default.'),
+    resume: S('Session id from an earlier codex_run'),
+    model: S('Codex model id, only if the owner names one'),
   },
   required: ['repo', 'prompt'],
   summary: (i) => `Codex: ${String(i.title || i.prompt || '').slice(0, 80)}`,
