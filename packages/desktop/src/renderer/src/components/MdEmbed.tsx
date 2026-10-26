@@ -1,0 +1,84 @@
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+import { useApp } from '../context'
+import { CANVAS_CSP, canvasUrl, fileUrl, HEIGHT_SCRIPT } from '../lib/canvasUrl'
+import { parseCanvasMsg, useCanvasHost } from '../lib/canvasState'
+import { isEmbedSrc, resolveEmbed, type EmbedRef } from '../lib/embeds'
+import { isHtmlName } from '../lib/uploads'
+
+/** Opt-in for `Markdown`: html canvases render inline. `html` set = static export (embed html by name, fixed-height frames). */
+export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<string, string> }
+export const EmbedCtx = createContext<Embeds | null>(null)
+
+const cache = new Map<string, { at: number; p: Promise<EmbedRef[]> }>()
+/** The owner's html files and canvases; shared by every block of a doc for a few seconds. */
+export function embedIndex(agentId: string, ownerKind?: 'crew'): Promise<EmbedRef[]> {
+  const k = `${agentId}:${ownerKind ?? ''}`
+  const hit = cache.get(k)
+  if (hit && Date.now() - hit.at < 15_000) return hit.p
+  const p = Promise.all([
+    api.fileTree(agentId, ownerKind).then((t) => t.files.filter((f) => isHtmlName(f.name)).map((f): EmbedRef => ({ id: f.id, type: 'file', name: f.name, path: f.path, version: f.version }))),
+    api.canvases(agentId).then((cs) => cs.map((c): EmbedRef => ({ id: c.id, type: 'canvas', name: c.title, version: c.version }))).catch((): EmbedRef[] => []),
+  ]).then(([a, b]) => [...a, ...b])
+  p.catch(() => cache.delete(k))
+  cache.set(k, { at: Date.now(), p })
+  return p
+}
+
+/** srcdoc for html that did not come through the canvas scheme: same CSP, doctype first so the page keeps standards mode. */
+export const srcDocOf = (html: string, withHeight = true): string => `<!doctype html><meta http-equiv="Content-Security-Policy" content="${CANVAS_CSP}">${html}${withHeight ? HEIGHT_SCRIPT : ''}`
+
+type Src = { src: string } | { srcDoc: string }
+function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src; item?: EmbedRef; agentId?: string }) {
+  const { openBeside } = useApp()
+  const el = useRef<HTMLIFrameElement>(null)
+  const [h, setH] = useState(320)
+  const canvasId = item?.type === 'canvas' ? item.id : ''
+  useCanvasHost(el, canvasId, !!canvasId)
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.source !== el.current?.contentWindow) return
+      const m = parseCanvasMsg(e.data)
+      if (m?.t === 'canvas-height') setH(Math.min(600, Math.max(80, m.h)))
+    }
+    window.addEventListener('message', on)
+    return () => window.removeEventListener('message', on)
+  }, [])
+  return (
+    <span className="md-embed">
+      <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} style={{ height: h }} {...frame} />
+      {item && <button type="button" className="btn ghost sm md-embed-open" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, agentId) }}>Open</button>}
+    </span>
+  )
+}
+
+const staticFrame = (title: string, html: string) => <span className="md-embed"><iframe title={title} sandbox="allow-scripts" style={{ height: 480 }} srcDoc={srcDocOf(html, false)} /></span>
+
+/** ```html preview: the block's own html in a sandboxed frame. */
+export function HtmlPreview({ code }: { code: string }) {
+  const ctx = useContext(EmbedCtx)
+  return ctx?.html ? staticFrame('HTML preview', code) : <EmbedFrame title="HTML preview" frame={{ srcDoc: srcDocOf(code) }} />
+}
+
+function Embed({ name }: { name: string }) {
+  const ctx = useContext(EmbedCtx)!
+  const [ref, setRef] = useState<EmbedRef | null | undefined>(undefined)
+  useEffect(() => {
+    if (ctx.html || !ctx.agentId) return setRef(null)
+    let dead = false
+    void embedIndex(ctx.agentId, ctx.ownerKind).then((i) => { if (!dead) setRef(resolveEmbed(name, i)) }, () => { if (!dead) setRef(null) })
+    return () => { dead = true }
+  }, [name, ctx.agentId, ctx.ownerKind, ctx.html])
+  if (ctx.html) return ctx.html[name] !== undefined ? staticFrame(name, ctx.html[name]) : <span className="hint">Not found: {name}</span>
+  if (ref === undefined) return <span className="hint">{name}…</span>
+  if (!ref) return <span className="hint">Not found: {name}</span>
+  return <EmbedFrame title={name} item={ref} agentId={ctx.agentId} frame={{ src: ref.type === 'canvas' ? canvasUrl(ref.id, ref.version) : fileUrl(ref.id, ref.version) }} />
+}
+
+const decode = (s: string) => { try { return decodeURIComponent(s) } catch { return s } }
+/** `img` for docs with embeds: an image whose src is a library .html file becomes a live frame. */
+export function MdImg({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
+  const ctx = useContext(EmbedCtx)
+  const name = src ? decode(src) : ''
+  return ctx && name && isEmbedSrc(name) ? <Embed name={name} /> : <img src={src} alt={alt} title={title} />
+}

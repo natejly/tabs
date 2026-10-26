@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject, type Mouse
 import { findMatches, replaceAt } from '../../lib/find'
 import { caretFor, splitBlocks } from '../../lib/mdBlocks'
 import { Markdown } from '../Markdown'
+import type { Embeds } from '../MdEmbed'
 import { blockTheme, highlight, mdKeys } from './cm'
 
 interface Act { from: number; to: number; caret: number }
@@ -75,8 +76,8 @@ const HighlightCtor = (globalThis as { Highlight?: new (...r: Range[]) => unknow
  * Live preview: the document renders fully; clicking a top-level block swaps just that block for an editor on its markdown.
  * The text lives in the parent (`text`), and every edit is spliced into it and reported through `onText`.
  */
-export function LiveDoc({ text, onText, find, api, onCount, onEsc }: {
-  text: string; onText(t: string): void
+export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
+  text: string; onText(t: string): void; embeds?: Embeds
   find?: LiveFind; api?: MutableRefObject<LiveApi | null>; onCount?(n: number): void
   /** Esc in a block: the owner is done for now. */
   onEsc?(): void
@@ -199,7 +200,7 @@ export function LiveDoc({ text, onText, find, api, onCount, onEsc }: {
         ? <div key={`e${b.from}`} className="lp-block editing" data-from={b.from} data-to={b.to}>
             <BlockEditor value={text.slice(b.from, b.to)} caret={act!.caret} onChange={change} onNav={go} onEnd={newBlock} onEsc={() => { exit(); onEsc?.() }} onBlur={blur} />
           </div>
-        : <div key={`v${i}`} className="lp-block" data-from={b.from} data-to={b.to} onClick={press(b)}><Markdown text={text.slice(b.from, b.to)} /></div>)}
+        : <div key={`v${i}`} className="lp-block" data-from={b.from} data-to={b.to} onClick={press(b)}><Markdown text={text.slice(b.from, b.to)} embeds={embeds} /></div>)}
       {!items.length && <p className="hint lp-empty" onClick={() => start({ from: 0, to: 0 }, 0)}>Click to start writing</p>}
       <div className="lp-fill" onClick={() => { const l = items.at(-1); if (l) start(l, l.to - l.from) }} />
     </div>
