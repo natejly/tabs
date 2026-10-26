@@ -41,7 +41,7 @@ export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export type BillingSource = 'subscription' | 'api_key' | 'local'
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local' }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
   id: ProviderId
@@ -50,7 +50,10 @@ export interface ProviderInfo {
   source: 'env' | 'settings' | null
   last4?: string
   error?: string
+  /** Usable models. Never contains an `unavailable` row. */
   models: ModelInfo[]
+  /** Models this provider would offer with a key, shown disabled. Not usable anywhere: only the picker reads this. */
+  unavailable?: ModelInfo[]
 }
 
 export interface AutoReviewSettings {
@@ -1945,3 +1948,4 @@ export interface SearchHit {
 export { isPublicSuffix, registrableDomain } from './psl.js'
 export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
+export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'

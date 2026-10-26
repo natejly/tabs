@@ -1,0 +1,37 @@
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+
+export interface DownloadOpts {
+  url: string
+  dest: string
+  /** Hex SHA-256 the finished file must have. Without it the file is kept unchecked. */
+  sha256?: string
+  fetch?: typeof fetch
+  /** Called per chunk with bytes so far and the Content-Length (null when unknown). */
+  onProgress?: (received: number, total: number | null) => void
+}
+
+/** Stream a URL to `dest` through `dest.part`: hash while writing, rename only when the hash matches, delete the part on any failure. */
+export async function downloadFile(o: DownloadOpts): Promise<void> {
+  const part = `${o.dest}.part`
+  fs.mkdirSync(path.dirname(o.dest), { recursive: true })
+  try {
+    const res = await (o.fetch ?? ((u, i) => globalThis.fetch(u, i)))(o.url)
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`)
+    const total = Number(res.headers.get('content-length')) || null
+    const hash = createHash('sha256')
+    let received = 0
+    o.onProgress?.(0, total)
+    const src = Readable.fromWeb(res.body as never)
+    src.on('data', (c: Buffer) => { hash.update(c); received += c.length; o.onProgress?.(received, total) })
+    await pipeline(src, fs.createWriteStream(part))
+    if (o.sha256 && hash.digest('hex') !== o.sha256.toLowerCase()) throw new Error('checksum mismatch')
+    fs.renameSync(part, o.dest)
+  } catch (e) {
+    fs.rmSync(part, { force: true })
+    throw e
+  }
+}

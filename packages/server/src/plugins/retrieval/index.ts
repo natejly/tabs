@@ -11,7 +11,8 @@ import type { Embedder } from './embedder.js'
 import { FireworksEmbedder, NO_KEY } from './fireworks.js'
 import { localEmbedCold, runtimeFor } from '../local/index.js'
 import { DIMS, truncateNormalize } from './embedder.js'
-import { embedServer, MODEL, llamaInfo, llamaRerank } from './llama.js'
+import { embedDownload, embedServer, MODEL, llamaInfo, llamaRerank, setModelsDir } from './llama.js'
+import path from 'node:path'
 import { NO_KEY as NO_OPENAI_KEY, OpenAIEmbedder } from './openai.js'
 import { notes } from './notes.js'
 import { PowerWatch } from './power.js'
@@ -167,11 +168,12 @@ const retrieval: PluginManifest = {
   routes: (app, ctx) => {
     app.get('/api/retrieval/status', (c) => {
       const id = chosen(ctx), e = wrap(ctx, id)
-      const llama = llamaInfo()
-      return c.json({ provider: id, mode: e.mode, ...e.stats(), engine: embedServer.state(), ...(llama ? { llama } : {}), ...(embedServer.state() === 'failed' && embedServer.error ? { error: embedServer.error } : {}) })
+      const llama = llamaInfo(), download = embedDownload()
+      return c.json({ provider: id, mode: e.mode, ...e.stats(), engine: embedServer.state(), ...(llama ? { llama } : {}), ...(download ? { download } : {}), ...(embedServer.state() === 'failed' && embedServer.error ? { error: embedServer.error } : {}) })
     })
   },
   start: (ctx) => {
+    setModelsDir(path.join(ctx.cfg.dataRoot, 'models'))
     const s = state(ctx)
     let dead = false
     const unsub = ctx.hub.subscribe((channel, payload) => {

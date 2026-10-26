@@ -8,6 +8,7 @@ import { formatRelative } from '../lib/format'
 import { autoLabel, confirmText, optionDisabled, optionLabel, providerPill, visibleSlots } from '../lib/capabilities'
 import { originLabel } from '../lib/plugins'
 import { Banner, EmptyState, Field, Switch } from '../ui'
+import { SearchModelStatus } from '../components/LocalFallbacks'
 import { ErrorBanner } from './common'
 
 function Skills({ preview }: { preview: PackagePreview }) {
@@ -96,7 +97,7 @@ export function PluginAdmin({ r, onBack, reload, onStage }: { r: AppRow; onBack(
 function LlamaHint() {
   const [l, setL] = useState<{ path: string; version: string } | undefined>()
   useEffect(() => { api.retrievalStatus().then((r) => setL(r.llama)).catch(() => {}) }, [])
-  return l ? <span className="hint">llama-server {l.version && `b${l.version} · `}{l.path}</span> : null
+  return <>{l && <span className="hint">llama-server {l.version && `b${l.version} · `}{l.path}</span>}<SearchModelStatus /></>
 }
 
 /** Dev mode: which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
