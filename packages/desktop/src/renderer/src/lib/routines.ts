@@ -48,6 +48,11 @@ export function routineSubtitle(r: Routine, labels: Record<string, string> = {})
   return triggerChip(r, labels)
 }
 
+/** How often it runs, in plain words ("Every 30 min", "Daily at 8 AM"), ignoring paused or done. */
+export function routineFrequency(r: Routine, labels: Record<string, string> = {}): string {
+  return routineSubtitle({ ...r, state: 'active', needs: undefined }, labels)
+}
+
 export function nextText(r: Routine, now: number): string {
   if (r.state === 'done') return 'Done'
   if (r.needs) return r.needs

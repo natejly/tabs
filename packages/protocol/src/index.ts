@@ -3,9 +3,9 @@ import type { BadgeId, BladePattern } from './botid.js'
 import type { AvatarSpec } from './avatar.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
-export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer'
+export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
 export type Mode = 'auto-review' | 'always-allow' | 'needs-approval' | 'blocked'
-export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes', 'computer']
+export const SURFACES: Surface[] = ['host_shell', 'host_read', 'host_write', 'box_shell', 'automation_write', 'subagent', 'outbound', 'writes', 'computer', 'browser']
 export const MODES: Mode[] = ['auto-review', 'always-allow', 'needs-approval', 'blocked']
 
 export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
@@ -18,6 +18,7 @@ export const DEFAULT_APPROVAL_MODES: Record<Surface, Mode> = {
   outbound: 'needs-approval',
   writes: 'auto-review',
   computer: 'needs-approval',
+  browser: 'needs-approval',
 }
 
 // host_read/host_write titles are not in the original spec; chosen to match the pattern.
@@ -31,6 +32,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
   computer: "Operate the Bot's screen",
+  browser: 'Act in your Chrome',
 }
 
 export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
@@ -41,7 +43,7 @@ export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export type BillingSource = 'subscription' | 'api_key' | 'local'
-export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local' }
+export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
   id: ProviderId
@@ -50,7 +52,10 @@ export interface ProviderInfo {
   source: 'env' | 'settings' | null
   last4?: string
   error?: string
+  /** Usable models. Never contains an `unavailable` row. */
   models: ModelInfo[]
+  /** Models this provider would offer with a key, shown disabled. Not usable anywhere: only the picker reads this. */
+  unavailable?: ModelInfo[]
 }
 
 export interface AutoReviewSettings {
@@ -688,6 +693,8 @@ export interface BotFileVersion {
   name: string
   createdAt: number
   author: 'agent' | 'owner'
+  /** Why the owner made it: 'manual' (an editing session) or 'restore'. */
+  label?: string
 }
 export interface LibraryDocument {
   id: string
@@ -1058,6 +1065,11 @@ export interface ExactRequest {
 }
 export type BoxState = 'running' | 'stopped' | 'absent' | 'unavailable'
 export interface BoxResponse { state: BoxState; provider: string; label: string }
+/** Resource use of a running Bot computer; fields are missing when the runtime cannot tell. */
+export interface BoxStats { cpuPct?: number; memBytes?: number; memLimitBytes?: number; diskBytes?: number }
+/** Settings > Computer: one Bot's computer. `GET /api/computer/boxes`. */
+export interface BoxInfo extends BoxResponse { agentId: string; name: string; stats?: BoxStats; memoryGb: number; dock: boolean; snapshotAt?: number }
+export interface BoxPrefs { memoryGb?: 1 | 2 | 4 | 8; dock?: boolean }
 /** Settings > System: Bot computer setup (container runtime + box image). `GET /api/setup/box`. */
 export interface BoxRuntimeInfo { id: 'apple-container' | 'docker'; label: string; installed: boolean; running: boolean; flavor?: 'colima' | 'orbstack' | 'docker-desktop' }
 export interface BoxImageInfo { state: 'idle' | 'building' | 'ready' | 'error'; tag: string; lines: string[]; step?: number; steps?: number; error?: string }
@@ -1712,6 +1724,8 @@ export function isWidgetUrl(raw: unknown): raw is string {
 
 export * from './botid.js'
 export * from './avatar.js'
+export * from './noreply/noReply.js'
+export * from './where/where.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
@@ -1945,3 +1959,4 @@ export interface SearchHit {
 export { isPublicSuffix, registrableDomain } from './psl.js'
 export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
+export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'

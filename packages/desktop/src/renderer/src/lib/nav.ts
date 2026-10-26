@@ -8,7 +8,7 @@ export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'limits', 'loop']
 /** Hidden when Dev mode is off, and left in the main list when it is on. */
-export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity', 'routines']
+export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity']
 
 /** Settings pages for this mode. Dev mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {

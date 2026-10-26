@@ -7,6 +7,7 @@ import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { ModelPicker } from '../components/ModelPicker'
 import { groupQuick, useProviders } from '../components/ModelSelect'
 import { TranscriberFields } from '../components/TranscriberFields'
+import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { Switch } from '../ui'
 import { useApp } from '../context'
 import { SettingRow } from './settingRow'
@@ -85,6 +86,9 @@ export function VoiceSection() {
 
   return (
     <>
+      <LocalFallbackHint feature="voice" />
+      <LocalFallbackHint feature="dictation" />
+      {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
       <SettingRow label="Shortcut">
         <span className="hint">Hold fn</span>
       </SettingRow>

@@ -16,12 +16,17 @@ import { dataTitle, MAX_OPS, versioned, type CollLike, type Op } from '../versio
 
 export { MAX_TEXT }
 const V = versioned<BotFile>({
-  noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', onRemove: (ctx) => void sweep(ctx),
+  noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', onRemove: (ctx) => void sweep(ctx), beforeRestore: (ctx, id) => void commitDraft(ctx, id),
   // Files live in folders on disk (disk.ts), not in the Coll tables; those tables are what the migration reads.
   stores: { items: (ctx) => diskFiles(ctx) as unknown as CollLike<BotFile>, versions: (ctx) => diskFiles(ctx).versions as unknown as CollLike<object> },
 })
 export const files = (ctx: Ctx): FileStore => V.items(ctx) as unknown as FileStore
-export const versions = V.versions, deleteFile = V.remove, writeFile = V.write, fileRoutes = V.routes
+export const versions = V.versions, deleteFile = V.remove, fileRoutes = V.routes
+/** Every write but an owner draft goes through here: an agent write first turns an uncommitted owner draft into its own version, so agent edits stay one version per write. */
+export function writeFile(ctx: Ctx, f: BotFile, author: 'agent' | 'owner', label?: string): BotFile {
+  if (author === 'agent' && f.version > 0) { const c = commitDraft(ctx, f.id); if (c) f = { ...f, version: c.version } }
+  return V.write(ctx, f, author, label)
+}
 export const BAD_TYPE = 'Only text files (md, txt, csv, json) can be written here. Upload PDF, DOCX, XLSX or images from the Files panel.'
 export const READ_ONLY = 'Binary files are read-only; create a text file instead.'
 export const refOf = (f: Pick<BotFile, 'agentId' | 'ownerKind'>): OwnerRef => ({ id: f.agentId, shared: !!f.ownerKind })
@@ -39,7 +44,7 @@ export const FILES_GUIDE = `Files: real files in a folder of this Bot (md, txt, 
 - Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create {path, text}; folders are made as needed ("notes/plan.md"). Move with file_move {from, to}, remove with file_delete {path} (the owner can restore it from Trash). Find text with file_search {q, folder?}.
 - Files marked (crew) are shared with your crew: address them as "${SHARED_PREFIX}path" or by id. Everything else is yours alone. Crew files are not in your computer: use the file tools for them.
 - PDF, DOCX, XLSX and image files the owner uploaded are read-only: file_read gives their extracted text (a spreadsheet as a markdown table of its first rows per sheet). For exact cell values or formulas, use code on the file in your box.
-- Files the owner attached to a message that were not shown whole are opened with attachment_read {id, from?, to?, page?, sheet?, query?}: line, page or row ranges, or a search inside the file.`
+- Attachments the owner sent are stored with the chat (copy in your computer at ~/files/.attachments/<id>/), never on the owner's Mac: open them with attachment_read {id, from?, to?, page?, sheet?, query?}; for diagrams, figures or scans use {id, page, image: true}. Try these before asking for a re-upload.`
 
 const kindOf = (name: string): BotFile['kind'] => textKindOf(name) ?? (CODE_EXT.has(extOf(name)) ? 'txt' : (() => { throw new Error(BAD_TYPE) })())
 const textOk = (t: string) => {
@@ -114,13 +119,28 @@ export function takeOwnerEdits(ctx: Ctx, agentId: string): string | undefined {
   return text || undefined
 }
 
-/** Owner save from the Viewer. Returns undefined when the base is stale. */
-export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string): BotFile | undefined {
+/**
+ * Owner save from the Viewer. Returns undefined when the base is stale.
+ * A draft rewrites the current text in place (same version, no version row); `commitDraft` later turns the session into one version.
+ * The disk store records the hash and mtime of what it writes, so the folder watcher does not read a draft as an outside edit.
+ */
+export function saveFile(ctx: Ctx, f: BotFile, baseVersion: number, text: string, draft = false): BotFile | undefined {
   if (f.blobId || f.kind === 'other') throw new Error(READ_ONLY)
   files(ctx).reconcile(refOf(f)) // an edit made in an editor a moment ago counts: the base is stale then
   const cur = files(ctx).get(f.id)
   if (!cur || baseVersion !== cur.version) return undefined
+  if (draft) return cur.text === text ? cur : files(ctx).put({ ...cur, text: textOk(text), updatedAt: Date.now() })
   const next = writeFile(ctx, { ...cur, text: textOk(text) }, 'owner')
+  noteOwnerEdit(ctx, next)
+  return next
+}
+
+/** Make the owner's uncommitted draft its own owner version. Returns the new file, or undefined when the text matches the latest version. */
+export function commitDraft(ctx: Ctx, id: string, label = 'manual'): BotFile | undefined {
+  const cur = files(ctx).get(id)
+  if (!cur || cur.blobId || cur.kind === 'other') return
+  if (cur.version > 0 && versions(ctx).get(`${id}:${cur.version}`)?.text === cur.text) return
+  const next = V.write(ctx, cur, 'owner', label)
   noteOwnerEdit(ctx, next)
   return next
 }

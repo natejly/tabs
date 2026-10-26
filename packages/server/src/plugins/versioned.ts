@@ -25,6 +25,8 @@ export interface VSpec {
   versionOut?(v: Record<string, unknown>): Record<string, unknown>
   /** After an item is deleted (e.g. sweep what it referenced). */
   onRemove?(ctx: Ctx, id: string): void
+  /** Runs before a restore writes (files: an uncommitted owner draft becomes its own version first). */
+  beforeRestore?(ctx: Ctx, id: string): void
   /** Keep the items and their versions somewhere other than the Coll tables (files: folders on disk). */
   stores?: { items(ctx: Ctx): CollLike<any>; versions(ctx: Ctx): CollLike<any> }
 }
@@ -68,13 +70,13 @@ export function versioned<T extends VItem>(s: VSpec) {
   }
 
   /** Bumps the version, stores the version row (id `${id}:${version}`, agentId = id), prunes, announces. */
-  function write(ctx: Ctx, item: T, author: 'agent' | 'owner'): T {
+  function write(ctx: Ctx, item: T, author: 'agent' | 'owner', label?: string): T {
     const now = Date.now()
     const r = rec(item)
     const next = ctx.db.transaction(() => {
       const n = items(ctx).put({ ...item, [s.title]: title200(r[s.title]), [s.body]: big(r[s.body]!), version: item.version + 1, updatedAt: now })
       const rn = rec(n)
-      versions(ctx).put({ id: `${n.id}:${n.version}`, agentId: n.id, [s.idKey]: n.id, version: n.version, [s.body]: rn[s.body], [s.title]: rn[s.title], ...Object.fromEntries((s.extra ?? []).filter((k) => k in rn).map((k) => [k, (rn as Record<string, unknown>)[k]])), createdAt: now, author })
+      versions(ctx).put({ id: `${n.id}:${n.version}`, agentId: n.id, [s.idKey]: n.id, version: n.version, [s.body]: rn[s.body], [s.title]: rn[s.title], ...Object.fromEntries((s.extra ?? []).filter((k) => k in rn).map((k) => [k, (rn as Record<string, unknown>)[k]])), createdAt: now, author, ...(label ? { label } : {}) })
       for (const v of versions(ctx).list(n.id).slice(0, -KEEP_VERSIONS)) versions(ctx).del(v.id)
       return n
     })()
@@ -83,13 +85,14 @@ export function versioned<T extends VItem>(s: VSpec) {
   }
 
   function restore(ctx: Ctx, id: string, version: number): T {
+    s.beforeRestore?.(ctx, id)
     const c = items(ctx).get(id)
     if (!c) throw new Error(`No such ${s.noun}`)
     const v = versions(ctx).get(`${id}:${version}`)
     if (!v) throw new Error(`No such version ${version}`)
     const back = { ...c, [s.body]: v[s.body], [s.title]: v[s.title] } as Record<string, unknown>
     for (const k of s.extra ?? []) if (k in v) back[k] = v[k]; else delete back[k] // an older version without it had none
-    return write(ctx, { ...(back as unknown as T), ...s.derive?.(back) }, 'owner')
+    return write(ctx, { ...(back as unknown as T), ...s.derive?.(back) }, 'owner', 'restore')
   }
 
   function remove(ctx: Ctx, id: string): boolean {
@@ -118,7 +121,7 @@ export function versioned<T extends VItem>(s: VSpec) {
   function routes(app: Hono, ctx: Ctx, base: string) {
     const get = (id: string) => items(ctx).get(id) ?? (() => { throw new HttpError(404, `No such ${s.noun}`) })()
     app.get(`${base}/:id/versions`, (c) =>
-      c.json(versions(ctx).list(get(c.req.param('id')).id).map((v) => ({ version: v.version, createdAt: v.createdAt, author: v.author, [s.title]: v[s.title] })).reverse()))
+      c.json(versions(ctx).list(get(c.req.param('id')).id).map((v) => ({ version: v.version, createdAt: v.createdAt, author: v.author, ...(v.label ? { label: v.label } : {}), [s.title]: v[s.title] })).reverse()))
     app.get(`${base}/:id/versions/:v`, (c) => {
       const v = versions(ctx).get(`${get(c.req.param('id')).id}:${c.req.param('v')}`)
       if (!v) throw new HttpError(404, 'No such version')

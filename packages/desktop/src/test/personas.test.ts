@@ -13,8 +13,8 @@ test('everyday: one welcome line, and settings is General, Appearance, Apps and 
   assert.equal(PLAIN.welcomeTitle, 'Welcome')
   assert.match(PLAIN.welcomeBody, /microphone/i)
   assert.equal(PLAIN.welcomeAction, 'Got it')
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'system'])
-  for (const hidden of ['memory', 'routines', 'computer', 'activity'] as const) {
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'system'])
+  for (const hidden of ['memory', 'computer', 'activity'] as const) {
     assert.equal(visibleSettingsPages(false).includes(hidden), false)
   }
   const dev = visibleSettingsPages(true)
@@ -38,9 +38,9 @@ test('everyday and coder: activity tabs show only while that work is on', () => 
   assert.ok(paneTabs({ ...idle, dev: true }).includes('Computer'))
 })
 
-test('productivity: Routines is a Dev mode settings page', () => {
+test('productivity: Routines is a settings page in both modes', () => {
   assert.equal(visibleSettingsPages(true).includes('routines'), true)
-  assert.equal(visibleSettingsPages(false).includes('routines'), false)
+  assert.equal(visibleSettingsPages(false).includes('routines'), true)
   assert.deepEqual(startersFor({ name: 'Inbox', role: 'Inbox helper', plugins: ['google'] }).slice(0, 2), [
     'Summarize unread email', 'Draft a reply I can send',
   ])

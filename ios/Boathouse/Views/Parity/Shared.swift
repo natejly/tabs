@@ -61,26 +61,42 @@ enum HHMM {
     }
 }
 
-/// One routine row: name, trigger+next, last run, toggle.
-struct RoutineRowView: View {
+/// One routine as its own card (mirrors desktop RoutineCard): title + toggle, schedule, next/last, 2-line prompt preview that expands on tap.
+struct RoutineCard: View {
     @Environment(AppState.self) private var state
     let routine: Routine
+    var agentName: String? = nil
+    @State private var expanded = false
     var body: some View {
         let now = Date().timeIntervalSince1970
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(routine.name).font(.body)
-                Text(RoutineText.trigger(routine)).font(.caption).foregroundStyle(Theme.text2)
-                Text("\(RoutineText.nextText(routine, now: now)) · \(RoutineText.lastText(routine, now: now))")
-                    .font(.caption).foregroundStyle(Theme.text3)
+        let sub = RoutineText.trigger(routine) + (agentName.map { " · \($0)" } ?? "")
+        let preview = routine.reminder ?? routine.prompt ?? ""
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 12) {
+                Text(routine.name).font(.body).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+                if RoutineText.canTogglePause(routine) {
+                    Toggle("", isOn: Binding(
+                        get: { RoutineText.isActive(routine) },
+                        set: { _ in Task { await state.attempt { _ = try await state.api!.setRoutinePaused(routine.id, paused: RoutineText.isActive(routine)) } } }
+                    )).labelsHidden().toggleStyle(.switch)
+                }
             }
-            Spacer()
-            if RoutineText.canTogglePause(routine) {
-                Toggle("", isOn: Binding(
-                    get: { RoutineText.isActive(routine) },
-                    set: { _ in Task { await state.attempt { _ = try await state.api!.setRoutinePaused(routine.id, paused: RoutineText.isActive(routine)) } } }
-                )).labelsHidden().toggleStyle(.switch)
+            Text(sub).font(.caption).foregroundStyle(Theme.text2).lineLimit(1)
+            Text("\(RoutineText.nextText(routine, now: now)) · \(RoutineText.lastText(routine, now: now))")
+                .font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+            if !preview.isEmpty {
+                Text(preview).font(.caption).foregroundStyle(Theme.text3)
+                    .lineLimit(expanded ? nil : 2)
+                    .onTapGesture { expanded.toggle() }
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border, lineWidth: 1))
+        .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 }

@@ -1,4 +1,4 @@
-import type { Agent, Entry } from '@boathouse/protocol'
+import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { errMsg } from '../../util.js'
@@ -57,8 +57,8 @@ async function invite(ctx: Ctx, host: Agent, guest: Agent, by: string, sources: 
     const t = { agent: guest, tAgentId: host.id, tSessionId: host.currentSessionId, mSessionId: `${host.currentSessionId}:${guest.id}`, author: guest.id }
     // The owner's own tag is the owner's call; a Bot's tag is a colleague's request. Either way the guest reads the chat, so it starts tainted if the host's turn was.
     await ctx.loop.runTurn(t, { text, ...(sources.length ? { inheritSources: sources } : {}) }, aux.signal, by === 'the owner' ? 'user' : 'agent', { hold: (x) => parts.push(x) })
-    const reply = parts.join('\n\n').trim()
-    if (aux.signal.aborted || !reply || reply === 'NO_REPLY') return
+    const reply = stripNoReply(parts.join('\n\n').trim())
+    if (aux.signal.aborted || !reply) return
     ctx.tx.add(host.id, host.currentSessionId, { kind: 'assistant_text', text: reply, streaming: false }, guest.id)
     // The host sees it on its next turn.
     const tainted = ctx.loop.takeSources(t.mSessionId).length > 0 || sources.length > 0

@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="katex.min.css">
+<style>
+:root { color-scheme: light dark; }
+html, body { margin: 0; padding: 0; background: transparent; font: -apple-system-body; -webkit-text-size-adjust: 100%; overflow-x: auto; overflow-y: hidden; }
+#m { white-space: pre-wrap; word-wrap: break-word; }
+#m.block { text-align: center; padding: 4px 0; }
+code { font-family: ui-monospace, Menlo, monospace; font-size: .9em; }
+.katex { font-size: 1.1em; }
+</style>
+<script src="katex.min.js"></script>
+<script src="auto-render.min.js"></script>
+</head><body><div id="m"></div>
+<script>
+function post() { window.webkit.messageHandlers.size.postMessage(Math.ceil(document.getElementById('m').getBoundingClientRect().height)); }
+function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+// Minimal inline markdown around the math: `code`, **bold**, *italic*.
+function inline(s) { return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>'); }
+function render(text, block, color) {
+  const m = document.getElementById('m');
+  document.body.style.color = color;
+  m.className = block ? 'block' : '';
+  if (block) { try { katex.render(text, m, { displayMode: true, throwOnError: false }) } catch (e) { m.textContent = text } }
+  else {
+    m.innerHTML = inline(text);
+    renderMathInElement(m, { throwOnError: false, delimiters: [
+      { left: '$$', right: '$$', display: true }, { left: '\\[', right: '\\]', display: true },
+      { left: '\\(', right: '\\)', display: false }, { left: '$', right: '$', display: false } ] });
+  }
+  post();
+  if (document.fonts) document.fonts.ready.then(post);
+}
+</script></body></html>

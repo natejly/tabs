@@ -8,6 +8,7 @@ import { mem } from '../claude-code/memory.js'
 import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { termRead, termReady, termSeed } from '../claude-code/term.js'
 import { config as codeConfig } from '../claude-code/store.js'
+import { setCodexChatGpt } from '../../providers/keys.js'
 import { beginRun, loginStatus, ownerInput, pauseLive, resolveCodexBin, runView, sandboxFor, type Job, type Sink } from './run.js'
 
 const Input = z.object({
@@ -88,6 +89,13 @@ const tools: ToolDef[] = [{
     return out
   },
 }]
+
+// The model picker points OpenAI rows at "Sign in with ChatGPT" when Codex already is; `codex login status` is a process spawn, so keep it a minute.
+let signedIn: { at: number; v: boolean } | undefined
+setCodexChatGpt(async () => {
+  if (!signedIn || Date.now() - signedIn.at > 60_000) { const l = await loginStatus(); signedIn = { at: Date.now(), v: l.loggedIn && l.method === 'ChatGPT' } }
+  return signedIn.v
+})
 
 const plugin: PluginManifest = {
   id: 'codex',

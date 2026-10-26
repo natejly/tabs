@@ -11,26 +11,12 @@ struct BotEditorView: View {
     @State private var busy = false
 
     private var agent: Agent? { state.agent(id) }
-    private var otherTasks: [TaskItem] { PlanOrder.visibleTasks(workerTasks).filter { !runningWorkers.contains($0) } }
     private var runningWorkers: [TaskItem] { workerTasks.filter { $0.status == "running" && $0.kind != "subagent" } }
 
     var body: some View {
         Group {
             if let agent {
-                let profile = BotProfile(agent: agent, crews: state.crews)
                 List {
-                    Section {
-                        LabeledContent("Name", value: profile.name)
-                        LabeledContent("Avatar", value: profile.avatar)
-                        LabeledContent("Model", value: profile.model)
-                        LabeledContent("Pinned", value: profile.pinned ? "Yes" : "No")
-                        LabeledContent("Crews", value: profile.crews.isEmpty ? "None" : profile.crews.joined(separator: ", "))
-                    }
-                    lookSection(agent)
-                    Section("Instructions") {
-                        Text(profile.instructions.isEmpty ? "None" : profile.instructions).font(.body).textSelection(.enabled)
-                    }
-                    Section("Proactivity") { Text(profile.proactivity).font(.body) }
                     if !runningWorkers.isEmpty {
                         Section("Background workers") {
                             ForEach(runningWorkers) { task in
@@ -38,23 +24,11 @@ struct BotEditorView: View {
                             }
                         }
                     }
-                    if !otherTasks.isEmpty {
-                        Section("Tasks") {
-                            ForEach(otherTasks) { t in
-                                HStack { Text(t.title).lineLimit(1); Spacer(); Pill(text: t.status.replacingOccurrences(of: "_", with: " ")) }
-                            }
-                        }
+                    Section("Routines") {
+                        if agentRoutines.isEmpty { Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3) }
+                        ForEach(agentRoutines) { r in RoutineCard(routine: r) }
                     }
-                    if !agentRoutines.isEmpty {
-                        Section("Routines") {
-                            ForEach(agentRoutines) { r in RoutineRowView(routine: r) }
-                        }
-                    } else {
-                        Section("Routines") {
-                            Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3)
-                        }
-                    }
-                    Section { Text("Ask this Bot in chat to change these.").font(.footnote).foregroundStyle(Theme.text3) }
+                    lookSection(agent)
                 }
             } else {
                 LoadNote(error: nil, empty: "This Bot is not on the boathouse any more.")

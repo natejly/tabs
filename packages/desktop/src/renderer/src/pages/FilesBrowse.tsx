@@ -1,6 +1,7 @@
 import type { Agent, FileTree } from '@boathouse/protocol'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
+import { FileMenu } from '../components/FileMenu'
 import { FileThumb } from '../components/FileThumb'
 import { FullView } from '../components/FullView'
 import { Viewer } from '../components/Viewer'
@@ -13,7 +14,6 @@ import { Avatar } from '../ui'
 
 type FileRow = FileTree['files'][number]
 type Owner = { id: string; name: string; shared: boolean; agent?: Agent }
-const canDesktop = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** One Bot or crew in the left tree: its folders, and a drop target for files from anywhere else. */
 function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
@@ -67,11 +67,13 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
       <div className={`ftree-row${selected === n.file.id ? ' on' : ''}${over === `f:${n.file.id}` ? ' drop-over' : ''}`} draggable
         onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: n.file.id, agentId: owner.id, ...(owner.shared ? { ownerKind: 'crew' } : {}) })); e.dataTransfer.effectAllowed = 'copyMove' }}
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(`f:${n.file.id}`) }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
+        <FileMenu f={{ type: 'file', id: n.file.id, name: n.file.name, version: n.file.version, agentId: owner.id, ownerKind: owner.shared ? 'crew' : undefined, kind: n.file.kind }} onChanged={load}>
         <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }} data-file-id={n.file.id}
           onClick={() => onSelect({ type: 'file', id: n.file.id, title: n.file.name, version: n.file.version, kind: n.file.kind })}>
-          <FileThumb preview={n.file.preview} title={n.name} kind={n.file.kind} mediaType={n.file.mediaType} id={n.file.id} />
+          <FileThumb preview={n.file.preview} title={n.name} kind={n.file.kind} id={n.file.id} version={n.file.version} />
           <span className="truncate item-title grow">{displayName(n.name)}</span>
         </button>
+        </FileMenu>
       </div>
     </li>
   )
@@ -115,7 +117,6 @@ export function FilesBrowse({ q }: { q: string }) {
   const [selected, setSelected] = useState<{ item: PanelItem; agentId: string } | null>(null)
   const [full, setFull] = useState(false)
   const [rev, setRev] = useState(0)
-  const [toast, setToast] = useState<string | null>(null)
   useEffect(() => subscribeCanvas((m) => {
     setRev((n) => n + 1)
     if (m.type === 'updated') setSelected((s) => (s && s.item.id === m.id ? { ...s, item: { ...s.item, version: m.version } } : s))
@@ -126,24 +127,7 @@ export function FilesBrowse({ q }: { q: string }) {
   const needle = q.trim().toLowerCase()
   const shown = [...bots, ...shared]
 
-  const place = async (id: string) => {
-    const loc = await api.fileLocation(id)
-    return loc.file ?? loc.dir
-  }
-  const reveal = async () => { if (!selected) return; try { await window.desktop.revealPath(await place(selected.item.id)) } catch (e) { setToast(errText(e)) } }
-  const openApp = async () => {
-    if (!selected) return
-    try { if (!(await window.desktop.openPath(await place(selected.item.id)))) setToast('Could not open that file.') } catch (e) { setToast(errText(e)) }
-  }
-  const actions: ReactNode = selected && (
-    <>
-      <button type="button" className="btn sm ghost" onClick={() => openBeside(selected.item, selected.agentId)}>Fullscreen</button>
-      {canDesktop() && <>
-        <button type="button" className="btn sm ghost" onClick={() => void openApp()}>Open in default app</button>
-        <button type="button" className="btn sm ghost" onClick={() => void reveal()}>Reveal in Finder</button>
-      </>}
-    </>
-  )
+  const actions: ReactNode = selected && <FileMenu f={{ type: selected.item.type as 'file', id: selected.item.id, name: selected.item.title, version: selected.item.version, agentId: selected.agentId, kind: selected.item.kind }} hide={['open']} onChanged={() => setRev((n) => n + 1)} onDeleted={() => setFull(false)} onRenamed={(name) => setSelected((x) => x && { ...x, item: { ...x.item, title: name } })} />
 
   return (
     <>
@@ -152,7 +136,6 @@ export function FilesBrowse({ q }: { q: string }) {
           {shown.map((o) => <OwnerTree key={o.id} owner={o} open={needle ? true : open.has(o.id)} onToggle={() => toggle(o.id)} selected={selected?.item.id} onSelect={(item) => { setSelected({ item, agentId: o.id }); setFull(true) }} rev={rev} q={q} />)}
         </ul>
       </nav>
-      {toast && <p className="error-text pad" role="alert">{toast}</p>}
       {full && selected && <FullView onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={selected.item} actions={actions} fullscreen /></FullView>}
     </>
   )

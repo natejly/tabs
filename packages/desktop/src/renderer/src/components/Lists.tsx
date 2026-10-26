@@ -7,7 +7,8 @@ import { subagentRows } from '../lib/subagents'
 import { visibleTasks } from '../lib/tasks'
 import { splitRoutines } from '../lib/routineSplit'
 import { Icon } from './icons'
-import { lastText, maskUrl, nextText, routineSubtitle, webhookUrl } from '../lib/routines'
+import { maskUrl, webhookUrl } from '../lib/routines'
+import { RoutineCard } from './RoutineCard'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
@@ -84,32 +85,6 @@ export function TaskList({ tasks, showAgent, empty = 'No tasks' }: { tasks: Task
   )
 }
 
-/** Reminder text as plain text, with an inline edit of name and message. */
-function ReminderRow({ routine: r, onError }: { routine: Routine; onError: (e: unknown) => void }) {
-  const [editing, setEditing] = useState(false)
-  const [name, setName] = useState(r.name)
-  const [text, setText] = useState(r.reminder ?? '')
-  if (!editing) {
-    return (
-      <div className="row gap">
-        <span className="grow pre-wrap">{r.reminder}</span>
-        <button className="btn sm ghost" onClick={() => { setName(r.name); setText(r.reminder ?? ''); setEditing(true) }}>Edit</button>
-      </div>
-    )
-  }
-  const save = () => api.updateRoutine(r.id, { ...(name.trim() !== r.name ? { name: name.trim() } : {}), ...(text.trim() !== r.reminder ? { reminder: text.trim() } : {}) }).then(() => setEditing(false)).catch(onError)
-  return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); void save() }}>
-      <input className="input" aria-label="Routine name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-      <input className="input" aria-label="Reminder message" value={text} maxLength={500} required onChange={(e) => setText(e.target.value)} />
-      <div className="row gap">
-        <button type="submit" className="btn sm primary" disabled={!name.trim() || !text.trim()}>Save</button>
-        <button type="button" className="btn sm" onClick={() => setEditing(false)}>Cancel</button>
-      </div>
-    </form>
-  )
-}
-
 export function RoutineList({ routines, tasks = [], showAgent, pane }: { routines: Routine[]; tasks?: Task[]; showAgent?: boolean; pane?: boolean }) {
   const { agentName, devMode, navigate } = useApp()
   const runs = devMode ? visibleTasks(tasks) : []
@@ -147,24 +122,16 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      <ul className="list routine-card">
+      <ul className="routine-cards">
         {[...shown, ...(showDone ? completed : [])].map((r) => (
-          <li key={r.id} id={`routine-${r.id}`} className="routine-row" onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}>
-            <div className="row gap">
-              <div className={`grow stack routine-main${pane ? ' clickable' : ''}`} {...(pane ? { role: 'button', tabIndex: 0, onClick: () => goRoutine(r.id), onKeyDown: (e) => e.key === 'Enter' && goRoutine(r.id) } : {})}>
-                <span className="item-title wrap-any">{r.name}</span>
-                <span className="hint">{routineSubtitle(r)}{showAgent ? ` · ${agentName(r.agentId)}` : ''}</span>
-                {pane && <span className="hint">{nextText(r, now)} · {lastText(r, now)}</span>}
-              </div>
-              <span className="routine-actions row">
-                <button className="btn icon sm ghost" title="Run now" aria-label={`Run ${r.name} now`} onClick={() => run(api.runRoutine(r.id))}><Icon name="play" /></button>
-                <button className="btn icon sm ghost" title="Delete" aria-label={`Delete ${r.name}`} onClick={() => del(r)}><Icon name="trash" /></button>
-              </span>
-              {r.state !== 'done' && <Switch checked={r.state === 'active'} label={`${r.state === 'active' ? 'Pause' : 'Resume'} ${r.name}`} onChange={() => run(api.setRoutinePaused(r.id, r.state === 'active'))} />}
-            </div>
-            {r.reminder && <ReminderRow routine={r} onError={setErr} />}
-            {r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
-          </li>
+          <RoutineCard
+            key={r.id} routine={r} now={now} agentName={showAgent ? agentName(r.agentId) : undefined} onError={setErr}
+            onOpen={pane ? () => goRoutine(r.id) : undefined}
+            onRun={() => run(api.runRoutine(r.id))} onDelete={() => del(r)} onToggle={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}
+          >
+            {!pane && r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
+          </RoutineCard>
         ))}
       </ul>
       {runs.length > 0 && <ul className="list compact task-list">{runs.map((t) => <TaskRow key={t.id} task={t} agent={showAgent ? agentName(t.agentId) : undefined} now={now} onError={setErr} />)}</ul>}
