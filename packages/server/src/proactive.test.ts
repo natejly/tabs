@@ -148,6 +148,18 @@ test('P3/P5: routine NO_REPLY is suppressed; other routine output is marked proa
   })
 })
 
+test('NO_REPLY never reaches the chat on an owner turn; a trailing token is stripped', async () => {
+  await withCtx([[text('**NO_REPLY**')], [text('All set. NO_REPLY')]], async ({ ctx, main }) => {
+    await send(ctx, main.id, 'n1', 'anything?', 'user', undefined)
+    await ctx.loop.idle(main.id)
+    assert.equal(bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'assistant_text').length, 0)
+    await send(ctx, main.id, 'n2', 'and now?', 'user', undefined)
+    await ctx.loop.idle(main.id)
+    const t = bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'assistant_text')
+    assert.deepEqual(t.map((b) => (b as { text: string }).text), ['All set.'])
+  })
+})
+
 test('P3: routine prompt reaches the model wrapped as data (H10) and the why names the routine', async () => {
   await withCtx([[text('done')]], async ({ ctx, claude, main }) => {
     const r = ctx.scheduler.create(main.id, { name: 'Brief', prompt: 'summarize news', cron: '0 9 * * *' })

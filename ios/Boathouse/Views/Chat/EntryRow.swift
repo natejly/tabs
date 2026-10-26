@@ -26,8 +26,8 @@ struct EntryRow: View, Equatable {
         case .userMessage(let m): UserBubble(entry: entry, m: m, quote: quote, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
-            else if !m.text.isEmpty {
-                AssistantBubble(entry: entry, m: m, stop: stop, reply: $reply, scrollTo: scrollTo)
+            else if !NoReply.strip(m.text).isEmpty {
+                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), stop: stop, reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):

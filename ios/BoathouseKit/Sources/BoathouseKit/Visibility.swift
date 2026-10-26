@@ -21,6 +21,7 @@ public enum Visibility {
             return m.initiator == "user" || m.from != nil // "Routine fired" prompts are noise
         case .assistantText(let m):
             if m.streaming != true && m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false } // a dropped narration
+            if !m.text.isEmpty && NoReply.strip(m.text).isEmpty { return false } // NO_REPLY
             return !isStockAck(m.text) // the status line shows the wait; the real reply is the bubble
         case .widget(let w):
             return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
