@@ -54,6 +54,7 @@ struct VoiceSettingsSection: View {
     @State private var info: VoiceInfo?
     @State private var picked = VoiceStore.picked
     @State private var onDevice = VoiceStore.transcriber == .apple
+    @State private var ackMs: Int?
 
     var body: some View {
         Section {
@@ -65,6 +66,9 @@ struct VoiceSettingsSection: View {
                 }
             }
             Toggle("On-device transcription", isOn: $onDevice)
+            Picker("Quick acknowledgement", selection: $ackMs) {
+                ForEach(AutonomyModel.voiceAckChoices, id: \.ms) { Text($0.label).tag($0.ms) }
+            }.disabled(!state.canWrite)
             // No Models page on the phone, so the hint has no button: the key is added on the Mac.
             ForEach(LocalFallback.list(for: info).filter { $0.feature != .search }, id: \.title) { f in
                 Text(f.note + " Add an API key in Settings > Models on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
@@ -72,7 +76,14 @@ struct VoiceSettingsSection: View {
         } header: { Text("Voice") }
         .onChange(of: picked) { _, v in VoiceStore.picked = v }
         .onChange(of: onDevice) { _, v in VoiceStore.transcriber = v ? .apple : .live }
-        .task { info = try? await state.api?.voiceInfo() }
+        .onChange(of: ackMs) { old, v in
+            guard old != nil, let v else { return }
+            Task { await state.attempt { _ = try await state.api?.patchSettings(["voiceAckMs": .number(Double(v))]) } }
+        }
+        .task {
+            info = try? await state.api?.voiceInfo()
+            if let s = try? await state.api?.settings() { ackMs = AutonomyModel.nearestAck(Int(s["voiceAckMs"]?.numberValue ?? Double(AutonomyModel.voiceAckDefault))) }
+        }
     }
 }
 
