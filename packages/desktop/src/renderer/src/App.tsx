@@ -50,6 +50,7 @@ function Shell() {
     <div className="app">
       <Sidebar />
       <main className="main">
+        <div className="main-drag" />
         <HaltedBanner />
         <HelpNote />
         <PluginPanels slot="shell" />
