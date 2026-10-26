@@ -34,6 +34,9 @@ struct ViewerSheet: View {
     @State private var draftTask: Task<Void, Never>?
     @State private var idleTask: Task<Void, Never>?
     @State private var changed = false
+    @State private var lastTypedAt: Date?
+    /// The Bot's newer version, held while the owner has unsaved or just-typed text (Keep mine / Reload).
+    @State private var remote: StoredFile?
 
     var body: some View {
         let core = coreView
@@ -42,6 +45,7 @@ struct ViewerSheet: View {
         }
         .task { await load() }
         .onChange(of: draft) { _, _ in edited() }
+        .onChange(of: state.canvasPush) { _, p in if p.isFor(itemId, have: version) { Task { await pushed() } } }
         .onChange(of: scene) { _, p in if p != .active { Task { await endSession() } } }
         .onDisappear { Task { await endSession() } }
     }
@@ -75,6 +79,7 @@ struct ViewerSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bg)
+        .safeAreaInset(edge: .top, spacing: 0) { if let r = remote { remoteBar(r) } }
         .opacity(collapsed ? 0 : 1).frame(maxHeight: collapsed ? 0 : .infinity)
         .frame(maxHeight: .infinity, alignment: .top)
         .navigationBarTitleDisplayMode(.inline)
@@ -122,6 +127,53 @@ struct ViewerSheet: View {
         } message: { Text("Changed since you opened it. Reload.") }
     }
 
+    private var itemId: String {
+        switch item.kind { case .attachment(let i), .file(let i), .document(let i), .canvas(let i): return i }
+    }
+
+    /// Same bar as desktop: "Updated by agent", Keep mine / Reload, and a diff ("-" is the Bot's version, "+" is yours).
+    private func remoteBar(_ r: StoredFile) -> some View {
+        let diff = FileSync.lineDiff(theirs: r.text ?? "", mine: draft).filter { $0.op != .same }.prefix(30)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Updated by agent").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Keep mine") { Task { await resolve(keepMine: true, r) } }.buttonStyle(.bordered)
+                Button("Reload") { Task { await resolve(keepMine: false, r) } }.buttonStyle(.borderedProminent)
+            }
+            ScrollView { VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(diff.enumerated()), id: \.offset) { _, l in
+                    Text((l.op == .del ? "- " : "+ ") + l.text).font(.system(.caption, design: .monospaced)).foregroundStyle(l.op == .del ? Theme.bad : Theme.text2)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 90)
+            Text("- is the Bot's version, + is yours.").font(.caption2).foregroundStyle(Theme.text3)
+        }.padding(10).background(Theme.surface2)
+    }
+
+    /// A `canvas` push for this item: refetch in place. Editable files follow the Mac rules (reload silently unless unsaved or typed in the last 3 s); viewers just refresh.
+    private func pushed() async {
+        guard canEdit, let api = state.api, let fileId, let base = version else { await load(); return }
+        guard let f = try? await api.file(fileId), let sv = f.version else { return }
+        let theirs = f.text ?? ""
+        if theirs == draft { version = sv; saved = theirs; remote = nil; return } // our own save echoing back
+        switch FileSync.decideRemote(serverVersion: sv, baseVersion: base, dirty: draft != saved, lastTypedAt: lastTypedAt) {
+        case .ignore: break
+        case .reload: await resolve(keepMine: false, f)
+        case .banner: remote = f
+        }
+    }
+
+    private func resolve(keepMine: Bool, _ f: StoredFile) async {
+        let r = FileSync.resolveConflict(keepMine: keepMine, mine: draft, theirs: f.text ?? "", theirVersion: f.version ?? version ?? 0)
+        remote = nil
+        version = r.base
+        if !keepMine { draftTask?.cancel(); idleTask?.cancel(); changed = false }
+        saved = f.text ?? ""
+        draft = r.text
+        if case .text = content { content = .text(r.text) } else if case .markdown = content { content = .markdown(r.text) }
+        if r.save { changed = true; _ = await saveDraft() }
+    }
+
     private func exitEdit() {
         editMode = false
         content = .markdown(draft)
@@ -130,7 +182,7 @@ struct ViewerSheet: View {
 
     private func edited() {
         guard canEdit, editMode, draft != saved else { return }
-        changed = true
+        changed = true; lastTypedAt = Date()
         draftTask?.cancel()
         draftTask = Task { try? await Task.sleep(for: .milliseconds(500)); if !Task.isCancelled { _ = await saveDraft() } }
         idleTask?.cancel()
