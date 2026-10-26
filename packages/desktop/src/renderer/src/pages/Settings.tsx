@@ -23,7 +23,7 @@ import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { resolvedGlobal, toPatch } from './SettingsContext'
 import { SettingRow } from './settingRow'
-import { BotBoxes, LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
+import { LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { QuickChecks } from './SettingsVoice'
@@ -166,7 +166,7 @@ export function Settings() {
           {cur === 'context' && <ContextPage save={save} />}
           {cur === 'autonomy' && <AutonomyPage save={save} devMode={devMode} />}
           {cur === 'limits' && <LimitsPage save={save} />}
-          {cur === 'system' && <Sec title="System"><SetupChecklist />{devMode && <ServerSection />}<KillSwitch /><LocalExecution />{devMode && <BotComputers />}</Sec>}
+          {cur === 'system' && <Sec title="System"><SetupChecklist />{devMode && <ServerSection />}<KillSwitch /><LocalExecution /></Sec>}
         </div>
       </div>
     </div>
@@ -453,11 +453,6 @@ function LoopLog() {
       </Sec>
     </>
   )
-}
-
-function BotComputers() {
-  const n = useApp().agents.filter((a) => a.kind === 'bot').length
-  return <details><summary className="item-title">Bot computers ({n})</summary><BotBoxes /></details>
 }
 
 function KillSwitch() {

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../lib/screen'
-import { approvalOf, keptSecret, parseSites, SECRET_SAVE_FAILED } from '../../lib/vault'
+import { approvalOf, fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../lib/vault'
 import { Banner, Field, Kbd, useNow } from '../../ui'
 import type { ReviewProps } from '../../widgets/kit'
 import { Icon } from '../icons'
@@ -48,21 +48,29 @@ export function resolvedLine(a: Approval, status: Approval['status']): string {
 /** The Bot asked to save a secret: the owner types the value here. It goes to the server only, is cleared on submit and on unmount, and never appears in chat. */
 function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approval: Approval; request: NonNullable<ReturnType<typeof approvalOf>['request']>; busy: boolean; setBusy(b: boolean): void; setErr(e: string | null): void; dev: boolean }) {
   const [value, setValue] = useState('')
+  const [fv, setFv] = useState<Record<string, string>>({})
+  const defs = KIND_FIELDS[request.kind as SecretKind]
   const [shown, setShown] = useState(false)
   const [sites, setSites] = useState(request.sites.join(', '))
   const [tools, setTools] = useState(new Set(request.tools))
-  useEffect(() => () => setValue(''), [])
+  useEffect(() => () => { setValue(''); setFv({}) }, [])
   const save = async () => {
     setBusy(true); setErr(null)
     let ok = false
     try {
-      await api.answerVaultRequest(approval.approvalId, { value, tools: [...tools], sites: parseSites(sites) })
+      await api.answerVaultRequest(approval.approvalId, { ...(defs ? { fields: fieldsBody(fv) ?? {} } : { value }), tools: [...tools], sites: parseSites(sites) })
       ok = true
     } catch (e) { setErr(dev ? errText(e) : SECRET_SAVE_FAILED); setBusy(false) }
     setValue(keptSecret(ok, value))
+    if (ok) setFv({})
   }
   return (
     <div className="stack">
+      {defs ? defs.map((d) => (
+        <Field key={d.key} label={`${d.label} for ${approval.vault?.secret}`}>
+          {(id) => <input id={id} className="input grow mono" type={d.secret && !shown ? 'password' : 'text'} value={fv[d.key] ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => setFv((v) => ({ ...v, [d.key]: e.target.value }))} />}
+        </Field>
+      )) : (
       <Field label={`Value for ${approval.vault?.secret}`}>
         {(id) => (
           <div className="row gap">
@@ -71,6 +79,8 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
           </div>
         )}
       </Field>
+      )}
+      {defs && defs.some((d) => d.secret) && <button type="button" className="btn sm" onClick={() => setShown((x) => !x)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>}
       {request.tools.length > 0 && (
         <fieldset className="stack vault-tools"><legend className="hint">Allowed tools</legend>
           {request.tools.map((t) => (
@@ -80,7 +90,7 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
       )}
       <Field label="Allowed sites">{(id) => <input id={id} className="input" value={sites} placeholder="empty = any site" autoComplete="off" spellCheck={false} onChange={(e) => setSites(e.target.value)} />}</Field>
       <div className="approval-actions">
-        <button className="btn primary" disabled={busy || !value} onClick={() => void save()}>Save</button>
+        <button className="btn primary" disabled={busy || !(defs ? fieldsBody(fv) : value)} onClick={() => void save()}>Save</button>
         <button className="btn" disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny').catch((e) => setErr(errText(e)))}>Decline</button>
       </div>
     </div>

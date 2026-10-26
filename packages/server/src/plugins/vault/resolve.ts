@@ -1,9 +1,12 @@
 import type { Ctx } from '../../ctx.js'
 import type { ToolDef, TurnState, Target, VaultHooks } from '../../tools/types.js'
-import { byName, isTouchid, secrets, valueOf, type VaultSecret } from './store.js'
+import { byName, fieldKey, fieldList, fieldsOf, isTouchid, load, secrets, type VaultSecret } from './store.js'
 import { verifyProof } from './touchid.js'
 
-export const PLACEHOLDER = /\{\{vault:([a-z0-9_-]{1,40})\}\}/g
+/** `{{vault:name}}` or `{{vault:name.field}}`. */
+export const PLACEHOLDER = /\{\{vault:([a-z0-9_-]{1,40})(?:\.([a-z]{1,20}))?\}\}/g
+/** vault_fill needs no listed tool for these kinds (a form is what they are for). */
+const FILLABLE = new Set(['password', 'login', 'card', 'contact'])
 const DEPTH = 6
 
 const walk = (v: unknown, f: (s: string) => string, d = 0): unknown => {
@@ -13,10 +16,11 @@ const walk = (v: unknown, f: (s: string) => string, d = 0): unknown => {
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, f, d + 1)]))
   return v
 }
-const names = (v: unknown): string[] => {
-  const out = new Set<string>()
-  walk(v, (s) => (s.replace(PLACEHOLDER, (_m, n: string) => (out.add(n), _m)), s))
-  return [...out]
+/** secret name -> the fields asked for ('' = default). */
+const refs = (v: unknown): Map<string, Set<string>> => {
+  const out = new Map<string, Set<string>>()
+  walk(v, (s) => (s.replace(PLACEHOLDER, (m, n: string, f?: string) => (out.set(n, (out.get(n) ?? new Set()).add(f ?? '')), m)), s))
+  return out
 }
 
 /** Exact host or `*.example.com` (subdomains only). */
@@ -28,8 +32,8 @@ export const hostMatches = (host: string, sites: string[]): boolean => {
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Replace every form of `value` in `text` with the placeholder. Values under 6 characters only match as whole tokens. */
-export function scrubValue(text: string, name: string, value: string): string {
-  const ph = `{{vault:${name}}}`
+export function scrubValue(text: string, name: string, value: string, field?: string): string {
+  const ph = `{{vault:${name}${field ? `.${field}` : ''}}}`
   const forms = new Set([value, encodeURIComponent(value), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString('base64'), Buffer.from(value).toString('base64url')])
   let out = text
   for (const f of [...forms].filter(Boolean).sort((a, b) => b.length - a.length)) {
@@ -40,44 +44,72 @@ export function scrubValue(text: string, name: string, value: string): string {
 
 type Call = Parameters<VaultHooks['resolve']>[0]
 
-function check(ctx: Ctx, s: VaultSecret, tool: string, agentId: string, host: string | undefined, hasSite: boolean): void {
+/** Allowed sites: the owner's list, else a login's own url host (and its www. twin) so it can't be typed into a lookalike. */
+export async function sitesOf(ctx: Ctx, s: VaultSecret): Promise<string[]> {
+  if (s.sites.length || s.kind !== 'login' || s.source !== 'local' || !fieldList(s).includes('url')) return s.sites
+  try {
+    const h = new URL((await load(ctx, s)).url ?? '').hostname.toLowerCase()
+    return h ? [...new Set([h, h.startsWith('www.') ? h.slice(4) : `www.${h}`])] : s.sites
+  } catch { return s.sites }
+}
+
+export async function check(ctx: Ctx, s: VaultSecret, tool: string, agentId: string, host: string | undefined, hasSite: boolean): Promise<void> {
   const no = (why: string) => { throw new Error(`Secret '${s.name}' ${why}`) }
   if (s.agents.length && !s.agents.includes(agentId)) no('is not allowed for this Bot')
-  if (!s.tools.includes(tool)) no(`is not allowed for ${tool}`)
-  if (s.sites.length) {
+  if (!s.tools.includes(tool) && !(tool === 'vault_fill' && FILLABLE.has(s.kind))) no(`is not allowed for ${tool}`)
+  const sites = await sitesOf(ctx, s)
+  if (sites.length) {
     if (!hasSite) no(`is limited to certain sites, which ${tool} cannot check`)
-    else if (!hostMatches(host!, s.sites)) no(`is not allowed for ${host}`)
+    else if (!hostMatches(host!, sites)) no(`is not allowed for ${host}`)
   }
+}
+
+/** Scrub every field of a secret, and its whole JSON blob, out of `text`. */
+export function scrubFields(text: string, name: string, f: Record<string, string>, structured: boolean): string {
+  let out = structured ? scrubValue(text, name, JSON.stringify(f)) : text
+  for (const [k, v] of Object.entries(f)) out = scrubValue(out, name, v, structured ? k : undefined)
+  return out
 }
 
 export function makeHooks(ctx: Ctx): VaultHooks {
   // Values held only for the life of a call (keyed by its `used` array), so a delete or rotate mid-call cannot unmask the old value.
-  const live = new WeakMap<string[], Map<string, string>>()
+  const live = new WeakMap<string[], Map<string, Record<string, string>>>()
+  // 1Password values are never stored; scrubAll can only hide them while a recent call has one in memory.
+  // ponytail: 2 minute TTL instead of a call-end hook; a streamed echo after that is still hidden by the redactor's remembered values.
+  const ops = new Map<string, { f: Record<string, string>; exp: number }>()
   return {
     async resolve(call: Call) {
       const { t, def, turn, input } = call
-      const want = names(input)
+      const want = refs(input)
       const none = { input, used: [] as string[], allows: () => true }
       // Not enabled for this Bot: placeholders stay literal text.
-      if (!want.length || !ctx.plugins.idsFor(t.agent).includes('vault')) return none
+      if (!want.size || !ctx.plugins.idsFor(t.agent).includes('vault')) return none
       if (t.tAgentId !== t.agent.id && ctx.plugins.threadDriver(t.tAgentId)) throw new Error("Saved secrets can't be used in crew threads")
       let host: string | undefined
       const site = def.vault?.site
       if (site) { try { host = site(input).toLowerCase() } catch { throw new Error('Could not tell which site this call goes to') } }
-      const picked = want.map((n) => {
+      const picked: VaultSecret[] = []
+      for (const [n, fs] of want) {
         const s = byName(ctx, n)
         if (!s) throw new Error(`Secret '${n}' does not exist`)
-        check(ctx, s, def.name, t.tAgentId, host, !!site)
-        return s
-      })
+        await check(ctx, s, def.name, t.tAgentId, host, !!site)
+        for (const f of fs) fieldKey(s, f)
+        picked.push(s)
+      }
       for (const s of picked) await approve(ctx, call, s, host)
-      const values = new Map(picked.map((s) => [s.name, valueOf(ctx, s)]))
-      const out = walk(input, (str) => str.replace(PLACEHOLDER, (m, n: string) => values.get(n) ?? m)) as Record<string, unknown>
+      const values = new Map<string, Record<string, string>>()
+      for (const s of picked) {
+        const f = await load(ctx, s)
+        values.set(s.name, f)
+        if (s.source === 'op') ops.set(s.name, { f, exp: Date.now() + 120_000 })
+      }
+      const by = new Map(picked.map((s) => [s.name, s]))
+      const out = walk(input, (str) => str.replace(PLACEHOLDER, (_m, n: string, f?: string) => values.get(n)![fieldKey(by.get(n)!, f)]!)) as Record<string, unknown>
       // A placeholder inside the URL's host part must not move the call to another site.
       if (site) { try { if (site(out).toLowerCase() !== host) throw 0 } catch { throw new Error('A secret may not be part of the site address') } }
       const now = Date.now()
       for (const s of picked) secrets(ctx).put({ ...s, lastUsedAt: now })
-      const sites = picked.flatMap((s) => (s.sites.length ? [s.sites] : []))
+      const sites = (await Promise.all(picked.map((s) => sitesOf(ctx, s)))).filter((l) => l.length)
       const used = picked.map((s) => s.name)
       live.set(used, values)
       return { input: out, used, allows: (h) => sites.every((list) => hostMatches(h, list)) }
@@ -86,19 +118,30 @@ export function makeHooks(ctx: Ctx): VaultHooks {
       let out = text
       for (const n of used) {
         const s = byName(ctx, n)
-        for (const v of new Set([live.get(used)?.get(n), s && valueOf(ctx, s)])) if (v) out = scrubValue(out, n, v)
+        let cur: Record<string, string> | undefined
+        try { cur = s && s.source !== 'op' ? fieldsOf(ctx, s) : undefined } catch { /* unreadable: the live copy still scrubs */ }
+        for (const f of [live.get(used)?.get(n), cur]) if (f) out = scrubFields(out, n, f, !!s?.fields)
       }
       return out
     },
     scrubAll(text) {
       let out = text
-      for (const s of secrets(ctx).list()) { try { out = scrubValue(out, s.name, valueOf(ctx, s)) } catch { /* unreadable secret: nothing to match */ } }
+      const now = Date.now()
+      for (const s of secrets(ctx).list()) {
+        try {
+          const o = s.source === 'op' ? ops.get(s.name) : undefined
+          if (o && o.exp < now) { ops.delete(s.name); continue }
+          const f = s.source === 'op' ? o?.f : fieldsOf(ctx, s)
+          if (f) out = scrubFields(out, s.name, f, !!s.fields)
+        } catch { /* unreadable secret: nothing to match */ }
+      }
       return out
     },
   }
 }
 
-async function approve(ctx: Ctx, call: Call, s: VaultSecret, host: string | undefined): Promise<void> {
+/** Owner approval (Touch ID for cards) per the secret's rules, then the `vault_use` audit row. `field` is set by vault_fill. */
+export async function approve(ctx: Ctx, call: Pick<Call, 't' | 'def' | 'turn' | 'toolUseId' | 'toolEntryId' | 'signal' | 'source' | 'isChild'>, s: VaultSecret, host: string | undefined, field?: string): Promise<void> {
   const { t, def, turn } = call
   const touchid = isTouchid(s)
   const ask = !s.useWithoutAsking || turn.tainted || call.isChild || touchid
@@ -107,14 +150,14 @@ async function approve(ctx: Ctx, call: Call, s: VaultSecret, host: string | unde
   if (ask) {
     const g = await ctx.approvals.gate({
       t, surface: 'outbound', toolName: 'vault_use', toolUseId: call.toolUseId, toolEntryId: call.toolEntryId,
-      input: { vault: s.name, tool: def.name, ...(host ? { host } : {}) },
-      summary: `Use "${s.name}"${host ? ` on ${host}` : ` in ${def.name}`}`,
-      detail: `Tool: ${def.name}\n${host ? `Site: ${host}\n` : ''}(the value is not shown)${turn.tainted ? '\nThis turn read untrusted content.' : ''}`,
+      input: { vault: s.name, tool: def.name, ...(host ? { host } : {}), ...(field ? { field } : {}) },
+      summary: `${field ? `Fill ${field} from` : 'Use'} "${s.name}"${host ? ` on ${host}` : ` in ${def.name}`}`,
+      detail: `Tool: ${def.name}\n${field ? `Field: ${field}\n` : ''}${host ? `Site: ${host}\n` : ''}(the value is not shown)${turn.tainted ? '\nThis turn read untrusted content.' : ''}`,
       signal: call.signal, source: call.source, strict: true, title: 'Use a saved secret', strength,
       verify: (nonce, proof) => verifyProof(ctx, nonce, proof), card: { vault: { secret: s.name } },
     })
     if (!g.ok) throw new Error(g.reason)
     authorizedBy = g.authorizedBy
   }
-  ctx.audit.log('vault_use', t.agent.id, { name: s.name, tool: def.name, ...(host ? { host } : {}), authorizedBy, strength })
+  ctx.audit.log('vault_use', t.agent.id, { name: s.name, tool: def.name, ...(host ? { host } : {}), ...(field ? { field } : {}), authorizedBy, strength })
 }
