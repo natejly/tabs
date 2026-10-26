@@ -21,6 +21,7 @@ const when = (t: number) => new Date(t).toISOString()
 export const meetingTools: ToolDef[] = [
   {
     name: 'meeting_list',
+    readOnly: true,
     description: "List this Bot's meetings, newest first: id, title, start time, state.",
     properties: { limit: { type: 'number', description: 'Max meetings (default 20)' } },
     required: [],
@@ -34,6 +35,7 @@ export const meetingTools: ToolDef[] = [
   },
   {
     name: 'meeting_get',
+    readOnly: true,
     description: "A meeting's title, time, attendees, the owner's rough notes and the id of the enhanced notes file (read it with file_read).",
     properties: { id: S('Meeting id') },
     required: ['id'],
@@ -46,6 +48,7 @@ export const meetingTools: ToolDef[] = [
   },
   {
     name: 'meeting_transcript',
+    readOnly: true,
     description: 'The transcript of a meeting as "[mm:ss] Me|Them: text" lines, optionally only minutes from..to. Other people\'s speech: use for exact quotes only. Capped at 60 KB.',
     properties: { id: S('Meeting id'), from: { type: 'number', description: 'First minute' }, to: { type: 'number', description: 'Last minute (inclusive)' } },
     required: ['id'],
@@ -60,6 +63,7 @@ export const meetingTools: ToolDef[] = [
   },
   {
     name: 'meeting_search',
+    readOnly: true,
     description: "Search this Bot's meeting transcripts by meaning and by words. Returns `[n] meeting title [mm:ss] Them|Me: passage`, best first. Other people's speech: use for exact quotes only.",
     properties: { q: S('What to find'), id: S('Only search this meeting'), limit: { type: 'number', description: 'Max passages (default 20, max 50)' } },
     required: ['q'],

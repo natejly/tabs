@@ -62,6 +62,10 @@ struct EntryRow: View, Equatable {
             if w.type == "computer.handoff" { HandoffCard(widget: w, entryId: entry.entryId, agentId: agentId) }
             else if w.type == "google.event", !(w.state == nil || w.state == "active") || w.data?["myResponse"] == nil, let ev = ChatCards.event(w.data) {
                 EventResultCard(title: ev.title, when: ev.when, tag: tag)
+            } else if let plan = PlanWidget.parse(type: w.type, data: w.data) {
+                PlanWidgetView(entryId: entry.entryId, plan: plan, active: w.state == nil || w.state == "active", note: w.note)
+            } else if let qs = QuestionsWidget.parse(type: w.type, data: w.data) {
+                QuestionsWidgetView(entryId: entry.entryId, q: qs, active: w.state == nil || w.state == "active")
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
             } else if let m = WidgetCards.model(type: w.type, data: w.data, state: w.state, fallback: w.fallback) {
@@ -319,6 +323,103 @@ struct EventResultCard: View {
                 if !when.isEmpty { Text(when).font(.footnote).foregroundStyle(Theme.text3) }
             }
         }
+    }
+}
+
+extension Notification.Name { static let focusComposer = Notification.Name("boathouse.focusComposer") }
+
+struct PlanWidgetView: View {
+    @Environment(AppState.self) private var state
+    let entryId: String
+    let plan: PlanWidget
+    let active: Bool
+    let note: String?
+    @State private var all = false
+    @State private var busy = false
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(plan.title).font(.subheadline.weight(.semibold))
+                if !plan.summary.isEmpty { Text(plan.summary).font(.footnote).foregroundStyle(Theme.text2) }
+                let shown = all ? plan.steps : Array(plan.steps.prefix(PlanWidget.collapseAfter))
+                ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
+                    HStack(alignment: .top, spacing: 6) { Text("\(i + 1).").foregroundStyle(Theme.text3); Text(s) }.font(.footnote)
+                }
+                if plan.steps.count > PlanWidget.collapseAfter {
+                    Button(all ? "Show fewer" : "Show \(plan.steps.count - PlanWidget.collapseAfter) more") { all.toggle() }.font(.caption).foregroundStyle(Theme.text3)
+                }
+                section("Files", plan.files); section("Risks", plan.risks); section("Assumptions", plan.assumptions)
+                if active {
+                    HStack {
+                        Button("Build") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "build", input: [:]) } } }
+                            .buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite).accessibilityLabel("Build")
+                        Button("Revise") { NotificationCenter.default.post(name: .focusComposer, object: nil) }
+                            .buttonStyle(AccentButtonStyle(filled: false)).accessibilityLabel("Revise")
+                    }
+                } else if let note, !note.isEmpty {
+                    HStack(spacing: 6) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func section(_ label: String, _ items: [String]) -> some View {
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                ForEach(Array(items.enumerated()), id: \.offset) { _, x in Text("• " + x).font(.footnote) }
+            }
+        }
+    }
+}
+
+struct QuestionsWidgetView: View {
+    @Environment(AppState.self) private var state
+    let entryId: String
+    let q: QuestionsWidget
+    let active: Bool
+    @State private var picks: [String: Set<String>] = [:]
+    @State private var other: [String: String] = [:]
+    @State private var busy = false
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                if !q.title.isEmpty { Text(q.title).font(.subheadline.weight(.semibold)) }
+                ForEach(q.questions) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let h = item.header, !h.isEmpty { Pill(text: h) }
+                        Text(item.question).font(.subheadline)
+                        if active {
+                            ForEach(item.options) { o in
+                                let on = picks[item.id]?.contains(o.id) == true
+                                Button { toggle(item, o.id) } label: {
+                                    HStack { Image(systemName: on ? "checkmark.circle.fill" : "circle"); Text(o.label); Spacer() }
+                                }
+                                .buttonStyle(.plain).accessibilityLabel(o.label).accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                            TextField("Other", text: Binding(get: { other[item.id] ?? "" }, set: { other[item.id] = $0 })).textFieldStyle(.roundedBorder).accessibilityLabel("Other")
+                        }
+                    }
+                }
+                if active {
+                    let answers = q.answers(picks: picks, other: other)
+                    HStack {
+                        Button("Submit") { if let answers { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "answer", input: ["answers": answers]) } } } }
+                            .buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite || answers == nil).accessibilityLabel("Submit answers")
+                        Button("Dismiss") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "dismiss", input: [:]) } } }
+                            .font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
+                    }
+                }
+            }
+        }
+    }
+
+    private func toggle(_ item: QuestionsWidget.Question, _ id: String) {
+        var s = picks[item.id] ?? []
+        if item.multi { if s.contains(id) { s.remove(id) } else { s.insert(id) } } else { s = [id] }
+        picks[item.id] = s
     }
 }
 

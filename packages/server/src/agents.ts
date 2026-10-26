@@ -100,6 +100,7 @@ export class Agents {
     if (patch.approvalModes !== undefined) next.approvalModes = this.cleanModes(patch.approvalModes)
     if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.ambition !== undefined) next.ambition = patch.ambition
+    if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)
@@ -145,6 +146,7 @@ export class Agents {
     const a = this.get(id)
     if (!a) throw new HttpError(404, 'No such agent')
     a.currentSessionId = uid()
+    delete a.planMode // plan mode never carries into a new chat
     this.coll.put(a)
     this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
     this.hub.publish('agent', a)

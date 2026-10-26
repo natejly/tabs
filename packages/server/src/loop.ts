@@ -184,6 +184,9 @@ export interface ConversationOpts {
 /** A streamed tool input past this is no longer forwarded (the finished call still runs on all of it). */
 const MAX_STREAM_INPUT = 400 * 1024
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
+/** What a tool call gets while the Bot's `planMode` is on and the tool is not read-only. */
+export const PLAN_REFUSAL = 'Plan mode: read-only until the owner taps Build'
+
 export class BlockStreams implements StreamHandlers {
   /** Set before finish(): stamped on final text blocks. */
   turn?: TurnStats
@@ -1277,6 +1280,8 @@ export class Loop {
       // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
       return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
+    // Hard gate (also for bridged and subagent calls, which share this path): a Bot in plan mode may only call read-only tools.
+    if ((ctx.agents.get(t.agent.id) ?? t.agent).planMode && !def?.readOnly) return finish('error', PLAN_REFUSAL, true)
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)

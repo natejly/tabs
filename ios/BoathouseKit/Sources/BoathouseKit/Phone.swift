@@ -163,6 +163,61 @@ public struct ChoiceCard: Equatable, Sendable {
     }
 }
 
+/// `core.plan` (submit_plan): title, summary, numbered steps, optional files/risks/assumptions.
+public struct PlanWidget: Equatable, Sendable {
+    public var title: String, summary: String, steps: [String], files: [String], risks: [String], assumptions: [String], path: String?
+    public static let collapseAfter = 5
+    public static func parse(type: String, data: JSONValue?) -> PlanWidget? {
+        guard type == "core.plan", let data, let title = data["title"]?.stringValue, !title.isEmpty else { return nil }
+        func list(_ k: String) -> [String] { data[k]?.arrayValue?.compactMap { $0.stringValue } ?? [] }
+        return PlanWidget(title: title, summary: data["summary"]?.stringValue ?? "", steps: list("steps"), files: list("files"), risks: list("risks"), assumptions: list("assumptions"), path: data["path"]?.stringValue)
+    }
+}
+
+/// `core.questions` (ask_owner with `questions`): one stacked card, one Submit.
+public struct QuestionsWidget: Equatable, Sendable {
+    public struct Question: Equatable, Sendable, Identifiable { public var id: String; public var header: String?; public var question: String; public var options: [ChoiceOption]; public var multi: Bool }
+    public var title: String
+    public var questions: [Question]
+    public static func parse(type: String, data: JSONValue?) -> QuestionsWidget? {
+        guard type == "core.questions", let data else { return nil }
+        let qs = data["questions"]?.arrayValue?.compactMap { q -> Question? in
+            guard let id = q["id"]?.stringValue, let text = q["question"]?.stringValue else { return nil }
+            let opts = q["options"]?.arrayValue?.compactMap { o -> ChoiceOption? in
+                guard let oid = o["id"]?.stringValue, let l = o["label"]?.stringValue else { return nil }
+                return ChoiceOption(id: oid, label: l)
+            } ?? []
+            return Question(id: id, header: q["header"]?.stringValue, question: text, options: opts, multi: q["multi"]?.boolValue == true)
+        } ?? []
+        guard !qs.isEmpty else { return nil }
+        return QuestionsWidget(title: data["title"]?.stringValue ?? "", questions: qs)
+    }
+    /// JSON for the `answer` action; nil until every question has a pick or Other text.
+    public func answers(picks: [String: Set<String>], other: [String: String]) -> String? {
+        var out: [String: [String: Any]] = [:]
+        for q in questions {
+            let o = picks[q.id] ?? [], x = (other[q.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if o.isEmpty && x.isEmpty { return nil }
+            var e: [String: Any] = [:]
+            if !o.isEmpty { e["options"] = q.options.map(\.id).filter { o.contains($0) } }
+            if !x.isEmpty { e["other"] = x }
+            out[q.id] = e
+        }
+        guard let d = try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys]), let s = String(data: d, encoding: .utf8), s.count <= 4000 else { return nil }
+        return s
+    }
+}
+
+/// `/plan` or `/plan <text>` typed in the composer: turns plan mode on and sends the rest (if any).
+public enum PlanCommand {
+    public static func parse(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let l = t.lowercased()
+        guard l == "/plan" || l.hasPrefix("/plan ") || l.hasPrefix("/plan\n") else { return nil }
+        return String(t.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
 public struct WidgetActionBody: Codable, Equatable, Sendable {
     public var action: String
     public var input: [String: String]?
