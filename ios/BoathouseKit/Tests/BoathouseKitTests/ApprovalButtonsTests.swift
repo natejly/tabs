@@ -3,9 +3,9 @@ import XCTest
 
 final class ApprovalButtonsTests: XCTestCase {
     private func approval(_ status: ApprovalStatus = .pending, strength: String? = nil, unattended: Bool? = nil, expiresAt: Double? = nil,
-                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil) -> ApprovalBody {
+                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil, grant: Bool? = true, remember: String? = nil) -> ApprovalBody {
         ApprovalBody(approvalId: "p", toolUseId: "t", surface: surface, title: "Run", summary: "ls", detail: nil, presentation: nil, status: status,
-                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil)
+                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil, grant: grant, remember: remember)
     }
 
     func testPendingNormal() {
@@ -33,7 +33,8 @@ final class ApprovalButtonsTests: XCTestCase {
         }
     }
     func testNoAlwaysForOutboundOrVault() {
-        XCTAssertEqual(ApprovalRules.ui(approval(surface: "outbound"), nowMs: 0).buttons, [.approve, .deny])
+        XCTAssertEqual(ApprovalRules.ui(approval(grant: nil), nowMs: 0).buttons, [.approve, .deny])
+        XCTAssertEqual(ApprovalRules.ui(approval(remember: "Always allow example.com"), nowMs: 0).buttons, [.approve, .deny])
         let v = ApprovalBody.Vault(secret: "s", request: nil)
         XCTAssertEqual(ApprovalRules.ui(approval(vault: v), nowMs: 0).buttons, [.approve, .deny])
         let req = ApprovalBody.Vault(secret: "s", request: .init(kind: "k", note: nil, tools: nil, sites: nil))
