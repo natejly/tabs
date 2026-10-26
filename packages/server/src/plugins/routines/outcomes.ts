@@ -56,6 +56,7 @@ export const outcomeTools: ToolDef[] = [
   },
   {
     name: 'outcome_list',
+    readOnly: true,
     description: 'List the outcomes you own with their checks.',
     properties: {},
     required: [],

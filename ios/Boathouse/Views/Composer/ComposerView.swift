@@ -39,6 +39,9 @@ struct ComposerView: View {
                 }
                 .padding(.horizontal, 12)
             }
+            if !isCrew && agent?.planMode == true {
+                HStack { Pill(text: "Plan", tone: .info); Spacer() }.padding(.horizontal, 16)
+            }
             if !images.isEmpty || !files.isEmpty { chips }
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
             HStack(alignment: .bottom, spacing: 8) {
@@ -57,6 +60,7 @@ struct ComposerView: View {
             .padding(.horizontal, 12)
         }
         .padding(.vertical, 6)
+        .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
         #if DEBUG
         .task {
             guard files.isEmpty, let p = ProcessInfo.processInfo.environment["BH_PDF"] else { return }
@@ -162,6 +166,13 @@ struct ComposerView: View {
         let imgs = images.map(\.0), fs = files
         let quote = reply?.entryId
         text = ""; images = []; files = []; reply = nil
+        if !isCrew, let rest = PlanCommand.parse(t) {
+            Task {
+                await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: true)); return nil }
+                if !rest.isEmpty { await state.send(agentId: agentId, text: rest, images: imgs, files: fs, replyTo: quote, mode: mode) }
+            }
+            return
+        }
         if mode == .steer && imgs.isEmpty && fs.isEmpty && isStopIntent(t) {
             Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } }
             return

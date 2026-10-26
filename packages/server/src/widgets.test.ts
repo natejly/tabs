@@ -387,3 +387,93 @@ test('ask_owner: multi and other reach the card data', async () => {
   assert.ok(w.kind === 'widget' && (w.data as { multi: boolean }).multi === true && (w.data as { other: boolean }).other === false)
   s.cleanup()
 })
+
+// ---- plan mode: core.questions, submit_plan, build ----
+const coreTool = (s: ReturnType<typeof mk>, name: string) => s.ctx.plugins.get('core')!.tools.find((x) => x.name === name)!
+const noPrompt = (s: ReturnType<typeof mk>) => {
+  const sent: { text: string; replyTo?: string }[] = []
+  s.ctx.loop.sendPrompt = (async (r: { text: string; replyTo?: string }) => (sent.push(r), { dispatched: true, mode: 'queued' })) as never
+  return sent
+}
+
+test('ask_owner questions[]: one core.questions card, ids default, answers validated and sent as lines', async () => {
+  const s = mk()
+  const sent = noPrompt(s)
+  const { c } = s.toolCtx()
+  const out = await coreTool(s, 'ask_owner').run({ title: 'Scope', questions: [
+    { question: 'Which db?', header: 'DB', options: [{ label: 'SQLite (Recommended)' }, { label: 'Postgres' }] },
+    { id: 'tests', question: 'Which tests?', multi: true, options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'E2E' }] },
+  ] }, { ...c, widget: widgetPoster(s.ctx, 'core', s.t, c.turn, 'tu') })
+  assert.match(out, /Asked/)
+  const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!
+  assert.ok(w.body.kind === 'widget' && w.body.type === 'core.questions')
+  const d = w.body.data as { questions: { id: string; multi: boolean; options: { id: string }[] }[] }
+  assert.deepEqual(d.questions.map((q) => q.id), ['q1', 'tests'])
+  assert.deepEqual(d.questions[0]!.options.map((o) => o.id), ['o1', 'o2'])
+  const post = (answers: unknown) => s.post(w.entryId, 'answer', { answers: JSON.stringify(answers) })
+  assert.equal((await post({ q1: { options: ['o1'] } })).status, 400) // second question unanswered
+  assert.equal((await post({ q1: { options: ['o1', 'o2'] }, tests: { other: 'x' } })).status, 400) // not multi
+  assert.equal((await post({ q1: { options: ['zzz'] }, tests: { other: 'x' } })).status, 400)
+  assert.equal((await s.post(w.entryId, 'answer', { answers: 'nope' })).status, 400)
+  assert.equal(sent.length, 0)
+  assert.equal((await post({ q1: { options: ['o2'] }, tests: { options: ['u', 'e'], other: 'smoke' } })).status, 200)
+  assert.equal(sent[0]!.text, '[Answered "Scope"]\nWhich db?: Postgres\nWhich tests?: Unit, E2E, Other: smoke')
+  assert.equal(sent[0]!.replyTo, w.entryId)
+  assert.throws(() => s.ctx.plugins.get('core')!.widgets!['core.questions']!.parse({ title: 't', questions: [] }), /1-3/)
+  assert.throws(() => s.ctx.plugins.get('core')!.widgets!['core.questions']!.parse({ title: 't', questions: [{ question: 'q', options: [{ label: 'a' }] }] }), /2-4/)
+  s.cleanup()
+})
+
+test('submit_plan: only offered in plan mode, saves a Library file, posts core.plan; build clears planMode, seeds todos, sends the prompt', async () => {
+  const s = mk()
+  const sent = noPrompt(s)
+  const def = coreTool(s, 'submit_plan')
+  assert.equal(def.when!(s.ctx, s.main), false)
+  const planned = s.ctx.agents.update(s.main.id, { planMode: true })
+  assert.equal(def.when!(s.ctx, planned), true)
+  assert.equal(def.endsTurn, true)
+  const { c } = s.toolCtx()
+  const out = await def.run({ title: 'Add Dark Mode!', summary: 'Do it.', steps: ['Add tokens', 'Wire toggle'], files: ['a.css'], risks: ['flash'] }, { ...c, t: { ...s.t, agent: planned }, widget: widgetPoster(s.ctx, 'core', s.t, c.turn, 'tu') })
+  assert.match(out, /saved to plans\/\d{4}-\d\d-\d\d-add-dark-mode\.md/)
+  const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!
+  assert.ok(w.body.kind === 'widget' && w.body.type === 'core.plan' && w.body.state === 'active')
+  const data = w.body.data as { path: string; steps: string[]; assumptions?: string[] }
+  assert.match(data.path, /^plans\/\d{4}-\d\d-\d\d-add-dark-mode\.md$/)
+  assert.equal(data.assumptions, undefined)
+  const { files } = await import('./plugins/files/tools.js')
+  const f = files(s.ctx).byPath({ id: s.main.id, shared: false }, data.path)!
+  assert.match(f.text, /^# Add Dark Mode!\n\nDo it\.\n\n## Steps\n1\. Add tokens\n2\. Wire toggle\n\n## Files\n- a\.css\n\n## Risks\n- flash/)
+  assert.throws(() => s.ctx.plugins.get('core')!.widgets!['core.plan']!.parse({ title: 't', summary: 's', steps: [] }), /at least one/)
+
+  assert.equal((await s.post(w.entryId, 'revise')).status, 404) // revise is client-only
+  assert.equal((await s.post(w.entryId, 'build')).status, 200)
+  assert.equal(s.ctx.agents.get(s.main.id)!.planMode, undefined)
+  assert.deepEqual(sent.map((x) => x.text), ['Plan approved, implement it'])
+  const plan = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'plan')!.body
+  assert.ok(plan.kind === 'plan')
+  // the plan helper starts the first ready step
+  assert.deepEqual(plan.todos.map((t) => [t.content, t.status]), [['Add tokens', 'in_progress'], ['Wire toggle', 'pending']])
+  const done = s.ctx.tx.get(w.entryId)!.body
+  assert.ok(done.kind === 'widget' && done.state === 'done' && done.note === 'Building')
+  assert.equal((await s.post(w.entryId, 'build')).status, 409)
+  s.cleanup()
+})
+
+test('plan mode: fresh() clears the flag', () => {
+  const s = mk()
+  s.ctx.agents.update(s.main.id, { planMode: true })
+  assert.equal(s.ctx.agents.get(s.main.id)!.planMode, true)
+  s.ctx.agents.fresh(s.main.id)
+  assert.equal(s.ctx.agents.get(s.main.id)!.planMode, undefined)
+  s.cleanup()
+})
+
+test('PATCH /api/agents/:id accepts planMode', async () => {
+  const s = mk()
+  const patch = (b: unknown) => s.app.request(`/api/agents/${s.main.id}`, { method: 'PATCH', headers: H, body: JSON.stringify(b) })
+  assert.equal((await patch({ planMode: true })).status, 200)
+  assert.equal(s.ctx.agents.get(s.main.id)!.planMode, true)
+  assert.equal((await patch({ planMode: false })).status, 200)
+  assert.equal(s.ctx.agents.get(s.main.id)!.planMode, undefined)
+  s.cleanup()
+})
