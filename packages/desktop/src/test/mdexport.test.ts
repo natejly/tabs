@@ -5,7 +5,7 @@ import { parseExport } from '../main/exportdoc'
 import { CANVAS_CSP, HEIGHT_SCRIPT } from '../renderer/src/lib/canvasUrl'
 import { parseCanvasMsg } from '../renderer/src/lib/canvasState'
 import { embedNames, isEmbedSrc, isHtmlPreview, prepEmbeds, resolveEmbed, type EmbedRef } from '../renderer/src/lib/embeds'
-import { exportStem, standaloneHtml } from '../renderer/src/lib/exportDoc'
+import { EXPORT_CSS, exportStem, inlineCssUrls, isAppUrl, standaloneHtml } from '../renderer/src/lib/exportDoc'
 
 test('renderer copies of the canvas CSP and height script match main', () => {
   assert.equal(CANVAS_CSP, MAIN_CSP)
@@ -67,4 +67,34 @@ test('parseExport validates the IPC arguments', () => {
   assert.deepEqual(parseExport('../../etc/pass:wd', 'pdf', '<p>'), { file: 'pass_wd.pdf', ext: 'pdf', label: 'PDF', payload: '<p>' })
   assert.equal(parseExport('', 'md', '# x').file, 'document.md')
   for (const bad of [['a', 'exe', 'x'], ['a', 'toString', 'x'], [1, 'md', 'x'], ['a', 'md', 5], ['a', undefined, 'x']]) assert.throws(() => parseExport(...(bad as [unknown, unknown, unknown])), /Bad export/)
+})
+
+test('standaloneHtml appends the export overrides after the app css', () => {
+  const app = 'html, body, #root { height: 100%; overflow: hidden; }'
+  const h = standaloneHtml('t', '<p>x</p>', app)
+  assert.ok(h.startsWith('<!doctype html>') && h.includes(app) && h.includes(EXPORT_CSS))
+  assert.ok(h.indexOf(EXPORT_CSS) > h.indexOf(app))
+  assert.ok(EXPORT_CSS.includes('height:auto!important') && EXPORT_CSS.includes('overflow:visible') && EXPORT_CSS.includes('@media print') && EXPORT_CSS.includes('break-inside:avoid'))
+})
+
+test('standaloneHtml strips app urls but keeps data, external and srcdoc', () => {
+  const body = '<img src="boathouse://x/y.png"><img src="canvas://f/1/2"><a href="http://localhost:4000/api/files/1">t</a><img src="relative.png"><img src="data:image/png;base64,AA"><a href="https://example.com">e</a><iframe srcdoc="&lt;p&gt;x&lt;/p&gt;"></iframe>'
+  const h = standaloneHtml('t', body, '')
+  for (const bad of ['boathouse:', 'canvas:', 'localhost', 'relative.png']) assert.ok(!h.includes(bad), bad)
+  assert.ok(h.includes('data:image/png;base64,AA') && h.includes('href="https://example.com"') && h.includes('srcdoc="&lt;p&gt;x&lt;/p&gt;"') && h.includes('>t</a>'))
+})
+
+test('isAppUrl', () => {
+  for (const u of ['boathouse://a', 'canvas://f/1', 'blob:x', 'file:///a', 'app://a', 'devtools://a', 'chrome-extension://a', 'http://localhost:4000/x', 'https://127.0.0.1/x', 'http://[::1]/x', 'http://0.0.0.0/', 'a.png', './a.png', '/api/f']) assert.ok(isAppUrl(u), u)
+  for (const u of ['data:image/png;base64,AA', 'https://example.com/a', 'http://example.com', 'mailto:a@b.c', 'tel:123', '#top', '']) assert.ok(!isAppUrl(u), u)
+})
+
+test('inlineCssUrls resolves against the sheet base, dedupes, and drops unloadable app urls', async () => {
+  const seen: string[] = []
+  const load = async (u: string) => { seen.push(u); return u.endsWith('K.woff2') ? 'data:font/woff2;base64,QQ' : null }
+  const css = '@font-face{src:url(fonts/K.woff2) format("woff2"),url("fonts/K.woff2")}a{background:url(data:image/png;base64,AA)}b{background:url(missing.png)}c{background:url(https://example.com/x.png)}'
+  const out = await inlineCssUrls(css, 'file:///app/assets/katex.css', load)
+  assert.deepEqual(seen.filter((u) => u.endsWith('K.woff2')), ['file:///app/assets/fonts/K.woff2'])
+  assert.ok(out.includes('url("data:font/woff2;base64,QQ") format("woff2")') && out.includes('url(data:image/png;base64,AA)'))
+  assert.ok(out.includes('b{background:none}') && out.includes('url(https://example.com/x.png)'))
 })
