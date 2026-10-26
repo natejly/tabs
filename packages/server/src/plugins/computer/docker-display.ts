@@ -47,7 +47,7 @@ export function xdotoolArgs(a: DisplayAction): string[] {
   }
 }
 
-export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** CLI that execs socat. Docker when omitted. */ bin?: string; /** The configured box image (Config.boxImage). */ image?: string }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
+export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | 'isolated'>; run: DockerFn; name: (agentId: string) => string; spawn?: Spawn; /** CLI that execs socat. Docker when omitted. */ bin?: string; /** The configured box image (Config.boxImage). */ image?: string; /** After the screen came up (e.g. re-hide the dock). Best effort. */ onReady?: (agentId: string) => Promise<void> }): SandboxDisplay & { closeAll(agentId: string): void; openPipe(agentId: string, target: number | 'cdp'): Promise<DisplayStream> } {
   const { box, run, name } = o
   const bin = o.bin ?? 'docker'
   const spawn: Spawn = o.spawn ?? ((c, a) => spawnCli(c, a, { stdio: ['pipe', 'pipe', 'ignore'] }))
@@ -68,6 +68,7 @@ export function createDockerDisplay(o: { box: Pick<Sandbox, 'exec' | 'state' | '
     if (r.code !== 0 && r.code !== null && r.code !== 127) r = await go() // once: the script's x11vnc start can race its own exec
     if (r.code === 0) {
       noDisplay.delete(id)
+      await o.onReady?.(id).catch(() => undefined)
       // The dock's Terminal runs as `box` (never `chrome`, which owns the browser profile); a listener there opens it when the dock asks. Best effort: no terminal is not fatal.
       if (asChrome.length) await run(['exec', '-u', 'box', name(id), 'box-term-listen'], { killAfterMs: 10_000 }).catch(() => undefined)
       return 'ready'

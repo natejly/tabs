@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { EntryBody } from '@boathouse/protocol'
-import { approvalOf, askBadge, keptSecret, parseSites, SECRET_SAVE_FAILED, showFor } from '../renderer/src/lib/vault'
+import { approvalOf, askBadge, fieldsBody, KIND_FIELDS, keptSecret, logLine, parseSites, SECRET_SAVE_FAILED, showFor } from '../renderer/src/lib/vault'
 
 type Ap = Extract<EntryBody, { kind: 'approval' }>
 const ap = (o: Partial<Ap>): Ap => ({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'outbound', title: 'x', summary: '', detail: '', status: 'pending', ...o })
@@ -39,4 +39,17 @@ test('showFor re-masks after the delay and can be cancelled', () => {
   assert.deepEqual(seen, ['secret'])
   fire()
   assert.deepEqual(seen, ['secret', null])
+})
+
+test('structured kinds: one input per field, empty ones dropped', () => {
+  assert.deepEqual(KIND_FIELDS.login!.map((f) => f.key), ['username', 'password', 'url'])
+  assert.deepEqual(KIND_FIELDS.card!.filter((f) => f.secret).map((f) => f.key), ['number', 'cvc'])
+  assert.equal(KIND_FIELDS.password, undefined)
+  assert.deepEqual(fieldsBody({ username: 'n', password: '', url: 'x' }), { username: 'n', url: 'x' })
+  assert.equal(fieldsBody({ password: '' }), null)
+})
+
+test('logLine: names, tool, site and field; never a value', () => {
+  assert.equal(logLine({ id: '1', ts: 0, kind: 'vault_use', name: 'github', field: 'password', tool: 'vault_fill', host: 'github.com' }), 'Used github (password) with vault_fill on github.com')
+  assert.equal(logLine({ id: '2', ts: 0, kind: 'vault_delete', name: 'old' }), 'Deleted old')
 })
