@@ -138,6 +138,10 @@ interface Waiter {
   surface: Surface
   /** Policy/taint forced this card: 'Always allow' must not flip the whole surface. */
   forced?: boolean
+  /** The card has a "remember" button: 'always' approves and reports `always`, never flips the surface mode. */
+  remember?: boolean
+  /** Set by resolve('always') on a remember card. */
+  always?: boolean
   strength?: ApprovalStrength
   nonce?: string
   verify?: (nonce: string, proof: string) => boolean
@@ -166,7 +170,7 @@ export function describeEdits(before: Record<string, unknown>, after: Record<str
 }
 
 /** `steered`: the owner replied in chat instead; not a denial (nothing counts against the Bot). */
-export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true }
+export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner clicked the card's remember button. */ always?: true; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true }
 
 /**
  * Inbox rows get Approve/Deny buttons only for these low-risk surfaces. Never host_* (the owner's Mac) or outbound (data leaving),
@@ -238,6 +242,8 @@ export class Approvals {
     recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
     /** Called with the approval id once the request is pending. */
     onAsk?: (approvalId: string) => void
+    /** Label of a remember button on the card: 'always' then approves this call and returns `always: true` instead of flipping the surface mode. */
+    remember?: string
   }): Promise<GateResult> {
     const { ctx } = this
     const { t } = p
@@ -250,7 +256,7 @@ export class Approvals {
     if (d.outcome === 'review') {
       d = decide(p.surface, mode, await autoReview(ctx, { surface: p.surface, toolName: p.toolName, input: p.input, ownerMessages: ownerTexts(ctx, t.tAgentId), botInstructions: t.agent.instructions, agentId: t.agent.id }))
     }
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.card as object) }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; review?: { type: string; data: unknown } }, approvalId = uid()) => {
@@ -293,16 +299,17 @@ export class Approvals {
     })
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
-    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown> }>((resolve) => {
+    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown>; always?: boolean }>((resolve) => {
       const timer = expiresAt ? setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl) : undefined
       const settle = (r: 'approved' | 'denied' | 'expired' | 'skipped', why?: string, edited?: Record<string, unknown>) => {
         clearTimeout(timer)
         p.signal.removeEventListener('abort', onAbort)
+        const always = this.waiters.get(approvalId)?.always
         this.waiters.delete(approvalId)
-        resolve({ r, why, edited })
+        resolve({ r, why, edited, always })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, remember: !!p.remember, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (p.signal.aborted) onAbort()
       else if (this.steers.has(t.tAgentId)) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId), 'user') // the owner already replied
       else p.signal.addEventListener('abort', onAbort, { once: true })
@@ -310,8 +317,9 @@ export class Approvals {
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'working')
     if (verdict.r === 'approved') {
       ctx.tx.update(p.toolEntryId, { status: 'running' })
-      if (verdict.edited) return { ok: true, authorizedBy: 'approval', input: verdict.edited, note: describeEdits(p.input, verdict.edited).note }
-      return { ok: true, authorizedBy: 'approval' }
+      const always = verdict.always ? { always: true as const } : {}
+      if (verdict.edited) return { ok: true, authorizedBy: 'approval', input: verdict.edited, note: describeEdits(p.input, verdict.edited).note, ...always }
+      return { ok: true, authorizedBy: 'approval', ...always }
     }
     if (verdict.r === 'expired') return { ok: false, reason: EXPIRED_REASON }
     if (verdict.r === 'skipped') return { ok: false, reason: verdict.why!, steered: true }
@@ -338,7 +346,8 @@ export class Approvals {
         if (resolution === 'always') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
         if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
       }
-      if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.botId, w.surface, 'always-allow')
+      if (resolution === 'always' && w.remember) w.always = true
+      else if (resolution === 'always' && !w.forced) this.ctx.agents.setMode(w.botId, w.surface, 'always-allow')
       return this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user', edited && { input: edited, keys: describeEdits(w.input, edited).keys })
     }
     return edited && w.recheck ? w.recheck(edited, w.input).then(go, (e) => { throw e instanceof HttpError ? e : new HttpError(400, e instanceof Error ? e.message : 'Bad edit') }) : go(edited)

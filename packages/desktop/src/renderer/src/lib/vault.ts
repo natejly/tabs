@@ -33,7 +33,9 @@ export function parseSites(raw: string): string[] {
 export const approvalOf = (a: Extract<EntryBody, { kind: 'approval' }>) => ({
   touchid: a.strength === 'touchid',
   /** A Touch ID card never offers "Always allow"; neither does any vault card (the server ignores it). */
-  canAlways: !a.vault && a.strength !== 'touchid' && a.surface !== 'outbound',
+  canAlways: !a.vault && a.strength !== 'touchid' && a.surface !== 'outbound' && !a.remember,
+  /** A tool's own "remember" button (e.g. "Always allow example.com"), shown instead of the generic Always allow. */
+  remember: a.strength === 'touchid' || a.vault ? undefined : a.remember,
   request: a.vault?.request,
 })
 

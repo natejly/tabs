@@ -104,7 +104,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   let gen = 0
   let turnStop = new AbortController()
   let ready: EarlySpeak | null = null
-  const early = createEarlyTurn((text, signal, onDelta) => voiceTurn(agentId, text, onDelta, signal))
+  const early = createEarlyTurn((text, signal, onDelta) => voiceTurn(agentId, text, onDelta, signal, cutOff !== null))
   const sttPick = dictationEngine(settings.stt, !!info?.transcriber.openaiReady, !!info?.local.ready)
   const pipeline = createPipelineEngine({
     say: async (text, signal) => {
@@ -220,6 +220,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
       case 'interrupt': api.interrupt(agentId).catch(() => {}); break
       case 'send': {
         const hit = ready
+        const barged = cutOff !== null
         ready = null
         const my = ++gen
         muteReply = false; cutOff = null; played.length = 0; raw = sent = spoken = ''; chunker.flush(); h.onPhase?.('thinking')
@@ -241,7 +242,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         }
         const onDelta = (d: string) => { if (my !== gen) return; markLat('token'); speakDelta(d, false) }
         if (hit) hit.speak(onDelta).then(done).catch(fail)
-        else voiceTurn(agentId, a.text, onDelta, signal).then(done).catch(fail)
+        else voiceTurn(agentId, a.text, onDelta, signal, barged).then(done).catch(fail)
         break
       }
       case 'say': queue.enqueue(a.text); break
@@ -279,7 +280,8 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
     if (muteReply) { if (final) { chunker.flush(); raw = sent = spoken = '' }; return }
     raw += delta
     const allow = takeSpoken(raw)
-    const extra = allow.startsWith(sent) ? allow.slice(sent.length) : ''
+    let extra = allow.startsWith(sent) ? allow.slice(sent.length) : ''
+    if (extra && /\s$/.test(raw)) extra += ' ' // takeSpoken drops trailing space; "Sure, checking that. " must close now
     sent = allow
     const say = (s: string) => { replyLines.add(s); spoken += (spoken ? ' ' : '') + s; queue.enqueue(s) }
     for (const s of chunker.push(extra)) say(s)

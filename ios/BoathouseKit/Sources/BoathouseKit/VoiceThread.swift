@@ -52,9 +52,14 @@ public enum VoiceThread {
 
 extension BoathouseAPI {
     /// One voice-thread turn. The main chat is not involved unless the server hands real work off.
-    public func voiceTurn(agentId: String, text: String, onDelta: @escaping @Sendable (String) async -> Void = { _ in }) async throws -> VoiceTurnResult {
-        struct Body: Encodable { let agentId: String; let text: String }
-        let r = try request("POST", "/api/voice/turn", body: JSONEncoder().encode(Body(agentId: agentId, text: text)), timeout: 120)
+    /// `barge` marks a turn that began by talking over the bot's spoken reply (the server skips its spoken ack). Omitted when false.
+    public static func voiceTurnBody(agentId: String, text: String, barge: Bool) throws -> Data {
+        struct Body: Encodable { let agentId: String; let text: String; let barge: Bool? }
+        return try JSONEncoder().encode(Body(agentId: agentId, text: text, barge: barge ? true : nil))
+    }
+
+    public func voiceTurn(agentId: String, text: String, barge: Bool = false, onDelta: @escaping @Sendable (String) async -> Void = { _ in }) async throws -> VoiceTurnResult {
+        let r = try request("POST", "/api/voice/turn", body: Self.voiceTurnBody(agentId: agentId, text: text, barge: barge), timeout: 120)
         let (bytes, resp) = try await streamBytes(r)
         if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             var d = Data(); for try await b in bytes { d.append(b) }
