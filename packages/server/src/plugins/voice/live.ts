@@ -107,6 +107,7 @@ export function liveUpgrades(ctx: Ctx, deps: LiveDeps = {}) {
     pattern: WS_PATH,
     handle(req: IncomingMessage, socket: Duplex, head: Buffer) {
       const refuse = (code: number, text: string) => (socket.write(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`), socket.destroy())
+      if (ctx.plugins.isOff('voice')) return refuse(404, 'Not Found')
       const q = new URL(req.url ?? '/', 'http://x').searchParams
       if (q.has('token')) return refuse(400, 'Bad Request')
       const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)

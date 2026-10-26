@@ -269,3 +269,23 @@ test('speech adapter: error mapping hides key and body', async () => {
   const s = openAiSpeech({ key: () => KEY, fetch: (async () => new Response(`bad ${KEY}`, { status: 429 })) as typeof fetch })
   await assert.rejects(s.synthesize('hi', { voice: 'nova' }), (e: unknown) => e instanceof VoiceError && e.status === 502 && !e.message.includes(KEY) && /rate limiting/.test(e.message))
 })
+
+test('Voice is listed as a plugin; off: routes 404, tools gone, local engine not offered; back on restores', async () => {
+  const t = mk(true)
+  try {
+    const rows = (await (await t.app.request('/api/apps', { headers: t.auth })).json()) as { id: string; enabledGlobally: boolean }[]
+    assert.equal(rows.find((r) => r.id === 'voice')?.enabledGlobally, true)
+    const main = t.ctx.agents.list().find((a) => a.isMain)!
+    assert.ok(t.ctx.plugins.activeFor(main).some((m) => m.id === 'voice'))
+    assert.ok(t.ctx.slots.providers('transcriber').some((p) => p.p.id === 'local'))
+    t.ctx.settings.put({ disabledPlugins: ['voice'] })
+    assert.equal((await t.tr()).status, 404)
+    assert.equal((await t.app.request('/api/voice', { headers: t.auth })).status, 404)
+    assert.equal(calls.length, 0)
+    assert.ok(!t.ctx.plugins.activeFor(main).some((m) => m.id === 'voice'))
+    assert.equal(t.ctx.slots.providers('transcriber').length, 0)
+    assert.equal(t.ctx.settings.get().disabledPlugins.includes('voice'), true)
+    t.ctx.settings.put({ disabledPlugins: [] })
+    assert.equal((await t.tr()).status, 200)
+  } finally { t.cleanup() }
+})
