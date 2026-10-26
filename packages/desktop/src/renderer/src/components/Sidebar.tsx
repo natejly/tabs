@@ -8,7 +8,7 @@ import { on, requestPane } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { agentForDigit } from '../lib/shortcuts'
-import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
+import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
@@ -156,17 +156,20 @@ export function Sidebar() {
   const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : select(a.id)
 
   // ---- drag and drop ----
-  const zoneOf = (e: DragEvent, el: HTMLElement): Zone => {
+  const zoneOf = (e: DragEvent, el: HTMLElement, rows?: boolean): Zone => {
     const r = el.getBoundingClientRect()
     const y = (e.clientY - r.top) / r.height
+    if (rows) return rowZone(layout, dragId ?? '', el.dataset.id ?? '', y)
     return y < 0.25 ? 'before' : y > 0.75 ? 'after' : 'into'
   }
-  const dragFor = (id: string): TileProps['drag'] => ({
-    start: () => setDragId(id),
+  /** `rows`: an expanded-sidebar row (halves, not thirds). */
+  const dragFor = (id: string, rows?: boolean): TileProps['drag'] => ({
+    // Deferred: Chromium cancels a drag if the DOM shifts inside dragstart (the pin zone appears above the tile).
+    start: () => { setTimeout(() => setDragId(id)) },
     end: () => { setDragId(null); setOver(null) },
     over: (e, el) => {
       if (!dragId) return
-      const zone = zoneOf(e, el)
+      const zone = zoneOf(e, el, rows)
       if (!dropOn(layout, dragId, { id, zone })) return setOver((o) => (o ? null : o))
       e.preventDefault()
       e.stopPropagation()
@@ -175,7 +178,7 @@ export function Sidebar() {
     drop: (e, el) => {
       e.preventDefault()
       e.stopPropagation()
-      finish({ id, zone: zoneOf(e, el) })
+      finish({ id, zone: zoneOf(e, el, rows) })
     },
     mark: over?.id === id ? over.zone : undefined,
   })
@@ -208,16 +211,18 @@ export function Sidebar() {
       </Tile>
     )
   }
-  // Expanded rows: avatar, bold name, one-line preview. Non-main rows are drag sources for split-screen (reordering stays icon-rail only; use the context menu's Move to crew).
+  // Expanded rows: avatar, bold name, one-line preview. Non-main rows are drag sources for split-screen and drop targets that reorder (a Bot dropped on a crew row joins it).
   const row = (id: string) => {
     const a = byId.get(id)
     if (!a) return null
     const active = view === 'chat' && selectedId === a.id
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
+    const drag = dragFor(id, true)!
     return (
       <Tip key={a.id} label={state(a)} side="right">
         <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
-          draggable={!a.isMain} onDragStart={a.isMain ? undefined : (e) => { startDrag(e, id); dragFor(id)?.start() }} onDragEnd={a.isMain ? undefined : () => dragFor(id)?.end()}
+          data-drop={drag.mark} draggable={!a.isMain} onDragStart={a.isMain ? undefined : (e) => { startDrag(e, id); drag.start() }} onDragEnd={drag.end}
+          onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
             <Avatar agent={a} size={38} />
@@ -235,11 +240,13 @@ export function Sidebar() {
   // Expanded crew row: one grouped box with the members' avatars and the crew's latest message, like the collapsed folder.
   const crewRow = (c: Crew) => {
     const active = view === 'chat' && selectedId === c.id
+    const drag = dragFor(c.id, true)!
     const members = (model.crews.find((t) => t.crew.id === c.id)?.memberIds ?? []).flatMap((id) => byId.get(id) ?? [])
     return (
       <Tip key={c.id} label={`${c.name} · ${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`} side="right">
         <button data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
-          draggable onDragStart={() => dragFor(c.id)?.start()} onDragEnd={() => dragFor(c.id)?.end()}
+          data-drop={drag.mark} draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); drag.start() }} onDragEnd={drag.end}
+          onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => select(c.id)} onContextMenu={crewCtx(c)}>
           <span className="rail-row-av">
             <CrewAvatar members={members} size={38} />

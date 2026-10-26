@@ -1,7 +1,8 @@
 import type { PanelItem } from './panel'
 /** App-wide event bus. Events: 'new-conversation' (⌘N), 'stop-run' (⌘.). Chat listens. 'open-onboarding' (Settings replay): the welcome tour listens. */
 export const bus = new EventTarget()
-export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'open-doc' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert'
+export type BusEvent = 'new-conversation' | 'stop-run' | 'open-onboarding' | 'resume-setup' | 'refresh-chat' | 'open-computer' | 'show-side' | 'open-pane' | 'open-doc' | 'talk:toggle' | 'meeting:open' | 'meeting:seek' | 'reply-to' | 'quote-text' | 'chat-error' | 'apps:open' | 'navigate' | 'prefill' | 'new-crew' | 'take-control' | 'plugins:changed' | 'toggle-dev' | 'dictate-insert' | 'focus-composer'
+/** 'focus-composer' carries { agentId } (a widget's Revise button). */
 /** 'dictate-insert' carries { agentId, text } (Fn-hold dictation: the composer inserts it at the cursor, no send). */
 /** 'reply-to' carries { agentId, entryId, quote } (the composer shows a "Replying to" chip). */
 /** 'quote-text' carries { agentId, text } (the composer inserts it as a Markdown quote). */

@@ -1,4 +1,4 @@
-import type { Task } from '@boathouse/protocol'
+import { taskWhere, WHERE_LABEL, type Task } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -43,6 +43,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
               <div className="row gap">
                 <span className="spinner sm" role="img" aria-label="Running" />
                 <span className="hint tnum">{elapsed(t.startedAt, now)}</span>
+                {taskWhere(t) && <span className="hint">{WHERE_LABEL[taskWhere(t)!]}</span>}
               </div>
             </button>
           ))}

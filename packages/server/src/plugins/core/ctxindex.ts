@@ -181,6 +181,7 @@ const snippet = (text: string, words: string[]): string => {
 export const ctxTools: ToolDef[] = [
   {
     name: 'ctx_search',
+    readOnly: true,
     description: 'Search the context index (files, canvases, documents, skills, past conversations, stored tool outputs) by keyword; returns matching ids to open. Optional kind narrows it.',
     properties: { q: S('Words to look for'), kind: { type: 'string', enum: [...KINDS], description: 'Only this kind of item' } },
     required: ['q'],
@@ -199,6 +200,7 @@ export const ctxTools: ToolDef[] = [
   },
   {
     name: 'conversation_read',
+    readOnly: true,
     description: 'Read a past conversation from the context index by its id. Optional from/to are 1-based inclusive message numbers.',
     properties: { id: S('Conversation id from the index'), from: { type: 'number', description: 'First message' }, to: { type: 'number', description: 'Last message' } },
     required: ['id'],

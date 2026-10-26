@@ -12,7 +12,8 @@ import { commitBlob, stageBuffer, type Staged } from '../../uploads/blobs.js'
 import { partialNote, UNPARSED, MB } from '../../uploads/limits.js'
 import { pdf, xlsx } from '../../uploads/fixtures/make-fixtures.js'
 import { buildSnapshot, buildSystem, cachePrefix } from '../../snapshot.js'
-import { attachments, claim, content, expire, type Attachment } from './attach.js'
+import { attachments, boxPath, claim, content, expire, type Attachment } from './attach.js'
+import { filesDir } from './paths.js'
 import { hasAttachments } from './attread.js'
 
 const A = { authorization: 'Bearer tok' }
@@ -160,4 +161,53 @@ test('a client that drops mid-upload (through the HTTP route) leaves no temp fil
   assert.ok(!r || r.status >= 400)
   assert.deepEqual(blobs(ctx), [])
   assert.equal(attachments(ctx).list().length, 0)
+}))
+
+const readWith = (ctx: Ctx, a: string, input: Record<string, unknown>, shots: { mediaType: string; dataBase64: string }[]) =>
+  ctx.plugins.get('files')!.tools.find((x) => x.name === 'attachment_read')!.run(input, { ctx, t: { agent: ctx.agents.get(a)!, tAgentId: a, tSessionId: 's' }, turn: turn(), signal: new AbortController().signal, tail() {}, attach: (i: never[]) => shots.push(...i) } as never)
+
+test('claim copies the original into the Bot\'s hidden files folder; the header names the box path; the Files list does not show it', () => withCtx(async ({ ctx, a, app }) => {
+  const bytes = pdf(['Hello page one', 'Second page text'])
+  const ref = await upload(app, a, 'hello.pdf', bytes)
+  claim(ctx, a, [ref.id], ctx.agents.get(a)!.currentSessionId)
+  const row = attachments(ctx).get(ref.id)!
+  const copy = path.join(filesDir(ctx.cfg.dataRoot, { id: a, shared: false }), '.attachments', ref.id, 'hello.pdf')
+  assert.deepEqual(fs.readFileSync(copy), bytes)
+  assert.equal(boxPath(row), `/home/box/files/.attachments/${ref.id}/hello.pdf`)
+  const r = await content(ctx, [ref], { documents: false })
+  assert.ok(JSON.stringify(r.history).includes(boxPath(row)))
+  const del = await app.request(`/api/attachments/${ref.id}`, { method: 'DELETE', headers: A })
+  assert.equal(del.status, 400, 'sent: stays')
+}))
+
+test('attachment_read is offered from a later session too', () => withCtx(async ({ ctx, a, app }) => {
+  const agent = ctx.agents.get(a)!
+  const ref = await upload(app, a, 'n.txt', Buffer.from('hi'))
+  claim(ctx, a, [ref.id], 'an-older-session')
+  assert.equal(hasAttachments(ctx, agent), true)
+}))
+
+test('attachment_read image:true shows a PDF page as one PNG; text kinds refuse', () => withCtx(async ({ ctx, a, app }) => {
+  const p = await upload(app, a, 'hello.pdf', pdf(['Hello page one', 'Second page text']))
+  const t = await upload(app, a, 'n.txt', Buffer.from('hi'))
+  claim(ctx, a, [p.id, t.id], ctx.agents.get(a)!.currentSessionId)
+  await assert.rejects(readWith(ctx, a, { id: t.id, image: true }, []), /image only applies to PDFs and images/)
+  if (process.platform !== 'darwin') return
+  const shots: { mediaType: string; dataBase64: string }[] = []
+  const out = await readWith(ctx, a, { id: p.id, page: 2, image: true }, shots)
+  assert.match(out, /\(pdf, 2 pages\): page 2 as an image/)
+  assert.equal(shots.length, 1)
+  assert.equal(shots[0]!.mediaType, 'image/png')
+  assert.equal(Buffer.from(shots[0]!.dataBase64, 'base64').subarray(1, 4).toString(), 'PNG')
+  await readWith(ctx, a, { id: p.id, page: 2, image: true }, shots) // second call comes from the cache
+  assert.equal(shots.length, 2)
+  await assert.rejects(readWith(ctx, a, { id: p.id, page: 9, image: true }, []), /2 pages/)
+}))
+
+test('a scanned PDF block names the real id in its attachment_read hint', () => withCtx(async ({ ctx, a, app }) => {
+  const ref = await upload(app, a, 'scan.pdf', pdf([null]))
+  const t = JSON.stringify((await content(ctx, [ref], { documents: false })).history)
+  assert.match(t, /image: true/)
+  assert.ok(t.includes(`{id: \\"${ref.id}\\", page`), t)
+  assert.ok(!t.includes('${'))
 }))

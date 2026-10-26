@@ -294,3 +294,37 @@ test('delegation: a Bot without the agents plugin is not budgeted', async () => 
     cleanup()
   }
 })
+
+test('loop: plan mode offers only read-only tools + ask_owner + submit_plan, refuses writes, and writes work again after Build', async () => {
+  const claude = new FakeClaude([
+    [toolUse('p1', 'todo_write', { todos: [{ content: 'x', status: 'pending' }] })],
+    [text('ok, planning')],
+    [toolUse('p2', 'todo_write', { todos: [{ content: 'x', status: 'pending' }] })],
+    [text('built')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { planMode: true })
+    await send(ctx, main.id, 'pm1', 'plan it')
+    await ctx.loop.idle(main.id)
+    const offered = claude.calls[0].tools.map((t) => (t as { name: string }).name)
+    assert.ok(offered.includes('file_read') && offered.includes('ask_owner') && offered.includes('submit_plan'), offered.join())
+    for (const w of ['file_edit', 'box_shell', 'todo_write', 'memory_note', 'task']) assert.ok(!offered.includes(w), `${w} offered in plan mode`)
+    assert.match(JSON.stringify(claude.calls[0].messages), /Plan mode is on/)
+    const refused = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call' && b.name === 'todo_write')
+    assert.ok(refused && refused.kind === 'tool_call' && refused.status === 'error')
+    assert.ok(refused.output!.startsWith('Plan mode: read-only until the owner taps Build'), refused.output)
+
+    ctx.agents.update(main.id, { planMode: false })
+    await send(ctx, main.id, 'pm2', 'go')
+    await ctx.loop.idle(main.id)
+    const after = claude.calls[2].tools.map((t) => (t as { name: string }).name)
+    assert.ok(after.includes('todo_write') && !after.includes('submit_plan'), after.join())
+    const ok = ctx.tx.page(main.id).map((e) => e.body).filter((b) => b.kind === 'tool_call' && b.name === 'todo_write')
+    assert.equal(ok.length, 2)
+    assert.ok(ok[1]!.kind === 'tool_call' && ok[1]!.status !== 'error', JSON.stringify(ok[1]))
+  } finally {
+    cleanup()
+  }
+})
