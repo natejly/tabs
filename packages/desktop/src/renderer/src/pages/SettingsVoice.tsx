@@ -59,8 +59,10 @@ export function VoiceSection() {
   const [voices, setVoices] = useState<{ name: string; lang: string }[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [wakeNote, setWakeNote] = useState<string | null>(null)
+  const [pttMode, setPttMode] = useState<'fn' | 'shortcut' | null>(null)
 
   const refresh = useCallback(() => {
+    vd().pttMode?.().then(setPttMode).catch(() => {})
     voiceInfo().then(setInfo).catch(() => setInfo({ dictation: { available: false }, openaiVoices: [], transcriber: { chosen: 'openai', openaiReady: false }, local: NO_LOCAL, realtime: { available: false } }))
     vd().micStatus().then(setMic).catch(() => {})
   }, [])
@@ -90,8 +92,14 @@ export function VoiceSection() {
       <LocalFallbackHint feature="dictation" />
       {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
       <SettingRow label="Shortcut">
-        <span className="hint">Hold fn</span>
+        {pttMode === 'shortcut' ? (
+          <>
+            <span className="hint">{vs.pttShortcut}</span>
+            <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>
+          </>
+        ) : <span className="hint">Hold fn</span>}
       </SettingRow>
+      {pttMode === 'shortcut' && <span className="hint" role="status">The fn key needs Input Monitoring for Boathouse. If Boathouse is already on, remove it with − and add it again; updates reset this.</span>}
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow label="Voice">
         {(id) => (
