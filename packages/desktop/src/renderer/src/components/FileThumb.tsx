@@ -1,29 +1,40 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import { imageType, kindIcon, thumbMode } from '../lib/thumb'
+import { kindIcon, thumbMode } from '../lib/thumb'
 import { Icon } from './icons'
 
-/** A small picture of the file: the image itself, a PDF's first page, its opening text, or a type icon. Any failure falls back to the icon. */
-export function FileThumb({ preview, title, kind, mediaType, id }: { preview?: string; title: string; kind?: string; mediaType?: string; id?: string }) {
-  const mode = thumbMode(kind)
-  const [url, setUrl] = useState<string | null>(null)
+const cache = new Map<string, string | null>() // object URL per type:id:version; null = the server has none
+const tag = (type: string, kind?: string, title = '') => (type === 'canvas' ? 'canvas' : type === 'doc' ? 'doc' : (kind === 'other' ? title.split('.').pop() ?? '' : kind ?? '').slice(0, 4))
+
+/** A small picture of the item from the server's thumbnail route, fetched once it scrolls into view. Shimmer while loading; the type icon (or opening text) when there is none. */
+export function FileThumb({ preview, title, kind, id, type = 'file', version }: { preview?: string; title: string; kind?: string; id?: string; type?: 'file' | 'canvas' | 'doc'; version?: number }) {
+  const key = id ? `${type}:${id}:${version ?? ''}` : ''
+  const ref = useRef<HTMLSpanElement>(null)
+  const [url, setUrl] = useState<string | null | undefined>(cache.get(key)) // undefined = not asked yet
+  const [seen, setSeen] = useState(false)
   useEffect(() => {
-    setUrl(null)
-    if ((mode !== 'image' && mode !== 'pdf') || !id) return
-    let u: string | undefined
+    setUrl(cache.get(key))
+    const el = ref.current
+    if (!key || cache.has(key) || !el) return
+    if (typeof IntersectionObserver === 'undefined') { setSeen(true); return }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setSeen(true); io.disconnect() } })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [key])
+  useEffect(() => {
+    if (!seen || !id || cache.has(key)) return
     let dead = false
-    const show = (b: Blob) => { if (!dead) setUrl((u = URL.createObjectURL(b))) }
-    api.bytes(`/api/files/${id}/blob`)
-      .then(async (b) => (mode === 'pdf' ? (await import('./viewers/PdfView')).pdfThumb(b) : new Blob([b], { type: imageType(mediaType) })))
-      .then(show)
-      .catch(() => {})
-    return () => { dead = true; if (u) URL.revokeObjectURL(u) }
-  }, [mode, id, mediaType])
+    api.thumb(type, id, version).then((b) => URL.createObjectURL(b), () => null).then((u) => { cache.set(key, u); if (!dead) setUrl(u) })
+    return () => { dead = true }
+  }, [seen, key, id, type, version])
+  const mode = thumbMode(kind)
   return (
-    <span className="file-thumb" aria-hidden="true" title={title}>
-      {url ? <img src={url} alt="" onError={() => setUrl(null)} />
+    <span ref={ref} className="file-thumb" aria-hidden="true" title={title}>
+      {url ? <img src={url} alt="" loading="lazy" onError={() => setUrl(null)} />
+        : id && url === undefined ? <span className="skeleton file-thumb-wait" />
         : mode === 'text' && preview ? <span className="file-thumb-text">{preview}</span>
-        : <span className="file-thumb-icon"><Icon name={kindIcon(kind)} size={14} />{mode === 'icon' || mode === 'pdf' ? <small>{(kind === 'other' ? title.split('.').pop() ?? '' : kind ?? '').slice(0, 4)}</small> : null}</span>}
+        : <span className="file-thumb-icon"><Icon name={type === 'file' ? kindIcon(kind) : 'file'} size={14} /></span>}
+      <small className="file-thumb-tag">{tag(type, kind, title)}</small>
     </span>
   )
 }

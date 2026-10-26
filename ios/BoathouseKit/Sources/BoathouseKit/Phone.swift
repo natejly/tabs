@@ -175,7 +175,7 @@ public enum ChatParity {
         let raw: String?
         switch body {
         case .userMessage(let m): raw = m.text
-        case .assistantText(let m): raw = m.text
+        case .assistantText(let m): raw = NoReply.strip(m.text)
         case .widget(let w): raw = w.data?["title"]?.stringValue ?? (w.fallback.isEmpty ? nil : w.fallback)
         default: raw = nil
         }

@@ -193,6 +193,13 @@ async function bytes(path: string): Promise<ArrayBuffer> {
   if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'The original file is gone.' : `Could not load the file (${res.status})`)
   return res.arrayBuffer()
 }
+/** Server-rendered preview (404 = none). */
+async function thumb(type: string, id: string, v?: number): Promise<Blob> {
+  const conn = await getConnection()
+  const res = await fetch(`${conn.url}/api/thumb/${type}/${id}${v ? `?v=${v}` : ''}`, { headers: { authorization: `Bearer ${conn.token}` } })
+  if (!res.ok) throw new ApiError(res.status, 'No preview')
+  return res.blob()
+}
 export interface GenUiMeta { id: string; agentId: string; title: string; version: number; createdAt: number; updatedAt: number; fallback: string; sessionId: string; tainted?: boolean; source?: string }
 export type GenUiItem = GenUiMeta & { spec: string; data?: unknown }
 export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
@@ -418,6 +425,7 @@ export const api = {
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
+  thumb,
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
   // Bot-to-Bot exchanges
   exchanges: (opts: { agentId?: string; crewId?: string; limit?: number } = {}) =>
@@ -450,6 +458,9 @@ export const api = {
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
   deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
+  renameFile: (id: string, name: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/rename`, { name }),
+  duplicateFile: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/duplicate`),
+  renameCanvas: (id: string, title: string) => req<unknown>('POST', `/api/canvases/${id}/rename`, { title }),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),

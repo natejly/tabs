@@ -28,7 +28,7 @@ import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPU
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
-import { SURFACE_TITLES } from '@boathouse/protocol'
+import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply } from '@boathouse/protocol'
 import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
@@ -204,7 +204,8 @@ export class BlockStreams implements StreamHandlers {
     if (!this.record || this.hold || !b || b.kind !== kind || (this.pro && kind === 'text')) return
     b.buf += text
     if (!b.entryId) {
-      if (b.buf.trim()) {
+      // NO_REPLY never streams: text that could still become it is held back.
+      if ((kind === 'text' ? noReplyHoldback(b.buf) : b.buf).trim()) {
         b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, true), this.t.author).entryId
         b.last = Date.now()
       }
@@ -250,16 +251,16 @@ export class BlockStreams implements StreamHandlers {
       const b = (this.blocks[i] ??= { kind: fb.type === 'text' ? 'text' : 'thinking', buf: '', last: 0 })
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.hold) {
-        if (b.kind === 'text' && b.buf.trim()) this.hold(b.buf)
+        if (b.kind === 'text' && stripNoReply(b.buf).trim()) this.hold(stripNoReply(b.buf))
         return
       }
       if (!this.record) return
-      if (this.pro && b.kind === 'text' && b.buf.trim() === 'NO_REPLY') {
-        this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
+      if (b.kind === 'text' && isNoReply(b.buf)) {
+        if (this.pro) this.ctx.audit.log('no_reply', this.t.tAgentId, { source: this.pro.source, why: this.pro.why })
         return
       }
       if (b.entryId) this.flush(b, false)
-      else if (b.buf.trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, false), this.t.author).entryId
+      else if ((b.kind === 'text' ? stripNoReply(b.buf) : b.buf).trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, false), this.t.author).entryId
     })
   }
   private flush(b: (typeof this.blocks)[number], streaming: boolean): void {
@@ -273,7 +274,7 @@ export class BlockStreams implements StreamHandlers {
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
     const replyTo = this.replyTo?.()
-    return { kind: 'assistant_text', text: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...(replyTo ? { replyTo } : {}), ...extras } as const
+    return { kind: 'assistant_text', text: streaming ? redactStreaming(noReplyHoldback(b.buf)) : redactSecrets(stripNoReply(b.buf)), streaming, ...(!streaming && this.turn ? { turn: this.turn } : {}), ...(replyTo ? { replyTo } : {}), ...extras } as const
   }
 }
 
@@ -984,7 +985,7 @@ export class Loop {
     const startedAt = Date.now()
     let finalText: string
     try {
-      finalText = await this.converse(o, seen)
+      finalText = stripNoReply(await this.converse(o, seen))
     } finally {
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
