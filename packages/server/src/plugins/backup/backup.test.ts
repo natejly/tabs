@@ -8,7 +8,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { keychain, seal, type KeyStore } from './crypto.js'
 import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
-import { deps, tick } from './index.js'
+import { deps, sweepStaleTmp, tick } from './index.js'
 
 const MARKER = 'PLAINTEXT-MARKER-Zq81'
 const auth = { authorization: 'Bearer tok', 'content-type': 'application/json' }
@@ -398,5 +398,15 @@ test('H14: a quarantined snapshot does not count toward keep, so it cannot push 
     quarantine(s.local, newest!, [])
     assert.equal(prune(s.local, key, 2), 0)
     assert.deepEqual(snapshots(s.local), [second, third])
+  } finally { s.cleanup() }
+})
+
+test('stale backup-tmp-* folders are swept, other folders kept', () => {
+  const s = setup()
+  try {
+    const stale = path.join(s.root, 'backup-tmp-abc'); fs.mkdirSync(stale); fs.writeFileSync(path.join(stale, 'server.db'), 'x')
+    sweepStaleTmp(s.root)
+    assert.equal(fs.existsSync(stale), false)
+    assert.equal(fs.existsSync(path.join(s.root, 'files')), true)
   } finally { s.cleanup() }
 })

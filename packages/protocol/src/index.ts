@@ -1471,6 +1471,8 @@ export interface DesktopApi {
     approve(approvalId: string, nonce: string, reason: string): Promise<void>
     /** Prompt, then return the value (show it for 10 s at most). */
     reveal(secretId: string, reason: string): Promise<string>
+    /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */
+    authorize(secretId: string, reason: string): Promise<{ nonce: string; proof: string }>
   }
   meetings?: MeetingsDesktopApi
   /** Ask the main process to re-read which plugins are enabled. */

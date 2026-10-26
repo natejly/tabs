@@ -50,6 +50,14 @@ test('reveal fetches a challenge then posts its proof', async () => {
   assert.equal(s.posts.at(-1)!.body.nonce, 'n1')
 })
 
+test('authorize returns the nonce and proof without revealing', async () => {
+  const s = setup(ok)
+  const a = await s.t.authorize('s1', 'Lower gh')
+  assert.equal(a.nonce, 'n1')
+  assert.match(a.proof, /^[0-9a-f]{64}$/)
+  assert.ok(!s.posts.some((p) => p.path.endsWith('/reveal')))
+})
+
 test('providers: mac wraps systemPreferences; fallback is a confirm dialog', async () => {
   let asked = ''
   const mac = macTouchId({ canPromptTouchID: () => false, promptTouchID: async (r) => { asked = r } })

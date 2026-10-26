@@ -1,18 +1,17 @@
+import { shotPath } from './shot'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
 import { boxOf, expect, test } from './fixtures'
 
 /**
- * First-time-user journeys. Each step saves a screenshot to <repo>/e2e/artifacts/<journey>/<NN-step>-<size>-<theme>.png
- * (git-ignored) so the flow can be reviewed by eye; the assertions are the stable part.
+ * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
+ * (untracked test-results/screenshots; UPDATE_SCREENSHOTS=1 writes e2e/artifacts) so the flow can be reviewed by eye; the assertions are the stable part.
  * The scripted model (BOATHOUSE_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
  */
-const here = dirname(fileURLToPath(import.meta.url))
-const ART = join(here, '../../../e2e/artifacts')
+const ART = shotPath()
 
 function shooter(page: Page, journey: string, info: TestInfo) {
   const dir = join(ART, journey)
