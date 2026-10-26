@@ -1,4 +1,4 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
@@ -47,6 +47,14 @@ export function llamaInfo(o: { now?: number; probe?: (c: string) => string | nul
   return (found = null)
 }
 export const llamaPath = (): string | null => llamaInfo()?.path ?? null
+/** Fills the llamaInfo cache without blocking the event loop (`llama-server --version` loads Metal and blocks ~125ms when first probed from a request). */
+export async function warmLlamaInfo(): Promise<void> {
+  for (const c of llamaCandidates()) {
+    if (found !== undefined) return
+    const out = await new Promise<string | null>((res) => execFile(c, ['--version'], { timeout: 10_000 }, (e, so, se) => res(e ? null : `${so}\n${se}`)))
+    if (out !== null) { found ??= { path: c, version: /version:\s*(\d+)/i.exec(out)?.[1] ?? '' }; return }
+  }
+}
 /** Test hook: forget the cached lookup (undefined), force "no llama-server" (null, never re-probed), or pin a binary. */
 export const setLlamaPath = (v: string | null | undefined): void => { found = typeof v === 'string' ? { path: v, version: '' } : v; missAt = v === null ? Infinity : 0 }
 
