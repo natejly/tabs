@@ -189,3 +189,16 @@ test('an older usage table gains a billing column without mixing the two', () =>
   assert.equal(rows.find((r) => r.model === 'openai:gpt-5')?.billing, 'api_key')
   db.close()
 })
+
+test('payFor reports why the API key paid', async () => {
+  const base = { modelId: 'gpt-5', apiKey: () => 'sk-test', noKey: 'no', run: async (t: string) => t }
+  const why = async (o: Partial<Parameters<typeof payFor>[0]>) => (await payFor({ ...base, images: false, ...o } as never)).reason
+  assert.equal(await why({ images: true, plan: source() }), 'image')
+  assert.equal(await why({}), 'no_plan')
+  assert.equal(await why({ plan: source({ serves: async () => false }) }), 'not_on_plan')
+  assert.equal(await why({ plan: source({ token: async () => ({}) }) }), 'plan_signed_out')
+  assert.equal(await why({ plan: source({ token: async () => ({ failed: true }), allowFallback: () => true }) }), 'plan_signed_out')
+  const limited = (async (t: string) => { if (t === 'plan-token') throw Object.assign(new Error('x'), { status: 429 }); return t }) as never
+  assert.equal(await why({ plan: source({ allowFallback: () => true }), run: limited }), 'plan_limit')
+  assert.equal((await payFor({ ...base, images: false, plan: source(), run: async () => 1 })).reason, undefined)
+})

@@ -7,7 +7,7 @@ import { redactToken } from './logic'
  * Off unless the packaged app has BOATHOUSE_GH_TOKEN (a read-only token) in its environment. The token lives only in memory:
  * it is handed to setFeedURL at runtime (never written to app-update.yml or the bundle), and logs are redacted. Nothing is published from here.
  * Channel: BOATHOUSE_UPDATE_CHANNEL=beta follows GitHub prereleases (feed file beta-mac.yml, falls back to latest-mac.yml); anything else is stable
- * (latest release only, latest-mac.yml). Switching to beta sets allowDowngrade, so a beta user moving back to stable needs a newer stable build.
+ * (latest release only, latest-mac.yml). Setting `channel` makes electron-updater turn allowDowngrade on (so beta can move to a lower-versioned prerelease); a stable run never sets a channel, so a beta user moving back to stable needs a newer stable build.
  * Downloads are verified by Squirrel.Mac against the app's code signature, so updates only install on a signed build.
  */
 export function startUpdater(): void {

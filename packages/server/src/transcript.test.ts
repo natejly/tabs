@@ -95,3 +95,14 @@ test('searchText: BM25 over entries_fts follows adds, text updates and deletes; 
   tx.removeAgent('a')
   assert.deepEqual(found('berlin'), [])
 })
+
+test('closeStreaming closes a reply left streaming by a crash: updatedSeq bumps and search finds the partial text', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  const e = tx.add('a', 's', { kind: 'assistant_text', text: 'partial zebra reply', streaming: true })
+  assert.equal(tx.closeStreaming(), 1)
+  const got = tx.get(e.entryId)!
+  assert.ok(got.updatedSeq > e.updatedSeq)
+  assert.equal((got.body as { streaming?: boolean }).streaming, false)
+  assert.equal(tx.search('a', 'zebra', 0).length, 1)
+  assert.equal(tx.closeStreaming(), 0)
+})

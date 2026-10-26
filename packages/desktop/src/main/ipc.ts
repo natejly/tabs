@@ -10,11 +10,13 @@ import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { writeFileAtomic } from './jsonFile'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { parseExport } from './exportdoc'
-import { tsxShell } from './canvas'
+import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
@@ -33,7 +35,13 @@ async function htmlToPdf(html: string): Promise<Buffer> {
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
   try {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    writeFileSync(path.join(dir, 'doc.html'), html)
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+    win.webContents.on('will-navigate', (e) => e.preventDefault())
+    win.webContents.on('will-frame-navigate', (e) => { if (!/^(about:|data:|blob:)/.test(e.url) && e.url !== pageUrl) e.preventDefault() })
+    // file:// loads fire no response headers (no onHeadersReceived), so the CSP rides in a <meta>, same policy as canvases but embedded frames (srcdoc) allowed.
+    const csp = CANVAS_CSP.replace("frame-src 'none'", 'frame-src about: data: blob:')
+    const pageUrl = pathToFileURL(path.join(dir, 'doc.html')).href
+    writeFileSync(path.join(dir, 'doc.html'), `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}">${withRtcStub(html)}`)
     await win.loadFile(path.join(dir, 'doc.html'))
     // wait for fonts and images, then a beat for embedded frames to paint
     await Promise.race([win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => true)').catch(() => {}), new Promise((r) => setTimeout(r, 5000))])
@@ -82,7 +90,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     local: () => !remoteServer() && safeStorage.isEncryptionAvailable(),
     key: {
       get: () => (existsSync(keyFile()) ? safeStorage.decryptString(readFileSync(keyFile())) : undefined),
-      set: (k) => { writeFileSync(keyFile(), safeStorage.encryptString(k), { mode: 0o600 }); chmodSync(keyFile(), 0o600) },
+      set: (k) => writeFileAtomic(keyFile(), safeStorage.encryptString(k)),
     },
     post: async (path, body) => {
       const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
@@ -92,6 +100,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidAvailable', () => touchid.available())
   handle('desktop:touchidApprove', (id, nonce, reason) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200)))
   handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
+  handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
   handle('desktop:setDevMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
