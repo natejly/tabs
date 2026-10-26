@@ -34,3 +34,13 @@ test('quick checks use the same groups and do not repeat a plan model under the 
   assert.equal(shownError(stopped, false), stopped)
   assert.equal(shownError('Using your API key, ChatGPT plan limit reached', false), 'Using your API key, ChatGPT plan limit reached')
 })
+
+test('models a key would unlock are a last group of disabled rows with the reason; usable groups are unchanged', () => {
+  const locked = (id: string, why: string) => ({ ...row(id), unavailable: why })
+  const groups = groupModels([
+    { ...provider('openai', false, [row('openai:gpt-5', 'plan')]), unavailable: [locked('openai:gpt-5', 'Needs an OpenAI API key'), locked('openai:gpt-6', 'Needs an OpenAI API key')] },
+    { ...provider('anthropic', false, []), unavailable: [locked('anthropic:claude-sonnet', 'Needs an Anthropic API key')] },
+  ])
+  assert.deepEqual(groups.map((g) => g.label), ['Your ChatGPT plan', 'Needs an API key'])
+  assert.deepEqual(groups[1]!.options.map((o) => [o.id, o.disabled, o.reason]), [['openai:gpt-6', true, 'Needs an OpenAI API key'], ['anthropic:claude-sonnet', true, 'Needs an Anthropic API key']])
+})
