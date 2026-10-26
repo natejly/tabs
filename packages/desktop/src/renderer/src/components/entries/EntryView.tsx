@@ -22,6 +22,7 @@ import { DigestCard } from './DigestCard'
 import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
 import { CanvasCard } from './CanvasCard'
+import { FileMenu, useLiveFile } from '../FileMenu'
 import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
@@ -72,17 +73,25 @@ export function Thinking({ summary, streaming }: { summary: string; streaming: b
 }
 
 function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
-  const { openBeside } = useApp()
+  const { openInLibrary } = useApp()
   const now = useNow(60_000)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
-  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openBeside({ type: 'canvas', id: b.id, title: b.title, version: b.version }, entry.agentId)} />
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openInLibrary({ type: 'canvas', id: b.id, title: b.title }, entry.agentId)} />
+  return <FileCard entry={entry} body={b} now={now} />
+}
+
+function FileCard({ entry, body: b, now }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number }) {
+  const { openInLibrary } = useApp()
+  const live = useLiveFile(b.type, b.id, b.title)
+  const gone = live.deleted
   return (
     <div className="quiet-card">
-      <span className="quiet-label"><Icon name="file" size={13} /> {b.type === 'file' ? 'File' : 'Document'}</span>
-      <strong className="truncate">{b.title}</strong>
+      <span className="quiet-label"><Icon name="file" size={13} /> {gone ? 'Deleted' : b.type === 'file' ? 'File' : 'Document'}</span>
+      <strong className="truncate" style={gone ? { textDecoration: 'line-through' } : undefined}>{live.name}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
-      <button className="btn sm ghost" onClick={() => openBeside({ type: b.type, id: b.id, title: b.title }, entry.agentId)}>Open</button>
+      <button className="btn sm ghost" disabled={gone} onClick={() => openInLibrary({ type: b.type, id: b.id, title: live.name }, entry.agentId)}>Open</button>
+      {!gone && <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open']} />}
     </div>
   )
 }
@@ -145,7 +154,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 
 /** `noByline`: the group-chat sender run already shows the name and avatar. */
 export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
-  const { agents, openBeside, devMode, navigate } = useApp()
+  const { agents, openInLibrary, devMode, navigate } = useApp()
   const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
@@ -182,7 +191,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
             {b.attachments && b.attachments.length > 0 && (
               <div className="doc-chips">
                 {b.attachments.map((a) => (
-                  <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openBeside({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
+                  <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
                     <Icon name={a.kind === 'xlsx' || a.kind === 'csv' ? 'sheet' : 'file'} size={14} />
                     <span className="truncate">{displayName(a.name)}</span>
                     <span className="hint tnum">{a.pages ? `${a.pages} p` : fmtSize(a.size)}</span>
@@ -255,7 +264,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           <span className="quiet-label"><Icon name="file" size={13} /> Document</span>
           <strong className="truncate">{b.title}</strong>
           <span className="spacer" />
-          <button className="btn sm ghost" onClick={() => openBeside({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)}>Open</button>
+          <button className="btn sm ghost" onClick={() => openInLibrary({ type: 'doc', id: b.documentId, title: b.title }, entry.agentId)}>Open</button>
         </div>
       )
     case 'artifact':
