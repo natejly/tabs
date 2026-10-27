@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDraftStore, cycleBot, quickKey } from '../renderer/src/lib/quickEntry'
+import { clampQuickHeight, createDraftStore, cycleBot, quickKey } from '../renderer/src/lib/quickEntry'
 
 test('quickKey map', () => {
   assert.equal(quickKey({ key: 'Enter' }), 'send')
@@ -29,4 +29,12 @@ test('draft kept 60s after blur then dropped; clear empties', () => {
   assert.equal(d.restore(), '')
   d.save('x'); d.clear()
   assert.equal(d.restore(), '')
+})
+
+test('clampQuickHeight rounds, clamps and rejects non-numbers', () => {
+  assert.equal(clampQuickHeight(88.4), 88)
+  assert.equal(clampQuickHeight(5), 40)
+  assert.equal(clampQuickHeight(9999), 400)
+  assert.equal(clampQuickHeight('90'), null)
+  assert.equal(clampQuickHeight(NaN), null)
 })

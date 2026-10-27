@@ -28,7 +28,7 @@ import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 
 // The quick-entry window shares the renderer bundle but may only call these.
-const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
+const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain', 'quick:resize'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
@@ -210,6 +210,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
 
   handle('plugins:refresh', () => deps.syncPlugins())
   handle('quick:hide', () => deps.quick.hide())
+  handle('quick:resize', (h) => deps.quick.resize(h))
   handle('quick:openMain', (agentId) => {
     if (typeof agentId !== 'string' || !agentId) throw new Error('Invalid Bot')
     deps.quick.hide()

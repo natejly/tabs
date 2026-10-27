@@ -104,6 +104,7 @@ const api: DesktopApi = {
     onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
     quickEntry: {
       hide: () => ipcRenderer.invoke('quick:hide'),
+      resize: (h) => ipcRenderer.invoke('quick:resize', h),
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
     },
   },
