@@ -47,7 +47,7 @@ export function Library() {
     const a = agents.find((x) => x.id === i.agentId)
     const on = sel?.item.id === i.open?.id
     const btn = (
-      <button className="doc-item" onClick={() => open(i)} title={i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined}>
+      <button className="doc-item" data-nav-item="" onClick={() => open(i)} title={i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined}>
         <span className="row gap">
           <FileThumb preview={i.preview ?? i.match} title={i.title} kind={i.open?.fileKind} id={i.open?.id} type={i.open?.type} version={i.open?.version} />
           <span className="truncate item-title grow">{i.title}</span>

@@ -70,7 +70,7 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
         onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: n.file.id, agentId: owner.id, ...(owner.shared ? { ownerKind: 'crew' } : {}) })); e.dataTransfer.effectAllowed = 'copyMove' }}
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(`f:${n.file.id}`) }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
         <FileMenu f={{ type: 'file', id: n.file.id, name: n.file.name, version: n.file.version, agentId: owner.id, ownerKind: owner.shared ? 'crew' : undefined, kind: n.file.kind }} onChanged={load}>
-        <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }} data-file-id={n.file.id}
+        <button type="button" className="ftree-main" data-nav-item="" style={{ ['--depth' as string]: depth }} data-file-id={n.file.id}
           onClick={() => onSelect({ type: 'file', id: n.file.id, title: n.file.name, version: n.file.version, kind: n.file.kind })}>
           <FileThumb preview={n.file.preview} title={n.name} kind={n.file.kind} id={n.file.id} version={n.file.version} />
           <span className="truncate item-title grow">{displayName(n.name)}</span>
@@ -85,7 +85,7 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
       <li key={`d:${n.path}`}>
         <div className={`ftree-row${over === n.path ? ' drop-over' : ''}`}
           onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(n.path) }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'folder', path: n.path })}>
-          <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }} aria-expanded={isOpen} onClick={() => toggleDir(n.path)}>
+          <button type="button" className="ftree-main" data-nav-item="" style={{ ['--depth' as string]: depth }} aria-expanded={isOpen} onClick={() => toggleDir(n.path)}>
             <span className={`ftree-chev${isOpen ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
             <Icon name="folder" size={13} />
             <span className="truncate item-title grow">{n.name}</span>
@@ -99,7 +99,7 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
     <li className="ftree-item">
       <div className={`ftree-row${over === '' ? ' drop-over' : ''}`}
         onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver('') }} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
-        <button type="button" className="ftree-main" aria-expanded={open} onClick={onToggle}>
+        <button type="button" className="ftree-main" data-nav-item="" aria-expanded={open} onClick={onToggle}>
           <span className={`ftree-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
           {owner.agent ? <span aria-hidden="true"><Avatar agent={owner.agent} size={16} /></span> : <Icon name="usersGroup" size={13} />}
           <span className="truncate item-title grow">{owner.name}</span>

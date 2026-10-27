@@ -17,6 +17,7 @@ import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: string }[] = [
   { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
+  { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'info', run: 'shortcuts' },
   ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
 ]
 
@@ -163,6 +164,7 @@ export function Switcher() {
     }
     const c = it.c
     if (c.run === 'resume-setup') emit('resume-setup')
+    else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
       if (id) { select(id); navigate('chat'); emit('talk:toggle', id) }
