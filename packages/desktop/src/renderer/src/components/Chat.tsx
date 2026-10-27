@@ -1,5 +1,5 @@
 import type { Entry, PlanItem } from '@boathouse/protocol'
-import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { nearBottom } from '../lib/talk/scroll'
@@ -13,7 +13,7 @@ import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
-import { paneWasOpenAfterReveal, panelInit, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
+import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
@@ -63,13 +63,11 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
   const [hasPrev, setHasPrev] = useState(cached?.hasPrev ?? false)
-  const [paneOpen, setPaneOpen] = useState(false)
+  const [{ side: sideOpen, pane: paneOpen, req: paneReq }, right] = useReducer(rightReducer, rightInit)
   const paneOpenRef = useRef(false)
   paneOpenRef.current = paneOpen
   const paneWasOpen = useRef(false)
   const paneBeforeSide = useRef(false) // 'show-side' flips pane→side before the viewer's reveal effect runs, which would otherwise see the pane as already closed
-  const [sideOpen, setSideOpen] = useState(false)
-  const [paneReq, setPaneReq] = useState<{ tab: PaneTab; focus?: string; doc?: PanelItem; n: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
@@ -97,7 +95,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); setSideOpen(false); setPaneOpen((v) => !v); setPaneReq(null) }
+      if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); right({ t: 'toggle' }) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -174,15 +172,13 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const applyPane = () => {
     const p = consumePane()
     if (!p) return false
-    setSideOpen(false); setPaneOpen(true)
-    setPaneReq((r) => ({ tab: p.tab as PaneTab, focus: p.focus, n: (r?.n ?? 0) + 1 }))
+    right({ t: 'openPane', req: { tab: p.tab as PaneTab, focus: p.focus } })
     return true
   }
   const applyDoc = () => {
     const doc = consumeDoc(agentId)
     if (!doc) return
-    setSideOpen(false); setPaneOpen(true)
-    setPaneReq((r) => ({ tab: crew ? 'Details' : 'Library', doc, n: (r?.n ?? 0) + 1 }))
+    right({ t: 'openPane', req: { tab: crew ? 'Details' : 'Library', doc } })
   }
   useEffect(() => {
     if (active.current) applyDoc()
@@ -190,30 +186,30 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     if (active.current && applyPane()) { snapSide(); return }
     if ((peekSide() || holdSide.current) && active.current) {
       consumeSide(); holdSide.current = false
-      setPaneOpen(false); setSideOpen(true); snapSide(); return
+      right({ t: 'showSide' }); snapSide(); return
     }
     if (peekSide()) return
-    setSideOpen(false)
+    right({ t: 'closeSide' })
     snapSide()
   }, [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (sideReveal({ n: prevTabs.current, active: prevActive.current }, { n: panel.tabs.length, active: panel.active }, !seenSide.current)) {
       paneWasOpen.current = paneWasOpenAfterReveal(paneOpenRef.current, sideOpen, paneWasOpen.current || paneBeforeSide.current)
       paneBeforeSide.current = false
-      setSideOpen(true); setPaneOpen(false)
+      right({ t: 'showSide' })
     }
     snapSide()
   }, [panel.tabs.length, panel.active]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const offNew = on('new-conversation', () => { if (active.current) startFresh() })
     const offStop = on('stop-run', () => { if (!active.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId)).catch((e) => setError(errText(e))) })
-    const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); setPaneOpen(false); setSideOpen(true) })
+    const offComputer = on('open-computer', () => { if (!active.current) return; dispatch({ t: 'close' }); right({ t: 'showSide' }) })
     const offSide = on('show-side', () => {
       if (!active.current) return
       holdSide.current = true
       if (paneOpenRef.current) paneBeforeSide.current = true
       consumeSide()
-      setPaneOpen(false); setSideOpen(true)
+      right({ t: 'showSide' })
       setTimeout(() => { holdSide.current = false }, 0)
     })
     const offPane = on('open-pane', () => { if (active.current) applyPane() })
@@ -316,9 +312,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => {
     if (!backTab) return
     paneWasOpen.current = false
-    setSideOpen(false)
-    setPaneOpen(true)
-    setPaneReq((r) => ({ tab: backTab as PaneTab, focus: currentPane()?.focus, n: (r?.n ?? 0) + 1 }))
+    right({ t: 'openPane', req: { tab: backTab as PaneTab, focus: currentPane()?.focus } })
   }, [backTab])
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : agent!.status !== 'idle'
@@ -338,7 +332,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const toggle = (
     <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
       <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
-        aria-pressed={paneOpen} onClick={() => { setSideOpen(false); setPaneOpen((v) => !v); setPaneReq(null) }}>
+        aria-pressed={paneOpen} onClick={() => right({ t: 'toggle' })}>
         <Icon name="panel" />
       </button>
     </Tip>
@@ -415,7 +409,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {presence && devMode && <Presence agent={presence} />}
           {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
           {statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} />)}
-          {childLine && agent && <StatusIndicator agent={agent} label={childLine} onClick={() => { setSideOpen(false); setPaneOpen(true); setPaneReq((r) => ({ tab: 'Details', n: (r?.n ?? 0) + 1 })) }} />}
+          {childLine && agent && <StatusIndicator agent={agent} label={childLine} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
@@ -440,7 +434,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       )}
       <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
         onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
-        onPane={(tab) => { setPaneOpen(true); dispatch({ t: 'close' }); setPaneReq((r) => ({ tab, n: (r?.n ?? 0) + 1 })) }} />
+        onPane={(tab) => { right({ t: 'openPane', req: { tab }, keepSide: true }); dispatch({ t: 'close' }) }} />
     </>
   )
   const shownSide = backTab ? null : sideView(sideOpen, panel.tabs, panel.active)
@@ -451,9 +445,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
-      {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => setSideOpen(false)} />}
+      {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => right({ t: 'closeSide' })} />}
       {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={<PageFallback />}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
-      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => setPaneOpen(false)} /></Suspense>}
+      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => right({ t: 'closePane' })} /></Suspense>}
     </div>
   )
 }
