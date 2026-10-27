@@ -220,3 +220,8 @@ test('feedback: thumbs-down with a note is a bot correction; thumbs-up confirms;
     assert.equal(body.kind === 'assistant_text' && body.feedback?.vote, 'up')
   } finally { cleanup() }
 })
+
+test('errorNudge: a tool error is not called a permission denial', async () => {
+  const { errorNudge } = await import('./feel.js')
+  assert.match(errorNudge('routine_list', 'Unknown tool', 0, 'high', []), /error, not a permission denial/)
+})
