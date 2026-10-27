@@ -123,7 +123,7 @@ function ChatGptPlan() {
         {on && <button className="btn sm ghost danger" disabled={busy} onClick={() => void run(() => api.disconnectApp('chatgpt'))}>Sign out</button>}
       </div>
       <SettingRow label="Plan fallback" desc="When the ChatGPT plan runs out, use the API key.">
-        <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback === true} onChange={(v) => void patchSettings({ planFallback: v })} />
+        <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback !== false} onChange={(v) => void patchSettings({ planFallback: v })} />
       </SettingRow>
       <SettingRow label="ChatGPT plan only" desc="Never bill your API key while signed in. Messages the plan can't take stop with a note instead.">
         <Switch label="ChatGPT plan only" checked={settings.planOnly === true} onChange={(v) => void patchSettings({ planOnly: v })} />

@@ -6,7 +6,11 @@ import { fetchWithPolicy, type FetchPolicy } from '../util.js'
 export class ProviderError extends Error {
   code?: string
   requestId?: string
-  constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string }) { super(message); this.code = o?.code; this.requestId = o?.requestId }
+  /** Plan-limit reset hints, when the provider sent them. */
+  resetsInSeconds?: number
+  resetsAt?: number
+  retryAfter?: number
+  constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string; resetsInSeconds?: number; resetsAt?: number; retryAfter?: number }) { super(message); this.code = o?.code; this.requestId = o?.requestId; this.resetsInSeconds = o?.resetsInSeconds; this.resetsAt = o?.resetsAt; this.retryAfter = o?.retryAfter }
 }
 
 export const requestIdOf = (res: Response): string | undefined => res.headers?.get('x-request-id') ?? res.headers?.get('request-id') ?? undefined
@@ -15,7 +19,8 @@ export function streamError(provider: string, d: any, res: Response): ProviderEr
   const e = d?.error && typeof d.error === 'object' ? d.error : d
   const code = [e?.code, d?.code, e?.type].find((x) => typeof x === 'string')
   const msg = [e?.message, d?.message, d?.error].find((x) => typeof x === 'string') ?? `${provider} stream error ${JSON.stringify(d).slice(0, 300)}`
-  return new ProviderError(provider, undefined, msg, { code, requestId: requestIdOf(res) })
+  const num = (x: unknown) => (typeof x === 'number' ? x : undefined)
+  return new ProviderError(provider, undefined, msg, { code, requestId: requestIdOf(res), resetsInSeconds: num(e?.resets_in_seconds), resetsAt: num(e?.resets_at) })
 }
 
 export interface Caps {
@@ -132,6 +137,12 @@ export async function failure(provider: string, res: Response): Promise<Provider
   const t = await res.text().catch(() => '')
   let msg = t.slice(0, 300)
   let code: unknown
-  try { const j = JSON.parse(t); msg = j.error?.message ?? j.error ?? j.message ?? msg; code = j.error?.code ?? j.error?.type } catch { /* plain text */ }
-  return new ProviderError(provider, res.status, typeof msg === 'string' ? msg : JSON.stringify(msg), { code: typeof code === 'string' ? code : undefined, requestId: requestIdOf(res) })
+  let rs: unknown
+  let ra: unknown
+  try { const j = JSON.parse(t); msg = j.error?.message ?? j.error ?? j.message ?? msg; code = j.error?.code ?? j.error?.type; rs = j.error?.resets_in_seconds; ra = j.error?.resets_at } catch { /* plain text */ }
+  const hdr = Number(res.headers?.get('retry-after'))
+  return new ProviderError(provider, res.status, typeof msg === 'string' ? msg : JSON.stringify(msg), {
+    code: typeof code === 'string' ? code : undefined, requestId: requestIdOf(res),
+    resetsInSeconds: typeof rs === 'number' ? rs : undefined, resetsAt: typeof ra === 'number' ? ra : undefined, retryAfter: Number.isFinite(hdr) && res.headers?.get('retry-after') ? hdr : undefined,
+  })
 }
