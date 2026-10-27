@@ -4,6 +4,7 @@ import type { Crew } from '@boathouse/protocol'
 import { QUICK_CHECK_MODELS } from '@boathouse/protocol'
 import { alwaysHuman, autoReview } from './approvals.js'
 import { bestLabel, llamaChoice, localQuickReady, QUICK_SURE, triage, triageChoice } from './decisions.js'
+import { setRuntimeForTest } from './plugins/local/index.js'
 import { pickSpeakers } from './plugins/crew/router.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { Ctx } from './ctx.js'
@@ -105,8 +106,9 @@ test('model selection: decisions, gpt-6-luna logprobs, local unavailable', () =>
 
   const before = hits.length
   ctx.settings.put({ quickChecks: { model: 'local:qwen3-1.7b' } })
-  assert.equal(localQuickReady('6789'), false)
-  assert.equal(localQuickReady(String(1_000_000)), true)
+  assert.equal(localQuickReady('3999'), false)
+  assert.equal(localQuickReady('11146'), true)
+  setRuntimeForTest(ctx, null)
   assert.equal(QUICK_CHECK_MODELS.find((m) => m.id === 'local:qwen3-1.7b')?.label, 'Local model (Qwen3 1.7B)')
   assert.equal(QUICK_CHECK_MODELS.find((m) => m.id === 'local:gemma-3-1b')?.label, 'Local model (Gemma 3 1B)')
   assert.equal(await triage(ctx, 'Is it fine?', 'hello'), null)

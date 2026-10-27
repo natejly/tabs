@@ -4,7 +4,7 @@ import type { PluginManifest } from '../types.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
 import { log } from '../../log.js'
-import { SlotError } from '../../slots.js'
+import { SlotError, type Transcriber } from '../../slots.js'
 import { VoiceError } from './errors.js'
 import { getOpenAiKey } from './key.js'
 import { slidingLimiter } from './limit.js'
@@ -20,7 +20,20 @@ import type { Ctx } from '../../ctx.js'
 export { openAiFor }
 
 /** The chosen transcriber; an owner who never chose and has only an OpenAI key still gets dictation (and meetings). */
-export function transcriberFor(ctx: Ctx, deps: Deps = {}) {
+export function transcriberFor(ctx: Ctx, deps: Deps & WhisperDeps = {}) {
+  // OpenAI chosen (or the default): local whisper stands in when there is no key, and when OpenAI refuses or is unreachable (quota, rate limit, outage, offline).
+  if (ctx.slots.chosen('transcriber') === 'openai' && !ctx.plugins.isOff('voice') && localStatus(ctx).ready) {
+    const local = whisperTranscriber(ctx, deps), oa = openAiFor(ctx, deps)
+    const via = async <T>(f: (t: Transcriber) => Promise<T>): Promise<T> => {
+      if (!getOpenAiKey(ctx)) return f(local)
+      try { return await f(oa) } catch (e) {
+        if (!(e instanceof VoiceError) || e.code !== 'provider' || e.auth) throw e
+        log.warn('voice', `[stt] OpenAI failed (${e.message}); using local whisper`)
+        return f(local)
+      }
+    }
+    return { partial: (a, o) => via((t) => t.partial ? t.partial(a, o) : t.transcribe(a, { ...o, fast: true })), transcribe: (a, o) => via((t) => t.transcribe(a, o)) } satisfies Transcriber
+  }
   try { return ctx.slots.get('transcriber') } catch (e) {
     if (e instanceof SlotError && !ctx.settings.get().capabilities.transcriber && getOpenAiKey(ctx)) return openAiFor(ctx, deps)
     throw e
@@ -94,7 +107,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     upgrades: (ctx) => liveUpgrades(ctx),
     provides: [
       localProvision(deps),
-      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-live-transcribe for calls, gpt-transcribe for dictation and files; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models.' }) },
+      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-live-transcribe for calls, gpt-transcribe for dictation and files; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models, or set up local dictation in Settings > General > Voice.' }) },
     ],
     status: (ctx) => {
       try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
@@ -127,9 +140,12 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
 
       app.get('/api/voice', (c) => {
         const has = !!getOpenAiKey(ctx), chosen = ctx.slots.chosen('transcriber'), st = ctx.slots.status('transcriber')
-        const effective = st.state === 'ready' ? st.provider : !ctx.settings.get().capabilities.transcriber && has ? 'openai' : undefined
+        const local = localStatus(ctx)
+        // OpenAI chosen with no key falls back to local whisper (see transcriberFor): say so, so the UI can show "Local" instead of "needs a key".
+        const stt = chosen === 'openai' && !has && local.ready && !ctx.plugins.isOff('voice')
+        const effective = stt ? 'local' : st.state === 'ready' ? st.provider : !ctx.settings.get().capabilities.transcriber && has ? 'openai' : undefined
         const dictation = effective ? { available: true } : { available: false, reason: chosen === 'openai' ? 'no_key' : 'not_installed' }
-        return c.json({ dictation, openaiVoices: has ? OPENAI_VOICES : [], transcriber: { chosen, effective, openaiReady: has }, local: localStatus(ctx), realtime: { available: has } })
+        return c.json({ dictation, openaiVoices: has ? OPENAI_VOICES : [], transcriber: { chosen, effective, openaiReady: has, ...(stt ? { fallback: true } : {}) }, tts: { engine: has ? 'openai' : 'local' }, local, realtime: { available: has } })
       })
 
       app.post('/api/voice/live', async (c) => {

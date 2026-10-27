@@ -3,7 +3,7 @@ export interface MicHint { text: string; action?: 'open-settings' | 'ask' }
 
 export function micHint(s: { dictation: { available: boolean; reason?: string }; mic: MicStatus }): MicHint | null {
   if (!s.dictation.available) {
-    return { text: s.dictation.reason === 'no_key' ? 'Dictation needs an OpenAI key. Add one in Settings > Voice' : "Dictation isn't available" }
+    return { text: s.dictation.reason === 'no_key' ? 'Add an OpenAI key or set up local dictation in Settings > Voice' : "Dictation isn't available" }
   }
   switch (s.mic) {
     case 'denied': return { text: 'Microphone is off for Boathouse', action: 'open-settings' }

@@ -8,6 +8,7 @@ import { ALLOWED_ORIGINS } from '../../http.js'
 import { log } from '../../log.js'
 import { errMsg } from '../../util.js'
 import { getOpenAiKey } from './key.js'
+import { recordStt } from './transcriber.js'
 
 /**
  * Live call transcription: the renderer streams 16 kHz mono PCM16 for the current utterance over
@@ -65,7 +66,7 @@ export interface LiveDeps { connect?: (url: string, key: string) => Up }
 const realConnect = (url: string, key: string): Up => new WebSocket(url, { headers: { authorization: `Bearer ${key}` } }) as unknown as Up
 
 /** One renderer socket ↔ one upstream session. Exported for tests (`down` is the renderer side). */
-export function bridge(down: { send(s: string): void; close(): void }, key: string, init: { botName?: string }, deps: LiveDeps = {}) {
+export function bridge(down: { send(s: string): void; close(): void }, key: string, init: { botName?: string; onUsage?(u: { input_tokens?: unknown; output_tokens?: unknown } | undefined): void }, deps: LiveDeps = {}) {
   const up = (deps.connect ?? realConnect)(UPSTREAM_URL, key)
   let open = false, failed = false, turns: string[] = []
   const pending: string[] = []
@@ -78,13 +79,14 @@ export function bridge(down: { send(s: string): void; close(): void }, key: stri
   up.on('error', (e: unknown) => fail(`upstream error: ${errMsg(e)}`))
   up.on('close', () => { if (!failed) fail('upstream closed') ; down.close() })
   up.on('message', (raw: unknown) => {
-    let e: { type?: string; item_id?: string; delta?: string; transcript?: string; error?: { message?: string } }
+    let e: { type?: string; item_id?: string; delta?: string; transcript?: string; usage?: { input_tokens?: unknown; output_tokens?: unknown }; error?: { message?: string } }
     try { e = JSON.parse(String(raw)) } catch { return }
     if (e.type === 'input_audio_buffer.committed' && e.item_id) items.set(e.item_id, commits.shift() ?? Date.now())
     else if (e.type === 'conversation.item.input_audio_transcription.delta' && e.delta) tell({ type: 'delta', item: e.item_id, text: e.delta })
     else if (e.type === 'conversation.item.input_audio_transcription.completed') {
       const t0 = e.item_id ? items.get(e.item_id) : undefined
       if (e.item_id) items.delete(e.item_id)
+      init.onUsage?.(e.usage)
       tell({ type: 'final', item: e.item_id, text: (e.transcript ?? '').trim(), ms: t0 ? Date.now() - t0 : undefined })
     } else if (e.type === 'conversation.item.input_audio_transcription.failed' || e.type === 'error') tell({ type: 'turn_error', message: e.error?.message ?? 'transcription failed' })
   })
@@ -115,10 +117,10 @@ export function liveUpgrades(ctx: Ctx, deps: LiveDeps = {}) {
       const origin = req.headers.origin
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       const key = getOpenAiKey(ctx)
-      if (!key) return refuse(503, 'Service Unavailable')
+      if (!key) return refuse(503, 'Service Unavailable') // fast, before any upgrade: the client's pickTranscriber then uses Apple STT / the file path (local whisper)
       const agent = q.get('agentId') ? ctx.agents.get(q.get('agentId')!) : undefined
       wss.handleUpgrade(req, socket, head, (ws) => {
-        const b = bridge({ send: (s) => ws.send(s), close: () => ws.close() }, key, { botName: agent?.name }, deps)
+        const b = bridge({ send: (s) => ws.send(s), close: () => ws.close() }, key, { botName: agent?.name, onUsage: (u) => recordStt(ctx, `openai:${LIVE_MODEL}`, 0, u, 'realtime') }, deps)
         ws.on('message', (data, isBinary) => {
           if (isBinary) b.audio(Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer))
           else { try { b.control(JSON.parse(String(data))) } catch { /* ignore junk */ } }

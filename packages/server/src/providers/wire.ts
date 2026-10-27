@@ -1,6 +1,6 @@
 import type { Msg, SystemBlock, ToolParam } from '../claude.js'
 import type { Tokens } from '../usage.js'
-import { fetchWithPolicy } from '../util.js'
+import { fetchWithPolicy, type FetchPolicy } from '../util.js'
 
 /** Non-Anthropic HTTP failure; `describeApiError` turns it into the transcript message. */
 export class ProviderError extends Error {
@@ -122,9 +122,9 @@ export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ eve
 }
 
 /** POST JSON; a non-2xx answer becomes a ProviderError with the provider's own message. */
-export async function postJson(provider: string, f: typeof fetch, url: string, key: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+export async function postJson(provider: string, f: typeof fetch, url: string, key: string, body: unknown, signal?: AbortSignal, policy?: FetchPolicy): Promise<Response> {
   // retried on 429/5xx/network error before any body is read: the model has not started streaming, so a repeat is safe
-  const res = await fetchWithPolicy(f, url, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
+  const res = await fetchWithPolicy(f, url, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal }, policy)
   if (!res.ok) throw await failure(provider, res)
   return res
 }
