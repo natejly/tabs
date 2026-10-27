@@ -229,7 +229,7 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
   const showTasks = devMode && jobs.length > 0
   if (!showPlan && !showWorkers && !showTasks) return (
     <div className="stack">
-      <div className="empty-state">Nothing here for now</div>
+      <div className="empty-state">Nothing here yet</div>
       <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
         <RoutineList routines={mine} pane />

@@ -369,7 +369,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {loaded && !error && entries.length === 0 && (
             <>
-              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={56} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `Start a conversation in ${name}` : `Say hello to ${name}`} />
+              <EmptyState icon={agent?.isMain ? <MarkOnWater size={72} /> : crew ? <CrewAvatar members={crew.memberIds.flatMap((id) => agents.find((a) => a.id === id) ?? [])} size={56} /> : <Avatar agent={agent!} size="xl" />} title={crew ? `No messages in ${name} yet` : `No messages with ${name} yet`} />
               {agent && !crew && (
                 <div className="chip-row starters">
                   {startersFor(agent).map((s) => <button key={s} type="button" className="chip" onClick={() => emit('prefill', s)}>{s}</button>)}

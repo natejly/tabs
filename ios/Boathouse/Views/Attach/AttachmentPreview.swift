@@ -21,8 +21,8 @@ struct AttachmentPreview: View {
         Group {
             if let thumb {
                 // QuickLook already aspect-fits the page or photo, so fit (never crop a PDF's top-left text).
-                Image(uiImage: thumb).resizable().scaledToFit().frame(width: thumb.size.width * side / max(thumb.size.width, thumb.size.height), height: thumb.size.height * side / max(thumb.size.width, thumb.size.height)).clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.borderStrong, lineWidth: 1))
+                Image(uiImage: thumb).resizable().scaledToFit().frame(width: thumb.size.width * side / max(thumb.size.width, thumb.size.height), height: thumb.size.height * side / max(thumb.size.width, thumb.size.height)).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.borderStrong, lineWidth: 1))
             } else { chip }
         }
         .accessibilityLabel("Attachment \(name)")
@@ -34,11 +34,11 @@ struct AttachmentPreview: View {
     }
 
     private var chip: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Image(systemName: k.symbol).foregroundStyle(Theme.text2)
             Text(name).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.text)
             if let d = AttachmentKind.detail(size: size, pages: pages) { Text(d).foregroundStyle(Theme.text3).monospacedDigit() }
         }
-        .font(.footnote).padding(.horizontal, 10).padding(.vertical, 6).card(Theme.surface2, radius: 14)
+        .font(.footnote).padding(.horizontal, 8).padding(.vertical, 8).card(Theme.surface2, radius: Theme.radiusLg)
     }
 }

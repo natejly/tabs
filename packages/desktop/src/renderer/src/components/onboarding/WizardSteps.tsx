@@ -16,7 +16,7 @@ export const DEFAULT_BOT: BotDraft = { name: '', color: PALETTE[0]![1], role: ''
 export function AboutStep({ about, set }: { about: About; set(a: About): void }) {
   return (
     <>
-      <p className="hint">Every Bot will know this. It is saved to your shared memory; change it anytime there. Optional.</p>
+      <p className="hint">Optional. Saved to shared memory, which every Bot reads. Change it there anytime.</p>
       <Field label="Your name">{(id) => <input id={id} autoFocus maxLength={FIELD_MAX} value={about.name} onChange={(e) => set({ ...about, name: e.target.value })} />}</Field>
       <Field label="Where are you based?">{(id) => <input id={id} maxLength={FIELD_MAX} value={about.basedIn} onChange={(e) => set({ ...about, basedIn: e.target.value })} />}</Field>
       <Field label="What do you do?">{(id) => <input id={id} maxLength={FIELD_MAX} value={about.does} onChange={(e) => set({ ...about, does: e.target.value })} />}</Field>
@@ -53,7 +53,7 @@ export function ModelsStep() {
   const keyed = providers.filter((p) => p.id !== 'local' && p.connected)
   return (
     <>
-      <p className="hint">Boathouse needs a model to think with. Use your ChatGPT plan or an API key; either one is enough.</p>
+      <p className="hint">Boathouse needs a model. Sign in with ChatGPT or add an API key.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="card row gap ob-card">
         <span className="grow stack"><strong>ChatGPT</strong><span className="hint">{plan ? `Signed in${chatgpt?.email ? ` as ${chatgpt.email}` : ''}` : 'Use your ChatGPT plan, no API key.'}</span></span>
@@ -82,7 +82,7 @@ export function AppsStep({ rows, connect }: { rows: AppRow[]; connect(id: string
   const others = onboardingCards(rows).filter((r) => r.id !== 'google')
   return (
     <>
-      <p className="hint">Optional. Connect only what you want; your Bots ask before they send anything.</p>
+      <p className="hint">Optional. Bots ask before they send anything.</p>
       {google && (
         <div className="card row gap ob-card">
           <AppIcon icon={google.icon} name="Google Workspace" homepage={google.homepage} />
@@ -129,7 +129,7 @@ export function PermissionsStep({ status, onStatus }: { status: PermsStatus | nu
   }
   return (
     <>
-      <p className="hint">Boathouse asks macOS for these. Each is optional and you can change them later in System Settings.</p>
+      <p className="hint">Each is optional. Change them later in System Settings.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {PERM_ROWS.map((p) => {
         const st = status?.[p.kind] ?? 'unknown'
@@ -148,7 +148,7 @@ export function PermissionsStep({ status, onStatus }: { status: PermsStatus | nu
 export function PhoneStep() {
   return (
     <>
-      <p className="hint">Optional. Install the Boathouse iPhone app, then pair it with a code. This uses Tailscale, so nothing is public.</p>
+      <p className="hint">Optional. Install the iPhone app and pair it with a code. Uses Tailscale, so nothing is public.</p>
       <PhoneAccess kind="row" />
       <PairDevice />
     </>
@@ -162,14 +162,14 @@ export function BotStep({ bot, set, templates, made, pickTemplate, busy }: {
   const nameBad = bot.name.trim() !== '' && !botNameOk(bot.name)
   return (
     <>
-      <p className="hint">{made ? `${made} is ready.` : 'Boathouse is your main Bot. Add another with its own job, or skip.'}</p>
+      <p className="hint">{made ? `${made} is ready.` : 'Boathouse is your main Bot. Add another with its own job.'}</p>
       {templates.map((t) => (
         <div key={t.id} className="card row gap ob-card">
           <span className="grow stack"><strong>{t.label}</strong><span className="hint">{t.description}</span></span>
           <button className="btn" disabled={busy} onClick={() => pickTemplate(t.id)}>Add</button>
         </div>
       ))}
-      <p className="hint">Or make your own:</p>
+      <p className="hint">Or create your own.</p>
       <Field label="Name" error={nameBad ? `At most ${NAME_MAX} characters` : undefined}>{(id) => <input id={id} maxLength={NAME_MAX + 10} value={bot.name} onChange={(e) => set({ ...bot, name: e.target.value })} />}</Field>
       <Field label="Color">
         <div className="ob-swatches" role="radiogroup" aria-label="Color">
@@ -182,15 +182,15 @@ export function BotStep({ bot, set, templates, made, pickTemplate, busy }: {
 }
 
 export const TOUR: { id: string; title: string; body: string; show: string }[] = [
-  { id: 'palette', title: 'Command palette (⌘K)', body: 'Jump to any Bot, chat, file or setting, and run commands, from one box.', show: 'Open it' },
-  { id: 'files', title: 'Files', body: 'Everything your Bots write is kept in the Library. Open, edit and export it there.', show: 'Show me' },
-  { id: 'approvals', title: 'Approvals', body: 'Bots ask before risky actions. Decide what they may do alone, and review what is waiting.', show: 'Show me' },
+  { id: 'palette', title: 'Command palette (⌘K)', body: 'Search Bots, chats, files and settings, and run commands.', show: 'Open it' },
+  { id: 'files', title: 'Files', body: 'Files your Bots write are kept in the Library.', show: 'Open' },
+  { id: 'approvals', title: 'Approvals', body: 'Set what Bots may do alone and review requests waiting on you.', show: 'Open' },
 ]
 
 export function TourStep({ show }: { show(id: string): void }) {
   return (
     <>
-      <p className="hint">Three places worth knowing.</p>
+      <p className="hint">Three places to know.</p>
       {TOUR.map((t) => (
         <div key={t.id} className="card row gap ob-card">
           <span className="grow stack"><strong>{t.title}</strong><span className="hint">{t.body}</span></span>

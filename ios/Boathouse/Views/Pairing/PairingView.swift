@@ -21,14 +21,14 @@ struct PairingView: View {
                 Button { pastePairingLink() } label: { Label("Paste pairing link", systemImage: "doc.on.clipboard").frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered).disabled(busy)
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Server address").font(.footnote).foregroundStyle(Theme.text3)
                     TextField("https://your-mac.your-tailnet.ts.net", text: $url)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         .onChange(of: url) { _, v in if let l = PairingInput.link(in: v) { url = l.url.absoluteString; code = l.code } }
                         .padding(12).card()
                 }
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("Pairing code").font(.footnote).foregroundStyle(Theme.text3)
                     TextField("6 digits", text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.numberPad).textContentType(.oneTimeCode)

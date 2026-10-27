@@ -11,8 +11,8 @@ import { nextStep, prevStep, resumeStep, wizardSteps, type Detected, type Step }
 import { AboutStep, AppsStep, BotStep, DEFAULT_BOT, ModelsStep, PermissionsStep, PhoneStep, TourStep, withNotif } from './WizardSteps'
 
 const TITLES: Record<Step, string> = {
-  welcome: 'Welcome to Boathouse', models: 'Sign in to a model', apps: 'Connect apps', permissions: 'Permissions',
-  phone: 'Pair your iPhone', bot: 'Create your first Bot', tour: 'A quick look around',
+  welcome: 'Welcome to Boathouse', models: 'Model provider', apps: 'Apps', permissions: 'Permissions',
+  phone: 'iPhone', bot: 'First Bot', tour: 'A quick look around',
 }
 const allGranted = (s: PermsStatus | null): boolean => !s || (s.mic === 'granted' && s.notifications === 'granted' && s.files === 'granted')
 
@@ -114,7 +114,7 @@ export function Onboarding() {
 
   const nameBad = bot.name.trim() !== '' && !botNameOk(bot.name)
   const primary: [string, () => void, boolean] =
-    step === 'welcome' ? [newNotes(about, have).length ? 'Save and continue' : 'Get started', saveAbout, busy]
+    step === 'welcome' ? [newNotes(about, have).length ? 'Save and continue' : 'Continue', saveAbout, busy]
     : step === 'bot' ? [bot.name.trim() ? 'Create Bot' : 'Next', bot.name.trim() ? saveBot : () => advance(), busy || nameBad]
     : step === 'tour' ? ['Done', () => finish(), false]
     : ['Next', () => advance(), busy]
@@ -127,7 +127,7 @@ export function Onboarding() {
         <>
           <button className="btn ghost" onClick={() => { const p = prevStep(step, visible); if (p) goto(p) }} disabled={first || busy}>Back</button>
           <span className="ob-dots" role="img" aria-label={`Step ${dots.indexOf(step) + 1} of ${dots.length}`}>{dots.map((n) => <i key={n} className={n === step ? 'on' : ''} />)}</span>
-          {step !== 'tour' && <button className="btn ghost" onClick={() => advance(true)} disabled={busy}>Skip</button>}
+          {step !== 'tour' && <button className="btn ghost" onClick={() => advance(true)} disabled={busy}>Skip step</button>}
           <button className="btn primary" onClick={primary[1]} disabled={primary[2]}>{primary[0]}</button>
         </>
       }>
@@ -136,7 +136,7 @@ export function Onboarding() {
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {step === 'welcome' && (
           <>
-            <p className="ob-lead">Your own Bots, on your own computer. A few quick steps and you are set.</p>
+            <p className="ob-lead">Bots that run on this Mac. Setup takes a few steps.</p>
             <AboutStep about={about} set={setAbout} />
           </>
         )}

@@ -20,7 +20,7 @@ struct PlanCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .padding(8)
         .card()
     }
 
@@ -48,7 +48,7 @@ struct PlanCardView: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(r.state == "in_progress" ? Theme.accentSoft : Theme.surface2, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(r.state == "in_progress" ? Theme.accent : .clear, lineWidth: 1))
+        .background(r.state == "in_progress" ? Theme.accentSoft : Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(r.state == "in_progress" ? Theme.accent : .clear, lineWidth: 1))
     }
 }

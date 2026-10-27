@@ -11,7 +11,7 @@ export function ProactiveBadge({ source, why, held }: { source: string; why: str
   return (
     <div className="proactive">
       <div className="proactive-row">
-        {source && <span className="badge accent">{sourceLabel(source)}</span>}
+        {source && <span className="hint">{sourceLabel(source)}</span>}
         {held && <span className="badge warn">Held</span>}
         {why && (
           <Tip label="Why you're seeing this"><button type="button" className="proactive-why" aria-expanded={open} aria-label="Why you're seeing this" onClick={() => setOpen((v) => !v)}>

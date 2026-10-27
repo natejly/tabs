@@ -55,8 +55,8 @@ struct ComposerView: View {
                         .disabled(state.halted)
                     micButton
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(modeTint ?? Theme.borderStrong, lineWidth: modeTint == nil ? 1 : 1.5))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(modeTint ?? Theme.borderStrong, lineWidth: modeTint == nil ? 1 : 1.5))
                 actionButton
             }
             .padding(.horizontal, 12)
@@ -147,7 +147,7 @@ struct ComposerView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(images.enumerated()), id: \.offset) { i, pair in
-                    Image(uiImage: pair.1).resizable().scaledToFill().frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: 8))
+                    Image(uiImage: pair.1).resizable().scaledToFill().frame(width: 52, height: 52).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
                         .overlay(alignment: .topTrailing) { removeX { images.remove(at: i) } }
                 }
                 ForEach(files) { f in
