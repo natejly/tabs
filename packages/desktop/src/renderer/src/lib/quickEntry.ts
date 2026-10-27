@@ -15,6 +15,9 @@ export function cycleBot(ids: string[], current: string | undefined, dir: 1 | -1
   return ids[(i + dir + ids.length) % ids.length]
 }
 
+/** Window height from the renderer: whole pixels in 40..400, else null (ignored). */
+export const clampQuickHeight = (h: unknown): number | null => (typeof h === 'number' && Number.isFinite(h) ? Math.min(400, Math.max(40, Math.round(h))) : null)
+
 export const DRAFT_KEEP_MS = 60_000
 /** Holds the unsent text across a blur-hide; dropped after 60 s. */
 export function createDraftStore(now: () => number = Date.now) {

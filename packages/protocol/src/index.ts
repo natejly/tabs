@@ -1526,7 +1526,7 @@ export interface DesktopApi {
     appleSttClose?(): Promise<void>
     onAppleStt?(cb: (e: AppleSttEvent) => void): () => void
     listVoices(): Promise<{ name: string; lang: string }[]>
-    quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
+    quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void>; resize(height: number): Promise<void> }
     /** fn key, or the fallback shortcut when fn cannot be captured. */
     onPtt?(cb: (phase: 'down' | 'up') => void): () => void
     pttMode?(): Promise<'fn' | 'shortcut'>
