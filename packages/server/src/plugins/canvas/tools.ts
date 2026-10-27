@@ -89,6 +89,7 @@ export const canvasTools: ToolDef[] = [
       const id = String(i.id)
       const cv = canvases(ctx).get(id)
       if (!cv || cv.agentId !== o.agent.id) return unavailable('canvas', id, 'no such canvas')
+      if (Array.isArray(i.ops) && !i.ops.length) return unavailable('canvas', id, 'no ops: nothing to change')
       try {
         const out = V.edit(cv, i.baseVersion, norm(i.ops))
         check({ format: fmtOf(cv, i.ops) }, out.body)
@@ -97,6 +98,7 @@ export const canvasTools: ToolDef[] = [
     },
     async run(i, c) {
       const cv = find(c, i.id)
+      if (Array.isArray(i.ops) && !i.ops.length) return `No ops given: canvas ${cv.id} is unchanged (version ${cv.version}). canvas_edit only changes a canvas; read its source with canvas_read {id}.`
       const out = V.edit(cv, i.baseVersion, norm(i.ops))
       const format = fmtOf(cv, i.ops)
       check({ format }, out.body)
