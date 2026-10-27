@@ -53,3 +53,7 @@ test('style: the product prompt carries the assistant guidelines', () => {
   assert.doesNotMatch(PRODUCT_PROMPT, /saying you're on it/)
   assert.match(PRODUCT_PROMPT, /Do not claim a job is progressing/)
 })
+
+test('prompt: a tool error is not a denial', () => {
+  assert.match(PRODUCT_PROMPT, /error, not a denial/)
+})

@@ -126,7 +126,7 @@ test('plan: a failed step is retried once, then downstream steps are failed', as
     const plan = planOf(made.ctx, main.id)
     assert.ok(plan && plan.kind === 'plan' && plan.todos[1].status === 'failed')
     const call = bodies(made.ctx, main.id).find((b) => b.kind === 'tool_call' && b.name === 'flaky_step')
-    assert.ok(call && call.kind === 'tool_call' && /Downstream steps failed: then this/.test(call.output ?? ''))
+    assert.ok(call && call.kind === 'tool_call' && /Steps that depend on this one were marked failed: then this/.test(call.output ?? ''))
   } finally { made.cleanup() }
 })
 

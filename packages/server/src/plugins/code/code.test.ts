@@ -98,6 +98,32 @@ test('callable: a child gets no terminal tools unless the grant names them', () 
   } finally { cleanup() }
 })
 
+test('runCode: one failing tool call does not reject the script; the good result, the ERROR string and a footer all come back', async () => {
+  const b = new ScriptBox(async (p) => {
+    p.emit({ t: 'call', id: 1, name: 'good', input: {} }, { t: 'call', id: 2, name: 'routine_list', input: {} })
+    await waitFor(() => p.replies.length === 2)
+    const r = p.replies.sort((x, y) => x.id - y.id)
+    p.emit({ t: 'log', s: r.map((x) => x.v).join(' | ') }, { t: 'done' })
+    p.exit(0)
+  })
+  const out = await run(b, { bridge: bridge(async (n) => { if (n === 'routine_list') throw new Error('Unknown tool "routine_list"'); return 'FILES' }) })
+  assert.match(out, /FILES \| ERROR: routine_list: Unknown tool/)
+  assert.match(out, /\[1 tool call\(s\) failed: routine_list: Unknown tool "routine_list"\. Other results above are valid\. A tool error is not a permission denial unless its message says denied or blocked\.\]/)
+})
+
+test('callable: every tool code mode advertises is in the matching snapshot, and a child without a grant never sees routine_list', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    for (const [child, grant] of [[false, undefined], [true, undefined], [true, ['routine_list', 'box_shell']]] as const) {
+      const names = new Set(buildSnapshot(ctx, a, { child, only: grant ? [...grant] : undefined, all: true }).defs.map((t) => t.name))
+      for (const t of callable(ctx, a, child, grant)) assert.ok(names.has(t.name), `${t.name} (child=${child}, grant=${grant})`)
+    }
+    assert.ok(callable(ctx, a).some((t) => t.name === 'routine_list'))
+    assert.ok(!callable(ctx, a, true).some((t) => t.name === 'routine_list'))
+  } finally { cleanup() }
+})
+
 test('Lines: frames split across chunks and several per chunk come out whole', () => {
   const l = new Lines()
   assert.deepEqual(l.push('{"t":"lo'), [])
@@ -118,7 +144,7 @@ test('runCode: logs, plain stdout lines and the returned value form the result; 
   assert.ok([...b.files.values()][0]!.startsWith(WRAPPER)) // user code follows the wrapper in one file
 })
 
-test('runCode: a bridged call is answered on stdin; failures come back as ok:false', async () => {
+test('runCode: a bridged call is answered on stdin; failures come back as an ERROR string', async () => {
   const seen: [string, unknown][] = []
   const b = new ScriptBox(async (p) => {
     p.emit({ t: 'call', id: 1, name: 'echo', input: { a: 1 } }, { t: 'call', id: 2, name: 'boom', input: 'not an object' })
@@ -128,7 +154,7 @@ test('runCode: a bridged call is answered on stdin; failures come back as ok:fal
   })
   await run(b, { bridge: bridge(async (n, i) => { seen.push([n, i]); if (n === 'boom') throw new Error('nope'); return 'R' }) })
   assert.deepEqual(seen, [['echo', { a: 1 }], ['boom', {}]])
-  assert.deepEqual(b.procs[0]!.replies.sort((x, y) => x.id - y.id), [{ id: 1, ok: true, v: 'R' }, { id: 2, ok: false, e: 'nope' }])
+  assert.deepEqual(b.procs[0]!.replies.sort((x, y) => x.id - y.id), [{ id: 1, ok: true, v: 'R' }, { id: 2, ok: true, v: 'ERROR: boom: nope' }])
 })
 
 test('runCode: a thrown error keeps the logs and fails; a program that dies silently reports stderr', async () => {
@@ -149,7 +175,7 @@ test('limits: the 51st call is refused without reaching the bridge', async () =>
   })
   const out = await run(b, { limits: { maxCalls: 3 }, bridge: bridge(async () => (++n, 'ok')) })
   assert.equal(n, 3)
-  assert.match(b.procs[0]!.replies.find((r) => r.id === 4)!.e!, /Call limit reached \(3/)
+  assert.match(b.procs[0]!.replies.find((r) => r.id === 4)!.v!, /^ERROR: Call limit reached \(3/)
   assert.match(out, /tool call limit of 3 reached/)
 })
 
@@ -281,13 +307,13 @@ test('loop: the approval gate applies to bridged calls (blocked mode refuses; ne
   const blocked = setup([[EXEC], [text('done')]], async (p) => {
     p.emit({ t: 'call', id: 1, name: 'box_shell', input: { command: 'rm -rf /' } })
     await waitFor(() => p.replies.length === 1)
-    p.emit({ t: 'log', s: `reply ok=${p.replies[0]!.ok} ${p.replies[0]!.e}` }, { t: 'done' }); p.exit(0)
+    p.emit({ t: 'log', s: `reply ${p.replies[0]!.v}` }, { t: 'done' }); p.exit(0)
   }, { box_shell: 'blocked' })
   try {
     await blocked.run1()
     assert.ok(!blocked.box.commands.includes('rm -rf /'))
     assert.equal(blocked.calls().find((c) => c.name === 'box_shell')!.status, 'denied')
-    assert.match(blocked.calls().find((c) => c.name === 'execute')!.output!, /reply ok=false Blocked by your approval settings/)
+    assert.match(blocked.calls().find((c) => c.name === 'execute')!.output!, /reply ERROR: box_shell: Blocked by your approval settings/)
   } finally { blocked.cleanup() }
 
   const ask = setup([[EXEC], [text('done')]], async (p) => {
@@ -310,7 +336,7 @@ test('loop: outbound tools, unknown tools and execute itself cannot be called fr
   const s = setup([[EXEC], [text('done')]], async (p) => {
     p.emit({ t: 'call', id: 1, name: 'gmail_send', input: {} }, { t: 'call', id: 2, name: 'execute', input: { code: '1', description: 'x' } }, { t: 'call', id: 3, name: 'nope', input: {} })
     await waitFor(() => p.replies.length === 3)
-    p.emit({ t: 'log', s: JSON.stringify(p.replies.map((r) => r.e)) }, { t: 'done' }); p.exit(0)
+    p.emit({ t: 'log', s: JSON.stringify(p.replies.map((r) => r.v)) }, { t: 'done' }); p.exit(0)
   })
   try {
     // an outbound tool the Bot has enabled
@@ -321,8 +347,8 @@ test('loop: outbound tools, unknown tools and execute itself cannot be called fr
     await s.run1()
     const o = s.calls().find((c) => c.name === 'execute')!.output!
     assert.match(o, /gmail_send sends or publishes/)
-    assert.match(o, /Unknown tool \\"execute\\"/)
-    assert.match(o, /Unknown tool \\"nope\\"/)
+    assert.match(o, /ERROR: execute: Unknown tool \\"execute\\"/)
+    assert.match(o, /ERROR: nope: Unknown tool \\"nope\\"/)
     assert.deepEqual(s.calls().map((c) => c.name), ['execute']) // no card for any of them
   } finally { s.cleanup() }
 })
