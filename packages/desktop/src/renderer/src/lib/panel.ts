@@ -92,23 +92,23 @@ export function panelsReducer(s: PanelsState, m: { agentId?: string; a: PanelAct
   return out
 }
 
-/** Chat's right side: the viewer/live `side` and the Bot `pane` (+ its tab request). Both true only after a /details-style open over a viewer; the viewer wins until it closes. */
+/** Chat's one right panel: hidden until `open`, then showing either the viewer/live `side` or the Bot `pane` (+ its tab request). Never both. */
 export interface PaneReq { tab: PaneTab; focus?: string; doc?: PanelItem; n: number }
-export interface RightState { side: boolean; pane: boolean; req: PaneReq | null }
-export const rightInit: RightState = { side: false, pane: false, req: null }
+export interface RightState { open: boolean; view: 'side' | 'pane'; req: PaneReq | null }
+export const rightInit: RightState = { open: false, view: 'pane', req: null }
 export type RightAction =
-  | { t: 'toggle' }
-  | { t: 'openPane'; req: Omit<PaneReq, 'n'>; keepSide?: boolean }
+  | { t: 'toggle'; pane?: boolean }
+  | { t: 'openPane'; req: Omit<PaneReq, 'n'> }
   | { t: 'showSide' }
   | { t: 'closeSide' }
   | { t: 'closePane' }
 
 export function rightReducer(s: RightState, a: RightAction): RightState {
   switch (a.t) {
-    case 'toggle': return { side: false, pane: !s.pane, req: null }
-    case 'openPane': return { side: a.keepSide ? s.side : false, pane: true, req: { ...a.req, n: (s.req?.n ?? 0) + 1 } }
-    case 'showSide': return { ...s, pane: false, side: true }
-    case 'closeSide': return { ...s, side: false }
-    case 'closePane': return { ...s, pane: false }
+    case 'toggle': return { ...s, open: !s.open, view: a.pane ? 'pane' : s.view, req: null }
+    case 'openPane': return { open: true, view: 'pane', req: { ...a.req, n: (s.req?.n ?? 0) + 1 } }
+    case 'showSide': return { ...s, open: true, view: 'side' }
+    case 'closeSide': return s.view === 'side' ? { ...s, open: false } : s
+    case 'closePane': return { ...s, open: false }
   }
 }
