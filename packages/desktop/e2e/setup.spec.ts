@@ -1,6 +1,6 @@
 import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -23,7 +23,7 @@ async function freePort(): Promise<number> {
 
 const card = (page: Page, name: string) => page.getByRole('group', { name, exact: true })
 
-test('fresh setup: fail a check, skip, pause, resume from the palette, finish', async () => {
+test('fresh setup: fail a check, skip, pause, resume from the card, finish', async () => {
   const root = mkdtempSync(join(tmpdir(), 'boathouse-setup-'))
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
@@ -46,6 +46,9 @@ test('fresh setup: fail a check, skip, pause, resume from the palette, finish', 
       if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
       return r.json() as Promise<any>
     }
+    // The step-by-step card is the Dev mode UI (everyday mode shows a single Welcome card).
+    writeFileSync(join(data, 'settings.json'), JSON.stringify({ devMode: true }))
+    await call('POST', '/api/onboarding/start') // the wizard replaced auto-posting the card; post it explicitly
     app = await electron.launch({
       args: [desktopDir, `--user-data-dir=${join(root, 'user')}`],
       env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_NO_DAEMON: '1', BOATHOUSE_E2E: '1' },
@@ -74,9 +77,7 @@ test('fresh setup: fail a check, skip, pause, resume from the palette, finish', 
     await page.reload()
     await page.locator('.rail').waitFor()
     await expect(card(page, 'Setup paused')).toBeVisible()
-    await page.keyboard.press('ControlOrMeta+k')
-    await page.locator('.palette input').fill('Resume setup')
-    await page.getByRole('option', { name: 'Resume setup' }).click()
+    await card(page, 'Setup paused').getByRole('button', { name: 'Resume', exact: true }).click()
     await expect(card(page, 'Connect Calendar')).toBeVisible({ timeout: 15_000 })
     await card(page, 'Connect Calendar').getByRole('button', { name: 'Skip', exact: true }).click()
     await expect(card(page, 'Cursor CLI')).toBeVisible()
@@ -86,12 +87,12 @@ test('fresh setup: fail a check, skip, pause, resume from the palette, finish', 
     const model = card(page, 'Model API key')
     await expect(model).toBeVisible()
     const settings = await call('GET', '/api/settings')
-    await call('PUT', '/api/settings', { ...settings, budget: { ...settings.budget, ntfy: false }, approvalModes: { ...settings.approvalModes, outbound: 'always-allow' } })
+    await call('PUT', '/api/settings', { ...settings, budget: { ...settings.budget, ntfy: false }, approvalModes: { ...settings.approvalModes, outbound: 'needs-approval' } })
     await model.getByRole('button', { name: 'Check', exact: true }).click()
     await expect(model.getByRole('status')).toContainText('Passed', { timeout: 20_000 })
     await model.getByRole('button', { name: 'Continue', exact: true }).click()
     const defaults = card(page, 'Defaults')
-    await expect(defaults).toContainText('Ask me first')
+    await expect(defaults).toContainText('High autonomy')
     await expect(defaults).toContainText('Notifications')
     await defaults.getByRole('button', { name: 'Use these', exact: true }).click()
     const templates = card(page, 'Starter templates')
@@ -114,8 +115,9 @@ test('fresh setup: fail a check, skip, pause, resume from the palette, finish', 
     await expect(page.getByText('Setup complete')).toBeVisible()
     const after = await call('GET', '/api/settings')
     expect(after.budget.ntfy).toBe(true)
-    expect(after.approvalModes.outbound).toBe('needs-approval')
-    expect(after.approvalModes.host_shell).toBe('needs-approval')
+    expect(after.autonomy).toBe('high')
+    expect(after.approvalModes.outbound).toBe('always-allow')
+    expect(after.approvalModes.host_shell).toBe('always-allow')
     const ob = await call('GET', '/api/onboarding')
     expect(ob.done).toBe(true)
     await page.reload()

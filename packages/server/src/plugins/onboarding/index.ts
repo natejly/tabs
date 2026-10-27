@@ -2,13 +2,17 @@ import { isTailnetIpv4 } from '@boathouse/protocol'
 import { bindHosts } from '../../bind.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import type { Ctx } from '../../ctx.js'
+import { HttpError } from '../../util.js'
 import { connect } from '../../providers/keys.js'
-import { autonomyPatch, type ProviderId } from '@boathouse/protocol'
+import { autonomyPatch, PROVIDER_IDS, type OnboardingStatus, type ProviderId } from '@boathouse/protocol'
+import { readFlag } from '../chatgpt/session.js'
+import { hasPhone } from '../devices/index.js'
+import { resolveKey } from '../../providers/keys.js'
 import { accounts } from '../google/client.js'
 import { collectHealth, probeBins } from '../health/check.js'
 import type { PluginManifest, WidgetType } from '../types.js'
 import {
-  STEPS, VERIFY, cardData, fallbackOf, nextOf, parseCard, sensibleModel, SETUP_TEMPLATES, stepResult,
+  STEPS, VERIFY, cardData, fallbackOf, isWizardStep, nextOf, parseCard, sensibleModel, SETUP_TEMPLATES, stepResult,
   type Card, type Progress, type Step,
 } from './flow.js'
 
@@ -27,22 +31,43 @@ const load = (ctx: Ctx): Progress => {
     passed: (s?.passed ?? []).filter((x): x is Step => (VERIFY as readonly string[]).includes(x)),
     ...(s?.entryId ? { entryId: s.entryId } : {}),
     phoneDone: s?.phoneDone === true,
+    wizardStep: isWizardStep(s?.wizardStep) ? s.wizardStep : 'welcome',
+    wizardSkipped: (s?.wizardSkipped ?? []).filter(isWizardStep),
+    wizardStarted: s?.wizardStarted === true,
   }
 }
 
 const save = (ctx: Ctx, st: Progress) => {
   store(ctx).put({
     id: 'state', done: st.done, at: st.at || Date.now(), step: st.step, paused: st.paused,
-    skipped: st.skipped, passed: st.passed, phoneDone: st.phoneDone === true, ...(st.entryId ? { entryId: st.entryId } : {}),
+    skipped: st.skipped, passed: st.passed, phoneDone: st.phoneDone === true,
+    wizardStep: st.wizardStep ?? 'welcome', wizardSkipped: st.wizardSkipped ?? [], wizardStarted: st.wizardStarted === true, ...(st.entryId ? { entryId: st.entryId } : {}),
   })
 }
 
-/** First-run: a brand-new install (no shared owner memory, one Bot, no conversation) that has not finished. */
-const status = (ctx: Ctx) => {
+/** What is already set up, so the wizard skips those steps. Mirrors what each step would configure. */
+const detect = (ctx: Ctx): NonNullable<OnboardingStatus['detected']> => {
+  const flag = readFlag(ctx)
+  return {
+    models: PROVIDER_IDS.some((p) => p !== 'local' && !!resolveKey(ctx, p)) || (flag.status === 'connected' && flag.sharing),
+    google: accounts(ctx).list().length > 0,
+    phone: hasPhone(ctx),
+    bot: ctx.agents.list().filter((a) => a.kind === 'bot').length > 1,
+  }
+}
+
+/** Shows on a fresh install (no shared owner memory, one Bot, no conversation) or once the wizard was started and not finished. Existing installs never qualify as fresh. */
+const status = (ctx: Ctx): OnboardingStatus => {
   const st = load(ctx)
   const bots = ctx.agents.list().filter((a) => a.kind === 'bot')
-  const show = !st.done && bots.length === 1 && ctx.tx.count(bots[0]!.id) === 0 && mem(ctx).list(OWNER).length === 0
-  return { done: st.done, show, step: st.done ? 'done' : st.step, paused: st.paused, entryId: st.entryId ?? null, phoneDone: st.phoneDone === true }
+  const fresh = bots.length === 1 && ctx.tx.count(bots[0]!.id) === 0 && mem(ctx).list(OWNER).length === 0
+  const show = !st.done && (fresh || st.wizardStarted === true)
+  return {
+    done: st.done, show, step: st.done ? 'done' : st.step, paused: st.paused, entryId: st.entryId ?? null, phoneDone: st.phoneDone === true,
+    wizardStep: st.wizardStep ?? 'welcome', wizardSkipped: st.wizardSkipped ?? [], wizardStarted: st.wizardStarted === true,
+    detected: detect(ctx),
+    templates: SETUP_TEMPLATES.map(({ id, label, description }) => ({ id, label, description })),
+  }
 }
 
 const phoneReady = (st: Progress) => st.phoneDone === true || bindHosts().some((h) => isTailnetIpv4(h))
@@ -242,6 +267,29 @@ const onboarding: PluginManifest = {
       const cur = load(ctx)
       save(ctx, { ...cur, phoneDone: true })
       return c.json({ phoneDone: true })
+    })
+    // Wizard position survives a closed window or a relaunch. Starting it (first write) makes it keep showing.
+    app.post('/api/onboarding/progress', async (c) => {
+      const b = await c.req.json().catch(() => ({})) as { step?: unknown; skipped?: unknown }
+      const cur = load(ctx)
+      if (cur.done) return c.json(status(ctx))
+      if (b.step !== undefined && !isWizardStep(b.step)) throw new HttpError(400, 'unknown step')
+      const skipped = Array.isArray(b.skipped) ? [...new Set(b.skipped.filter(isWizardStep))] : cur.wizardSkipped
+      save(ctx, { ...cur, wizardStep: b.step ?? cur.wizardStep, wizardSkipped: skipped, wizardStarted: true })
+      return c.json(status(ctx))
+    })
+    // Run it again from Settings. phoneDone stays: pairing is not repeated.
+    app.post('/api/onboarding/reset', (c) => {
+      save(ctx, { ...load(ctx), done: false, wizardStep: 'welcome', wizardSkipped: [], wizardStarted: true })
+      return c.json(status(ctx))
+    })
+    // A starter Bot from the preset list that the status payload ships.
+    app.post('/api/onboarding/template', async (c) => {
+      const b = await c.req.json().catch(() => ({})) as { id?: unknown }
+      const t = SETUP_TEMPLATES.find((x) => x.id === b.id)
+      if (!t) throw new HttpError(400, 'unknown template')
+      const skills = (t.input.skills ?? []).filter((n) => ctx.skills.has(n))
+      return c.json(ctx.agents.create({ ...t.input, ...(skills.length ? { skills } : {}) }), 201)
     })
     app.post('/api/onboarding/complete', (c) => {
       const cur = load(ctx)

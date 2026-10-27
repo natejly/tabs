@@ -194,6 +194,9 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func resolveApproval(_ id: String, _ resolution: ApprovalResolution) async throws {
         let _: Empty = try await call("POST", "/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution))
     }
+    /// GET /api/approvals: everything still waiting on the owner.
+    public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }
+    public func denyAllApprovals() async throws { let _: JSONValue = try await call("POST", "/api/approvals/deny-all") }
     public func makeRule(approvalId: String) async throws -> JSONValue { try await call("POST", "/api/approvals/\(approvalId)/rule") }
     public func acceptSuggestion(_ id: String) async throws -> JSONValue { try await call("POST", "/api/suggestions/\(id)/accept") }
     public func dismissSuggestion(_ id: String) async throws -> JSONValue { try await call("POST", "/api/suggestions/\(id)/dismiss") }

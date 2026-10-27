@@ -16,7 +16,8 @@ test('paletteCmds: nothing by default, everything findable once typed', () => {
 test('settingsEntries: empty by default, Dev mode pages gated', () => {
   assert.deepEqual(settingsEntries('', true), [])
   assert.ok(settingsEntries('rout', false).some((s) => s.id === 'routines'))
-  assert.ok(!settingsEntries('model', false).some((s) => s.id === 'models'))
+  assert.ok(settingsEntries('model', false).some((s) => s.id === 'models'))
+  assert.ok(!settingsEntries('context', false).some((s) => s.id === 'context'))
   assert.ok(settingsEntries('model', true).some((s) => s.id === 'models'))
 })
 

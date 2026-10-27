@@ -105,7 +105,7 @@ const plugin: PluginManifest = {
   app: true,
   description: 'OpenAI Codex CLI runs in a git worktree, non-interactively',
   tools,
-  hot: ['codex_run'],
+  hot: [],
   outbound: [],
   defaultEnabled: true,
   guide: GUIDE,
