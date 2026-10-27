@@ -359,7 +359,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activity: { enabled: true, model: '' },
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
-  planFallback: false,
+  planFallback: true,
   planOnly: false,
   rerank: false,
 }
