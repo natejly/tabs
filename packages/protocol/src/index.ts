@@ -108,6 +108,8 @@ export interface Settings {
   approvalModes: Record<Surface, Mode>
   /** One-knob preset for approvalModes + assistant.decide. PUTting a different level applies it (see `autonomyPatch`); the same level is a no-op. */
   autonomy: Autonomy
+  /** Advanced: false = decide, auto-review and approvalModes follow `autonomy`; true = the owner sets them by hand. */
+  autonomyOverride: boolean
   /** Global per-tool override keyed by full tool name; missing = the plugin's default. */
   toolPolicy: Record<string, ToolPolicy>
   /** Capability slot -> provider id; a missing slot uses its default. */
@@ -165,12 +167,13 @@ export type Autonomy = (typeof AUTONOMY_LEVELS)[number]
 /**
  * What each level sets. high: the Bot decides, every surface always-allow (sends, payments and the danger list still force a card).
  * balanced: the Bot decides, writes/outbound go through auto-review. careful: nothing is decided for the Bot.
+ * Auto-review is on for high/balanced (the more autonomous side: off falls back to asking the owner) and off for careful.
  */
-export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant: { decide: boolean }; approvalModes: Record<Surface, Mode> } {
+export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant: { decide: boolean }; autoReview: { isEnabled: boolean }; approvalModes: Record<Surface, Mode> } {
   const all = (m: Mode) => Object.fromEntries(SURFACES.map((s) => [s, m])) as Record<Surface, Mode>
-  if (level === 'careful') return { autonomy: level, assistant: { decide: false }, approvalModes: all('needs-approval') }
-  if (level === 'balanced') return { autonomy: level, assistant: { decide: true }, approvalModes: { ...DEFAULT_APPROVAL_MODES, writes: 'auto-review', outbound: 'auto-review' } }
-  return { autonomy: level, assistant: { decide: true }, approvalModes: all('always-allow') }
+  if (level === 'careful') return { autonomy: level, assistant: { decide: false }, autoReview: { isEnabled: false }, approvalModes: all('needs-approval') }
+  if (level === 'balanced') return { autonomy: level, assistant: { decide: true }, autoReview: { isEnabled: true }, approvalModes: { ...DEFAULT_APPROVAL_MODES, writes: 'auto-review', outbound: 'auto-review' } }
+  return { autonomy: level, assistant: { decide: true }, autoReview: { isEnabled: true }, approvalModes: all('always-allow') }
 }
 
 /** Cheap yes/no helper. Local rows run on whatever local backend is active. */
@@ -341,6 +344,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoReview: { isEnabled: true, allowInstructions: [], blockInstructions: [] },
   approvalModes: DEFAULT_APPROVAL_MODES,
   autonomy: 'high',
+  autonomyOverride: false,
   toolPolicy: {},
   capabilities: {},
   budget: DEFAULT_BUDGET,
