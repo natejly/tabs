@@ -31,8 +31,8 @@ public enum ApprovalRules {
         }
     }
 
-    /// Never for Touch ID or vault cards; outbound is always asked (desktop `approvalOf`).
-    public static func canAlways(_ a: ApprovalBody) -> Bool { a.vault == nil && a.strength != "touchid" && a.surface != "outbound" }
+    /// Only a card the server marked grantable; never Touch ID, vault or a remember card (desktop `approvalOf`).
+    public static func canAlways(_ a: ApprovalBody) -> Bool { a.grant == true && a.vault == nil && a.strength != "touchid" && a.remember == nil }
 
     /// Badge text (desktop `badgeText`).
     public static func badge(_ a: ApprovalBody, status: ApprovalStatus) -> String {

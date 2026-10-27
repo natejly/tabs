@@ -52,9 +52,21 @@ final class ParityTests: XCTestCase {
 
     func testSettingsPagesHaveNoDevPage() {
         let shown = Set(SettingsPage.allCases.map(\.rawValue))
-        XCTAssertEqual(shown, ["general", "plugins"])
+        XCTAssertEqual(shown, ["general", "autonomy", "plugins"])
         XCTAssertTrue(shown.isDisjoint(with: SettingsPage.neverShown))
         for p in ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
+    }
+
+    func testAutonomyModel() throws {
+        XCTAssertEqual(AutonomyModel.adding(" github.com ", to: ["a.com"]), ["a.com", "github.com"])
+        XCTAssertEqual(AutonomyModel.adding("A.com", to: ["a.com"]), ["a.com"])
+        XCTAssertEqual(AutonomyModel.adding("  ", to: []), [])
+        XCTAssertEqual(AutonomyModel.nearestAck(1500), 1200)
+        XCTAssertEqual(AutonomyModel.nearestAck(0), 0)
+        let p = try dec(PendingApproval.self, #"{"approvalId":"x","agentId":"a","botId":"b","toolName":"t","surface":"writes","title":"T","summary":"S","createdAt":1,"href":"h","inline":true}"#)
+        XCTAssertEqual(p.botId, "b"); XCTAssertTrue(p.inline)
+        let a = try dec(Agent.self, #"{"id":"b","name":"B","allowTools":["web_fetch"]}"#)
+        XCTAssertEqual(a.allowTools, ["web_fetch"])
     }
 
     // MARK: request bodies

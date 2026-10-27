@@ -54,6 +54,11 @@ const isDir = (p: string) => { try { return fs.statSync(p).isDirectory() } catch
 
 let busy = false
 
+/** Plaintext DB copies left by a crashed run. Only called while no run is active (boot, or inside the single-flight lock). */
+export function sweepStaleTmp(root: string): void {
+  try { for (const e of fs.readdirSync(root)) if (e.startsWith('backup-tmp-')) fs.rmSync(path.join(root, e), { recursive: true, force: true }) } catch { /* root unreadable: nothing to sweep */ }
+}
+
 /** One backup pass over every chosen target. Single-flight; a failing target never stops the others. */
 export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
   const mid = repoIdOf(ctx)
@@ -63,6 +68,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
   const r: Runs = { id: 'runs', at: Date.now(), targets: {} }
   let tmp = ''
   try {
+    sweepStaleTmp(ctx.cfg.dataRoot)
     tmp = fs.mkdtempSync(path.join(ctx.cfg.dataRoot, 'backup-tmp-')) // inside the try: a failure here must not leave `busy` stuck
     const db = path.join(tmp, 'server.db')
     await ctx.db.backup(db)
@@ -236,6 +242,7 @@ const manifest: PluginManifest = {
   status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups on this app\'s page.' }),
   routes,
   start: (ctx) => {
+    sweepStaleTmp(ctx.cfg.dataRoot)
     const t = setInterval(() => void tick(ctx), 60_000)
     t.unref()
     return () => clearInterval(t)

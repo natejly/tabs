@@ -40,9 +40,22 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 export const DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
+/** First-run wizard steps, in order. Server persists the current one; the desktop decides which to show. */
+export const ONBOARDING_STEPS = ['welcome', 'models', 'apps', 'permissions', 'phone', 'bot', 'tour'] as const
+export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
+/** What GET /api/onboarding found already set up, so the wizard can skip those steps. */
+export interface OnboardingDetected { models: boolean; google: boolean; phone: boolean; bot: boolean }
+export interface OnboardingStatus {
+  show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null; phoneDone?: boolean
+  wizardStep?: OnboardingStep; wizardSkipped?: OnboardingStep[]; wizardStarted?: boolean
+  detected?: OnboardingDetected
+  templates?: { id: string; label: string; description: string }[]
+}
 export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
 export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
 export type BillingSource = 'subscription' | 'api_key' | 'local'
+/** Why a ChatGPT-plan-eligible call went to the API key instead. */
+export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
 export interface ModelInfo { id: string; label: string; contextWindow?: number; hint?: string; /** Picker section; absent = ungrouped. */ group?: 'latest' | 'older'; /** e.g. '$2 / $10 per 1M' (shown in Dev mode). */ price?: string; /** Which connection pays if this row is chosen. */ pays?: 'plan' | 'key' | 'local'; /** Only on `ProviderInfo.unavailable` rows: why it cannot be picked yet. */ unavailable?: string }
 /** `id` of a model here is the full '<provider>:<id>'. */
 export interface ProviderInfo {
@@ -121,6 +134,8 @@ export interface Settings {
   quickChecks: QuickCheckSettings
   /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
   planFallback: boolean
+  /** Never bill the API key while signed in to the ChatGPT plan; stop with a message instead. Default off. */
+  planOnly: boolean
   /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
   rerank: boolean
 }
@@ -340,6 +355,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
   planFallback: false,
+  planOnly: false,
   rerank: false,
 }
 
@@ -839,6 +855,8 @@ export interface TurnStats {
   manifest?: ManifestItem[]
   /** Which connection paid for the last model call in this turn. */
   billing?: BillingSource
+  /** Why the API key paid (the "billed to API key" label). */
+  payReason?: PayReason
 }
 
 /** One thing that went into a turn: injected into the prompt, or opened by the Bot. */
@@ -1129,7 +1147,13 @@ export interface UsageRow {
   /** Which connection paid. Subscription rows are unpriced. */
   billing?: BillingSource
 }
+/** One line of a usage breakdown. `key` is a day, model id, payer, agent id, feature or chat id ('' = none). */
+export interface UsageBreakdownRow { key: string; calls: number; inputTokens: number; outputTokens: number; usd: number; priced: boolean; /** Payer rows only: why the API key paid (see PayReason). */ reason?: PayReason }
+export type UsageGroup = 'day' | 'model' | 'payer' | 'bot' | 'feature' | 'chat'
+/** Payer keys: chatgpt_plan, claude_code, local, or '<provider>_key'. */
 export interface UsageResponse {
+  /** Per-call ledger totals, grouped. Absent on old servers. */
+  breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
   rows: UsageRow[]
   today: { total: number; perBot: Record<string, number>; perProvider: Partial<Record<ProviderId, number>>; perFeature: Partial<Record<BudgetFeature, number>> }
   budget: Settings['budget']
@@ -1401,6 +1425,9 @@ export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential';
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
+export type PermKind = 'mic' | 'notifications' | 'files'
+export type PermState = 'granted' | 'denied' | 'unknown'
+export type PermsStatus = Record<PermKind, PermState>
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true }
   getServerConnection(): Promise<ServerConnection>
@@ -1444,6 +1471,11 @@ export interface DesktopApi {
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
+  /** First-run permissions: mic, notifications and Full Disk Access ('granted' off macOS). */
+  perms?: {
+    status(): Promise<PermsStatus>
+    ask(kind: PermKind): Promise<PermsStatus>
+  }
   /** Native folder picker; the absolute path, or null when cancelled. */
   pickFolder(): Promise<string | null>
   /** Native picker for a plugin package (folder or .zip); contents are read here so a remote server can stage them. */
@@ -1464,6 +1496,8 @@ export interface DesktopApi {
     approve(approvalId: string, nonce: string, reason: string): Promise<void>
     /** Prompt, then return the value (show it for 10 s at most). */
     reveal(secretId: string, reason: string): Promise<string>
+    /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */
+    authorize(secretId: string, reason: string): Promise<{ nonce: string; proof: string }>
   }
   meetings?: MeetingsDesktopApi
   /** Ask the main process to re-read which plugins are enabled. */
