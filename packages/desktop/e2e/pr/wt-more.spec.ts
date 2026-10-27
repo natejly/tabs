@@ -1,14 +1,13 @@
 import { expect, test } from '../fixtures'
 
-test('More menu lists installed plugins, then New bot and New crew', async ({ page }) => {
+// #126: the empty palette is Bots + Memory + actions; installed plugins (Meetings...) are found by typing.
+test('More menu ends with New bot, New crew, New routine; installed plugins are found by typing', async ({ page }) => {
   await page.getByRole('button', { name: 'More', exact: true }).click()
-  await expect(page.getByRole('option', { name: 'Meetings', exact: true })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'Google Workspace', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'Meetings', exact: true })).toHaveCount(0)
   const labels = (await page.locator('.palette-list [role=option] .truncate').allTextContents()).map((s) => s.trim())
-  expect(labels.at(-2)).toBe('New bot')
-  expect(labels.at(-1)).toBe('New crew')
-  expect(labels.indexOf('Meetings')).toBeLessThan(labels.indexOf('New bot'))
-
+  expect(labels.filter((l) => ['New bot', 'New crew', 'Routines', 'New routine'].includes(l))).toEqual(['New bot', 'New crew', 'Routines', 'New routine']) // app rows (Memory, enabled plugins) are listed after the actions and vary with earlier specs
+  await page.locator('.palette input').fill('Meetings')
+  await expect(page.getByRole('option', { name: 'Google Workspace', exact: true })).toHaveCount(0)
   await page.getByRole('option', { name: 'Meetings', exact: true }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
 

@@ -140,7 +140,7 @@ test('exit split screen from the button and from Escape', async ({ page }) => {
   await drop(page, 'Bot 02', 'right')
   await page.getByRole('button', { name: 'Exit split screen' }).click()
   await expect(page.locator('.tiles')).toHaveCount(0)
-  await expect(page.locator('.chat-title')).toBeVisible()
+  await expect(page.locator('.chat-float')).toBeVisible() // single chat: no title bar, just the floating pane toggle
   await expect(page.locator('.composer textarea')).toHaveCount(1)
   await drop(page, 'Bot 05', 'right')
   await expect(page.locator('.tile')).toHaveCount(2)
@@ -166,7 +166,7 @@ test('close and pop out', async ({ page }) => {
   await expect(page.locator('.tile')).toHaveCount(2)
   await tile(page, 'Bot 02').getByRole('button', { name: 'Pop out Bot 02' }).click()
   await expect(page.locator('.tiles')).toHaveCount(0)
-  await expect(page.locator('.chat-title')).toContainText('Bot 02')
+  await expect(page.getByPlaceholder('Message Bot 02…')).toBeVisible()
   await expect(page.locator('.composer textarea')).toHaveCount(1)
 })
 
@@ -262,5 +262,5 @@ test('split view: pop out leaves the split', async ({ page }) => {
   await drop(page, 'Bot 02', 'right')
   await tile(page, 'Bot 02').getByRole('button', { name: 'Pop out Bot 02' }).click()
   await expect(page.locator('.tiles')).toHaveCount(0)
-  await expect(page.locator('.chat-title')).toContainText('Bot 02')
+  await expect(page.getByPlaceholder('Message Bot 02…')).toBeVisible()
 })

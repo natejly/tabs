@@ -83,6 +83,10 @@ test.describe('right-click menus', () => {
     const menu = page.locator('.ctx-menu')
     await checkMenu(page, menu, 'Bot menu (throwaway)')
     await menu.getByRole('menuitem').last().click()
+    // The last item is Delete, which keeps the menu open and asks for a second click to confirm (checkMenu already sized the confirm state).
+    await expect(menu.getByRole('menuitem').last()).toContainText('Click to confirm')
+    await expectInside(menu.getByRole('menuitem').last(), page, 'the confirm item inside the window')
+    await page.mouse.click(5, 5) // click away without confirming: other specs in this worker use the throwaway Bot
     await expect(page.locator('.ctx-menu')).toHaveCount(0)
   })
 
@@ -177,6 +181,9 @@ test.describe('select-like controls', () => {
   test('Routines and Activity selects', async ({ page }) => {
     await go(page, 'Routines')
     await sweepSelects(page)
+    await page.evaluate(() => (window as any).desktop.setDevMode(true)) // Activity is a Dev mode page
+    await page.reload()
+    await page.locator('.rail').waitFor()
     await go(page, 'Activity')
     await sweepSelects(page)
   })
