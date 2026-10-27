@@ -92,12 +92,14 @@ export async function searchAll(ctx: Ctx, raw: string, o: { semantic?: boolean }
   lists.push(canv)
 
   const fl: SearchHit[] = []
-  for (const f of files(ctx).meta()) {
+  for (const f of files(ctx).meta()) { // meta() blanks text, so read the body only when the label misses
     if (fl.length >= PER) break
     const label = f.path ?? f.name
-    if (has(`${label}\n${f.text.slice(0, 500)}`, words)) fl.push({
+    // ponytail: reads each non-matching file per search; move file bodies into FTS if the file count grows
+    const text = has(label, words) ? '' : files(ctx).get(f.id)?.text ?? ''
+    if (has(`${label}\n${text.slice(0, 500)}`, words)) fl.push({
       kind: 'file', id: f.id, title: label, agentId: f.agentId, fileType: 'file', version: f.version,
-      detail: has(label, words) ? 'File' : snippet(f.text, word),
+      detail: has(label, words) ? 'File' : snippet(text, word),
     })
   }
   lists.push(fl)

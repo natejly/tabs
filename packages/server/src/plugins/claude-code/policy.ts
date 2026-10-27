@@ -66,7 +66,7 @@ function gitRule(i: PolicyInput, a: string[]): R {
     g.splice(0, g[0] === '-C' ? 2 : 1)
   }
   const [sub, ...r] = g
-  if (r.some((x) => /^--(ext-diff|textconv|output|upload-pack|receive-pack|exec|open-files-in-pager|pager)\b/.test(x) || (/^-[oO]/.test(x) && ['diff', 'log', 'show', 'grep', 'format-patch'].includes(sub ?? '')))) return Q('git flag that runs a program or writes a file')
+  if (r.some((x) => /^--(ext-diff|textconv|output|upload-pack|receive-pack|exec|open-files-in-pager|pager|no-index)\b/.test(x) || (/^-[oO]/.test(x) && ['diff', 'log', 'show', 'grep', 'format-patch'].includes(sub ?? '')))) return Q('git flag that runs a program or writes a file')
   const flags = r.filter((x) => x.startsWith('-')), args = r.filter((x) => !x.startsWith('-'))
   switch (sub) {
     case 'status': case 'diff': case 'log': case 'show': case 'blame': case 'ls-files': case 'rev-parse': case 'describe': case 'shortlog': case 'reflog': case 'grep': case 'ls-remote': case 'cat-file': case 'rev-list': case 'name-rev': case 'merge-base': case 'show-ref': case 'for-each-ref': case 'diff-tree': case 'remote': case 'config': case 'help': case 'version':

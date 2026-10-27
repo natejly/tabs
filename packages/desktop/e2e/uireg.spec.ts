@@ -30,6 +30,7 @@ test.beforeEach(async ({ page, size }) => {
   await page.reload()
   await page.locator('.rail').waitFor()
   const got = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  test.skip(got.width < size.width || got.height < size.height, `this display is too small for a ${size.width}x${size.height} window (got ${got.width}x${got.height})`)
   expect(got, 'window content size').toEqual(size)
 })
 
@@ -113,6 +114,7 @@ test('panel: Coding tab opens a read-only session', async ({ page, env }) => {
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
+    await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default; the read-only transcript is Summary
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
@@ -141,11 +143,11 @@ test('details: no memories or add buttons; todo list and subagents stay', async 
   await openBot(page, 'Detail Bot')
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.locator('.pane-body')
-  await expect(pane.getByRole('heading', { name: 'Subagents', exact: true })).toBeVisible()
-  await expect(pane.getByText('Short note', { exact: true })).toBeVisible()
+  // Subagents are a panel tab only while one is running (2252ac42); a finished one is not listed in Details.
+  await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
   await expect(pane.getByRole('list', { name: 'Plan' })).toContainText('Write the regression')
   await expect.soft(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
-  await expect.soft(pane.getByRole('button', { name: /^Add\b/ })).toHaveCount(0)
+  await expect.soft(pane.getByRole('button', { name: /^Add\b(?! routine$)/ })).toHaveCount(0) // the always-on Routines section keeps its Add routine (#216)
 })
 
 test('composer: chat mic button', async ({ page }) => {
