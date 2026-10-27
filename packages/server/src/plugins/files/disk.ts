@@ -408,7 +408,7 @@ export class FileStore {
     this.load()
     const o = this.byId.get(id), e = o?.entries.get(id)
     if (!o || !e) return false
-    const abs = e.blobId || e.kind === 'other' && !fs.existsSync(path.join(o.files, e.path)) ? undefined : this.fastAbs(o, e.path)
+    const abs = this.fastAbs(o, e.path) // a blobId entry (adopted PDF) still has its file on disk: leaving it re-adopts it
     if (toTrash) {
       const t = path.join(o.trashDir, id)
       o.trashRecs.set(id, { entry: e, deletedAt: Date.now() })
