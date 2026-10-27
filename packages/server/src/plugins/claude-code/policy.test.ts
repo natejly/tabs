@@ -125,6 +125,7 @@ const TABLE: [PolicyInput, 'allow' | 'ask' | 'deny'][] = [
   [bash('git frobnicate --all'), 'ask'],
   [bash('git diff --ext-diff'), 'ask'],
   [bash('git diff --textconv HEAD'), 'ask'],
+  [bash('git diff --no-index ~/.ssh/id_rsa x'), 'ask'],
   [bash('git log --output=/tmp/x'), 'ask'],
   [bash('git diff -o /tmp/x'), 'ask'],
   [bash('git fetch --upload-pack=evil origin'), 'ask'],
