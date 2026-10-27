@@ -141,3 +141,16 @@ test('sendPrompt: empty or whitespace-only message with no attachment is a 400; 
   await ctx.loop.idle(id)
   cleanup()
 })
+
+test('child snapshot: naming canvas_edit also grants the canvas plugin reads, not its writes', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const id = ctx.agents.ensureMain().id
+  ctx.agents.update(id, { plugins: ['core', 'canvas'] })
+  const { buildSnapshot } = await import('./snapshot.js')
+  const s = buildSnapshot(ctx, ctx.agents.get(id)!, { child: true, all: true, only: ['canvas_edit'] })
+  const n = s.params.map((p) => (p as { name: string }).name)
+  assert.ok(n.includes('canvas_edit') && n.includes('canvas_read') && n.includes('canvas_list'), n.join())
+  assert.ok(!n.includes('canvas_create'))
+  assert.equal(buildSnapshot(ctx, ctx.agents.get(id)!, { child: true, all: true, only: [] }).params.length, 0)
+  cleanup()
+})
