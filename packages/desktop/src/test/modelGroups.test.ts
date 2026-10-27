@@ -25,9 +25,9 @@ test('one picker, three groups, a model on both lists once under the plan', () =
 })
 
 test('quick checks use the same groups and do not repeat a plan model under the key', () => {
-  const groups = groupQuick(QUICK_CHECK_MODELS, new Set(['openai:gpt-5-nano']), false)
+  const groups = groupQuick(QUICK_CHECK_MODELS, new Set(['openai:gpt-6-luna']), false)
   assert.deepEqual(groups.map((g) => g.label), ['Your ChatGPT plan', 'API key (pay per use)', 'On this Mac (free)'])
-  assert.deepEqual(groups[0]!.options.map((o) => o.id), ['openai:gpt-5-nano'])
+  assert.deepEqual(groups[0]!.options.map((o) => o.id), ['openai:gpt-6-luna'])
   assert.deepEqual(groups[1]!.options.map((o) => o.id), ['decisions:gpt-6-luna'])
   assert.equal(groups[2]!.options.every((o) => o.disabled && o.reason === 'Not running'), true)
   const stopped = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'

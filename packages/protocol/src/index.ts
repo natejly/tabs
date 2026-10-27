@@ -180,7 +180,7 @@ export function autonomyPatch(level: Autonomy): { autonomy: Autonomy; assistant:
 export interface QuickCheckModel { id: string; label: string; unavailable?: string }
 export const QUICK_CHECK_MODELS: readonly QuickCheckModel[] = [
   { id: 'decisions:gpt-6-luna', label: 'OpenAI Decisions (GPT-6 Luna)' },
-  { id: 'openai:gpt-5-nano', label: 'GPT-5 nano' },
+  { id: 'openai:gpt-6-luna', label: 'GPT-6 Luna (Responses)' },
   { id: 'local:qwen3-1.7b', label: 'Local model (Qwen3 1.7B)' },
   { id: 'local:gemma-3-1b', label: 'Local model (Gemma 3 1B)' },
 ]

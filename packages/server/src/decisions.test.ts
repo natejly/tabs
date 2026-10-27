@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from './ctx.js'
-import { decide, predicate } from './decisions.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { decide, predicate, QUICK_SURE, quickModelAvailable, triage } from './decisions.js'
 import { bindPlan, planHooks } from './plugins/chatgpt/session.js'
 import type { PlanSource } from './plugins/chatgpt/pay.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -41,13 +43,85 @@ test('decide: non-200 throws without the key; no key throws', () => withKey(asyn
   await assert.rejects(predicate(ctx, 'x', 'Q?', { fetch: bad }), /No OpenAI key/)
 }))
 
-test('decide: ChatGPT plan only blocks the API-key call while signed in', () => withKey(async (ctx) => {
-  const plan = { planOnly: () => true, token: async () => ({ token: 't' }) } as unknown as PlanSource
-  bindPlan(() => plan)
+const sse = (events: unknown[]) => new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
+const USAGE = { input_tokens: 12, output_tokens: 3 }
+/** Plan-style stream: the message arrives only in output_item.done, completed has output: []. */
+const luna = (text: string, logprobs?: unknown[]) => sse([
+  { type: 'response.output_item.done', item: { type: 'message', content: [{ type: 'output_text', text, ...(logprobs ? { logprobs } : {}) }] } },
+  { type: 'response.completed', response: { output: [], usage: USAGE } },
+])
+const yesLp = [{ token: 'yes', logprob: -0.01, top_logprobs: [{ token: 'yes', logprob: -0.01 }, { token: 'no', logprob: -5 }] }]
+const planOnly = { planOnly: () => true, serves: async () => true, token: async () => ({ token: 'plan-tok' }), allowFallback: () => false, apiKey: () => undefined, note: () => {}, needsSignIn: () => {} } as unknown as PlanSource
+const route = (responses: (body: Record<string, any>, auth: string) => Response, decisions?: () => Response) => {
+  const hits: { url: string; auth: string; body: Record<string, any> }[] = []
+  const f = (async (url: string, init: RequestInit) => {
+    const auth = (init.headers as Record<string, string>).authorization
+    const body = JSON.parse(String(init.body))
+    hits.push({ url, auth, body })
+    return url.endsWith('/decisions') ? (decisions?.() ?? new Response('{}', { status: 401 })) : responses(body, auth)
+  }) as unknown as typeof fetch
+  return { f, hits }
+}
+
+test('decide: ChatGPT plan only never calls /decisions, asks Responses luna with the plan token', () => withKey(async (ctx) => {
+  bindPlan(() => planOnly)
   try {
-    let called = false
-    const f = (async () => { called = true; return new Response('{}') }) as unknown as typeof fetch
-    await assert.rejects(decide(ctx, 'x', [{ name: 'q', instructions: 'Q?' }], { fetch: f }), /plan only/)
-    assert.equal(called, false)
+    const { f, hits } = route(() => luna('{"answer":"yes","confidence":0.5}', yesLp))
+    assert.deepEqual(Object.keys(await decide(ctx, 'x', [{ name: 'q', instructions: 'Q?' }], { fetch: f })), ['q'])
+    assert.equal(hits.some((h) => h.url.endsWith('/decisions')), false)
+    const h = hits[0]!
+    assert.equal(h.url, 'https://api.openai.com/v1/responses')
+    assert.equal(h.auth, 'Bearer plan-tok')
+    assert.equal(h.body.stream, true)
+    assert.equal(h.body.model, 'gpt-6-luna')
+    assert.ok(Array.isArray(h.body.input) && h.body.input[0].content[0].type === 'input_text')
+    const q = await predicate(ctx, 'x', 'Q?', { fetch: f })
+    assert.ok(q !== null && q >= QUICK_SURE)
+    const row = ctx.usage.report().rows.find((r) => r.model === 'openai:gpt-6-luna')
+    assert.equal(row?.billing, 'subscription')
+    ctx.settings.put({ quickChecks: { enabled: true } })
+    const t = await triage(ctx, 'Q?', 'x', { fetch: f })
+    assert.ok(t !== null && t >= QUICK_SURE)
+    assert.equal(hits.some((x) => x.url.endsWith('/decisions')), false)
   } finally { bindPlan(planHooks) }
+}))
+
+test('decide: Decisions failure falls back to Responses with the API key, billed api_key', () => withKey(async (ctx) => {
+  const { f, hits } = route(() => luna('{"answer":"yes","confidence":0.5}', yesLp))
+  const q = await predicate(ctx, 'x', 'Q?', { fetch: f })
+  assert.ok(q !== null && q >= QUICK_SURE)
+  assert.deepEqual(hits.map((h) => h.url.split('/').pop()), ['decisions', 'responses'])
+  assert.equal(hits[1]!.auth, `Bearer ${KEY}`)
+  assert.ok(ctx.usage.report().rows.some((r) => r.model === 'openai:gpt-6-luna' && r.billing === 'api_key'))
+  const ac = new AbortController(); ac.abort()
+  await assert.rejects(predicate(ctx, 'x', 'Q?', { fetch: f, signal: ac.signal }))
+}))
+
+test('responses luna: JSON confidence without logprobs, label check, 400 retry', () => withKey(async (ctx) => {
+  const ask = async (text: string) => predicate(ctx, 'x', 'Q?', { fetch: route(() => luna(text)).f })
+  const hi = await ask('{"answer":"yes","confidence":0.97}')
+  assert.ok(hi !== null && hi >= QUICK_SURE)
+  const lo = await ask('{"answer":"yes","confidence":0.6}')
+  assert.ok(lo !== null && lo < QUICK_SURE)
+  assert.equal(await ask('{"answer":"maybe","confidence":0.99}'), null)
+  let n = 0
+  const r = route((body) => (++n === 1 ? new Response('{"error":{"message":"logprobs unsupported"}}', { status: 400 }) : luna('{"answer":"no","confidence":0.99}')))
+  const no = await predicate(ctx, 'x', 'Q?', { fetch: r.f })
+  assert.ok(no !== null && no < 0.05)
+  const rs = r.hits.filter((h) => h.url.endsWith('/responses'))
+  assert.equal(rs.length, 2)
+  assert.ok(rs[0]!.body.include && rs[0]!.body.top_logprobs)
+  assert.ok(!('include' in rs[1]!.body) && !('top_logprobs' in rs[1]!.body))
+}))
+
+test('quickModelAvailable: a connected ChatGPT plan is enough without a key', () => withKey(async (ctx) => {
+  delete process.env.OPENAI_API_KEY
+  assert.equal(quickModelAvailable(ctx, 'decisions:gpt-6-luna'), false)
+  const file = path.join(ctx.cfg.dataRoot, 'chatgpt', 'status.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, JSON.stringify({ status: 'connected', sharing: false }))
+  assert.equal(quickModelAvailable(ctx, 'decisions:gpt-6-luna'), true)
+  assert.equal(quickModelAvailable(ctx, 'openai:gpt-6-luna'), true)
+  fs.writeFileSync(file, JSON.stringify({ status: 'disconnected', sharing: false }))
+  assert.equal(quickModelAvailable(ctx, 'openai:gpt-6-luna'), false)
 }))
