@@ -63,6 +63,7 @@
   --radius-md: var(--radius-sm);
   --radius-lg: 8px;
   --radius-xl: var(--radius-lg);
+  --radius-bubble: 20px; /* chat message bubbles only */
   --radius-full: 999px;
   --radius-icon: 4px;
 
@@ -528,7 +529,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 /* messages */
 .row-user { display: flex; justify-content: flex-end; }
-.bubble.user { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg); padding: var(--s-2) var(--s-4); max-width: 82%; overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); }
+.bubble.user { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-sm) var(--radius-bubble); padding: var(--s-2) var(--s-4); max-width: 82%; overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); }
 .thumbs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 2px 0 var(--s-2); }
 .thumb { max-width: 220px; max-height: 180px; border-radius: var(--radius-md); display: block; }
 .byline { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin-bottom: var(--s-1); }
@@ -1632,7 +1633,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .slash-pop li.pop-foot { cursor: default; padding-top: var(--s-1); padding-bottom: var(--s-1); border-top: 1px solid var(--border); margin-top: var(--s-1); border-radius: 0; }
 
 .row-incoming { display: flex; justify-content: flex-start; }
-.bubble.incoming { max-width: 82%; overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); padding: var(--s-2) var(--s-4); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-lg) var(--radius-sm); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
+.bubble.incoming { max-width: 82%; overflow-wrap: anywhere; line-height: var(--lh-3); font-size: var(--fs-3); padding: var(--s-2) var(--s-4); border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble) var(--radius-sm); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); }
 .incoming-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-1); font-size: var(--fs-1); color: var(--text-2); }
 .incoming-head > svg:first-child { color: var(--accent); }
 .link-btn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
@@ -1813,10 +1814,10 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-agent { align-items: flex-start; }
 .bubbles .bub:not(.bub-tail) { margin-bottom: calc(2px - var(--s-4)); }
 .bubbles .bub > div { max-width: 75%; min-width: 0; }
-.bubbles .bub-user .bubble.user { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: transparent; border-radius: var(--radius-lg); max-width: none; }
-.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: 6px; }
-.bubbles .bub-agent .assistant { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--s-2) var(--s-4); line-height: var(--lh-3); width: fit-content; max-width: 100%; }
-.bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: 6px; }
+.bubbles .bub-user .bubble.user { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: transparent; border-radius: var(--radius-bubble); max-width: none; }
+.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--radius-sm); }
+.bubbles .bub-agent .assistant { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-bubble); padding: var(--s-2) var(--s-4); line-height: var(--lh-3); width: fit-content; max-width: 100%; }
+.bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: var(--radius-sm); }
 .bubbles .assistant :not(pre) > code { background: var(--surface); }
 .bubbles .assistant .codeblock { max-width: 100%; }
 

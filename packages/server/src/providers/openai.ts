@@ -99,25 +99,14 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
     async stream(req, h) {
       const modelId = splitModel(req.model).id
       const res = await authed(req, (token, viaPlan) => postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal))
-      let final: any
-      for await (const e of sse(res)) {
-        if (e.data === '[DONE]') break
-        const d = JSON.parse(e.data)
-        if (d.type === 'response.output_item.added' && d.item?.type === 'message') h.start('text')
-        else if (d.type === 'response.output_text.delta' || d.type === 'response.refusal.delta') h.delta('text', d.delta)
-        else if (d.type === 'response.completed' || d.type === 'response.incomplete') final = d.response
-        else if (d.type === 'response.failed') throw new ProviderError('OpenAI', undefined, d.response?.error?.message ?? 'The response failed', { code: d.response?.error?.code, requestId: requestIdOf(res) })
-        else if (d.type === 'error') throw streamError('OpenAI', d, res)
-      }
-      if (!final) throw new ProviderError('OpenAI', undefined, 'The stream ended before the response finished')
-      return fromResponse(final)
+      return fromResponse(await readResponse(res, h))
     },
     async review(req: ReviewRequest) {
       const res = await authed(req, (token) => postJson('OpenAI', f, `${base}/responses`, token, {
-        model: splitModel(req.model).id, instructions: req.system, input: req.user, store: false,
+        model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
       }))
-      const m = fromResponse(await res.json())
+      const m = fromResponse(await readResponse(res))
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')
       if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
@@ -125,6 +114,22 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
     },
     // prewarm: no-op on non-Anthropic providers (left undefined)
   }
+}
+
+// The plan-paid Responses API streams items via output_item.done and completes with output: [].
+async function readResponse(res: Response, h?: { start(k: 'text'): void; delta(k: 'text', t: string): void }): Promise<any> {
+  const items: any[] = []
+  for await (const e of sse(res)) {
+    if (e.data === '[DONE]') break
+    const d = JSON.parse(e.data)
+    if (d.type === 'response.output_item.added' && d.item?.type === 'message') h?.start('text')
+    else if (d.type === 'response.output_text.delta' || d.type === 'response.refusal.delta') h?.delta('text', d.delta)
+    else if (d.type === 'response.output_item.done') items.push(d.item)
+    else if (d.type === 'response.completed' || d.type === 'response.incomplete') return d.response?.output?.length ? d.response : { ...d.response, output: items }
+    else if (d.type === 'response.failed') throw new ProviderError('OpenAI', undefined, d.response?.error?.message ?? 'The response failed', { code: d.response?.error?.code, requestId: requestIdOf(res) })
+    else if (d.type === 'error') throw streamError('OpenAI', d, res)
+  }
+  throw new ProviderError('OpenAI', undefined, 'The stream ended before the response finished')
 }
 
 const tokensFrom = (m: BetaMessage): Tokens => {

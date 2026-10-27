@@ -192,7 +192,7 @@ struct UserBubble: View {
             if !m.text.isEmpty {
                 Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 8)
                     .foregroundStyle(Theme.text)
-                    .background(fromBot == nil ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+                    .background(fromBot == nil ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
             }
             if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
             ReactionPills(entry: entry, reactions: m.reactions)
@@ -247,8 +247,8 @@ struct AssistantBubble: View {
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
+        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusBubble).strokeBorder(Theme.border, lineWidth: 0.5))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, 32)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
