@@ -26,7 +26,11 @@ interface State { watch: PowerWatch; queue: IndexQueue; stores: Map<Engine, RagS
 const states = new WeakMap<Ctx, State>()
 
 /** The engine the owner chose (Settings, app-wide); anything unknown reads as keyword-only. */
-const chosen = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'openai' || c === 'keyword' ? c : 'local' }
+const choice = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'openai' || c === 'keyword' ? c : 'local' }
+/** OpenAI or Fireworks chosen but its key is missing: the local engine stands in, so indexing keeps going instead of pausing. Adding the key later flips back (one re-index: the vectors differ). */
+const resolve = (ctx: Ctx, id: Engine): Engine => ((id === 'openai' || id === 'fireworks') && !resolveKey(ctx, id) ? 'local' : id)
+/** The engine in use: the choice, or its local stand-in. */
+const chosen = (ctx: Ctx): Engine => resolve(ctx, choice(ctx))
 
 function statusOf(ctx: Ctx, id: Engine): PluginStatus {
   if (id === 'fireworks') return resolveKey(ctx, 'fireworks') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_KEY }
@@ -38,12 +42,18 @@ function statusOf(ctx: Ctx, id: Engine): PluginStatus {
   return { state: 'ready' }
 }
 
+const record = (ctx: Ctx, source: 'embeddings' | 'rerank', model: string, chars: number): void => {
+  try { ctx.usage?.record({ source, model, tokens: { input: Math.ceil(chars / 4), output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails indexing */ }
+}
+/** ponytail: tokens are estimated (4 chars each); the providers' own usage counts are not read. Fireworks has no price table, so it shows tokens only. */
+const counted = (ctx: Ctx, e: Embedder, model: string): Embedder => ({ ...e, embed: async (t, k, o) => { const v = await e.embed(t, k, o); record(ctx, 'embeddings', model, t.reduce((n, x) => n + x.length, 0)); return v }, ready: e.ready?.bind(e) })
+
 const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
-  if (id === 'fireworks') return new FireworksEmbedder(() => resolveKey(ctx, 'fireworks')?.key)
-  if (id === 'openai') return new OpenAIEmbedder(() => resolveKey(ctx, 'openai')?.key)
+  if (id === 'fireworks') return counted(ctx, new FireworksEmbedder(() => resolveKey(ctx, 'fireworks')?.key), 'fireworks:qwen3-embedding')
+  if (id === 'openai') return counted(ctx, new OpenAIEmbedder(() => resolveKey(ctx, 'openai')?.key), 'openai:text-embedding-3-small')
   if (id !== 'local') return undefined
   // ponytail: one EmbeddingGemma id for every runtime that can serve it, so an existing index is kept. A runtime whose vectors differ needs its own id.
-  return {
+  return counted(ctx, {
     id: MODEL.id, dims: DIMS, minSim: 0.60,
     ready: () => !localEmbedCold(ctx),
     embed: async (t, k, o) => {
@@ -53,7 +63,7 @@ const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
       const rows = await rt.embed(t, { model: 'embeddinggemma', kind: k, signal: o?.signal })
       return rows.map((v) => truncateNormalize(v, DIMS))
     },
-  }
+  }, 'local:embeddinggemma')
 }
 
 function state(ctx: Ctx): State {
@@ -77,7 +87,12 @@ function store(ctx: Ctx, id: Engine): RagStore {
   const s = state(ctx)
   let st = s.stores.get(id)
   if (!st) {
-    st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id, (q, docs, signal) => (ctx.settings.get().rerank ? llamaRerank(q, docs, signal) : Promise.resolve(null)))
+    st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id, async (q, docs, signal) => {
+      if (!ctx.settings.get().rerank) return null
+      const r = await llamaRerank(q, docs, signal)
+      if (r) record(ctx, 'rerank', 'local:reranker', q.length + docs.reduce((n, d) => n + d.length, 0))
+      return r
+    })
     s.stores.set(id, st)
   }
   if (s.last !== id && chosen(ctx) === id) { s.last = id; if (st.reembed()) s.queue.kick() }
@@ -91,7 +106,7 @@ const pausedText = (s: State): string | undefined => {
 
 type Engine_ = Retrieval & { removeSource(src: string): number; ids(kind: RagDoc['kind']): string[] }
 function wrap(ctx: Ctx, id: Engine): Engine_ {
-  const st = () => store(ctx, id), q = () => state(ctx).queue
+  const st = () => store(ctx, resolve(ctx, id)), q = () => state(ctx).queue
   return {
     mode: id === 'keyword' ? 'keyword' : 'hybrid',
     upsert: (d) => { st().upsert(d); q().kick() },
@@ -107,7 +122,7 @@ function wrap(ctx: Ctx, id: Engine): Engine_ {
 const engine = (ctx: Ctx): Engine_ => wrap(ctx, chosen(ctx))
 
 const provision = (id: Engine, label: string, description: string): Provision<'retrieval'> =>
-  ({ slot: 'retrieval', id, label, description, impl: (ctx) => wrap(ctx, id), status: (ctx) => statusOf(ctx, id) })
+  ({ slot: 'retrieval', id, label, description, impl: (ctx) => wrap(ctx, id), status: (ctx) => { const r = resolve(ctx, id), st = statusOf(ctx, r); return r !== id && st.state !== 'ready' ? statusOf(ctx, id) : st } })
 
 const fileDoc = (f: BotFile): RagDoc => ({ id: `file:${f.id}`, owner: f.agentId, kind: 'file', ref: f.id, title: f.path ?? f.name, text: f.text, ...(f.source ? { source: f.source } : {}), updatedAt: f.updatedAt, chunker: chunkKindOf(f.path ?? f.name, f.kind) })
 const indexable = (f: BotFile) => f.kind !== 'image' && f.kind !== 'other'
@@ -168,9 +183,9 @@ const retrieval: PluginManifest = {
   },
   routes: (app, ctx) => {
     app.get('/api/retrieval/status', (c) => {
-      const id = chosen(ctx), e = wrap(ctx, id)
+      const id = choice(ctx), eff = resolve(ctx, id), e = wrap(ctx, eff)
       const llama = llamaInfo(), download = embedDownload()
-      return c.json({ provider: id, mode: e.mode, ...e.stats(), engine: embedServer.state(), ...(llama ? { llama } : {}), ...(download ? { download } : {}), ...(embedServer.state() === 'failed' && embedServer.error ? { error: embedServer.error } : {}) })
+      return c.json({ provider: id, effective: eff, fallback: eff !== id, mode: e.mode, ...e.stats(), engine: embedServer.state(), ...(llama ? { llama } : {}), ...(download ? { download } : {}), ...(embedServer.state() === 'failed' && embedServer.error ? { error: embedServer.error } : {}) })
     })
   },
   start: (ctx) => {

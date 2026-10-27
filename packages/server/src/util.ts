@@ -45,8 +45,11 @@ export class Capture {
   }
 }
 
-export interface FetchPolicy { timeoutMs?: number; retries?: number; retry?: boolean }
+/** `retryStatus` replaces the default retryable set (429/5xx). */
+export interface FetchPolicy { timeoutMs?: number; retries?: number; retry?: boolean; retryStatus?: ReadonlySet<number> }
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504])
+/** The ChatGPT plan path: a 429 is the plan limit, so it surfaces at once for payFor's fallback instead of being retried. */
+export const PLAN_POLICY: FetchPolicy = { retryStatus: new Set([500, 502, 503, 504]) }
 const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res) => { const t = setTimeout(res, ms); signal?.addEventListener('abort', () => { clearTimeout(t); res() }, { once: true }) })
 /**
  * fetch with a connect/headers timeout (cleared once headers arrive, so streamed bodies are not cut) and, when `retry` is on (default),
@@ -54,7 +57,7 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res) => {
  * The caller's signal wins: an abort is never retried.
  */
 export async function fetchWithPolicy(f: typeof fetch, url: string | URL, init: RequestInit = {}, p: FetchPolicy = {}): Promise<Response> {
-  const { timeoutMs = 30_000, retries = 2, retry = true } = p
+  const { timeoutMs = 30_000, retries = 2, retry = true, retryStatus = RETRY_STATUS } = p
   for (let n = 0; ; n++) {
     const ac = new AbortController()
     const timer = setTimeout(() => ac.abort(new Error(`request timed out after ${timeoutMs}ms`)), timeoutMs)
@@ -62,7 +65,7 @@ export async function fetchWithPolicy(f: typeof fetch, url: string | URL, init: 
     const last = !retry || n >= retries
     try {
       const res = await f(url, { ...init, signal })
-      if (last || !RETRY_STATUS.has(res.status)) return res
+      if (last || !retryStatus.has(res.status)) return res
       void res.body?.cancel().catch(() => {})
       const ra = Number(res.headers.get('retry-after'))
       await sleep(Math.min(ra > 0 ? ra * 1000 : 300 * 2 ** n * (0.5 + Math.random()), 10_000), init.signal ?? undefined)

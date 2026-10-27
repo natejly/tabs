@@ -75,6 +75,8 @@ export interface Parsed {
   lines: string[]
   ok?: boolean
   error?: string
+  /** Summed over `turn.completed` events: input excludes the cached part. */
+  usage?: { input: number; cached: number; output: number }
 }
 
 const empty = (): Parsed => ({ files: [], lines: [] })
@@ -94,8 +96,11 @@ export function ingest(state: Parsed, line: string): Parsed {
   switch (j.type) {
     case 'thread.started':
       return typeof j.thread_id === 'string' ? { ...state, sessionId: j.thread_id } : state
-    case 'turn.completed':
-      return { ...state, ok: state.ok === false ? false : true }
+    case 'turn.completed': {
+      const u = (j.usage ?? {}) as Record<string, unknown>, n = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0)
+      const cached = n(u.cached_input_tokens), p = state.usage ?? { input: 0, cached: 0, output: 0 }
+      return { ...state, ok: state.ok === false ? false : true, usage: { input: p.input + Math.max(0, n(u.input_tokens) - cached), cached: p.cached + cached, output: p.output + n(u.output_tokens) } }
+    }
     case 'turn.failed':
       return { ...state, ok: false, error: String(msg(j.error) || 'codex reported an error') }
     case 'error':
@@ -322,6 +327,8 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
     if (settled) return
     settled = true
     if (buf.trim()) take(buf)
+    // Codex bills its own login (ChatGPT plan or key), so the row is 'subscription' ($0 here); interactive runs print no JSON, so they count as a zero-token call.
+    try { ctx.usage?.record({ agentId: job.agentId, source: 'codex', model: `openai:${job.model ?? 'codex'}`, billing: 'subscription', tokens: { input: parsed.usage?.input ?? 0, output: parsed.usage?.output ?? 0, cacheRead: parsed.usage?.cached ?? 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails a run */ }
     livesOf(ctx).delete(job.agentId)
     const done = (files: string[]) => {
       const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${err.trim()}` : '')

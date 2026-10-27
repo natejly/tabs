@@ -62,3 +62,21 @@ test('budget patch: partial merge, records replaced whole, bad input rejected', 
     assert.equal(ctx.settings.get().budget.dailyUsdTotal, 7)
   } finally { cleanup() }
 })
+
+test('lowModel: no key on the Bot provider falls back to a local model only when a local server is up', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const low = ctx.settings.lowModel()
+    ctx.settings.lowFallback = undefined
+    assert.equal(ctx.settings.lowModel(), low)
+    let usable: string | undefined
+    ctx.settings.lowFallback = () => usable
+    assert.equal(ctx.settings.lowModel(), low)
+    usable = 'local:default'
+    assert.equal(ctx.settings.lowModel(), 'local:default')
+    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }) // an explicit pick is never replaced
+    assert.equal(ctx.settings.lowModel(), 'openai:gpt-6-luna')
+    ctx.settings.put({ model: 'local:phi' })
+    assert.equal(ctx.settings.modelFor({ id: 'x', model: '' } as never), 'local:phi') // the main model is untouched
+  } finally { cleanup() }
+})

@@ -39,9 +39,12 @@ export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'mode
   const planIds = new Set((list ?? []).flatMap((p) => p.models.filter((m) => m.pays === 'plan').map((m) => m.id)))
   if (part === 'switch') {
     return (
+      <>
       <SettingRow label="Quick checks" desc="A cheaper model answers simple checks.">
         <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
       </SettingRow>
+      <LocalFallbackHint feature="quick-checks" />
+      </>
     )
   }
   return (
@@ -115,6 +118,7 @@ export function VoiceSection() {
           </>
         )}
       </SettingRow>
+      <LocalFallbackHint feature="speech" />
       <SettingRow label="Live voice speed">
         {(id) => (
           <>

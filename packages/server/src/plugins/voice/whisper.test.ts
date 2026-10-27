@@ -39,6 +39,7 @@ test('wav goes straight to whisper-cli; stdout is joined and trimmed; partial is
     assert.ok(!a.includes('-bo'))
     await t.partial!(wav)
     assert.ok(f.calls[1]!.args.includes('-bo') && f.calls[1]!.args.includes('-bs'))
+    assert.equal((ctx.db.prepare("SELECT COUNT(*) AS n FROM usage_calls WHERE source = 'stt'").get() as { n: number }).n, 1) // the partial is not a ledger row
   } finally { cleanup() }
 })
 

@@ -3,9 +3,11 @@ import { test } from 'node:test'
 import type { Ctx } from './ctx.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { decide, predicate, QUICK_SURE, quickModelAvailable, triage } from './decisions.js'
+import { decide, predicate, QUICK_SURE, quickCheckEngine, quickModelAvailable, quickOpenAiModel, triage } from './decisions.js'
+import { setRuntimeForTest } from './plugins/local/index.js'
 import { bindPlan, planHooks } from './plugins/chatgpt/session.js'
 import type { PlanSource } from './plugins/chatgpt/pay.js'
+import type { LocalRuntime } from './slots.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const KEY = 'sk-secret-decisions-key'
@@ -14,6 +16,8 @@ const withKey = async (fn: (ctx: Ctx) => Promise<void>) => {
   const k = process.env.OPENAI_API_KEY
   process.env.OPENAI_API_KEY = KEY
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.settings.put({ quickChecks: { enabled: true } })
+  setRuntimeForTest(ctx, null) // never start a real llama-server
   try { await fn(ctx) } finally { cleanup(); if (k === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = k }
 }
 
@@ -36,11 +40,16 @@ test('decide: request shape, parsing, refusal -> null', () => withKey(async (ctx
   assert.ok(row && row.priced && row.usd > 0 && row.source === 'triage')
 }))
 
-test('decide: non-200 throws without the key; no key throws', () => withKey(async (ctx) => {
+test('decide: a failing call throws without leaking the key; no key makes no call at all', () => withKey(async (ctx) => {
   const bad = resp('{"error":{"message":"nope"}}', 401) as unknown as typeof fetch
-  await assert.rejects(predicate(ctx, 'x', 'Q?', { fetch: bad }), (e: Error) => /nope/.test(e.message) && !e.message.includes(KEY))
+  await assert.rejects(decide(ctx, 'x', [{ name: 'q', instructions: 'Q?' }], { fetch: bad }), (e: Error) => /nope/.test(e.message) && !e.message.includes(KEY))
+  assert.equal(await predicate(ctx, 'x', 'Q?', { fetch: bad }), null)
   delete process.env.OPENAI_API_KEY
-  await assert.rejects(predicate(ctx, 'x', 'Q?', { fetch: bad }), /No OpenAI key/)
+  let calls = 0
+  const spy = (async () => { calls++; return new Response('{}') }) as unknown as typeof fetch
+  assert.deepEqual(await decide(ctx, 'x', [{ name: 'a', instructions: 'A?' }, { name: 'b', instructions: 'B?' }], { fetch: spy }), { a: null, b: null })
+  assert.equal(await predicate(ctx, 'x', 'Q?', { fetch: spy }), null)
+  assert.equal(calls, 0)
 }))
 
 const sse = (events: unknown[]) => new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
@@ -94,7 +103,7 @@ test('decide: Decisions failure falls back to Responses with the API key, billed
   assert.equal(hits[1]!.auth, `Bearer ${KEY}`)
   assert.ok(ctx.usage.report().rows.some((r) => r.model === 'openai:gpt-6-luna' && r.billing === 'api_key'))
   const ac = new AbortController(); ac.abort()
-  await assert.rejects(predicate(ctx, 'x', 'Q?', { fetch: f, signal: ac.signal }))
+  await assert.rejects(decide(ctx, 'x', [{ name: 'q', instructions: 'Q?' }], { fetch: f, signal: ac.signal }))
 }))
 
 test('responses luna: JSON confidence without logprobs, label check, 400 retry', () => withKey(async (ctx) => {
@@ -124,4 +133,48 @@ test('quickModelAvailable: a connected ChatGPT plan is enough without a key', ()
   assert.equal(quickModelAvailable(ctx, 'openai:gpt-6-luna'), true)
   fs.writeFileSync(file, JSON.stringify({ status: 'disconnected', sharing: false }))
   assert.equal(quickModelAvailable(ctx, 'openai:gpt-6-luna'), false)
+}))
+
+test('plan path: a 429 is not retried (one request), then the plan fallback / stop runs', () => withKey(async (ctx) => {
+  let calls = 0, auth: string[] = []
+  const f = (async (_u: string, init: RequestInit) => { calls++; auth.push((init.headers as Record<string, string>).authorization); return new Response('{"error":{"message":"usage limit"}}', { status: 429 }) }) as unknown as typeof fetch
+  bindPlan(() => planOnly)
+  try {
+    assert.equal(await triage(ctx, 'Q?', 'x', { fetch: f }), null)
+    assert.equal(calls, 1) // PlanStop after exactly one plan request
+    const withKeyFallback = { ...planOnly, planOnly: () => false, allowFallback: () => true, apiKey: () => KEY } as unknown as PlanSource
+    bindPlan(() => withKeyFallback)
+    calls = 0; auth = []
+    ctx.settings.put({ quickChecks: { model: 'openai:gpt-6-luna' } })
+    await triage(ctx, 'Q?', 'x', { fetch: f })
+    assert.equal(auth[0], 'Bearer plan-tok')
+    assert.equal(auth[1], `Bearer ${KEY}`)
+    assert.equal(auth.filter((a) => a === 'Bearer plan-tok').length, 1)
+  } finally { bindPlan(planHooks) }
+}))
+
+test('quick-check model follows the cheap-model setting (reviewerModel when OpenAI, else the OpenAI low tier)', () => withKey(async (ctx) => {
+  assert.equal(quickOpenAiModel(ctx), 'gpt-6-luna')
+  ctx.settings.put({ reviewerModel: 'openai:gpt-6.1-sol' })
+  assert.equal(quickOpenAiModel(ctx), 'gpt-6.1-sol')
+  const { f, hits } = route(() => luna('{"answer":"yes","confidence":0.5}', yesLp), () => new Response('{}', { status: 500 }))
+  ctx.settings.put({ quickChecks: { model: 'openai:gpt-5-nano' } }) // legacy id is replaced by the default; still the Responses path
+  await predicate(ctx, 'x', 'Q?', { fetch: f })
+  assert.ok(hits.every((h) => h.body.model === 'gpt-6.1-sol'))
+}))
+
+test('no OpenAI key and no plan: quick checks fall back to a cached local model, else stay off', () => withKey(async (ctx) => {
+  delete process.env.OPENAI_API_KEY
+  assert.equal(quickCheckEngine(ctx), null)
+  assert.equal(quickModelAvailable(ctx), false)
+  const asked: string[] = []
+  setRuntimeForTest(ctx, { logprobs: async (o: { model: string }) => { asked.push(o.model); return [{ token: 'yes', logprob: -0.01 }, { token: 'no', logprob: -5 }] } } as unknown as LocalRuntime)
+  assert.equal(quickCheckEngine(ctx), 'local')
+  assert.equal(quickCheckEngine(ctx, 'openai:gpt-6-luna'), 'local')
+  const p = await predicate(ctx, 'x', 'Q?')
+  assert.ok(p !== null && p >= QUICK_SURE)
+  assert.deepEqual(asked, ['local:qwen3-1.7b'])
+  ctx.settings.put({ quickChecks: { enabled: false } })
+  assert.deepEqual(await decide(ctx, 'x', [{ name: 'q', instructions: 'Q?' }]), { q: null })
+  assert.deepEqual(asked, ['local:qwen3-1.7b'])
 }))

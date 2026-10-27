@@ -243,18 +243,21 @@ export class SettingsStore {
 
   /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
   keyed?: (p: ProviderId) => boolean
+  /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
+  lowFallback?: (p: ProviderId) => string | undefined
   /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
   private globalModel(): string {
     const m = this.get().model
     return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
   }
 
-  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. A local Bot stays on its own model. */
+  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
   lowModel(agent?: Agent): string {
     const r = this.get().reviewerModel
     if (r !== REVIEWER_MODEL) return r
     const m = agent ? this.modelFor(agent) : this.globalModel()
-    return providerOf(m) === 'local' ? m : tierModel(providerOf(m), 'low')
+    const p = providerOf(m)
+    return p === 'local' ? m : this.lowFallback?.(p) ?? tierModel(p, 'low')
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */

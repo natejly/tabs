@@ -1,6 +1,7 @@
 import type { CaptureProviderId, CaptureProviderInfo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { transcriberFor } from '../voice/index.js'
+import { getOpenAiKey } from '../voice/key.js'
 import type { Transcriber } from '../../slots.js'
 
 /**
@@ -21,7 +22,7 @@ export function getTranscriber(ctx: Ctx): Named | undefined {
   try {
     const t = transcriberFor(ctx)
     const st = ctx.slots.status('transcriber')
-    return { id: (st.state === 'ready' && st.provider) || 'openai', transcribe: (a, x) => t.transcribe(a, x) }
+    return { id: (st.state === 'ready' && st.provider) || (getOpenAiKey(ctx) ? 'openai' : 'local'), transcribe: (a, x) => t.transcribe(a, x) }
   } catch { return undefined }
 }
 
