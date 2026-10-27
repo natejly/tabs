@@ -134,7 +134,7 @@ struct ViewerSheet: View {
     /// Same bar as desktop: "Updated by agent", Keep mine / Reload, and a diff ("-" is the Bot's version, "+" is yours).
     private func remoteBar(_ r: StoredFile) -> some View {
         let diff = FileSync.lineDiff(theirs: r.text ?? "", mine: draft).filter { $0.op != .same }.prefix(30)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Updated by agent").font(.subheadline.weight(.semibold))
                 Spacer()
@@ -147,7 +147,7 @@ struct ViewerSheet: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 90)
             Text("- is the Bot's version, + is yours.").font(.caption2).foregroundStyle(Theme.text3)
-        }.padding(10).background(Theme.surface2)
+        }.padding(8).background(Theme.surface2)
     }
 
     /// A `canvas` push for this item: refetch in place. Editable files follow the Mac rules (reload silently unless unsaved or typed in the last 3 s); viewers just refresh.

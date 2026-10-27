@@ -56,7 +56,7 @@ struct ChatView: View {
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 // Open at the newest message, and stay pinned there as late messages and images grow the content.
@@ -79,7 +79,7 @@ struct ChatView: View {
                                 .frame(width: 44, height: 44).background(Theme.surface2, in: Circle())
                                 .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
                         }
-                        .padding(.trailing, 16).padding(.bottom, 10).transition(.opacity)
+                        .padding(.trailing, 16).padding(.bottom, 8).transition(.opacity)
                         .accessibilityLabel("Scroll to latest")
                     }
                 }
@@ -258,7 +258,7 @@ struct ChatView: View {
                 }
             } label: { circle("moreH") }.accessibilityLabel("More")
         }
-        .padding(.horizontal, 16).padding(.vertical, 6).background(Theme.bg)
+        .padding(.horizontal, 16).padding(.vertical, 8).background(Theme.bg)
     }
 
     @ViewBuilder private var header: some View {
@@ -267,7 +267,7 @@ struct ChatView: View {
 
     /// Crew chats: only the member bots, compact avatar + name, centered between back and ⋯.
     private var crewHeader: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             ForEach(crewMembers.prefix(4)) { a in
                 HStack(spacing: 4) {
                     BotAvatar(agent: a, size: 22)
@@ -292,7 +292,7 @@ struct ChatView: View {
                 }
             }
         }
-        .padding(.horizontal, 10).frame(height: 44)
+        .padding(.horizontal, 8).frame(height: 44)
         .frame(maxWidth: 220)
     }
 }
@@ -347,7 +347,7 @@ struct OutboxBubble: View {
         VStack(alignment: .trailing, spacing: 4) {
             Text(item.text.isEmpty ? "(attachment)" : item.text)
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Theme.userBubble.opacity(0.6), in: RoundedRectangle(cornerRadius: 18)).foregroundStyle(Theme.text3)
+                .background(Theme.userBubble.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.radiusLg)).foregroundStyle(Theme.text3)
             HStack(spacing: 12) {
                 Text(item.lastError.map(Visibility.surfaceError) ?? "Not sent yet").font(.caption).foregroundStyle(item.lastError == nil ? Theme.text3 : Theme.bad)
                 Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold))
@@ -372,8 +372,8 @@ struct TypingBubble: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         .accessibilityElement().accessibilityLabel("Typing").accessibilityIdentifier("typingIndicator")
     }
 }

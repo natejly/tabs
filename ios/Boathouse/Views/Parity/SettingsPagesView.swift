@@ -110,7 +110,7 @@ struct AutonomySettingsView: View {
             Section {
                 if waiting.isEmpty { Text("Nothing is waiting.").foregroundStyle(Theme.text3) }
                 ForEach(waiting) { r in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("\(state.name(of: r.botId)): \(r.title)").font(.subheadline.weight(.medium))
                         Text(r.summary).font(.footnote).foregroundStyle(Theme.text3).lineLimit(2)
                         // Non-inline cards (Touch ID, vault) are answered in chat or on the Mac.

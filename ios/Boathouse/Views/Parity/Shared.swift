@@ -18,7 +18,7 @@ struct Pill: View {
     let text: String
     var tone: Tone = .plain
     var body: some View {
-        Text(text).font(.caption2.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 2)
+        Text(text).font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2)
             .foregroundStyle(color).background(color.opacity(0.14), in: Capsule())
     }
     private var color: Color {
@@ -36,7 +36,7 @@ struct LoadNote: View {
         if error == nil, empty == nil, loading {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
         } else if let error {
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 Text(Visibility.surfaceError(error)).font(.footnote).foregroundStyle(Theme.bad).multilineTextAlignment(.center)
                 if let retry { Button("Try again", action: retry).font(.footnote.weight(.semibold)) }
             }.frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -96,8 +96,8 @@ struct RoutineCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.surface))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.border, lineWidth: 1))
         .opacity(RoutineText.isActive(routine) ? 1 : 0.6)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)

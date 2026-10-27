@@ -17,7 +17,7 @@ struct AppsView: View {
             if !skills.isEmpty {
                 Section("Skills") {
                     ForEach(skills) { s in
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             HStack { Text(s.name).font(.subheadline.weight(.medium)); Spacer(); Pill(text: s.status == "ok" ? "Ready" : "Review changes", tone: s.status == "ok" ? .ok : .warn) }
                             if let d = s.description { Text(d).font(.footnote).foregroundStyle(Theme.text3).lineLimit(3) }
                         }

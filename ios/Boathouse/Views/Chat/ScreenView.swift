@@ -45,7 +45,7 @@ struct ScreenView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.black, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
                 if controlling {
                     Text("You're in control. The Bot is paused.").font(.footnote).foregroundStyle(Theme.accent)
                     TextField("Note for the Bot (optional)", text: $note).textFieldStyle(.roundedBorder)
