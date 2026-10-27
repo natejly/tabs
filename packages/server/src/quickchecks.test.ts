@@ -83,24 +83,25 @@ test('quick checks off: no helper call, the reviewer decides', () => on(async (c
   assert.equal(claude.reviews.length, 1)
 }))
 
-test('model selection: decisions, gpt-5-nano logprobs, local unavailable', () => on(async (ctx, _c, hits) => {
+test('model selection: decisions, gpt-6-luna logprobs, local unavailable', () => on(async (ctx, _c, hits) => {
   assert.equal((await triage(ctx, 'Is it fine?', 'hello')), 0.99)
   assert.equal(hits.at(-1)!.url, 'https://api.openai.com/v1/decisions')
   const row = ctx.usage.report().rows.find((r) => r.model === 'openai:gpt-6-luna')
   assert.ok(row?.priced && row.usd > 0)
 
-  ctx.settings.put({ quickChecks: { model: 'openai:gpt-5-nano' } })
+  ctx.settings.put({ quickChecks: { model: 'openai:gpt-6-luna' } })
   globalThis.fetch = (async (url: string) => {
     hits.push({ url, body: '' })
-    return new Response(JSON.stringify({
-      usage: { input_tokens: 12, output_tokens: 1 },
-      output: [{ content: [{ logprobs: [{ token: 'yes', logprob: -0.01, top_logprobs: [{ token: 'yes', logprob: -0.01 }, { token: 'no', logprob: -4.6 }] }] }] }],
-    }))
+    const events = [
+      { type: 'response.output_item.done', item: { type: 'message', content: [{ type: 'output_text', text: '{"answer":"yes","confidence":0.9}', logprobs: [{ token: 'yes', logprob: -0.01, top_logprobs: [{ token: 'yes', logprob: -0.01 }, { token: 'no', logprob: -4.6 }] }] }] } },
+      { type: 'response.completed', response: { output: [], usage: { input_tokens: 12, output_tokens: 1 } } },
+    ]
+    return new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } })
   }) as typeof fetch
   const p = await triage(ctx, 'Is it fine?', 'hello')
   assert.ok(p !== null && p >= QUICK_SURE)
   assert.equal(hits.at(-1)!.url, 'https://api.openai.com/v1/responses')
-  assert.ok(ctx.usage.report().rows.some((r) => r.model === 'openai:gpt-5-nano' && r.priced))
+  assert.ok(ctx.usage.report().rows.some((r) => r.model === 'openai:gpt-6-luna' && r.priced))
 
   const before = hits.length
   ctx.settings.put({ quickChecks: { model: 'local:qwen3-1.7b' } })
