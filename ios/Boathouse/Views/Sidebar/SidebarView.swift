@@ -43,11 +43,11 @@ struct SidebarView: View {
                     let un = Rail.unlisted(agents: state.agents)
                     if !un.isEmpty {
                         Button { withAnimation(.easeInOut(duration: 0.2)) { showHidden.toggle() } } label: {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 8) {
                                 Text("Hidden (\(un.count))").font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3)
                                 BHIcon(name: "chevron", size: 14).foregroundStyle(Theme.text3).rotationEffect(.degrees(showHidden ? 90 : 0))
                             }
-                        }.buttonStyle(.plain).padding(.top, 22).padding(.bottom, 6)
+                        }.buttonStyle(.plain).padding(.top, 22).padding(.bottom, 8)
                         if showHidden { ForEach(un) { BotRow(agent: $0) } }
                     }
                 }
@@ -69,16 +69,16 @@ struct SidebarView: View {
     @ViewBuilder private func group(_ key: String, _ title: String, ids: [String], crew: String? = nil) -> some View {
         let bots = ids.compactMap { state.agent($0) }
         if !bots.isEmpty || crew != nil {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button { toggle(key) } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
                         BHIcon(name: "chevron", size: 14).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
                     }
                 }.buttonStyle(.plain)
                 Spacer()
             }
-            .padding(.top, 22).padding(.bottom, 6)
+            .padding(.top, 22).padding(.bottom, 8)
             if !collapsed.contains(key) {
                 if let c = crew.flatMap({ state.crew($0) }) { CrewRow(crew: c) }
                 ForEach(bots) { BotRow(agent: $0) }
@@ -106,18 +106,18 @@ struct SidebarView: View {
             } label: {
                 Image(systemName: "plus").font(.system(size: 20, weight: .medium)).foregroundStyle(Theme.text).frame(width: 44, height: 44)
                     .background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
-            }.accessibilityLabel("New")
+            }.accessibilityLabel("New bot, chat or crew")
         }
         .padding(.horizontal, 20).padding(.vertical, 8).background(Theme.bg)
     }
 
     private var bottom: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button { showApps = true } label: {
                 BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).frame(width: 48, height: 48)
                     .background(Theme.surface, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
             }.accessibilityLabel("Apps")
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 BHIcon(name: "search", size: 20).foregroundStyle(Theme.text3)
                 TextField("Search", text: $query).focused($searching).font(.system(size: 17)).submitLabel(.search)
                 if !query.isEmpty { Button { query = "" } label: { BHIcon(name: "x", size: 16).foregroundStyle(Theme.text3) }.accessibilityLabel("Clear search") }
@@ -125,7 +125,7 @@ struct SidebarView: View {
             .padding(.horizontal, 16).frame(height: 48)
             .background(Theme.surface, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         }
-        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 6)
+        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
         .background(Theme.bg.opacity(0.94))
     }
 }
@@ -155,7 +155,7 @@ struct AppsGridSheet: View {
                             Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
                         }
                         .frame(maxWidth: .infinity).frame(height: 88)
-                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
+                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
                     }.buttonStyle(.plain)
                 }
             }
@@ -221,9 +221,9 @@ struct ChatRow<Avatar: View>: View {
     @ViewBuilder let avatar: Avatar
     var body: some View {
         NavigationLink(value: dest) {
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 avatar
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(name).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 8)
@@ -237,7 +237,7 @@ struct ChatRow<Avatar: View>: View {
                     }
                 }
             }
-            .padding(.vertical, 10).contentShape(Rectangle())
+            .padding(.vertical, 8).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -347,7 +347,7 @@ struct NewBotSheet: View {
                 Section("Name") { TextField("Name", text: $name) }
                 Section("Instructions") { TextEditor(text: $instructions).frame(minHeight: 120) }
                 Section("Color") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8), spacing: 8) {
                         ForEach(Bean.colors, id: \.hex) { c in
                             Button { color = c.hex } label: {
                                 Circle().fill(Bean.color(c.hex)).frame(width: 30, height: 30)

@@ -88,7 +88,7 @@ for (const c of GOLDEN) {
     if (SHOWCASE.includes(c.id)) {
       if (testInfo.project.name.startsWith('large')) {
         await card.getByRole('button', { name: 'Open in panel' }).click()
-        const panel = page.locator('.side-panel')
+        const panel = page.locator('aside.right-pane')
         await expect(panel.locator('.genui')).toBeVisible()
         await expect(panel.locator('.gu-heavy')).toHaveCount(0)
         await panel.screenshot({ path: join(dir, `${c.id}-panel.png`) })
@@ -110,6 +110,7 @@ for (const c of GOLDEN) {
 
 test('genui: the card streams in before the turn finishes', async ({ page, env }) => {
   const c = GOLDEN.find((x) => x.id === 'budget-calculator')!
+  await page.evaluate(() => window.desktop.setDevMode(true)) // the live streaming tool card is drawn in Dev mode only (5d28d993); plain mode shows the status line
   await ask(page, env, c.id, c.prompt)
   expect(await page.evaluate(() => (window as unknown as { __sawLive?: boolean }).__sawLive), 'a streaming card was drawn before the final one').toBe(true)
 })

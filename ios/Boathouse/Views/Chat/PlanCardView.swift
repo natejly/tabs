@@ -20,7 +20,7 @@ struct PlanCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
+        .padding(8)
         .card()
     }
 
@@ -35,6 +35,7 @@ struct PlanCardView: View {
                 else if bad { Image(systemName: "xmark").foregroundStyle(Theme.bad) }
                 else { Image(systemName: "circle").foregroundStyle(Theme.text3) }
             }.font(.system(size: 11, weight: .semibold)).frame(width: 16, height: 18)
+            .accessibilityLabel(r.state == "in_progress" ? "In progress" : r.state == "completed" ? "Done" : bad ? "Blocked" : "Pending")
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.item.content).font(.subheadline).foregroundStyle(r.state == "completed" ? Theme.text3 : Theme.text)
                 if let detail, r.state != "completed", r.state != "in_progress" {
@@ -47,7 +48,7 @@ struct PlanCardView: View {
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(r.state == "in_progress" ? Theme.accentSoft : Theme.surface2, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(r.state == "in_progress" ? Theme.accent : .clear, lineWidth: 1))
+        .background(r.state == "in_progress" ? Theme.accentSoft : Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(r.state == "in_progress" ? Theme.accent : .clear, lineWidth: 1))
     }
 }

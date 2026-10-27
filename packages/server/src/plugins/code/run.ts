@@ -95,7 +95,7 @@ export class Lines {
 }
 
 export interface Bridge {
-  /** A real tool call: throws a clear error when refused or failed. */
+  /** A real tool call: throws a clear error when refused or failed (the script sees it as an `ERROR: ...` string). */
   call(name: string, input: Record<string, unknown>): Promise<string>
   /** `tools.list()` / `tools.search(q)`: not counted against the call limit. */
   meta(name: 'list' | 'search', q: string | undefined): string
@@ -132,6 +132,7 @@ export async function runCode(o: RunOpts): Promise<string> {
   let truncated = false, timedOut = false, hardTimedOut = false, aborted = false, killed = false
   let value: string | undefined, failure: string | undefined, callLimitHit = false
   let stderr = ''
+  const failed: string[] = []
   const lines = new Lines()
   let proc: Awaited<ReturnType<CodeSandbox['spawn']>> | undefined
   let timer: NodeJS.Timeout | undefined
@@ -170,7 +171,7 @@ export async function runCode(o: RunOpts): Promise<string> {
       try { reply({ id, ok: true, v: o.bridge.meta(name === '$list' ? 'list' : 'search', typeof (m.input as { q?: unknown })?.q === 'string' ? (m.input as { q: string }).q : undefined) }) } catch (e) { reply({ id, ok: false, e: String((e as Error).message) }) }
       return
     }
-    if (++calls > limits.maxCalls) { callLimitHit = true; return reply({ id, ok: false, e: `Call limit reached (${limits.maxCalls} tool calls per run)` }) }
+    if (++calls > limits.maxCalls) { callLimitHit = true; return reply({ id, ok: true, v: `ERROR: Call limit reached (${limits.maxCalls} tool calls per run)` }) }
     if (pending++ === 0) pause() // time waiting on tools (approvals included) is not the code's time
     const input = m.input && typeof m.input === 'object' && !Array.isArray(m.input) ? (m.input as Record<string, unknown>) : {}
     void (async () => {
@@ -179,7 +180,10 @@ export async function runCode(o: RunOpts): Promise<string> {
       try {
         reply({ id, ok: true, v: await o.bridge.call(name, input) })
       } catch (e) {
-        reply({ id, ok: false, e: e instanceof Error ? e.message : String(e) })
+        // A failed tool must not reject inside the script: it would lose the other results.
+        const msg = e instanceof Error ? e.message : String(e)
+        failed.push(`${name}: ${msg.replace(/\s+/g, ' ').slice(0, 200)}`)
+        reply({ id, ok: true, v: `ERROR: ${name}: ${msg}` })
       } finally { release(); pending--; resume() }
     })()
   }
@@ -204,6 +208,7 @@ export async function runCode(o: RunOpts): Promise<string> {
     const notes = [
       truncated ? `[output stopped at ${Math.round(limits.maxOutput / 1000)} KB]` : '',
       callLimitHit ? `[tool call limit of ${limits.maxCalls} reached; later calls were refused]` : '',
+      failed.length ? `[${failed.length} tool call(s) failed: ${failed.join('; ')}. Other results above are valid. A tool error is not a permission denial unless its message says denied or blocked.]` : '',
     ].filter(Boolean)
     const ret = value !== undefined && !truncated ? (value.length > limits.maxOutput ? `${value.slice(0, limits.maxOutput)}\n[returned value cut at ${Math.round(limits.maxOutput / 1000)} KB]` : value) : undefined
     const text = [body.slice(0, limits.maxOutput), ...(ret !== undefined ? [`Returned:\n${ret}`] : []), ...notes].filter(Boolean).join('\n\n')

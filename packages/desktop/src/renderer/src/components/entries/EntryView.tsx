@@ -1,4 +1,4 @@
-import type { Entry, ManifestItem, TurnStats } from '@boathouse/protocol'
+import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
@@ -123,6 +123,13 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
       {!gone && <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open']} />}
     </div>
   )
+}
+
+/** Why a reply that could have used the ChatGPT plan went to the API key. */
+const SKIPPED_PLAN: Partial<Record<PayReason, string>> = {
+  image: 'This message had an image, which the ChatGPT plan cannot take.',
+  not_on_plan: 'This model is not on your ChatGPT plan.',
+  plan_limit: 'Your ChatGPT plan limit was reached.',
 }
 
 /** Dev-mode footer under a reply: model, tokens, cost, latency, tool calls for the turn so far. */
@@ -254,6 +261,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
                 {devMode && !b.proactive && b.held && <ProactiveBadge source="" why="" held />}
               </>}
           {b.plain ? <p className="pre-wrap">{text}</p> : <Markdown text={text} streaming={b.streaming && devMode} saveTo={entry.authorAgentId ?? entry.agentId} mentions={names} />}
+          {b.turn?.billing === 'api_key' && b.turn.payReason && SKIPPED_PLAN[b.turn.payReason] && !b.streaming && <div className="turn-foot hint" title={SKIPPED_PLAN[b.turn.payReason]}>Billed to API key</div>}
           {devMode && <Sources items={b.turn?.manifest} agentId={entry.agentId} />}
           {devMode && b.turn && !b.streaming && <TurnFooter t={b.turn} />}
           <ReactionPills entry={entry} reactions={b.reactions} />

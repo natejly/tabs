@@ -61,19 +61,22 @@ export function CrewAvatar({ members, size = 32 }: { members: Parameters<typeof 
   )
 }
 
-export function Banner({ kind = 'info', children, onRetry, onDismiss }: {
+export function Banner({ kind = 'info', children, onRetry, onDismiss, retryLabel = 'Retry', busy, className }: {
   kind?: 'error' | 'warn' | 'info'
+  retryLabel?: string
+  busy?: boolean
+  className?: string
   children: ReactNode
   onRetry?: () => void
   onDismiss?: () => void
 }) {
   return (
-    <div className={cx('banner', kind)} role={kind === 'error' ? 'alert' : 'status'}>
+    <div className={cx('banner', kind, className)} role={kind === 'error' ? 'alert' : 'status'}>
       <div className="banner-text">{kind === 'error' && typeof children === 'string' ? errText(children) : children}</div>
       {(onRetry || onDismiss) && (
         <div className="banner-actions">
-          {onRetry && <button className="btn sm" onClick={onRetry}>Retry</button>}
-          {onDismiss && <Tip label="Dismiss"><button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss">✕</button></Tip>}
+          {onRetry && <button className="btn sm" onClick={onRetry} disabled={busy} aria-busy={busy}>{retryLabel}</button>}
+          {onDismiss && <Tip label="Dismiss"><button className="btn sm ghost icon" onClick={onDismiss} aria-label="Dismiss"><Icon name="x" size={14} /></button></Tip>}
         </div>
       )}
     </div>
@@ -102,15 +105,17 @@ export function SkeletonList({ rows = 4 }: { rows?: number }) {
   )
 }
 
-export function EmptyState({ icon, title, action }: {
+export function EmptyState({ icon, title, desc, action }: {
   icon?: ReactNode
   title: string
+  desc?: ReactNode
   action?: ReactNode
 }) {
   return (
     <div className="empty-state">
       {icon && <div className="empty-icon" aria-hidden="true">{icon}</div>}
       <div className="empty-title">{title}</div>
+      {desc && <div className="empty-desc">{desc}</div>}
       {action}
     </div>
   )
@@ -227,6 +232,9 @@ export function Combobox({ id, value, options, onChange, label }: {
 
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 
+const modalStack: string[] = []
+export const modalOpen = () => modalStack.length > 0
+
 /** Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close. */
 export function Modal({ title, onClose, children, footer, size, label, dismissable = true }: {
   title?: ReactNode
@@ -246,9 +254,11 @@ export function Modal({ title, onClose, children, footer, size, label, dismissab
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     const el = ref.current
-    const first = el?.querySelector<HTMLElement>('[autofocus],input,textarea,select') ?? el?.querySelector<HTMLElement>(FOCUSABLE)
+    modalStack.push(titleId)
+    const first = el?.querySelector<HTMLElement>('[data-autofocus],[autofocus],input,textarea,select') ?? el?.querySelector<HTMLElement>(FOCUSABLE)
     ;(first ?? el)?.focus()
     const onKey = (e: KeyboardEvent) => {
+      if (modalStack[modalStack.length - 1] !== titleId) return
       if (e.key === 'Escape' && dismissable) { e.stopPropagation(); closeRef.current(); return }
       if (e.key !== 'Tab' || !el) return
       const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE))
@@ -259,8 +269,8 @@ export function Modal({ title, onClose, children, footer, size, label, dismissab
       else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus() }
     }
     document.addEventListener('keydown', onKey, true)
-    return () => { document.removeEventListener('keydown', onKey, true); prev?.focus?.() }
-  }, [dismissable])
+    return () => { document.removeEventListener('keydown', onKey, true); modalStack.splice(modalStack.indexOf(titleId), 1); prev?.focus?.() }
+  }, [dismissable, titleId])
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (dismissable && e.target === e.currentTarget) onClose() }}>
@@ -271,13 +281,49 @@ export function Modal({ title, onClose, children, footer, size, label, dismissab
         {title && (
           <div className="modal-head">
             <h2 id={titleId}>{title}</h2>
-            {dismissable && <button className="btn ghost icon sm" onClick={onClose} aria-label="Close">✕</button>}
+            {dismissable && <button className="btn ghost icon sm" onClick={onClose} aria-label="Close"><Icon name="x" size={14} /></button>}
           </div>
         )}
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>
+  )
+}
+
+/** Fallback for lazy pages/panes. */
+export const PageFallback = () => <div className="page-fallback"><Spinner /></div>
+
+type ConfirmOpts = { title: string; body?: ReactNode; confirmLabel?: string; danger?: boolean }
+type ConfirmReq = ConfirmOpts & { done: (ok: boolean) => void }
+let confirmQ: ConfirmReq[] = []
+let confirmListener: (() => void) | null = null
+/** Queue a request; pure so it's testable without a DOM. */
+export function pushConfirm(opts: ConfirmOpts): Promise<boolean> {
+  if (confirmQ.some((q) => q.title === opts.title && (typeof q.body === 'string' || q.body === undefined) && q.body === opts.body)) return Promise.resolve(false)
+  return new Promise((done) => { confirmQ = [...confirmQ, { ...opts, done }]; confirmListener?.() })
+}
+export function resolveConfirm(ok: boolean) {
+  const [head, ...rest] = confirmQ
+  if (!head) return
+  confirmQ = rest; head.done(ok); confirmListener?.()
+}
+/** Styled stand-in for window.confirm; resolves false on Esc/backdrop/Cancel. Needs <ConfirmHost /> mounted. */
+export const askConfirm = pushConfirm
+
+export function ConfirmHost() {
+  const [, bump] = useState(0)
+  useEffect(() => { confirmListener = () => bump((n) => n + 1); return () => { confirmListener = null } }, [])
+  const r = confirmQ[0]
+  if (!r) return null
+  return (
+    <Modal
+      key={confirmQ.length + r.title} size="sm" title={r.title} onClose={() => resolveConfirm(false)}
+      footer={<>
+        <button className="btn ghost" onClick={() => resolveConfirm(false)}>Cancel</button>
+        <button className={cx('btn', r.danger ? 'danger' : 'primary')} autoFocus data-autofocus onClick={() => resolveConfirm(true)}>{r.confirmLabel ?? 'Confirm'}</button>
+      </>}
+    >{r.body}</Modal>
   )
 }
 

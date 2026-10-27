@@ -27,7 +27,7 @@ struct FilesView: View {
                             Text(meta(f)).font(.caption).foregroundStyle(Theme.text3)
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(Theme.text3).accessibilityHidden(true)
                     }
                 }
                 .buttonStyle(.plain)
@@ -77,7 +77,7 @@ struct FileThumb: View {
             }
         }
         .frame(width: 36, height: 36)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSm))
         .task(id: "\(fileId)|\(version ?? 0)") {
             loading = true
             image = await ThumbnailCache.shared.image(thumb: thumbType, id: fileId, version: version, api: state.api, side: 36)

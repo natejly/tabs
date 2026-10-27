@@ -1,3 +1,4 @@
+import type { PaneTab } from './commands'
 // Side-panel tab state. Pure so it's unit-tested; the app context keeps one per Bot so tabs survive leaving the chat view.
 /** `kind` (files and attachments): the file's kind, when the opener knows it; the Viewer asks the server otherwise. */
 export type PanelItem = { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'meeting' | 'code' | 'ui'; id: string; title: string; version?: number; kind?: string; /** The version the owner is looking at while hand-editing (older than `version` once the Bot wrote). */ seen?: number }
@@ -89,4 +90,25 @@ export function panelsReducer(s: PanelsState, m: { agentId?: string; a: PanelAct
     if (next !== cur) out = { ...out, [id]: next }
   }
   return out
+}
+
+/** Chat's one right panel: hidden until `open`, then showing either the viewer/live `side` or the Bot `pane` (+ its tab request). Never both. */
+export interface PaneReq { tab: PaneTab; focus?: string; doc?: PanelItem; n: number }
+export interface RightState { open: boolean; view: 'side' | 'pane'; req: PaneReq | null }
+export const rightInit: RightState = { open: false, view: 'pane', req: null }
+export type RightAction =
+  | { t: 'toggle'; pane?: boolean }
+  | { t: 'openPane'; req: Omit<PaneReq, 'n'> }
+  | { t: 'showSide' }
+  | { t: 'closeSide' }
+  | { t: 'closePane' }
+
+export function rightReducer(s: RightState, a: RightAction): RightState {
+  switch (a.t) {
+    case 'toggle': return { ...s, open: !s.open, view: a.pane ? 'pane' : s.view, req: null }
+    case 'openPane': return { open: true, view: 'pane', req: { ...a.req, n: (s.req?.n ?? 0) + 1 } }
+    case 'showSide': return { ...s, open: true, view: 'side' }
+    case 'closeSide': return s.view === 'side' ? { ...s, open: false } : s
+    case 'closePane': return { ...s, open: false }
+  }
 }

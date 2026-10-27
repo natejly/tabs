@@ -12,7 +12,9 @@ import { RoutineCard } from './RoutineCard'
 import { elapsed } from './Workers'
 import { Markdown } from './Markdown'
 import { ErrorBanner } from '../pages/common'
-import { ContextMenu, EmptyState, Switch, useNow, type MenuItem } from '../ui'
+import { askConfirm, ContextMenu, EmptyState, Switch, useNow, type MenuItem } from '../ui'
+
+const REGEN = { title: 'Regenerate secret?', body: 'Regenerate the secret? The old URL stops working.', confirmLabel: 'Regenerate', danger: true }
 
 /** Folded to one line; the result (markdown) shows on expand. */
 export function TaskRow({ task: t, agent, now, onError, defaultOpen }: { task: Task; agent?: string; now: number; onError: (e: unknown) => void; defaultOpen?: boolean }) {
@@ -115,10 +117,10 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
     { label: 'Delete', icon: 'trash' as const, onSelect: () => del(r) },
     'sep' as const,
     ...(r.trigger.kind === 'webhook'
-      ? [{ label: 'Copy webhook URL', icon: 'copy' as const, onSelect: () => void run(copyWebhook(r.id)) }, { label: 'Regenerate secret', onSelect: () => { if (confirm('Regenerate the secret? The old URL stops working.')) void run(api.regenerateWebhook(r.id)) } }, 'sep' as const]
+      ? [{ label: 'Copy webhook URL', icon: 'copy' as const, onSelect: () => void run(copyWebhook(r.id)) }, { label: 'Regenerate secret', onSelect: () => void askConfirm(REGEN).then((ok) => { if (ok) void run(api.regenerateWebhook(r.id)) }) }, 'sep' as const]
       : []),
   ]
-  const del = (r: Routine) => { if (confirm(`Delete routine "${r.name}"?`)) void run(api.deleteRoutine(r.id).then(() => setRemoved((s) => new Set(s).add(r.id)))) }
+  const del = (r: Routine) => void askConfirm({ title: 'Delete routine?', body: `Delete routine "${r.name}"?`, confirmLabel: 'Delete', danger: true }).then((ok) => { if (ok) void run(api.deleteRoutine(r.id).then(() => setRemoved((s) => new Set(s).add(r.id)))) })
   return (
     <>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
@@ -162,7 +164,7 @@ function WebhookRow({ routine: r }: { routine: Routine }) {
         <span className="mono truncate grow webhook-url" title="Webhook URL">{shown && url ? url : maskUrl(`${hint}?k=x`)}</span>
         <button className="btn sm" onClick={() => (shown ? setShown(false) : void load().then(() => setShown(true)).catch(setErr))}>{shown ? 'Hide' : 'Reveal'}</button>
         <button className="btn sm" onClick={() => void (url ? Promise.resolve(url) : load()).then((u) => navigator.clipboard.writeText(u)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(setErr)}>{copied ? 'Copied' : 'Copy'}</button>
-        <button className="btn sm" onClick={() => { if (confirm('Regenerate the secret? The old URL stops working.')) void api.regenerateWebhook(r.id).then(load).catch(setErr) }}>Regenerate</button>
+        <button className="btn sm" onClick={() => void askConfirm(REGEN).then((ok) => { if (ok) void api.regenerateWebhook(r.id).then(load).catch(setErr) })}>Regenerate</button>
       </div>
       {r.needs === 'Webhooks are off' && <div className="hint">Webhooks are off. Turn on "Allow incoming webhooks" in Settings.</div>}
       <div className="hint">Anyone with this URL can wake this routine. It only works if your server is reachable from the internet (a Remote server, reverse proxy or tunnel is your setup). Proxy logs may show the secret; regenerate it if it leaks.</div>

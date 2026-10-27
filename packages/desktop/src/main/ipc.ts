@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, Notification, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
 import { startLoopback } from './loopback'
@@ -10,14 +10,19 @@ import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { writeFileAtomic } from './jsonFile'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { parseExport } from './exportdoc'
-import { tsxShell } from './canvas'
+import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
+import { filesState, micState, notifState } from './permsProbe'
+import { homedir } from 'node:os'
+import type { PermKind } from '@boathouse/protocol'
 import { openExternalSafe } from './window'
 import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
@@ -33,7 +38,13 @@ async function htmlToPdf(html: string): Promise<Buffer> {
   const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'export-pdf' } })
   try {
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    writeFileSync(path.join(dir, 'doc.html'), html)
+    win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
+    win.webContents.on('will-navigate', (e) => e.preventDefault())
+    win.webContents.on('will-frame-navigate', (e) => { if (!/^(about:|data:|blob:)/.test(e.url) && e.url !== pageUrl) e.preventDefault() })
+    // file:// loads fire no response headers (no onHeadersReceived), so the CSP rides in a <meta>, same policy as canvases but embedded frames (srcdoc) allowed.
+    const csp = CANVAS_CSP.replace("frame-src 'none'", 'frame-src about: data: blob:')
+    const pageUrl = pathToFileURL(path.join(dir, 'doc.html')).href
+    writeFileSync(path.join(dir, 'doc.html'), `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}">${withRtcStub(html)}`)
     await win.loadFile(path.join(dir, 'doc.html'))
     // wait for fonts and images, then a beat for embedded frames to paint
     await Promise.race([win.webContents.executeJavaScript('Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))]).then(() => true)').catch(() => {}), new Promise((r) => setTimeout(r, 5000))])
@@ -82,7 +93,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     local: () => !remoteServer() && safeStorage.isEncryptionAvailable(),
     key: {
       get: () => (existsSync(keyFile()) ? safeStorage.decryptString(readFileSync(keyFile())) : undefined),
-      set: (k) => { writeFileSync(keyFile(), safeStorage.encryptString(k), { mode: 0o600 }); chmodSync(keyFile(), 0o600) },
+      set: (k) => writeFileAtomic(keyFile(), safeStorage.encryptString(k)),
     },
     post: async (path, body) => {
       const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(15_000) })
@@ -92,6 +103,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:touchidAvailable', () => touchid.available())
   handle('desktop:touchidApprove', (id, nonce, reason) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200)))
   handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
+  handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())
   handle('desktop:setDevMode', (v) => {
     if (typeof v !== 'boolean') throw new Error('Invalid value')
@@ -117,6 +129,23 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
   handle('desktop:machineId', () => machineId())
+  // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.
+  let notified = false
+  const permsStatus = () => ({
+    mic: micState(process.platform, process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'),
+    notifications: notifState(Notification.isSupported(), notified),
+    files: filesState(process.platform, homedir()),
+  })
+  handle('perms:status', () => permsStatus())
+  handle('perms:ask', async (kind: PermKind) => {
+    if (kind === 'mic') { if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone') }
+    else if (kind === 'notifications') {
+      if (Notification.isSupported()) { new Notification({ title: 'Boathouse', body: 'Notifications are on.' }).show(); notified = true }
+    } else if (kind === 'files') {
+      if (process.platform === 'darwin') await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+    } else throw new Error('unknown permission')
+    return permsStatus()
+  })
   handle('desktop:stopAll', () => stopAll())
   handle('desktop:resume', () => resume())
   handle('desktop:pickFolder', async () => {

@@ -1,18 +1,17 @@
+import { shotPath } from './shot'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
 import { boxOf, expect, test } from './fixtures'
 
 /**
- * First-time-user journeys. Each step saves a screenshot to <repo>/e2e/artifacts/<journey>/<NN-step>-<size>-<theme>.png
- * (git-ignored) so the flow can be reviewed by eye; the assertions are the stable part.
+ * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
+ * (untracked test-results/screenshots; UPDATE_SCREENSHOTS=1 writes e2e/artifacts) so the flow can be reviewed by eye; the assertions are the stable part.
  * The scripted model (BOATHOUSE_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
  */
-const here = dirname(fileURLToPath(import.meta.url))
-const ART = join(here, '../../../e2e/artifacts')
+const ART = shotPath()
 
 function shooter(page: Page, journey: string, info: TestInfo) {
   const dir = join(ART, journey)
@@ -20,8 +19,9 @@ function shooter(page: Page, journey: string, info: TestInfo) {
   let n = 0
   return async (step: string) => {
     // let dialog/popover fades finish so the picture shows the settled UI
-    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))))
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    // Capped at 1.5s: an inactive/occluded window (BOATHOUSE_NO_FOCUS) does not advance animations or frames, which used to hang the whole serial group.
+    await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 1500)), Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})))]))
+    await page.evaluate(() => new Promise((r) => { setTimeout(r, 500); requestAnimationFrame(() => requestAnimationFrame(r)) }))
     await page.screenshot({ path: join(dir, `${String(++n).padStart(2, '0')}-${step}-${info.project.name}.png`) })
   }
 }
@@ -70,7 +70,7 @@ test('journey 1: new bot, intro interview, saved profile', async ({ page, env },
     await dlg.getByLabel('Name').fill('Inbox Pilot')
     await dlg.getByRole('button', { name: 'Create' }).click()
     await expect(dlg).toHaveCount(0)
-    await expect(page.locator('.chat-title')).toContainText('Inbox Pilot')
+    await expect(page.getByPlaceholder('Message Inbox Pilot…')).toBeVisible() // a Bot's own chat has no title bar (fe71579b); the composer names it
     const card = page.locator('.transcript').getByText('Which tools may I use?')
     await expect(card).toBeVisible({ timeout: 20_000 })
     await shot('intro-question')
@@ -184,7 +184,8 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await shot('double-text')
     // reaction + reply
     const reply = page.locator('.transcript').getByText('Mock reply:').first()
-    const bar = page.locator('.reaction-bar').first()
+    // the bar of the hovered reply itself: an earlier message's bar sits first in the DOM and is covered by its neighbours
+    const bar = page.locator('.assistant.msg').filter({ hasText: 'Mock reply:' }).first().locator('.reaction-bar')
     await reply.hover()
     await expect(bar).toBeVisible()
     await shot('hover-bar')
@@ -193,7 +194,7 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(page.locator('.reaction-pill.mine')).toHaveCount(1)
     await shot('reaction')
     await reply.hover()
-    await page.locator('.reaction-bar').first().getByRole('button', { name: 'More actions' }).click()
+    await bar.getByRole('button', { name: 'More actions' }).click()
     await expect(page.getByRole('menuitem', { name: 'Copy' })).toBeVisible()
     await page.getByRole('menuitem', { name: 'Quote' }).click()
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> /)
@@ -204,7 +205,7 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> Mock reply/)
     await page.getByRole('textbox', { name: 'Message' }).fill('')
     await reply.hover()
-    await page.locator('.reaction-bar').first().getByRole('button', { name: 'Reply' }).click()
+    await bar.getByRole('button', { name: 'Reply' }).click()
     await expect(page.getByRole('button', { name: 'Cancel reply' })).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()
     await shot('reply-chip')
@@ -251,11 +252,8 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   await send(page, GOLDEN.find((c) => c.id === 'sales-bar-chart')!.prompt)
   const card = page.locator('.transcript .gu-card-chat:not([aria-busy]) .genui:not([data-streaming])').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  const panel = page.locator('.side-panel')
-  await expect(panel).toBeVisible() // a fresh artifact opens itself beside the chat
-  await shot('card-and-panel')
-  await panel.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(panel).toHaveCount(0)
+  const panel = page.locator('aside.right-pane')
+  await expect(panel).toHaveCount(0) // a fresh artifact no longer opens itself (#217); the card stays in the chat
   await shot('card-in-chat')
   await page.getByRole('button', { name: 'Open in panel' }).click()
   await expect(panel.locator('.genui')).toBeVisible()
@@ -271,11 +269,12 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'General' })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0) // Model lives on Models and per Bot
-  await expect(page.getByLabel('Autonomy')).toHaveCount(0) // dev mode only
+  await expect(page.getByRole('combobox', { name: 'Autonomy', exact: true })).toHaveCount(0) // the level lives on the Autonomy page now (its nav tab also carries the label)
   await shot('general')
   // Limits (cost budget) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Dev mode' }).click()
+  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles moved to Appearance (Dev mode only)
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')
@@ -317,11 +316,11 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await page.getByRole('tab', { name: 'General' }).click()
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
   // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
-  await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(0)
+  await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: 'Hands-free' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0)
+  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible() // hands-free is always on: no switch (918c421f)
+  await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   const apps = page.getByRole('region', { name: 'Apps', exact: true })
   const plugins = page.getByRole('region', { name: 'Plugins', exact: true })
@@ -344,11 +343,11 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await shot('models-voice')
   await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByLabel('Dictation')).toBeVisible()
-  await expect(page.getByRole('switch', { name: 'Hands-free' })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible()
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
   await page.getByRole('tab', { name: 'General' }).click()
-  await expect(page.getByRole('button', { name: 'Replay' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Set up again' })).toBeVisible() // #286 replaced Replay tour
   await dev.click()
 })
 
@@ -360,12 +359,12 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     return r.json() as Promise<any>
   }
   const a = await call('POST', '/api/agents', { name: 'Detail Bot' })
-  // Two finished subagent tasks, written straight into the tasks collection (a real subagent would only echo under the fake model).
+  // Two running subagent tasks (the Subagents tab lists only running ones since 2252ac42), written straight into the tasks collection (a real subagent would only echo under the fake model).
   const long = `# Report heading\n\n${'unbrokenwordwithnospaces'.repeat(40)}\n\n\`\`\`ts\n${Array.from({ length: 40 }, (_, i) => `const veryLongIdentifierNumber${i} = computeSomething(${'argument'.repeat(12)})`).join('\n')}\n\`\`\`\n\n## Second heading\n\nDone.`
   const now = Date.now()
   const rows = [
-    { id: 'task-long', agentId: a.id, kind: 'subagent', title: 'Long report', status: 'done', worker: 'task-long', result: long, startedAt: now - 2000, endedAt: now - 1000 },
-    { id: 'task-short', agentId: a.id, kind: 'subagent', title: 'Short note', status: 'done', worker: 'task-short', result: 'All fine.', startedAt: now - 5000, endedAt: now - 4000 },
+    { id: 'task-long', agentId: a.id, kind: 'subagent', title: 'Long report', status: 'running', worker: 'task-long', result: long, startedAt: now - 2000 },
+    { id: 'task-short', agentId: a.id, kind: 'subagent', title: 'Short note', status: 'running', worker: 'task-short', result: 'All fine.', startedAt: now - 5000 },
   ]
   for (const t of rows) execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO tasks(id, agent_id, data) VALUES('${t.id}', '${a.id}', '${JSON.stringify(t).replace(/'/g, "''")}')`])
   await page.evaluate(() => (window as any).desktop.setDevMode(true))
@@ -375,9 +374,8 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   await page.getByRole('button', { name: 'Show side panel' }).click()
   const pane = page.locator('.pane-body')
   await expect(pane).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Coding' })).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
-  await expect(pane.getByRole('heading', { name: 'Subagents', exact: true })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // appears once a session is active
+  await page.getByRole('tab', { name: 'Subagents' }).click()
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
@@ -400,7 +398,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   expect(await noHScroll('.pane-body'), 'pane-body does not scroll sideways').toBe(true)
   expect(await noHScroll('.subagent-log'), 'the conversation does not scroll sideways').toBe(true)
   await pane.getByRole('button', { name: 'Back' }).click()
-  await expect(pane.getByRole('heading', { name: 'Subagents', exact: true })).toBeVisible()
+  await expect(page.locator('.task-list > li')).toHaveCount(2)
   await shot('routines-memory-reachable')
 
   // A real repo for Claude Code, then the Bot starts a session the way it does in chat.
@@ -416,7 +414,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     await send(page, 'please start a coding session')
     await expect(page.locator('.transcript').getByRole('group', { name: /Coding "Add greeting"/ })).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
-    await page.getByRole('tab', { name: 'Coding' }).click()
+    await page.getByRole('tab', { name: 'Coding' }).click() // now active
     const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await shot('coding-tab')
@@ -424,6 +422,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
+    await panel.getByRole('radio', { name: 'Summary' }).click() // Terminal is the default view; the read-only transcript is Summary
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)

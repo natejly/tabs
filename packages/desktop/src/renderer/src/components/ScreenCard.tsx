@@ -5,7 +5,7 @@ import { on, requestPane } from '../lib/bus'
 import { consumeTakeover, CONTROL_IDLE_MS, controlBar, escapeTarget, INITIAL_CONTROL, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from '../lib/screen'
 import { attachScreen, refreshScreen, retryScreen, type ScreenClaim } from '../lib/screenLink'
 import { ErrorBanner } from '../pages/common'
-import { Skeleton } from '../ui'
+import { askConfirm, Skeleton } from '../ui'
 
 /** The Bot's screen: live and view-only by default, with an explicit Take control / hand back. Remount (key) per Bot. */
 export function ScreenCard({ agent }: { agent: Agent }) {
@@ -38,7 +38,7 @@ export function ScreenCard({ agent }: { agent: Agent }) {
     if (claim.current) { claim.current.viewOnly = viewOnly(r.state); refreshScreen(id) }
     clearTimeout(idleTimer.current)
     if (r.state.on) idleTimer.current = setTimeout(() => void apply('idle'), CONTROL_IDLE_MS)
-    if (r.effect === 'confirm-dialog') return apply(confirm("You'll control this Bot's screen. It will pause while you do.") ? 'confirm' : 'cancel')
+    if (r.effect === 'confirm-dialog') return apply(await askConfirm({ title: 'Take control?', body: "You'll control this Bot's screen. It will pause while you do.", confirmLabel: 'Take control' }) ? 'confirm' : 'cancel')
     if (r.effect === 'post-on') await api.setDisplayControl(id, true).catch((x) => { setErr(x); void apply('off') })
     if (r.effect === 'post-off') {
       const n = noteRef.current.trim()

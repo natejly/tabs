@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, paneWasOpenAfterReveal, restorePaneTab, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
+import { MAX_TABS, panelInit, panelReducer as r, panelsReducer, rightInit, rightReducer as rr, paneWasOpenAfterReveal, restorePaneTab, sideReveal, sideView, tabKey, type PanelItem, type PanelState } from '../renderer/src/lib/panel'
 
 const it = (id: string, version?: number, type: PanelItem['type'] = 'canvas'): PanelItem => ({ type, id, title: id, version })
 const ids = (s: PanelState) => s.tabs.map((t) => t.id)
@@ -124,4 +124,23 @@ test('live view opening over the Bot panel, then a canvas, still restores the pa
   assert.equal(restorePaneTab(was, 'Details'), 'Details')
   // a live view the owner opened with the pane already closed never restores a pane
   assert.equal(restorePaneTab(paneWasOpenAfterReveal(false, true, false), 'Details'), null)
+})
+
+test('right side: one panel, one view; toggle/open/show/close', () => {
+  let s = rr(rightInit, { t: 'toggle' })
+  assert.deepEqual(s, { open: true, view: 'pane', req: null })
+  s = rr(s, { t: 'openPane', req: { tab: 'Details' } })
+  assert.deepEqual(s, { open: true, view: 'pane', req: { tab: 'Details', n: 1 } })
+  s = rr(s, { t: 'toggle' }) // toggling clears the request and the counter
+  assert.deepEqual(s, { open: false, view: 'pane', req: null })
+  s = rr(rr(s, { t: 'openPane', req: { tab: 'Library' } }), { t: 'showSide' })
+  assert.deepEqual(s, { open: true, view: 'side', req: { tab: 'Library', n: 1 } })
+  const over = rr(s, { t: 'openPane', req: { tab: 'Details' } }) // composer /details over a viewer switches the view
+  assert.deepEqual(over, { open: true, view: 'pane', req: { tab: 'Details', n: 2 } })
+  assert.equal(rr(over, { t: 'closeSide' }), over) // not the side view: no-op
+  assert.deepEqual(rr(over, { t: 'closePane' }), { open: false, view: 'pane', req: over.req })
+  assert.deepEqual(rr(s, { t: 'closeSide' }), { open: false, view: 'side', req: s.req })
+  assert.deepEqual(rr(rr(s, { t: 'toggle' }), { t: 'toggle' }), { open: true, view: 'side', req: null }) // toggle keeps the view
+  assert.deepEqual(rr({ open: false, view: 'side', req: null }, { t: 'toggle', pane: true }), { open: true, view: 'pane', req: null }) // no viewer tabs: toggle opens the Bot pane
+  for (const a of [{ t: 'toggle' }, { t: 'showSide' }, { t: 'closeSide' }, { t: 'closePane' }, { t: 'openPane', req: { tab: 'Details' } }] as const) assert.ok(['side', 'pane'].includes(rr(s, a).view))
 })

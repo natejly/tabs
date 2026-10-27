@@ -103,7 +103,7 @@ export function errorNudge(tool: string, reason: string, priorFails: number, per
   const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200)
   if (priorFails + 1 >= FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and report the exact blocker and the routes you tried. Do not guess a result.</system-note>`
   const alt = untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
-  return `<system-note>Tool failed: ${tool}. Reason: ${why}. Do not end the turn on this.${alt} Do not guess a result.</system-note>`
+  return `<system-note>Tool failed: ${tool}. Reason: ${why}. Do not end the turn on this. This is an error, not a permission denial.${alt} Do not guess a result.</system-note>`
 }
 
 const GIVEUP = /\b(i can(?:'|\u2019)?t|i cannot|i(?:'|\u2019)m unable to|i am unable to|i(?:'|\u2019)m not able to|i wasn(?:'|\u2019)t able to|i was not able to|not possible for me|i (?:don(?:'|\u2019)t|do not) have (?:access|a way|the ability)|no way for me to|you(?:'|\u2019)ll need to (?:do|handle) (?:this|it) yourself)\b/i

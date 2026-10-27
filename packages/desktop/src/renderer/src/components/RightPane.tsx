@@ -1,9 +1,9 @@
 import type { Agent, BoxResponse, Crew, BoxState, Canvas, PlanItem } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
 import { useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
-import { Avatar, EmptyState, Skeleton, Tip, useNow } from '../ui'
+import { Avatar, EmptyState, Skeleton, Spinner, Tip, useNow } from '../ui'
 import { Icon } from './icons'
 import { roleLine } from '../lib/crew'
 import { libraryRows } from '../lib/library'
@@ -14,7 +14,7 @@ import { FileMenu } from './FileMenu'
 import { FileThumb } from './FileThumb'
 import { Viewer } from './Viewer'
 import { FullView } from './FullView'
-import type { PanelItem } from '../lib/panel'
+import { tabKey as itemKey, type PanelAction, type PanelItem, type PanelState } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
 import { SubagentThread } from './SubagentThread'
@@ -53,7 +53,10 @@ const loadTab = (id: string, tabs: readonly Tab[]): Tab => {
 
 const maxW = () => rightPaneMax(window.innerWidth)
 
-export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; onClose?: () => void }) {
+/** The viewer tabs (files, canvases, code) share this panel: `showing` = the viewer is the open view, `live` = body when there are no tabs, `onShow` = switch back to it. */
+export interface RightViewer { state: PanelState; dispatch: Dispatch<PanelAction>; live?: ReactNode; showing: boolean; onShow(): void; onPane(tab: Tab): void }
+
+export function RightPane({ agent, crew, request, plan, onClose, viewer }: { agent?: Agent; crew?: Crew; request?: { tab: Tab; focus?: string; doc?: PanelItem; n: number } | null; plan?: PlanItem[]; onClose?: () => void; viewer?: RightViewer }) {
   const gpane = usePane('boathouse.rightPaneWidth', 340, 260, maxW) // global width: the fallback for a Bot/crew never resized
   const { devMode, tasks } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
@@ -119,25 +122,47 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
     e.preventDefault()
     const i = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (TABS.indexOf(tab) + d + TABS.length) % TABS.length
     pick(TABS[i]!)
+    viewer?.onPane(TABS[i]!)
     document.getElementById(`pane-tab-${TABS[i]}`)?.focus()
   }
+  const showing = !!viewer?.showing
+  const vTabs = viewer?.state.tabs ?? []
+  const vActive = vTabs.find((t) => itemKey(t) === viewer?.state.active) ?? vTabs.at(-1)
   return (
     <aside className="right-pane" aria-label="Bot panel" style={{ width: pane.size }}>
       <Splitter pane={pane} edge="left" label="Resize Bot panel" />
-      {doc ? (
+      {!showing && doc ? (
         <div className="right-pane-in pane-doc">
           <Viewer key={`${doc.type}:${doc.id}`} item={doc} fullscreen lead={<Tip label="Back to Files"><button type="button" className="btn sm ghost icon" aria-label="Back to Files" autoFocus onClick={() => showDoc(null)}><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button></Tip>} actions={<><button type="button" className="btn sm ghost" onClick={() => showFull(true)}>Fullscreen</button><FileMenu f={{ type: doc.type as 'file', id: doc.id, name: doc.title, version: doc.version, agentId: agent?.id, kind: doc.kind }} hide={['open']} onDeleted={() => showDoc(null)} onRenamed={(title) => showDoc({ ...doc, title })} /></>} />
           {docFull && <FullView onBack={() => showFull(false)}><Viewer key={`full:${doc.type}:${doc.id}`} item={doc} fullscreen /></FullView>}
         </div>
       ) : (
-      <div className="right-pane-in">
+      <div className={`right-pane-in${showing ? ' pane-viewer' : ''}`}>
       <div className="pane-tabs" role="tablist" aria-label="Bot panel" onKeyDown={onKey}>
+        {viewer && vTabs.map((t) => {
+          const k = itemKey(t)
+          const on = showing && t === vActive
+          return (
+            <div key={k} className={`panel-tab${on ? ' on' : ''}`}>
+              <button role="tab" aria-selected={on} className="truncate" onClick={() => { viewer.dispatch({ t: 'open', item: t }); viewer.onShow() }}>
+                <Icon name={t.type === 'canvas' || t.type === 'ui' ? 'panel' : 'file'} size={12} /> {t.title}
+              </button>
+              <Tip label="Close tab"><button className="panel-tab-x" aria-label={`Close ${t.title}`} onClick={() => viewer.dispatch({ t: 'close', id: k })}><Icon name="x" size={10} /></button></Tip>
+            </div>
+          )
+        })}
+        {viewer && showing && !vActive && <button role="tab" aria-selected>Working</button>}
         {TABS.map((t) => (
-          <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => pick(t)}>{t}</button>
+          <button key={t} id={`pane-tab-${t}`} role="tab" aria-selected={!showing && t === tab} aria-controls="pane-body" tabIndex={t === tab ? 0 : -1} onClick={() => { pick(t); viewer?.onPane(t) }}>{t}</button>
         ))}
         <span className="spacer" />
         {onClose && <Tip label="Hide details"><button type="button" className="btn icon sm pane-close" aria-label="Hide details" onClick={onClose}><Icon name="x" size={14} /></button></Tip>}
       </div>
+      {showing ? (
+        <div className="side-panel" aria-label="Viewer">
+          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
+        </div>
+      ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
         {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
         {agent && tab === 'Meetings' && <Meetings agent={agent} />}
@@ -147,6 +172,7 @@ export function RightPane({ agent, crew, request, plan, onClose }: { agent?: Age
         {agent && tab === 'Computer' && <Computer agent={agent} />}
         {agent && tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
       </div>
+      )}
       </div>
       )}
     </aside>
@@ -203,7 +229,7 @@ function Details({ agent, plan, onTab }: { agent: Agent; plan?: PlanItem[]; onTa
   const showTasks = devMode && jobs.length > 0
   if (!showPlan && !showWorkers && !showTasks) return (
     <div className="stack">
-      <div className="empty-state">Nothing here for now</div>
+      <div className="empty-state">Nothing here yet</div>
       <section className="pane-section">
         <h3 className="pane-title">Routines</h3>
         <RoutineList routines={mine} pane />
@@ -358,7 +384,7 @@ function Computer({ agent }: { agent: Agent }) {
           <button className="btn sm danger" disabled={resetting || box?.state === 'unavailable' || (armed && snap !== 'ok')} aria-busy={resetting} onClick={reset}>{armed ? 'Confirm reset' : 'Reset'}</button>
           {armed && <button className="btn sm" onClick={() => setArmed(false)}>Keep</button>}
         </div>
-        {armed && <div className="hint">{snap === 'loading' ? 'Checking for a snapshot…' : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
+        {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
     {agent.kind === 'bot' && (

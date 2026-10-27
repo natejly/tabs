@@ -13,9 +13,19 @@ async function go(page: Page, label: string) {
 }
 
 async function openPanel(page: Page) {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  await page.locator('.doc-item', { hasText: 'notes.md' }).click()
-  await expect(page.locator('.side-panel')).toBeVisible()
+  // Files opens a file in a fullscreen overlay now; the side-panel viewer is the Library tab of the Bot panel (#290).
+  await page.keyboard.press('ControlOrMeta+k') // Bot 01 owns notes.md
+  await page.locator('.palette input').fill('Bot 01')
+  await page.keyboard.press('Enter')
+  const pane = page.getByRole('complementary', { name: 'Bot panel' })
+  if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
+  const back = pane.getByRole('button', { name: 'Back to Files' })
+  await back.or(pane.getByRole('tab', { name: 'Library' })).first().waitFor()
+  if (!(await back.isVisible())) { // the pane remembers an open file across reloads
+    await pane.getByRole('tab', { name: 'Library' }).click()
+    await pane.getByText('notes.md', { exact: true }).first().click()
+  }
+  await expect(pane.getByRole('button', { name: 'Back to Files' })).toBeVisible()
 }
 
 interface Spec {
@@ -37,15 +47,8 @@ const SPECS: Spec[] = [
     name: 'Bot details pane', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1,
     open: async (p) => { await p.locator('.rail-bot').first().click(); await p.getByRole('button', { name: 'Show side panel' }).click() },
   },
-  { name: 'viewer side panel', label: 'Resize panel', pane: '.side-panel', axis: 'x', grow: -1, open: openPanel },
-  {
-    name: 'editor preview', label: 'Resize preview', pane: '.editor-prev-wrap', axis: 'y', grow: -1,
-    open: async (p) => {
-      await openPanel(p)
-      await p.getByRole('button', { name: 'Edit', exact: true }).click()
-      await p.getByRole('radio', { name: 'Split' }).click().catch(() => p.getByRole('button', { name: 'Split' }).click())
-    },
-  },
+  { name: 'viewer side panel', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1, open: openPanel },
+  // 'editor preview' (Resize preview) is gone: the file editor has no resizable preview pane since a963fa8c, and its split view is a fixed Side by side.
 ]
 
 const size = async (page: Page, s: Spec) => {
@@ -143,7 +146,7 @@ test('panes are re-clamped when the window shrinks and stay on screen', async ({
   await expect.poll(() => num(page, s, 'aria-valuenow')).toBeLessThanOrEqual(Math.round(small * 0.7))
   const b = await boxOf(page.locator(s.pane))
   expect(b.x).toBeGreaterThanOrEqual(0)
-  expect(b.x + b.width).toBeLessThanOrEqual(small + 1)
+  expect(b.x + b.width).toBeLessThanOrEqual(small + 2) // sub-pixel layout
   await env.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [win.w, win.h])
   expect(before).toBeGreaterThan(0)
 })

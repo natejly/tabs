@@ -1,6 +1,6 @@
 import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { domainTrusted } from '../../trusted.js'
+import { domainTrusted, normDomain } from '../../trusted.js'
 import { classifyControl } from '../computer/password.js'
 
 export type Sensitive = 'payment' | 'send' | 'login' | 'password'
@@ -11,6 +11,8 @@ const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch'])
 /** The owner's trusted domains (Settings; shared with web_fetch and web_search). */
 export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
 export const setSites = (ctx: Ctx, sites: string[]): string[] => ctx.settings.put({ trustedDomains: sites }).trustedDomains
+/** Whether Settings can store this site as trusted (not localhost, an IP or a public suffix); only then is "Always allow" worth offering. */
+export const canTrust = (site: string | undefined): boolean => !!site && !!normDomain(site)
 export const addSite = (ctx: Ctx, site: string): void => { setSites(ctx, [...getSites(ctx), site]) }
 
 /** Hostname of an http(s) URL or bare host; undefined for anything else (chrome://, file:, junk). */

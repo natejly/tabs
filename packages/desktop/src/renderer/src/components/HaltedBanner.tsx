@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { errText } from '../api'
 import { useApp } from '../context'
+import { Banner } from '../ui'
 
 export function HaltedBanner() {
   const { halted, resume } = useApp()
@@ -13,13 +14,8 @@ export function HaltedBanner() {
     try { await resume() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   return (
-    <div className="halted-banner" role="alert">
-      <span className="dot bad" aria-hidden="true" />
-      <span className="grow">
-        Stopped
-        {err && <span className="error-text"> {err}</span>}
-      </span>
-      <button className="btn sm" onClick={go} aria-busy={busy} disabled={busy}>Resume</button>
-    </div>
+    <Banner kind="error" className="halted-banner" retryLabel="Resume" busy={busy} onRetry={go}>
+      <>Stopped{err && <span className="error-text"> {err}</span>}</>
+    </Banner>
   )
 }

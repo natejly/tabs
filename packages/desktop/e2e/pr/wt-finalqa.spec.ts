@@ -31,7 +31,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
-  await expect(page.getByText('Hold fn')).toBeVisible()
+  await expect(page.locator('.set-row-label', { hasText: 'Shortcut' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
   for (const n of ['Autonomy', 'Prompt size', 'Model', 'Coding session view', 'Hands-free']) {
     await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
     await expect(page.getByRole('switch', { name: n, exact: true })).toHaveCount(0)
@@ -40,7 +40,9 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
 
   await setDev(page, true)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('combobox', { name: 'Autonomy' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Autonomy', exact: true }).click() // the level select moved to its own page
+  await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
+  await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('combobox', { name: 'Prompt size' })).toBeVisible()
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
@@ -90,7 +92,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await shot(page, 'cmd-i')
 
   await pane.getByRole('tab', { name: 'Computer' }).click()
-  await pane.getByRole('button', { name: 'Screen' }).click()
+  await pane.getByRole('button', { name: 'Screen', exact: true }).click()
   // A shared React key used to leak another Screen card on each poll. Hold the count.
   await page.waitForTimeout(6000)
   await expect(page.locator('.screen-card')).toHaveCount(1)

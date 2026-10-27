@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { createApp } from '../../http.js'
+import onboarding from './index.js'
 import { modelLabel, nextOf, parseCard, sensibleModel, stepResult, suggestedTasks } from './flow.js'
 
 test('steps advance in order and stop at the end', () => {
@@ -61,4 +63,16 @@ test('model label and sensible model', () => {
     }
     cleanup()
   }
+})
+
+test('POST /api/onboarding/template twice reuses the Bot', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [onboarding])
+  try {
+    const app = createApp(ctx, 'tok')
+    const post = () => app.request('/api/onboarding/template', { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ id: 'research' }) })
+    const r = await post(); assert.equal(r.status, 201, await r.clone().text())
+    const a = (await r.json()) as { id: string }, b = (await (await post()).json()) as { id: string }
+    assert.equal(a.id, b.id)
+    assert.equal(ctx.agents.list().filter((x) => x.name === 'Research').length, 1)
+  } finally { cleanup() }
 })

@@ -20,7 +20,7 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
   await page.locator('.rail.wide').waitFor()
 
   const row = (name: string) => page.locator(`.rail-rows .rail-row[data-id="${id(name)}"]`)
-  const rows = page.locator('.rail-rows .rail-row')
+  const rows = page.locator('.rail-rows .rail-row[data-id]:not(.rail-row-crew)') // crew rows wear a folder of member avatars, so they hold several .pb
   expect(await rows.count()).toBeGreaterThan(3)
   const n = await rows.count()
   for (let i = 0; i < n; i++) await expect(rows.nth(i).locator('.pb, .bhm')).toHaveCount(1)

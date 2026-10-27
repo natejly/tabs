@@ -15,5 +15,5 @@ test('the side panel shows Context without Dev mode, and no Activity tab', async
   await expect(pane.getByRole('heading', { name: 'Activity' })).toHaveCount(0)
   await expect(pane.getByRole('heading', { name: 'Background workers' })).toHaveCount(0)
   await pane.getByRole('tab', { name: 'Context' }).click()
-  await expect(pane.getByRole('heading', { name: 'Context window' })).toBeVisible()
+  await expect(pane.locator('.cm-bar')).toBeVisible({ timeout: 10_000 }) // the Context tab is a meter bar + TOC now (e0fabc8d), not a 'Context window' heading
 })

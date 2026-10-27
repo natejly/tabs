@@ -1,7 +1,8 @@
+import { shotPath } from '../shot'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 
-const out = join(import.meta.dirname, '..', 'artifacts', 'settings3-qa', 'after')
+const out = shotPath('settings3-qa', 'after')
 
 test('wide sidebar: Inbox row is inset like the other rows', async ({ page, env }) => {
   await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '260'))

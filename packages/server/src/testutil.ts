@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SlotId } from '@boathouse/protocol'
+import { DEFAULT_APPROVAL_MODES } from '@boathouse/protocol'
 import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
@@ -71,7 +72,7 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
   }
   const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.ensureMain()
-  ctx.settings.put({ assistant: { decide: false }, quickChecks: { enabled: false } }) // production defaults are on; tests opt in
+  ctx.settings.put({ autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false }, quickChecks: { enabled: false } }) // production defaults are on; tests opt in
   ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
   ctx.loop.triage = async (i) => ({ verdict: 'steer', target: i.live.at(-1)!.messageId }) // no triage model call from the script; tests of it use `triageDefault`
   return { ctx, root, cleanup: () => (ctx.tasks.stop(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true })) }

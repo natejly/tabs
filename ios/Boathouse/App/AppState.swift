@@ -558,6 +558,7 @@ final class AppState {
         guard let api else { return }
         do { try await api.resolveApproval(a.approvalId, r); Haptics.nudge() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
+        catch APIError.server(400, _) where r == .always { show("This can't be always allowed. Approve it once instead.") }
         catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 

@@ -35,14 +35,11 @@ export function canvasStyle(ctx: Ctx): string {
   return `${custom}\n\n${kept.length ? kept.join('\n') : `# Baseline rules (owner's style above takes precedence)\n\n${base}`}`
 }
 
-export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create, canvas_edit).
-- Write one self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no other imports, no network.
-- Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items={string[]}>, <Table columns={string[]} rows={(string|number)[][]}>, <BarChart data={{label,value}[]}>, <LineChart data | series={{name,data}[]}>, <Math tex block?>, useCanvasState(key, initial).
-- Embed data inline. Give stateful kit components a stable \`id\`; useCanvasState(key, initial) persists across reloads and edits.
-- Compile errors come back as the tool error with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
-- Before writing or substantially redesigning a canvas (dashboard, report, page), call canvas_style and follow it; self-review against its checklist before saying it is done.
-- Use canvases for anything interactive or visual; use write_document for prose.
-- Dashboards are canvases: when the owner asks for a dashboard, tracker, live view, or "make me a page", always build a canvas (not a markdown file) with real data, charts and controls. Keep it updated when they ask for changes.`
+export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside the chat (canvas_create; canvas_edit loads on demand). Dashboards, trackers, live views, "make me a page" and anything interactive or visual are canvases, never markdown files; use write_document for prose.
+- One self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no network. Embed data inline.
+- Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`).
+- Compile errors come back with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
+- Before writing or redesigning a canvas call canvas_style and follow it; self-review against its checklist.`
 
 /** Boot, once: Bots that could write documents get the canvas plugin. */
 export function migrateCanvas(ctx: Ctx): void {

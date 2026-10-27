@@ -1,4 +1,4 @@
-import { BLADE_COLORS, PROVIDER_IDS, type AgentInput, type ProviderId } from '@boathouse/protocol'
+import { BLADE_COLORS, ONBOARDING_STEPS, PROVIDER_IDS, type AgentInput, type OnboardingStep, type ProviderId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Finding } from '../health/check.js'
 import { providerOf, tierModel } from '../../providers/models.js'
@@ -157,6 +157,10 @@ export interface Progress {
   entryId?: string
   /** The phone-access step was finished or skipped. One-time, same store as the other steps. */
   phoneDone?: boolean
+  /** First-run wizard: saved position and skipped steps. `wizardStarted` keeps it showing after the first launch. */
+  wizardStep?: OnboardingStep
+  wizardSkipped?: OnboardingStep[]
+  wizardStarted?: boolean
 }
 
 export function cardData(ctx: Ctx, st: Progress): Card {
@@ -181,3 +185,5 @@ export function cardData(ctx: Ctx, st: Progress): Card {
 }
 
 export const fallbackOf = (c: Card): string => `${c.title}\n${c.body}`
+
+export const isWizardStep = (s: unknown): s is OnboardingStep => typeof s === 'string' && (ONBOARDING_STEPS as readonly string[]).includes(s)

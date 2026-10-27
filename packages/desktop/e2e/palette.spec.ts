@@ -9,6 +9,9 @@ const open = async (page: Page) => {
 /** Highlights every row in turn (ArrowDown, wrapping once) and checks it is fully inside the list's scroll area and the window. */
 async function walk(page: Page) {
   const rows = page.locator('.palette-list li[role=option]')
+  // Typed searches land in two passes (keyword, then hybrid #285) and re-render the rows: wait until the list stops changing before walking it.
+  let last = -1, still = 0
+  while (still < 4) { const c = await rows.count(); still = c === last ? still + 1 : 0; last = c; await page.waitForTimeout(250) }
   const n = await rows.count()
   expect(n).toBeGreaterThan(0)
   const vp = await viewport(page)
@@ -34,7 +37,8 @@ test('palette: every item reachable by ArrowDown', async ({ page }) => {
   expect(await page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25)
   await expect(page.getByRole('option', { name: 'New bot', exact: true })).toBeVisible()
   await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'Template: Coding', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'New routine', exact: true })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Template: Coding', exact: true })).toHaveCount(0) // templates are typed-search only since #126
   await expect(page.getByRole('option', { name: 'Settings', exact: true })).toHaveCount(0)
   await expect(page.getByRole('option', { name: /^Settings:/ })).toHaveCount(0)
   await expect(page.getByRole('option', { name: 'Activity', exact: true })).toHaveCount(0)
@@ -59,8 +63,11 @@ test('palette: ArrowUp from the top wraps to the last item, scrolled into view',
   await open(page)
   await page.keyboard.press('ArrowUp')
   const sel = page.locator('.palette-list li[aria-selected=true]')
-  await expect(sel).toContainText('New crew')
+  await expect(sel).toContainText('New routine') // the last action since #126 is New routine; New crew is two before it (after Routines)
   await expectInside(sel, page.locator('.palette-list'), 'last row scrolled into view')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await expect(sel).toContainText('New crew')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
 })

@@ -17,6 +17,7 @@ import { Icon, type IconName } from './icons'
 
 const COMMANDS: { id: string; label: string; icon: IconName; run: string }[] = [
   { id: 'voice', label: 'Hands-free voice', icon: 'mic', run: 'talk' },
+  { id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'info', run: 'shortcuts' },
   ...BOT_TEMPLATES.map((t) => ({ id: `tpl-${t.id}`, label: `Template: ${t.label}`, icon: 'sparkle' as IconName, run: `template:${t.id}` })),
 ]
 
@@ -118,8 +119,11 @@ export function Switcher() {
     if (!switcherOpen || !q) return
     let dead = false
     const t = setTimeout(() => {
-      api.search(q).then((found) => { if (!dead) setHits({ q, hits: found, error: false }) })
-        .catch(() => { if (!dead) setHits({ q, hits: [], error: true }) })
+      let fused = false
+      api.search(q).then((found) => { if (!dead && !fused) setHits({ q, hits: found, error: false }) })
+        .catch(() => { if (!dead && !fused) setHits({ q, hits: [], error: true }) })
+      // Hybrid pass: same query with vectors fused in; replaces the keyword list only if it lands for the current q.
+      api.search(q, true).then((found) => { if (!dead) { fused = true; setHits({ q, hits: found, error: false }) } }).catch(() => {})
     }, 80)
     return () => { dead = true; clearTimeout(t) }
   }, [q, switcherOpen])
@@ -160,6 +164,7 @@ export function Switcher() {
     }
     const c = it.c
     if (c.run === 'resume-setup') emit('resume-setup')
+    else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id
       if (id) { select(id); navigate('chat'); emit('talk:toggle', id) }
@@ -220,11 +225,9 @@ export function Switcher() {
               body = <li key={(c ?? a)!.id} {...li} className={`${sel ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}>
                 {c ? <CrewAvatar members={c.memberIds.flatMap((id) => agents.find((x) => x.id === id) ?? [])} size={22} /> : <Avatar agent={a!} size="sm" />}
                 {c ? <span className="truncate">{c.name}</span> : <BotLabel agent={a!} />}
-                {c && <span className="badge">Crew</span>}
-                {a?.archived && <span className="badge">Archived</span>}
-                {a?.hidden && <span className="badge">Hidden</span>}
+                {(a?.archived || a?.hidden) && <span className="badge">{a.archived && a.hidden ? 'Archived, hidden' : a.archived ? 'Archived' : 'Hidden'}</span>}
                 <span className="spacer" />
-                {c ? <span className="hint">{plural(c.memberIds.length, 'Bot')}</span>
+                {c ? <span className="hint">Crew · {plural(c.memberIds.length, 'Bot')}</span>
                   : devMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs your OK</span> : null}
               </li>
             } else if (it.k === 'cmd') {

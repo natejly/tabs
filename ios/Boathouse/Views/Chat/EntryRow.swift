@@ -31,7 +31,7 @@ struct EntryRow: View, Equatable {
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
         case .routineReport(let r):
-            Card { VStack(alignment: .leading, spacing: 6) {
+            Card { VStack(alignment: .leading, spacing: 8) {
                 Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Dev-only
                 MarkdownText(text: r.text)
             } }
@@ -46,7 +46,7 @@ struct EntryRow: View, Equatable {
         case .eventLine(let e): EventLineRow(line: e)
         case .error(let e):
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         case .document(let d):
             OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
@@ -73,7 +73,7 @@ struct EntryRow: View, Equatable {
             }
         case .suggestion(let s): SuggestionCard(s: s)
         case .toolCall(let t): BotCard(t: t)
-        case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(10).card()
+        case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(8).card()
         case .plan(let p): PlanCardView(todos: p.todos)
         case .thinking, .routineEvent, .taskEvent: EmptyView()
         }
@@ -119,7 +119,7 @@ struct HandoffShot: View {
     var body: some View {
         Group {
             if let image {
-                Button(action: open) { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 8)) }
+                Button(action: open) { Image(uiImage: image).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg)) }
                     .buttonStyle(.plain).accessibilityLabel("Take control of the screen")
             }
         }
@@ -146,7 +146,7 @@ struct OpenRow: View {
     @State private var deleted = false
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 BHIcon(name: icon, size: 20).foregroundStyle(deleted ? Theme.text3 : Theme.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.subheadline.weight(.medium)).strikethrough(deleted)
@@ -178,7 +178,7 @@ struct UserBubble: View {
     var scrollTo: (String) -> Void
     var body: some View {
         let fromBot = m.from
-        VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 6) {
+        VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 8) {
             if let f = fromBot { Text("From \(f.name)").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) }
             QuoteButton(quote: quote, replyTo: m.replyTo, scrollTo: scrollTo)
             ForEach(Array((m.images ?? []).enumerated()), id: \.offset) { _, img in
@@ -190,9 +190,9 @@ struct UserBubble: View {
                 }.buttonStyle(.plain)
             }
             if !m.text.isEmpty {
-                Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 9)
+                Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 8)
                     .foregroundStyle(Theme.text)
-                    .background(fromBot == nil ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
+                    .background(fromBot == nil ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
             }
             if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
             ReactionPills(entry: entry, reactions: m.reactions)
@@ -210,7 +210,7 @@ struct InlineImage: View {
     private static let cache = NSCache<NSNumber, UIImage>()
     var body: some View {
         Group {
-            if let image { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12)) }
+            if let image { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg)) }
         }
         .task(id: base64.count) {
             let key = NSNumber(value: base64.hashValue)
@@ -235,7 +235,7 @@ struct AssistantBubble: View {
     @Binding var reply: ReplyDraft?
     var scrollTo: (String) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if stop {
                 Button("Stop") { Task { await state.interrupt(entry.agentId, messageId: m.replyTo) } }
                     .font(.caption.weight(.semibold)).foregroundStyle(Theme.bad)
@@ -246,9 +246,9 @@ struct AssistantBubble: View {
                 .font(.system(size: 17))
             ReactionPills(entry: entry, reactions: m.reactions)
         }
-        .padding(.horizontal, 16).padding(.vertical, 10)
-        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 0.5))
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusBubble).strokeBorder(Theme.border, lineWidth: 0.5))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, 32)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
@@ -287,7 +287,7 @@ struct ReactionPills: View {
                 }
             }
             .font(.system(size: 17)).buttonStyle(.plain)
-            .padding(.horizontal, 10).padding(.vertical, 4)
+            .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
         }
     }
@@ -344,7 +344,7 @@ struct PlanWidgetView: View {
                 if !plan.summary.isEmpty { Text(plan.summary).font(.footnote).foregroundStyle(Theme.text2) }
                 let shown = all ? plan.steps : Array(plan.steps.prefix(PlanWidget.collapseAfter))
                 ForEach(Array(shown.enumerated()), id: \.offset) { i, s in
-                    HStack(alignment: .top, spacing: 6) { Text("\(i + 1).").foregroundStyle(Theme.text3); Text(s) }.font(.footnote)
+                    HStack(alignment: .top, spacing: 8) { Text("\(i + 1).").foregroundStyle(Theme.text3); Text(s) }.font(.footnote)
                 }
                 if plan.steps.count > PlanWidget.collapseAfter {
                     Button(all ? "Show fewer" : "Show \(plan.steps.count - PlanWidget.collapseAfter) more") { all.toggle() }.font(.caption).foregroundStyle(Theme.text3)
@@ -358,7 +358,7 @@ struct PlanWidgetView: View {
                             .buttonStyle(AccentButtonStyle(filled: false)).accessibilityLabel("Revise")
                     }
                 } else if let note, !note.isEmpty {
-                    HStack(spacing: 6) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
+                    HStack(spacing: 8) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
                 }
             }
         }
@@ -385,10 +385,10 @@ struct QuestionsWidgetView: View {
 
     var body: some View {
         Card {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 if !q.title.isEmpty { Text(q.title).font(.subheadline.weight(.semibold)) }
                 ForEach(q.questions) { item in
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         if let h = item.header, !h.isEmpty { Pill(text: h) }
                         Text(item.question).font(.subheadline)
                         if active {
@@ -465,7 +465,7 @@ struct ChoiceCardView: View {
                     Button("Dismiss") { act("dismiss") }.font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
                         .accessibilityLabel("Dismiss")
                 } else if let note, !note.isEmpty {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok)
                         Text(note).font(.subheadline)
                     }
@@ -527,7 +527,7 @@ struct MarkdownText: View {
         case .list(let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(it.marker).foregroundStyle(Theme.text3).monospacedDigit()
                         Inline(it.text)
                     }
@@ -536,7 +536,7 @@ struct MarkdownText: View {
             }
         case .quote(let q):
             MarkdownText(text: q).foregroundStyle(Theme.text2)
-                .padding(.leading, 10)
+                .padding(.leading, 8)
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.borderStrong).frame(width: 3) }
         case .rule: Rectangle().fill(Theme.border).frame(height: 1)
         case .code(_, let c): mono(c)
@@ -549,8 +549,8 @@ struct MarkdownText: View {
                         GridRow { ForEach(Array(r.enumerated()), id: \.offset) { _, c in cell(c, head: false) } }
                     }
                 }
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 0.5))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
             }
             .accessibilityIdentifier("md-table")
         }
@@ -558,16 +558,16 @@ struct MarkdownText: View {
 
     private func cell(_ t: String, head: Bool) -> some View {
         Inline(t).font(head ? .subheadline.weight(.semibold) : .subheadline)
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 8).padding(.vertical, 8)
             .frame(minWidth: 60, alignment: .leading)
             .background(head ? Theme.surface : Color.clear)
             .overlay(Rectangle().stroke(Theme.border, lineWidth: 0.5))
     }
 
     private func mono(_ c: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) { Text(c).font(.system(.footnote, design: .monospaced)).padding(10) }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 0.5))
+        ScrollView(.horizontal, showsIndicators: false) { Text(c).font(.system(.footnote, design: .monospaced)).padding(8) }
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
     }
 }
 
@@ -638,7 +638,7 @@ struct WidgetModelCard: View {
                         }
                     }
                 } else if let note, !note.isEmpty {
-                    HStack(spacing: 6) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
+                    HStack(spacing: 8) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
                 }
             }
         }
@@ -646,7 +646,7 @@ struct WidgetModelCard: View {
 
     private func rowLabel(_ r: WidgetCardModel.Row) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if let d = r.done { Image(systemName: d ? "checkmark.circle.fill" : "circle").foregroundStyle(d ? Theme.ok : Theme.text3) }
+            if let d = r.done { Image(systemName: d ? "checkmark.circle.fill" : "circle").foregroundStyle(d ? Theme.ok : Theme.text3).accessibilityLabel(d ? "Done" : "Not done") }
             VStack(alignment: .leading, spacing: 1) {
                 Text(r.title).font(.subheadline).strikethrough(r.done == true).foregroundStyle(Theme.text)
                 if let d = r.detail { Text(d).font(.caption).foregroundStyle(Theme.text3).lineLimit(3) }
@@ -700,15 +700,15 @@ struct EventLineRow: View {
                 Button { expanded.toggle() } label: {
                     HStack(spacing: 4) {
                         base
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.text3)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.text3).accessibilityHidden(true)
                     }.frame(maxWidth: .infinity)
                 }.buttonStyle(.plain)
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(items, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.text2) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
                 }
             }
         } else {

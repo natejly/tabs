@@ -3,7 +3,7 @@ import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { RAIL_MIN } from '../../../main/frame'
 import { api, errText } from '../api'
-import { useApp, type View } from '../context'
+import { notifyError, useApp, type View } from '../context'
 import { on, requestPane } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
@@ -38,7 +38,7 @@ function Tile({ label, tip = label, active, className = '', id, list, main, shor
     <Tip label={tip} side="right">
       <button
         className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
-        data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
+        data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
         onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
@@ -151,7 +151,7 @@ export function Sidebar() {
     api.archiveAgent(a.id, false).then(() => { setToast(`Brought back ${a.name}.`); void refreshAgents() }).catch((e) => setToast(errText(e)))
   }
 
-  const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(() => {})
+  const unhide = (a: Agent) => api.updateAgent(a.id, { hidden: false }).then(() => { select(a.id) }).catch(notifyError)
   /** Click: hidden Bots unhide, archived ones come back (no Bench without Dev mode), the rest just open. */
   const pick = (a: Agent) => a.archived ? bringBack(a) : a.hidden ? void unhide(a) : select(a.id)
 
@@ -220,7 +220,7 @@ export function Sidebar() {
     const drag = dragFor(id, true)!
     return (
       <Tip key={a.id} label={state(a)} side="right">
-        <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
+        <button data-nav-item="" data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           data-drop={drag.mark} draggable={!a.isMain} onDragStart={a.isMain ? undefined : (e) => { startDrag(e, id); drag.start() }} onDragEnd={drag.end}
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
@@ -244,7 +244,7 @@ export function Sidebar() {
     const members = (model.crews.find((t) => t.crew.id === c.id)?.memberIds ?? []).flatMap((id) => byId.get(id) ?? [])
     return (
       <Tip key={c.id} label={`${c.name} · ${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`} side="right">
-        <button data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
+        <button data-nav-item="" data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
           data-drop={drag.mark} draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); drag.start() }} onDragEnd={drag.end}
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => select(c.id)} onContextMenu={crewCtx(c)}>
@@ -306,10 +306,10 @@ export function Sidebar() {
     const a = m.agent
     const isHome = a === home
     const newChat: MenuItem = m.confirm
-      ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(() => {}) } }
+      ? { label: 'Confirm new chat?', icon: 'check', onSelect: () => { api.freshSession(a.id).catch(notifyError) } }
       : { label: 'New chat', icon: 'newchat', keepOpen: true, onSelect: () => setMenu({ ...m, confirm: true }) }
     const edit: MenuItem = { label: 'Edit', icon: 'edit', onSelect: () => setEditor({ agent: a }) }
-    const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(() => {}) } }
+    const unread: MenuItem = { label: a.markedUnread ? 'Mark as read' : 'Mark as unread', icon: 'info', onSelect: () => { api.updateAgent(a.id, { markedUnread: !a.markedUnread }).catch(notifyError) } }
     const copyId: MenuItem[] = devMode ? [{ label: 'Copy ID', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(a.id) } }] : []
     const details: MenuItem = { label: 'Details', icon: 'info', onSelect: () => { select(a.id); showDetails(a.id) } }
     if (isHome) return [details, edit, unread, newChat, ...copyId]
@@ -333,7 +333,7 @@ export function Sidebar() {
       newChat,
       ...copyId,
       'sep',
-      { label: a.hidden ? 'Unhide' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(() => {}) } },
+      { label: a.hidden ? 'Unhide' : 'Hide from sidebar', icon: 'eyeoff', onSelect: () => { api.updateAgent(a.id, { hidden: !a.hidden }).catch(notifyError) } },
       ...(a.archived ? [{ label: 'Bring back', icon: 'check' as const, onSelect: () => bringBack(a) }] : [{ label: 'Archive…', icon: 'x' as const, onSelect: () => setDialog({ kind: 'archive', agent: a }) }]),
       { label: 'Replace…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
       'sep',
@@ -360,7 +360,7 @@ export function Sidebar() {
     return [
       { label: 'Details', icon: 'info', onSelect: () => { select(c.id); showDetails(c.id) } },
       { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(c.id) },
-      { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(() => {}) } })) },
+      { label: 'Color', icon: 'sparkle', sub: CREW_COLORS.map((col) => ({ label: COLOR_LABEL[col], checked: col === c.color, onSelect: () => { api.updateCrew(c.id, { color: col }).catch(notifyError) } })) },
       { label: 'Crew settings…', icon: 'settings', onSelect: () => setSettingsId(c.id) },
       'sep',
       { label: 'New Bot here', icon: 'plus', onSelect: () => setEditor({ homeCrewId: c.id }) },
@@ -372,6 +372,12 @@ export function Sidebar() {
 
   const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
   const wide = rail.size >= RAIL_SNAP
+  // ⌘B: wide <-> icon rail; the wide width comes back. (The icon rail stays: it holds the window controls.)
+  const lastWide = useRef(WIDE_W)
+  if (wide) lastWide.current = rail.size
+  const railRef = useRef(rail)
+  railRef.current = rail
+  useEffect(() => on('toggle-sidebar', () => { const r = railRef.current; r.set(r.size >= RAIL_SNAP ? r.min : lastWide.current) }), [])
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
@@ -409,15 +415,15 @@ export function Sidebar() {
     const on = view === n.view
     const open = () => setView(n.view)
     return wide
-      ? <Tip key={n.label} label={n.label} side="right"><button className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} data-shortcut={n.view === 'settings' ? 'settings' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{extra}</button></Tip>
-      : <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : undefined} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{extra}</Tile>
+      ? <Tip key={n.label} label={n.label} side="right"><button data-nav-item="" className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} data-shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{extra}</button></Tip>
+      : <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{extra}</Tile>
   }
   return (
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
       {wide
-        ? <Tip label={inboxTip} side="right"><button className={`rail-row rail-row-nav rail-inbox${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
+        ? <Tip label={inboxTip} side="right"><button data-nav-item="" className={`rail-row rail-row-nav rail-inbox${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
         : <Tile label="Inbox" tip={inboxTip} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}><Icon name="bell" size={20} />{inboxBadge}</Tile>}
       {wide ? (
         <div className="rail-scroll rail-rows">
@@ -475,15 +481,15 @@ export function Sidebar() {
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} />More</button></Tip>
-          : <Tile id="more" shortcut="switcher" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="plus" size={20} /></Tile>}
+          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} />More</button></Tip>
+          : <Tile id="more" shortcut="switcher" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>}
         {navBtn(FOOT[1]!, dot)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
       {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : crewMenu(menu)} />}
       {renamingCrew && (
         <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
-          onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(() => {}) }} />
+          onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(notifyError) }} />
       )}
       {naming && <NewCrew preselect={naming} onClose={() => setNaming(null)} />}
       {settingsId && <CrewSettings id={settingsId} onClose={() => setSettingsId(null)} />}

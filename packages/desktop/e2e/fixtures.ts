@@ -99,16 +99,19 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   page: async ({ env, theme }, use, testInfo) => {
     const page = await env.app.firstWindow()
     const errors: string[] = []
-    const onConsole = (m: { type(): string; text(): string }) => { if (m.type() === 'error') errors.push(m.text()) }
+    // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault.
+    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(m.location().url.endsWith('/api/voice') && m.text().includes('404'))) errors.push(m.text()) }
     const onErr = (e: Error) => errors.push(String(e))
     page.on('console', onConsole)
     page.on('pageerror', onErr)
-    await page.evaluate(() => { try { localStorage.clear() } catch { /* */ } })
+    // Dev mode lives in Electron's local settings (userData), not the renderer, so it outlives reloads and spec files within the worker: reset it per test.
+    await page.evaluate(async () => { try { localStorage.clear(); sessionStorage.clear() } catch { /* */ } try { await (window as any).desktop?.setDevMode?.(false) } catch { /* */ } })
     await page.reload()
     await page.locator('.rail').waitFor()
     const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
     expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
     await use(page)
+    await page.unrouteAll({ behavior: 'ignoreErrors' }) // the page is shared by the worker: a spec's route stubs must not slow or break the next spec
     page.off('console', onConsole)
     page.off('pageerror', onErr)
     expect(errors, `renderer console errors in ${testInfo.title}`).toEqual([])

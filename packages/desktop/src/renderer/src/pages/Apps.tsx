@@ -108,7 +108,7 @@ export function Apps() {
             ))}
             <AddCard label="Add skill" onClick={() => setDialog('skill')} />
           </Group>
-          {q && !g.apps.length && !g.plugins.length && !mine.length && <EmptyState title="Nothing matches" />}
+          {q && !g.apps.length && !g.plugins.length && !mine.length && <EmptyState title="No matches" />}
           {devMode && (
             <section className="stack gap" aria-label="Get more plugins">
               <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><button className="btn" onClick={() => setDialog('install')}>Install from URL or file…</button></div>

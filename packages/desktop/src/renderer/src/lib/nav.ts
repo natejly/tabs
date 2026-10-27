@@ -6,7 +6,7 @@ export type View = (typeof VIEWS)[number]
 export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'limits', 'system', 'loop'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['models', 'context', 'limits', 'loop']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'limits', 'loop']
 /** Hidden when Dev mode is off, and left in the main list when it is on. */
 export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity']
 
@@ -46,9 +46,10 @@ export const viewTarget = (target: string): string =>
   : target === 'tasks' || target === 'routines' ? 'settings:routines'
   : target
 
-/** The level shown on Settings > Autonomy: 'custom' once the stored modes or Bot-decides switch no longer match the level's preset. */
-export function displayedAutonomy(s: { autonomy: Autonomy; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean } }): Autonomy | 'custom' {
+/** The level shown on Settings > Autonomy: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
+export function displayedAutonomy(s: { autonomy: Autonomy; autonomyOverride?: boolean; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean }; autoReview?: { isEnabled: boolean } }): Autonomy | 'custom' {
+  if (!s.autonomyOverride) return s.autonomy
   const p = autonomyPatch(s.autonomy)
-  const same = s.assistant.decide === p.assistant.decide && SURFACES.every((x) => s.approvalModes[x] === p.approvalModes[x])
+  const same = s.assistant.decide === p.assistant.decide && (s.autoReview?.isEnabled ?? true) === p.autoReview.isEnabled && SURFACES.every((x) => s.approvalModes[x] === p.approvalModes[x])
   return same ? s.autonomy : 'custom'
 }

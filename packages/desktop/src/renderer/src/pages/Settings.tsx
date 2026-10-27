@@ -4,7 +4,7 @@ import {
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { ACCENTS } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
@@ -73,7 +73,7 @@ function Placed({ title, place }: { title: string; place: string }) {
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { settings, patchSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
+  const { settings, patchSettings, reloadSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
@@ -85,7 +85,11 @@ export function Settings() {
     const prev = Object.fromEntries(Object.keys(patch).map((k) => [k, settings[k as keyof SettingsT]])) as Partial<SettingsT>
     try { await patchSettings(patch) } catch (e) {
       setErr(errText(e))
-      void patchSettings(prev).catch(() => {})
+      void patchSettings(prev).catch(() => {
+        setErr(`${errText(e)}. The change couldn't be undone; showing the saved settings.`)
+        // re-read what the server has (no write)
+        void reloadSettings().catch(() => {})
+      })
     }
   }
 
@@ -136,6 +140,9 @@ export function Settings() {
               <TimezoneSection save={save} />
               <Webhooks save={save} />
               <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
+              <SettingRow label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
+                <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Set up again</button>
+              </SettingRow>
             </Sec>
             <Placed title="Voice" place="voice" />
             <Placed title="Coding" place="coding" />
@@ -145,9 +152,6 @@ export function Settings() {
                 <PluginSettings place="voice-advanced" />
                 <PromptSize save={save} />
                 <QuickChecks save={save} part="model" />
-                <SettingRow label="Welcome tour">
-                  <button className="btn" onClick={() => emit('open-onboarding')}>Replay</button>
-                </SettingRow>
               </Sec>
             )}
             </>
@@ -550,19 +554,24 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
   return (
     <>
       <Sec title="Autonomy">
-        <SettingRow label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some settings below differ from this level. Pick a level to reset them.' : LEVELS[shown].desc}>
+        <SettingRow label="How much the Bot does on its own" desc={shown === 'custom' ? 'Some switches below are set by hand (Set these myself). Pick a level to reset them.' : LEVELS[shown].desc}>
           {(id) => (
             <select id={id} aria-label="Autonomy level" value={shown} onChange={(e) => {
               const l = e.target.value as Autonomy
               if (!(AUTONOMY_LEVELS as readonly string[]).includes(l)) return
               const p = autonomyPatch(l)
-              void save({ ...p, assistant: { ...a, decide: p.assistant.decide } })
+              void save({ ...p, assistant: { ...a, decide: p.assistant.decide }, autoReview: { ...settings.autoReview, isEnabled: p.autoReview.isEnabled } })
             }}>
               {shown === 'custom' && <option value="custom">Custom</option>}
               {AUTONOMY_LEVELS.map((l) => <option key={l} value={l}>{LEVELS[l].label}</option>)}
             </select>
           )}
         </SettingRow>
+        {(devMode || settings.autonomyOverride) && (
+          <SettingRow label="Set these myself" desc="Advanced. Off: the level sets the switches below.">
+            <Switch checked={!!settings.autonomyOverride} label="Set these myself" onChange={(v) => save({ autonomyOverride: v })} />
+          </SettingRow>
+        )}
       </Sec>
       <Sec title="Waiting for you"><Waiting /></Sec>
       <Sec title="Standing permissions"><StandingPermissions /></Sec>
@@ -664,7 +673,7 @@ function ApprovalSection({ save }: { save: Save }) {
       {SURFACES.map((s: Surface) => (
         <SettingRow key={s} label={SURFACE_TITLES[s]}>
           {(id) => (
-            <select id={id} value={settings.approvalModes[s]} onChange={(e) => save({ approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
+            <select id={id} disabled={!settings.autonomyOverride} value={settings.approvalModes[s]} onChange={(e) => save({ approvalModes: { ...settings.approvalModes, [s]: e.target.value as Mode } })}>
               {!MODES.includes(settings.approvalModes[s]) && <option value={settings.approvalModes[s]}>Unknown ({settings.approvalModes[s]})</option>}
               {MODES.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
             </select>
@@ -684,8 +693,8 @@ function DangerList({ save }: { save: Save }) {
   }
   return (
     <>
-      <SettingRow label="Let the Bot decide" desc="Auto-approves tool calls except the ones checked below.">
-        <Switch checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
+      <SettingRow label="Let the Bot decide" desc={settings.autonomyOverride ? 'Auto-approves tool calls except the ones checked below.' : 'Set by your autonomy level.'}>
+        <Switch disabled={!settings.autonomyOverride} checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
       </SettingRow>
       {DANGER_IDS.map((id) => (
         <label key={id} className="check"><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
@@ -734,8 +743,9 @@ function AutoReview({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <SettingRow label="Review actions automatically" desc="A second pass checks actions before they run.">
+      <SettingRow label="Review actions automatically" desc={settings.autonomyOverride ? 'A second pass checks actions before they run.' : 'Set by your autonomy level.'}>
         <Switch
+          disabled={!settings.autonomyOverride}
           checked={settings.autoReview.isEnabled} label="Review actions automatically"
           onChange={(v) => save({ autoReview: { ...settings.autoReview, isEnabled: v } })}
         />

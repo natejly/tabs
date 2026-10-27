@@ -115,10 +115,20 @@ test('stream: handlers fire, final message synthesized, request is authed and st
   assert.equal(c.prewarm, undefined)
 })
 
+test('stream: plan-paid completed with empty output takes items from output_item.done', async () => {
+  const body = ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: 'Hello there!' }] } }) +
+    ev('response.output_item.done', { item: { type: 'function_call', call_id: 'c1', name: 'bash', arguments: '{"cmd":"ls"}' } }) +
+    ev('response.completed', { response: { output: [] } })
+  const f = (async () => new Response(body)) as unknown as typeof fetch
+  const m = await createOpenAI({ key: () => 'k', fetch: f }).stream(req(), { start() {}, delta() {} })
+  assert.deepEqual(m.content, [{ type: 'text', text: 'Hello there!', citations: null }, { type: 'tool_use', id: 'c1', name: 'bash', input: { cmd: 'ls' } }])
+  assert.equal(m.stop_reason, 'tool_use')
+})
+
 test('errors: http error carries the provider message; missing key throws', async () => {
   const f = (async () => new Response(JSON.stringify({ error: { message: 'Incorrect API key' } }), { status: 401 })) as unknown as typeof fetch
   await assert.rejects(createOpenAI({ key: () => 'bad', fetch: f }).stream(req(), { start() {}, delta() {} }), (e: any) => e.status === 401 && /Incorrect API key/.test(e.message))
-  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req(), { start() {}, delta() {} }), /This request includes an image/)
+  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /This request includes an image/)
   await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: 'hi' }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /No OpenAI API key/)
 })
 
@@ -126,13 +136,15 @@ test('review: json_schema format, parsed, usage reported', async () => {
   let body: any
   const f = (async (_u: string, init: any) => {
     body = JSON.parse(init.body)
-    return new Response(JSON.stringify({ output: [{ type: 'message', content: [{ type: 'output_text', text: '{"verdict":"allow","reason":"ok"}' }] }], usage: { input_tokens: 10, output_tokens: 5 } }))
+    return new Response(ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: '{"verdict":"allow","reason":"ok"}' }] } }) + ev('response.completed', { response: { output: [], usage: { input_tokens: 10, output_tokens: 5 } } }))
   }) as unknown as typeof fetch
   let used: any
   const r = await createOpenAI({ key: () => 'k', fetch: f }).review({ model: 'openai:gpt-5-mini', system: 's', user: 'u', schema: { type: 'object' }, onUsage: (t) => (used = t) })
   assert.deepEqual(r, { verdict: 'allow', reason: 'ok' })
   assert.equal(body.model, 'gpt-5-mini')
   assert.equal(body.text.format.type, 'json_schema')
+  assert.equal(body.stream, true)
+  assert.deepEqual(body.input, [{ role: 'user', content: [{ type: 'input_text', text: 'u' }] }])
   assert.deepEqual(used, { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
 })
 

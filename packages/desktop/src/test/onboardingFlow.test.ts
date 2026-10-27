@@ -4,29 +4,10 @@ import type { AppRow } from '@boathouse/protocol'
 import { findCli, parseIp, TAILSCALE_APP } from '../main/tailscale'
 import { CARD_COPY, connectedIds, imessageComingSoon, onboardingCards, TAILSCALE_DOWNLOAD } from '../renderer/src/components/onboarding/cards'
 import { chipsFor } from '../renderer/src/components/onboarding/examplePrompts'
-import { nextStep, prevStep, skipPhoneStep } from '../renderer/src/components/onboarding/steps'
 
 const row = (id: string, state: AppRow['state']): AppRow => ({ id, name: id, icon: id, description: '', kind: 'account', version: '1.0.0', enabledGlobally: true, state, usedBy: [], tools: [] })
 
-test('steps walk 1..6 and back', () => {
-  assert.deepEqual([1, 2, 3, 4, 5].map((s) => nextStep(s as 1, true)), [2, 3, 4, 5, 6])
-  assert.deepEqual([6, 5, 4, 3, 2].map((s) => prevStep(s as 6, true)), [5, 4, 3, 2, 1])
-  assert.equal(nextStep(6, true), 6)
-  assert.equal(prevStep(1, true), 1)
-})
-
-test('phone step is skipped when the server is already on a tailnet address, or the step is done', () => {
-  assert.equal(skipPhoneStep({ hosts: ['127.0.0.1'], done: false }), false)
-  assert.equal(skipPhoneStep({ hosts: ['127.0.0.1', '100.128.0.0'], done: false }), false)
-  assert.equal(skipPhoneStep({ hosts: ['127.0.0.1', '100.64.0.1'], done: false }), true)
-  assert.equal(skipPhoneStep({ hosts: ['::ffff:100.127.255.255'], done: false }), true)
-  assert.equal(skipPhoneStep({ hosts: ['127.0.0.1'], done: true }), true)
-  assert.equal(nextStep(4, true, true), 6)
-  assert.equal(nextStep(4, true, false), 5)
-  assert.equal(nextStep(3, false, true), 6)
-  assert.equal(prevStep(6, true, true), 4)
-  assert.equal(prevStep(6, false, true), 3)
-  assert.equal(prevStep(6, true, false), 5)
+test('tailscale download link', () => {
   assert.equal(TAILSCALE_DOWNLOAD, 'https://tailscale.com/download')
 })
 
@@ -40,11 +21,6 @@ test('tailscale address: first CGNAT line, missing binary', () => {
   assert.equal(findCli({ PATH: '/usr/bin' }, (p) => p === '/usr/bin/tailscale'), '/usr/bin/tailscale')
   assert.equal(findCli({ PATH: '/bin:/usr/bin' }, (p) => p === '/usr/bin/tailscale' || p === TAILSCALE_APP), TAILSCALE_APP)
   assert.equal(findCli({ PATH: '/missing' }, (p) => p === TAILSCALE_APP), TAILSCALE_APP)
-})
-
-test('step 4 is skipped without cards, both directions', () => {
-  assert.equal(nextStep(3, false), 5)
-  assert.equal(prevStep(5, false), 3)
 })
 
 test('cards: allowlisted, not ready; ready counts as connected; unknown ignored', () => {
@@ -68,7 +44,6 @@ test('iMessage Coming soon card: only without a catalog row, never counted as a 
   assert.equal(imessageComingSoon([row('google', 'needs_connection')]), true)
   assert.equal(imessageComingSoon([row('imessage', 'needs_connection')]), false)
   assert.deepEqual(onboardingCards([]), [])
-  assert.equal(nextStep(3, onboardingCards([]).length > 0), 5)
 })
 
 test('real iMessage row (needs_connection or error): real card, no Coming soon, real copy', () => {

@@ -6,7 +6,7 @@ import { useApp } from '../../context'
 import { codeApi, codexApi, cursorApi, terminalsApi } from '../../lib/code/api'
 import { stateBadge, stateLabel } from '../../lib/code/text'
 import { sessionView, setSessionView, subscribeCodingView, type CodeView } from '../../lib/code/view'
-import { Banner, Segmented } from '../../ui'
+import { Banner, Segmented, Spinner } from '../../ui'
 import { Icon } from '../icons'
 import { ActivityStream, SummaryBubbles } from './ActivityStream'
 import { usePanelOpen, usePoll, useSessionEvents } from './hooks'
@@ -123,7 +123,7 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
     setActErr(null)
     void codeApi.input(id, { text: t }).then(() => reload()).catch((e) => { setText(t); setActErr(errText(e)) })
   }
-  if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <p className="hint">Loading…</p>}</div>
+  if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <Spinner label="Loading…" />}</div>
   return (
     <div className="code-page">
       <SessionChrome title={s.title} badge={stateLabel(s)} badgeClass={stateBadge(s.state)} view={view} onView={setView} onClose={leave} />

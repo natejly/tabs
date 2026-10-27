@@ -37,7 +37,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
   const total = Math.max(data.used, estimate, 1)
   return (
     <div className="ctx" ref={root} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <button type="button" className={`ctx-btn ${level}`} aria-label={`Context ${pct}% full`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((v) => !v)}>
+      <button type="button" className={`ctx-btn ${level}`} aria-label={`Context ${pct}% full${level === 'bad' ? ', nearly full' : level === 'warn' ? ', running low' : ''}`} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((v) => !v)}>
         <span className="ctx-track" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>
         <span className="ctx-label">{k(data.used)} / {k(data.window)}</span>
       </button>

@@ -107,8 +107,8 @@ private struct ContextBarView: View {
     let ctx: ContextResponse
     private var sources: [ContextSource] { ctx.sources ?? [] }
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(pct(ctx.used, ctx.window)).font(.title3.monospacedDigit().bold())
                 Text("\(formatTokens(ctx.used)) / \(formatTokens(ctx.window))").font(.caption).foregroundStyle(Theme.text3)
             }
@@ -168,7 +168,7 @@ private struct SourceRow: View {
                     }
                     Text("Group: \(source.group) · Kind: \(source.kind)").font(.caption).foregroundStyle(Theme.text3)
                     if let p = source.plugin { Text("Plugin: \(p)").font(.caption).foregroundStyle(Theme.text3) }
-                    if isBreakpoint { Text("Cache breakpoint").font(.caption2).padding(.horizontal, 6).padding(.vertical, 2).background(Theme.accent.opacity(0.15), in: Capsule()).foregroundStyle(Theme.accent) }
+                    if isBreakpoint { Text("Cache breakpoint").font(.caption2).padding(.horizontal, 8).padding(.vertical, 2).background(Theme.accent.opacity(0.15), in: Capsule()).foregroundStyle(Theme.accent) }
                 }
                 .padding(.leading, 16)
             }
@@ -180,7 +180,7 @@ private struct ManifestRow: View {
     let item: ManifestItem
     var body: some View {
         HStack(spacing: 8) {
-            Text(item.kind).font(.caption2.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 2)
+            Text(item.kind).font(.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 2)
                 .background(Theme.surface2, in: Capsule()).foregroundStyle(Theme.text3)
             Text(item.label).font(.subheadline).foregroundStyle(Theme.text).lineLimit(2)
         }

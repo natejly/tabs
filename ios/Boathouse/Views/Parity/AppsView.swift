@@ -11,13 +11,13 @@ struct AppsView: View {
 
     var body: some View {
         List {
-            if apps.isEmpty && skills.isEmpty { LoadNote(error: error, empty: loaded ? "No apps" : nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            if apps.isEmpty && skills.isEmpty { LoadNote(error: error, empty: loaded ? "No apps" : nil, retry: { Task { await load() } }, loading: true).listRowBackground(Color.clear) }
             group("Connected accounts", apps.filter { $0.kind == "account" })
             group("MCP servers", apps.filter { $0.kind == "mcp" })
             if !skills.isEmpty {
                 Section("Skills") {
                     ForEach(skills) { s in
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             HStack { Text(s.name).font(.subheadline.weight(.medium)); Spacer(); Pill(text: s.status == "ok" ? "Ready" : "Review changes", tone: s.status == "ok" ? .ok : .warn) }
                             if let d = s.description { Text(d).font(.footnote).foregroundStyle(Theme.text3).lineLimit(3) }
                         }
