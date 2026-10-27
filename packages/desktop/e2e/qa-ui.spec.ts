@@ -81,6 +81,7 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
+    await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default (live CLI); the read-only transcript is the Summary view
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
@@ -110,7 +111,7 @@ function grew(samples: Sample[], prior: Set<string>): string[] {
 test('simple mode shows the working mark and each bubble arrives complete, one at a time', async ({ page }) => {
   await simple(page)
   await openBot(page, 'Bot 01')
-  await expect(page.locator('.assistant')).toContainText('You were just', { timeout: 20_000 })
+  await expect(page.locator('.assistant').first()).toContainText('You were just', { timeout: 20_000 })
   await expect(page.locator('.typing-row')).toHaveCount(0)
   await expect(page.locator('.tool-line')).toHaveCount(0)
   const prior = new Set(await page.evaluate(() => [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)))
@@ -145,14 +146,14 @@ test('replies have no thumbs bar', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Thumbs down' })).toHaveCount(0)
 })
 
-test('Dev mode shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
+// The danger list lives on the Autonomy page, which is in the plain Settings nav since the autonomy work (it replaced Dev-only "Approvals & review").
+test('The Autonomy page shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
   await simple(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Approvals & review' })).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'Approvals & review' }).click()
+  await page.getByRole('tab', { name: 'Autonomy', exact: true }).click()
   await expect(page.getByRole('switch', { name: 'Let the Bot decide' })).toHaveAttribute('aria-checked', 'true')
-  const payment = page.getByRole('checkbox', { name: 'Purchases or payments' })
+  const payment = page.getByRole('checkbox', { name: 'Money and payments' })
   await payment.scrollIntoViewIfNeeded()
   await expect(payment).toBeChecked()
   await payment.click()
@@ -160,7 +161,7 @@ test('Dev mode shows the danger list, and a dangerous action still asks first', 
   await expect.poll(async () => (await call(env, 'GET', '/api/settings')).assistant.danger.includes('payment')).toBe(false)
   await payment.click()
   await expect.poll(async () => (await call(env, 'GET', '/api/settings')).assistant.danger.includes('payment')).toBe(true)
-  for (const label of ['Irreversible deletes outside the workspace', 'Force pushes', 'Sending email or messages to others', 'Credential exfiltration', 'System-level changes']) {
+  for (const label of ['Deleting files outside the workspace', 'Force pushes', 'Sending as you (emails, messages, posts, invites to other people)', 'Passwords and secrets', 'System-level changes']) {
     await expect(page.getByRole('checkbox', { name: label })).toBeChecked()
   }
   await openBot(page, 'Bot 02')
@@ -169,12 +170,13 @@ test('Dev mode shows the danger list, and a dangerous action still asks first', 
   })
   try {
     await send(page, 'please run the dangerous push')
-    const card = page.getByRole('group', { name: /^Approval:/ })
+    const card = page.locator('.approval.pending') // earlier specs on this Bot may have left resolved cards
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(card).toContainText('Waiting for you')
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Deny/ }).click()
-    await expect(card).toContainText('Denied by you')
+    await expect(card).toHaveCount(0)
+    await expect(page.locator('.approval.bad.resolved').last()).toContainText('Declined') // resolved approval cards collapse to one muted line (94bff14b)
   } finally { restore() }
 })
 
@@ -184,7 +186,8 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(page.locator('.chat-head').getByRole('button', { name: /more/i })).toHaveCount(0)
   await expect(page.locator('.chat-head [aria-haspopup="menu"]')).toHaveCount(0)
   await send(page, `${'Save this reply to the library. '.repeat(12)}`)
-  const reply = page.locator('.assistant.msg').last()
+  // Pin the reply to the long answer: a reaction can start a hidden turn whose short reply would otherwise become `.last()`.
+  const reply = page.locator('.assistant.msg').filter({ hasText: 'Save this reply to the library' }).first()
   await expect(reply).toContainText('Mock reply:', { timeout: 20_000 })
   await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
   await reply.hover()
@@ -201,7 +204,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   const pane = page.getByRole('complementary', { name: 'Bot panel' })
   await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'Coding' })).toBeVisible()
+  await expect(pane.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // Coding appears only while a session is active
   await expect(pane.getByRole('tab', { name: 'Library' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()
   await expect(pane.getByRole('tab', { name: 'Context' })).toBeVisible()
@@ -211,7 +214,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   await expect(pane.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
   await pane.getByRole('tab', { name: 'Details' }).click()
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
-  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
+  await expect(pane.getByRole('form', { name: 'Add routine' })).toHaveCount(0) // the Details routines list (#216) only links to the Routines page; no inline form
   await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
   await pane.getByRole('tab', { name: 'Library' }).click()
   await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)

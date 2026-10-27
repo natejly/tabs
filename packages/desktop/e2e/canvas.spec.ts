@@ -78,7 +78,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   await expect(again.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 
   await page.locator('.transcript .gu-card-chat').filter({ has: page.locator('iframe.canvas-card-frame') }).first().getByRole('button', { name: 'Open in panel' }).click()
-  const pf = content('.side-panel iframe.viewer-frame')
+  const pf = content('aside[aria-label="Bot panel"] iframe.viewer-frame')
   await renders(pf)
   await expect(pf.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 })
