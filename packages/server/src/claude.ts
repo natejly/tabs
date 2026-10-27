@@ -22,7 +22,7 @@ export interface TurnRequest {
   agentId?: string
   /** Chat (session) the call belongs to, for the usage ledger. */
   sessionId?: string
-  source?: Initiator | 'prewarm'
+  source?: Initiator | 'prewarm' | 'triage' | 'voice' | 'meetings'
   /** Subagent model call (loop log only). */
   child?: boolean
   /** L6: `none` on the last allowed round so the model must answer in text. */

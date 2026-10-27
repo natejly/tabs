@@ -1,6 +1,7 @@
 import { PERSISTENCE, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
+import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
 import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
 import { useApp } from '../context'
@@ -47,6 +48,7 @@ export function ModelsPage({ save }: { save: Save }) {
       <SettingRow label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      <LocalFallbackHint feature="background" />
       <SettingRow label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
         <Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
       </SettingRow>

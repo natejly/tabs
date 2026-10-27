@@ -60,7 +60,7 @@ export async function assist(ctx: Ctx, m: Rec, b: AssistBody, out: (ev: MeetingA
       ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: b.image.mediaType, data: b.image.data } }, { type: 'text' as const, text }]
       : text
     const model = assistModel(ctx, m.agentId)
-    await ctx.claude.stream({ model, system: [{ type: 'text', text: `${SYSTEM}\n${NO_DASHES}` + (b.kind === 'say' ? SAY : '') }], messages: [{ role: 'user', content }], tools: [], effort: 'low', thinkingDisplay: 'omitted', agentId: m.agentId, source: 'user', signal: ac.signal }, { start() {}, delta(kind, t) { if (kind === 'text' && !ac.signal.aborted) { if (!first && b.segId) { first = true; logLatency(ctx, b.segId, askAt, Date.now()) } write({ t }) } } })
+    await ctx.claude.stream({ model, system: [{ type: 'text', text: `${SYSTEM}\n${NO_DASHES}` + (b.kind === 'say' ? SAY : '') }], messages: [{ role: 'user', content }], tools: [], effort: 'low', thinkingDisplay: 'omitted', agentId: m.agentId, source: 'meetings', signal: ac.signal }, { start() {}, delta(kind, t) { if (kind === 'text' && !ac.signal.aborted) { if (!first && b.segId) { first = true; logLatency(ctx, b.segId, askAt, Date.now()) } write({ t }) } } })
     await check // ponytail: a slow check (OpenAI, up to its 3 s timeout) holds back only the final done event
     if (!ac.signal.aborted) await write({ done: true, model })
   } catch (e) {

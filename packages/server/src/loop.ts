@@ -477,7 +477,7 @@ export class Loop {
     if (!model) return { verdict: 'steer', target: newest }
     try {
       const prompt = `Requests in progress:\n${i.live.map((l) => `[${l.messageId}] ${l.text.slice(0, 300)}`).join('\n')}\n\nNew message: ${i.text.slice(0, 600)}`
-      const msg = await this.ctx.claude.stream({ model, system: [{ type: 'text', text: TRIAGE_SYSTEM }], messages: [{ role: 'user', content: prompt }], tools: [], effort: 'low', signal: AbortSignal.timeout(TRIAGE_MS), agentId: i.agentId, source: 'user' }, { start() {}, delta() {} })
+      const msg = await this.ctx.claude.stream({ model, system: [{ type: 'text', text: TRIAGE_SYSTEM }], messages: [{ role: 'user', content: prompt }], tools: [], effort: 'low', signal: AbortSignal.timeout(TRIAGE_MS), agentId: i.agentId, source: 'triage' }, { start() {}, delta() {} })
       const j = JSON.parse(msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').match(/\{[\s\S]*\}/)?.[0] ?? '') as { verdict?: string; target?: string; long?: boolean }
       const verdict = j.verdict === 'steer' || j.verdict === 'parallel' || j.verdict === 'both' ? j.verdict : undefined
       const target = i.live.find((l) => l.messageId === j.target)?.messageId
