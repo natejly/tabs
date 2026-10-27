@@ -3,7 +3,7 @@ import type {
   Agent, AgentInput, AppRow, ApprovalResolution, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
-import type { ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+import type { OnboardingStatus, OnboardingStep, ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
@@ -257,13 +257,14 @@ export const api = {
   loopLog: async (n = 400) => (await req<{ lines: string[] }>('GET', `/api/loop-log${q({ n })}`)).lines ?? [],
   recentErrors: async () => (await req<{ errors: { ts: string; source?: string; scope: string; msg: string; botId?: string; stack?: string }[] }>('GET', '/api/errors')).errors ?? [],
   reportError: (e: { source: 'renderer'; msg: string; stack?: string; botId?: string }) => req('POST', '/api/errors', e),
-  search: async (query: string) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query })}`)).hits ?? [],
+  search: async (query: string, semantic?: boolean) => (await req<{ hits: SearchHit[] }>('GET', `/api/search${q({ q: query, ...(semantic ? { semantic: 1 } : {}) })}`)).hits ?? [],
   usage: async (days = 7): Promise<UsageResponse> => {
     const u = await req<Partial<UsageResponse> | undefined>('GET', `/api/usage${q({ days })}`)
     return {
       rows: u?.rows ?? [],
       today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {}, perProvider: u?.today?.perProvider ?? {}, perFeature: u?.today?.perFeature ?? {} },
       budget: { ...DEFAULT_BUDGET, ...(u?.budget ?? {}) },
+      breakdown: u?.breakdown,
     }
   },
   stopAll: async (): Promise<void> => {
@@ -334,7 +335,10 @@ export const api = {
   restoreGenui: (id: string, version: number) => req<unknown>('POST', `/api/genui/${id}/restore`, { version }),
   deleteGenui: (id: string) => req<void>('DELETE', `/api/genui/${id}`),
   // onboarding
-  onboarding: () => req<{ show: boolean; done: boolean; step: string; paused: boolean; entryId: string | null; phoneDone?: boolean }>('GET', '/api/onboarding'),
+  onboarding: () => req<OnboardingStatus>('GET', '/api/onboarding'),
+  onboardingProgress: (p: { step?: OnboardingStep; skipped?: OnboardingStep[] }) => req<OnboardingStatus>('POST', '/api/onboarding/progress', p),
+  resetOnboarding: () => req<OnboardingStatus>('POST', '/api/onboarding/reset'),
+  onboardingTemplate: (id: string) => req<Agent>('POST', '/api/onboarding/template', { id }),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   completePhone: () => req<{ phoneDone: boolean }>('POST', '/api/onboarding/phone'),
   bind: () => req<BindStatus>('GET', '/api/bind'),

@@ -4,6 +4,7 @@ import { api, errText } from '../../api'
 import { fixIt, permissionRows, personOptions, type ImsgPermissions, type PermRow } from '../../lib/imessage'
 import { Banner, Combobox, Field, Switch } from '../../ui'
 import { Icon } from '../icons'
+import { Sec } from '../../pages/common'
 
 const DOT = { ok: 'ok', missing: 'bad', unknown: 'warn', unavailable: 'idle' } as const
 const STATE_LABEL = { ok: 'Allowed', missing: 'Not allowed yet', unknown: 'Not checked yet', unavailable: 'Unavailable' } as const
@@ -84,8 +85,7 @@ export function MessagesView(_: { plugin: AppRow }) {
 
   return (
     <>
-      <section className="sec" aria-label="Permissions">
-        <h2 className="sec-title">Permissions</h2>
+      <Sec title="Permissions">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {perm && !available && <div className="card imsg-off"><strong>Needs Boathouse running on your Mac</strong>{perm.hint && <span className="hint">{perm.hint}</span>}</div>}
         {perm && (
@@ -97,10 +97,9 @@ export function MessagesView(_: { plugin: AppRow }) {
           <button type="button" className="btn" disabled={busy || !available} aria-busy={busy} onClick={() => void guard(async () => setPerm(await api.imessageCheck()))}>Check again</button>
           <span className="hint">Reading is local: texts reach the server only as results to Bots you enabled.</span>
         </div>
-      </section>
+      </Sec>
 
-      <section className="sec" aria-label="Allowed recipients">
-        <h2 className="sec-title">Allowed recipients</h2>
+      <Sec title="Allowed recipients">
         <p className="hint">A Bot can only text people on this list.</p>
         {recips.length === 0 ? <p className="hint">Nobody yet.</p> : (
           <ul className="list">
@@ -120,7 +119,7 @@ export function MessagesView(_: { plugin: AppRow }) {
         {adding
           ? <AddRecipient onAdded={() => { setAdding(false); loadRecips() }} />
           : <div><button type="button" className="btn" disabled={!available} onClick={() => setAdding(true)}><Icon name="plus" size={14} /> Add</button></div>}
-      </section>
+      </Sec>
     </>
   )
 }

@@ -10,7 +10,7 @@ const bot01 = async (env: Env) => ((await api(env, 'GET', '/api/agents')) as { i
 
 test('#253 composer: Shift+Tab cycles Normal > Plan > Skip permissions > Normal, with a mode label', async ({ page, env }) => {
   const id = await bot01(env)
-  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the rail is wide rows by default now, not .rail-tile
   const box = page.locator('.composer textarea')
   const composer = page.locator('form.composer, .composer').first()
   const label = page.locator('.composer .mode-label')
@@ -25,12 +25,12 @@ test('#253 composer: Shift+Tab cycles Normal > Plan > Skip permissions > Normal,
   expect(await flags()).toEqual([true, false])
 
   // Skip permissions asks once per chat per run: accept the confirm.
-  let confirmText = ''
-  page.once('dialog', (d) => { confirmText = d.message(); void d.accept() })
   await box.press('Shift+Tab')
+  const dlg = page.getByRole('dialog', { name: /Skip permissions/ })
+  await expect(dlg).toBeVisible()
+  await dlg.getByRole('button', { name: 'Turn on' }).click()
   await expect(label).toHaveText('Skip permissions')
   await expect(composer).toHaveClass(/mode-skip/)
-  expect(confirmText).toMatch(/Skip permissions/)
   expect(await flags()).toEqual([false, true])
 
   await box.press('Shift+Tab')
@@ -40,13 +40,13 @@ test('#253 composer: Shift+Tab cycles Normal > Plan > Skip permissions > Normal,
 
 test('#253 composer: declining the Skip confirm leaves Plan on', async ({ page, env }) => {
   const id = await bot01(env)
-  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the rail is wide rows by default now, not .rail-tile
   const box = page.locator('.composer textarea')
   await box.click()
   await box.press('Shift+Tab')
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
-  page.once('dialog', (d) => { void d.dismiss() })
   await box.press('Shift+Tab')
+  await page.getByRole('dialog', { name: /Skip permissions/ }).getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/agents')) as any[]).find((x) => x.id === id).skipPermissions ?? false).toBe(false)
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
 })
@@ -57,7 +57,7 @@ test('#233 routine run-now produces a routine turn in chat; plumbing rows stay h
   const r = await api(env, 'POST', '/api/routines', { agentId: id, name: 'QA rowing log', prompt: 'log', trigger: { kind: 'cron', cron: '0 9 * * *' } })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
+  await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the rail is wide rows by default now, not .rail-tile
   await api(env, 'POST', `/api/routines/${r.id}/run`)
   const log = page.getByRole('log', { name: 'Conversation' })
   await expect(log).toContainText('A scheduled routine fired', { timeout: 30_000 }) // fake provider echoes the routine prompt

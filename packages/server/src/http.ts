@@ -227,7 +227,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     recordError(b.msg.slice(0, 2000), { source: b.source, scope: 'client', botId: b.botId, fields: b.stack ? { stack: b.stack.slice(0, 8000) } : undefined })
     return c.json({ ok: true })
   })
-  app.get('/api/search', async (c) => c.json({ hits: await searchAll(ctx, c.req.query('q') ?? '') }))
+  app.get('/api/search', async (c) => c.json({ hits: await searchAll(ctx, c.req.query('q') ?? '', { semantic: c.req.query('semantic') === '1' }) }))
   app.get('/api/audit', (c) =>
     c.json(ctx.audit.list({ agentId: c.req.query('agentId') || undefined, limit: Number(c.req.query('limit')) || 200, before: c.req.query('before') || undefined })),
   )

@@ -1,6 +1,7 @@
 import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'
+import { Spinner } from '../ui'
 import { TAILSCALE_DOWNLOAD } from './onboarding/cards'
 
 interface RowT { title: string; line: string; ok: boolean; busy?: boolean; action?: { label: string; run: () => Promise<unknown> }; progress?: { step: number; steps: number }; lines?: string[] }
@@ -19,10 +20,12 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
+  const [tsErr, setTsErr] = useState(false)
   const load = useCallback(() => { api.boxSetup().then(setS).catch((e) => setErr(errText(e))) }, [])
   const busy = !!s && (s.starting || s.image.state === 'building')
   useEffect(() => { load(); const t = setInterval(load, busy ? 1500 : 6000); return () => clearInterval(t) }, [load, busy])
-  useEffect(() => { window.desktop.tailscaleStatus?.().then(setTs).catch(() => {}) }, [])
+  const loadTs = useCallback(() => { setTsErr(false); window.desktop.tailscaleStatus?.().then(setTs).catch(() => setTsErr(true)) }, [])
+  useEffect(loadTs, [loadTs])
   if (!s) return err ? <div className="error-text" role="alert">{err}</div> : null
 
   const act = (a: 'start' | 'install' | 'image') => () => api.boxSetup(a).then(setS)
@@ -39,7 +42,7 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
   ]
   if (!compact) {
     const serve = window.desktop.tailscaleServe
-    rows.push(!ts ? { title: 'Phone access', line: 'Checking…', ok: false }
+    rows.push(!ts ? (tsErr ? { title: 'Phone access', line: "Couldn't check", ok: false, action: { label: 'Retry', run: async () => loadTs() } } : { title: 'Phone access', line: 'Checking…', ok: false, busy: true })
       : ts.serveUrl ? { title: 'Phone access', line: 'On', ok: true }
       : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, action: { label: 'Get Tailscale', run: () => window.desktop.openExternal(TAILSCALE_DOWNLOAD) } }
       : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, ...(ts.connected && serve ? { action: { label: 'Turn on access', run: async () => setTs(await serve()) } } : {}) })
@@ -61,7 +64,7 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
         <span className={`dot ${r.ok ? 'ok' : r.busy ? 'working' : 'bad'}`} aria-hidden="true" />
         <div className="grow stack">
           <span className="item-title">{r.title}</span>
-          <span className="hint">{r.line}</span>
+          <span className="hint">{r.busy && <Spinner label="Working" />} {r.line}</span>
         </div>
         {r.action && <button className="btn sm" disabled={working || r.busy} aria-busy={working} onClick={() => void go()}>{r.action.label}</button>}
       </div>

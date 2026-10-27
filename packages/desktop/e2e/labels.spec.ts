@@ -10,22 +10,18 @@ const sameLine = async (control: Locator, label: Locator) => {
   expect(l.height, 'label is one or two lines, not control + text stacked').toBeLessThan(60)
 }
 
+// Settings rows are now `.set-row` (label left, switch right, vertically centred); the control must still sit on the label's line.
 test('Settings: save long replies sits inline with its text', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  const label = page.locator('label.check', { hasText: 'Save long replies as files' })
-  await expect(label).toBeVisible()
-  expect(await label.evaluate((e) => getComputedStyle(e).flexDirection)).toBe('row')
-  await sameLine(label.getByRole('switch'), label)
+  const row = page.locator('.set-row', { hasText: 'Save long replies as files' })
+  await expect(row).toBeVisible()
+  await sameLine(row.getByRole('switch'), row.locator('.set-row-label'))
 })
 
-test('Models: the live activity switch sits inline with its text', async ({ page, boot }) => {
-  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(true))
-  await boot()
-  await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('tab', { name: 'Models' }).click()
-  const label = page.locator('label', { hasText: 'Show what a Bot is doing' })
-  await expect(label).toBeVisible()
-  expect(await label.evaluate((e) => getComputedStyle(e).flexDirection)).toBe('row')
-  await sameLine(label.getByRole('switch'), label)
-  await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(false))
+test('Models: the live activity switch sits inline with its text', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('tab', { name: 'Models' }).click() // Models is visible without Dev mode since #284
+  const row = page.locator('.set-row', { hasText: 'Live activity line' })
+  await expect(row).toBeVisible()
+  await sameLine(row.getByRole('switch'), row.locator('.set-row-label'))
 })

@@ -1,7 +1,7 @@
 import type { SkillCandidate } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
-import { Banner, Field, Modal, Segmented } from '../../ui'
+import { Banner, Field, Modal, Segmented, Spinner } from '../../ui'
 
 /** Two ways in: a folder (native picker on desktop) or skills already in Claude Code. Nothing is enabled for any Bot on install. */
 export function AddSkillDialog({ onClose, onInstalled }: { onClose(): void; onInstalled(): void }) {
@@ -38,7 +38,7 @@ export function AddSkillDialog({ onClose, onInstalled }: { onClose(): void; onIn
         <Field label="Skill folder (contains SKILL.md)">
           {(id) => <div className="row gap"><input id={id} className="input grow" placeholder="/Users/you/skills/my-skill" value={path} onChange={(e) => setPath(e.target.value)} /><button className="btn" onClick={() => void pick()}>Choose…</button></div>}
         </Field>
-      ) : cands === null ? <p className="hint">Looking…</p> : cands.length === 0 ? <p className="hint">No skills found in ~/.claude/skills.</p> : (
+      ) : cands === null ? <Spinner label="Looking…" /> : cands.length === 0 ? <p className="hint">No skills found in ~/.claude/skills.</p> : (
         <ul className="list">
           {cands.map((c) => (
             <li key={c.name}>

@@ -300,7 +300,7 @@ export class Loop {
   /** Triage runs one message at a time per Bot, so handling order is arrival order. */
   private triageTail = new Map<string, Promise<unknown>>()
   /** Mid-turn owner messages waiting out the batch window, triaged together as one. */
-  private bursts = new Map<string, { qs: Queued[]; first: number; last: number; done: Promise<SendPromptResponse> }>()
+  private bursts = new Map<string, { qs: Queued[]; first: number; last: number; done: Promise<SendPromptResponse>; stopped?: boolean }>()
   /** Write locks, per Bot and `<plugin>:<resource>`. */
   private locks = new Map<string, Promise<void>>()
   /** P2 window in ms (tests shrink it). */
@@ -408,9 +408,10 @@ export class Loop {
     }
     const b: NonNullable<ReturnType<typeof this.bursts.get>> = { qs: [q], first: Date.now(), last: Date.now(), done: undefined as never }
     this.bursts.set(agent.id, b)
-    const mine = (this.triageTail.get(agent.id) ?? Promise.resolve()).then(async () => {
+    const mine = (this.triageTail.get(agent.id) ?? Promise.resolve()).then(async (): Promise<SendPromptResponse> => {
       while (Date.now() - b.last < this.batchMs && Date.now() - b.first < BATCH_CAP_MS) await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - b.last))))
-      this.bursts.delete(agent.id)
+      if (this.bursts.get(agent.id) === b) this.bursts.delete(agent.id)
+      if (b.stopped) return { dispatched: true, mode: 'queued' } // Stop landed inside the window: the messages stay in the transcript, no turn starts
       return this.triageBurst(agent, b.qs)
     })
     b.done = mine
@@ -629,6 +630,7 @@ export class Loop {
     const driver = this.ctx.plugins.threadDriver(agentId)
     if (driver) return driver.threads!.interrupt(this.ctx, agentId)
     const sides = [...(this.sides.get(agentId) ?? [])]
+    if (!messageId) { const b = this.bursts.get(agentId); if (b) { b.stopped = true; this.bursts.delete(agentId) } }
     if (messageId) {
       const ac = sides.find((s) => s.messageId === messageId)?.ac ?? (this.runs.get(agentId)?.turn?.messageId === messageId ? this.runs.get(agentId)!.turn!.ac : undefined)
       if (!ac || ac.signal.aborted) return false
@@ -653,7 +655,7 @@ export class Loop {
     for (const a of this.isolated) a.abort()
     for (const set of this.aux.values()) for (const a of set) a.abort()
     for (const p of this.ctx.plugins.list()) p.threads?.interruptAll?.(this.ctx)
-    return [...new Set([...this.runs.keys(), ...this.sides.keys()])].filter((id) => this.interrupt(id)).length
+    return [...new Set([...this.runs.keys(), ...this.sides.keys(), ...this.bursts.keys()])].filter((id) => this.interrupt(id)).length
   }
 
   /**
@@ -1073,7 +1075,7 @@ export class Loop {
           if (providerOf(model) === 'anthropic') messages = stampHistoryCache(messages)
           const request: TurnRequest = {
               model, system, messages, tools: snap.params,
-              effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, source,
+              effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, sessionId: t.mSessionId, source,
               thinkingDisplay: settings.loop.thinkingDisplay, contextEditing: settings.loop.contextEditing, compaction: compactionOf(ctx, t.agent, t.mSessionId, cx.compaction, messages), clear: { trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast },
               ...(lastRound ? { toolChoice: 'none' as const } : {}),
               ...(snap.defs.some((d) => d.streamInput) ? { streamTools: snap.defs.filter((d) => d.streamInput).map((d) => d.name) } : {}),
@@ -1105,7 +1107,7 @@ export class Loop {
         acc.usd += usd
         o.onUsage?.(usd)
         acc.tools += msg.content.filter((b) => b.type === 'tool_use').length
-        streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
+        streams.turn = { model, inputTokens: acc.input, outputTokens: acc.output, cacheReadTokens: acc.cacheRead, cacheWriteTokens: acc.cacheWrite, usd: acc.usd, priced: billing === 'subscription' ? false : isPriced(model), billing, ...(paid?.reason ? { payReason: paid.reason } : {}), ms: Date.now() - turnStart, toolCalls: acc.tools, ...(manifest.length ? { manifest } : {}) }
       }
       streams.finish(msg.content)
       if (o.child) {
@@ -1291,6 +1293,7 @@ export class Loop {
     if ((ctx.agents.get(t.agent.id) ?? t.agent).planMode && !def?.readOnly) return finish('error', PLAN_REFUSAL, true)
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
+    if (!def && o.child && ctx.plugins.activeFor(t.agent).some((m) => m.childExcluded && Array.isArray(m.tools) && m.tools.some((d) => d.name === u.name))) return finish('error', `${u.name} is not available to background workers. Finish what you can and report that the parent Bot should run ${u.name} itself; this is not a permission denial.`, true)
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     if (u.name.startsWith('host_') && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
@@ -1401,7 +1404,7 @@ export class Loop {
           out = scrub(await this.locked(lock, call))
         } catch (e2) {
           const blocked = this.failStep(t, turn, errMsg(e2))
-          throw new Error(`${errMsg(e2)}\nRetried once. Downstream steps failed: ${blocked || 'none'}. Do not run them.`)
+          throw new Error(`${errMsg(e2)}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
         }
       }
       this.taint(snap, turn, u.name)

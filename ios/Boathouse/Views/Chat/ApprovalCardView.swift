@@ -18,7 +18,7 @@ struct ApprovalCardView: View {
                 Button { open = true } label: { Text(ApprovalRules.resolvedLine(approval, status: ui.status)).font(.footnote).foregroundStyle(Theme.text3).multilineTextAlignment(.leading) }
                     .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
             } else {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(approval.presentation?.title ?? approval.title).font(.subheadline.weight(.semibold))
                     Spacer()
@@ -35,7 +35,7 @@ struct ApprovalCardView: View {
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .card()
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(ui.status == .pending ? Theme.warn.opacity(0.6) : Color.clear, lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(ui.status == .pending ? Theme.warn.opacity(0.6) : Color.clear, lineWidth: 1))
             .onTapGesture { if resolved { open = false } }
             }
         }
@@ -43,13 +43,13 @@ struct ApprovalCardView: View {
             Button("Always allow") { run { await state.resolve(approval, agentId: agentId, .always) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it on your Mac.")
+            Text("Every future \(ApprovalRules.surfaceTitle(approval.surface)) for \(state.name(of: agentId)) runs without asking. Change it in Settings > Permissions.")
         }
     }
 
     @ViewBuilder private func buttons(_ list: [ApprovalButton]) -> some View {
         let online = state.banner.canWrite
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 ForEach(list, id: \.self) { b in
                     switch b {

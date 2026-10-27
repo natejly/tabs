@@ -128,9 +128,8 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             }}>
             {viewOnly ? <FileThumb preview={f.preview} title={n.name} kind={f.kind} id={f.id} version={f.version} /> : <Icon name={kindIcon(f.kind)} size={13} />}
             <span className="truncate item-title grow">{displayName(n.name)}</span>
-            {!viewOnly && BINARY.has(f.kind) && <span className="badge">{f.kind}</span>}
             {!viewOnly && f.delivered && <span className="badge ok">Delivered</span>}
-            {!viewOnly && <span className="hint tnum">{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>}
+            {!viewOnly && <span className="hint tnum">{BINARY.has(f.kind) ? `${f.kind} · ` : ''}{kb(f.size)}{BINARY.has(f.kind) ? '' : ` · v${f.version}`}</span>}
           </button>
           </FileMenu>
         </div>

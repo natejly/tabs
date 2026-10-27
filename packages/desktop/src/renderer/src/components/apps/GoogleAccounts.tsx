@@ -4,8 +4,8 @@ import { api, type GoogleAccount, type GoogleBotPrefs, type GoogleCalendar, type
 import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { ACCESS, ACCOUNT_COLORS, botsUsing, colorName, colorVar, DEFAULT_HOLD, defaultChoices, googleClientError, HOLD_OPTIONS, levelLabel, toggleAllowed } from '../../lib/googleAccounts'
-import { ErrorBanner } from '../../pages/common'
-import { Avatar, Field } from '../../ui'
+import { ErrorBanner, Sec } from '../../pages/common'
+import { Avatar, Field, Spinner } from '../../ui'
 import { AccountChip, useGoogleAccounts } from '../../widgets/google/accounts'
 import { signIn } from './signIn'
 
@@ -30,7 +30,7 @@ function CalendarList({ accountId }: { accountId: string }) {
     <details className="gacct-fields" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Calendars</summary>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      {cals === null ? <p className="hint">{open ? 'Loading...' : ''}</p> : cals.length === 0 ? <p className="hint">No calendars found.</p> : (
+      {cals === null ? open ? <Spinner label="Loading…" /> : null : cals.length === 0 ? <p className="hint">No calendars found.</p> : (
         <div className="stack">
           <span className="hint desc">Bots read the checked calendars. Unchecked ones are ignored.</span>
           {cals.map((c) => (
@@ -125,10 +125,9 @@ function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSav
   }
   const form = !info?.configured || editing
   return (
-    <section className="sec" aria-label="Google OAuth client">
-      <h2 className="sec-title">Google OAuth client</h2>
+    <Sec title="Google OAuth client">
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
-      {info === null ? <p className="hint">Loading...</p> : form ? (
+      {info === null ? <Spinner label="Loading…" /> : form ? (
         <>
           {!info.configured && <p className="hint">Boathouse signs in with your own Google Cloud OAuth client. In Google Cloud console open APIs &amp; Services → Credentials → Create credentials → OAuth client ID, choose application type Desktop app, then paste the ID and secret here.</p>}
           <Field label="Client ID">{(id) => <input id={id} className="input" value={clientId} placeholder="123-abc.apps.googleusercontent.com" autoComplete="off" spellCheck={false} onChange={(e) => setClientId(e.target.value)} />}</Field>
@@ -147,7 +146,7 @@ function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSav
             : <button type="button" className="btn sm danger" disabled={busy} onClick={() => setConfirming(true)}>Remove</button>)}
         </div>
       )}
-    </section>
+    </Sec>
   )
 }
 
@@ -211,10 +210,9 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
   return (
     <>
       <ClientSection info={client} onSaved={(i) => { setClient(i); onChanged() }} />
-      <section className="sec" aria-label="Accounts">
-        <div className="row gap"><h2 className="sec-title grow">Accounts</h2><button type="button" className="btn sm" disabled={busy || !ready} title={ready ? undefined : 'Add the OAuth client first'} aria-busy={busy} onClick={() => void act(() => signIn('google'))}>Add account</button></div>
+      <Sec title="Accounts" actions={<button type="button" className="btn sm" disabled={busy || !ready} title={ready ? undefined : 'Add the OAuth client first'} aria-busy={busy} onClick={() => void act(() => signIn('google'))}>Add account</button>}>
         <ErrorBanner error={err ?? loadErr} onRetry={() => void refresh()} onDismiss={() => setErr(null)} />
-        {accounts === null ? <p className="hint">Loading accounts...</p> : accounts.length === 0 ? <p className="hint">No Google account is connected yet. Add one to let your Bots use Gmail, Calendar, Drive and Tasks.</p> : (
+        {accounts === null ? <Spinner label="Loading accounts…" /> : accounts.length === 0 ? <p className="hint">No Google account is connected yet. Add one to let your Bots use Gmail, Calendar, Drive and Tasks.</p> : (
           <ul className="list">
             {accounts.map((a) => (
               <AccountRow key={a.id} a={a} busy={busy} hold={holds[a.id] ?? a.holdSeconds ?? DEFAULT_HOLD}
@@ -226,10 +224,9 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
             ))}
           </ul>
         )}
-      </section>
+      </Sec>
       {accounts && accounts.length > 0 && (
-        <section className="sec" aria-label="Per Bot">
-          <h2 className="sec-title">Per Bot</h2>
+        <Sec title="Per Bot">
           <p className="hint desc">Pick which accounts each Bot may use. With a default account, the Bot uses it when it names none; without one, email send and invite tools need the account named.</p>
           <ul className="list">
             {bots.map((b) => (
@@ -237,7 +234,7 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
                 onSave={(p) => { setPrefs((m) => ({ ...m, [b.id]: p })); void save(() => api.setGoogleBot(b.id, p)) }} />
             ))}
           </ul>
-        </section>
+        </Sec>
       )}
     </>
   )

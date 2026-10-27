@@ -25,8 +25,8 @@ test('retired page ids alias to their new home', () => {
     assert.equal(resolvePage(old), now)
   }
   assert.equal(resolvePage('apps'), 'apps')
-  assert.deepEqual([...ADVANCED_PAGES], ['models', 'context', 'limits', 'loop'])
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'system'])
+  assert.deepEqual([...ADVANCED_PAGES], ['context', 'limits', 'loop'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
   assert.ok(visibleSettingsPages(true).includes('computer'))
   assert.ok(visibleSettingsPages(true).includes('memory'))
   assert.ok(visibleSettingsPages(true).includes('appearance'))
@@ -46,11 +46,15 @@ test('inbox is a navigable view', () => {
   assert.ok(!(VIEWS as readonly string[]).includes('routines'))
 })
 
-test('displayed level is Custom once modes drift from the preset', () => {
+test('displayed level follows the level unless overridden; override shows Custom once switches drift (incl. auto-review)', () => {
   for (const l of ['high', 'balanced', 'careful'] as const) {
     const p = autonomyPatch(l)
+    const drift = [{ ...p, assistant: { decide: !p.assistant.decide } }, { ...p, autoReview: { isEnabled: !p.autoReview.isEnabled } }, { ...p, approvalModes: { ...p.approvalModes, host_shell: p.approvalModes.host_shell === 'blocked' ? 'always-allow' : 'blocked' } }] as const
     assert.equal(displayedAutonomy(p), l)
-    assert.equal(displayedAutonomy({ ...p, assistant: { decide: !p.assistant.decide } }), 'custom')
-    assert.equal(displayedAutonomy({ ...p, approvalModes: { ...p.approvalModes, host_shell: p.approvalModes.host_shell === 'blocked' ? 'always-allow' : 'blocked' } }), 'custom')
+    assert.equal(displayedAutonomy({ ...p, autonomyOverride: true }), l)
+    for (const d of drift) {
+      assert.equal(displayedAutonomy(d), l) // override off: the level wins
+      assert.equal(displayedAutonomy({ ...d, autonomyOverride: true }), 'custom')
+    }
   }
 })

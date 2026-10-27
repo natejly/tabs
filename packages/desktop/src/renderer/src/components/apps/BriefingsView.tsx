@@ -2,7 +2,7 @@ import type { AppRow } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { errText, req } from '../../api'
 import { useApp } from '../../context'
-import { ErrorBanner } from '../../pages/common'
+import { ErrorBanner, Sec as CSec } from '../../pages/common'
 import { Field, Switch } from '../../ui'
 
 const SECTIONS = { calendar: 'Calendar', email: 'Email', tasks: 'Tasks', routines: 'Routines', inbox: 'Agent inbox' } as const
@@ -43,11 +43,10 @@ function Preview({ kind }: { kind: 'morning' | 'meeting' }) {
 }
 
 const Sec = ({ title, off, children }: { title: string; off?: boolean; children: ReactNode }) => (
-  <section className="sec" aria-label={title}>
-    <h2 className="sec-title">{title}</h2>
+  <CSec title={title}>
     {off && <p className="hint">Off. Nothing is sent until you turn this on.</p>}
     {children}
-  </section>
+  </CSec>
 )
 
 export function BriefingsView(_: { plugin: AppRow; onChanged(): void }) {

@@ -1,7 +1,8 @@
+import { shotPath } from '../shot'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 
-const out = join(import.meta.dirname, '..', 'artifacts', 'settings3-qa', 'after')
+const out = shotPath('settings3-qa', 'after')
 
 /** t324: a new Bot's recommended tools are pre-checked for review, and the reviewed set is what it gets. */
 test('new bot: recommended tools are pre-checked and can be changed before Create', async ({ page, env }) => {
@@ -27,5 +28,5 @@ test('new bot: recommended tools are pre-checked and can be changed before Creat
   expect(bot.plugins).toContain('code')
   expect(bot.plugins).toContain('google')
   expect(bot.plugins).not.toContain('web')
-  await expect(page.locator('.chat-title')).toContainText('Tool Review Bot')
+  await expect(page.getByPlaceholder('Message Tool Review Bot…')).toBeVisible()
 })

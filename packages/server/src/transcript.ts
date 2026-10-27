@@ -37,6 +37,13 @@ export class Transcript {
     return entry
   }
 
+  /** Boot: a crash mid-reply leaves streaming entries open forever; close them (partial text stays) so clients and search see them. */
+  closeStreaming(): number {
+    const rows = this.db.prepare("SELECT entry_id FROM entries WHERE kind IN ('assistant_text','thinking') AND json_extract(data,'$.body.streaming')=1").all() as { entry_id: string }[]
+    for (const r of rows) this.update(r.entry_id, { streaming: false })
+    return rows.length
+  }
+
   get(entryId: string): Entry | undefined {
     const r = this.db.prepare('SELECT data FROM entries WHERE entry_id=?').get(entryId)
     return r ? row(r) : undefined
@@ -109,17 +116,29 @@ export class Transcript {
       .map((x) => x.e)
   }
 
-  /** Palette search: every query word must appear. ponytail: newest 4000 text rows, FTS5 if this gets slow. */
+  /** Palette search: BM25 over entries_fts (porter stems, last word a prefix), entries with every word first, then any word. Falls back to a substring scan if FTS errors. */
   searchText(query: string, limit = 8): Entry[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) return []
-    const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
-    return this.db
-      .prepare("SELECT data FROM entries WHERE kind IN ('user_message','assistant_text') ORDER BY updated_seq DESC LIMIT 4000")
-      .all()
-      .map(row)
-      .filter((e) => !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text))) && words.every((w) => textOf(e).includes(w)))
-      .slice(0, limit)
+    const ok = (e: Entry) => !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text)))
+    try {
+      const toks = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])].slice(0, 8)
+      if (!toks.length) throw new Error('no tokens')
+      const q = (sep: string) => toks.map((t, i) => `"${t}"${i === toks.length - 1 ? '*' : ''}`).join(sep)
+      const run = (match: string): Entry[] => this.db
+        .prepare('SELECT e.data FROM entries_fts f JOIN entries e ON e.rowid = f.rowid WHERE entries_fts MATCH ? ORDER BY bm25(entries_fts) LIMIT ?')
+        .all(match, limit * 4).map(row)
+      const seen = new Set<string>()
+      return [...run(q(' AND ')), ...(toks.length > 1 ? run(q(' OR ')) : [])].filter((e) => ok(e) && !seen.has(e.entryId) && seen.add(e.entryId)).slice(0, limit)
+    } catch {
+      const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
+      return this.db
+        .prepare("SELECT data FROM entries WHERE kind IN ('user_message','assistant_text') ORDER BY updated_seq DESC LIMIT 4000")
+        .all()
+        .map(row)
+        .filter((e) => ok(e) && words.every((w) => textOf(e).includes(w)))
+        .slice(0, limit)
+    }
   }
 
   /**

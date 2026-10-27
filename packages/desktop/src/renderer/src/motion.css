@@ -3,18 +3,18 @@
 :root {
   --dur-press: 90ms;
   --dur-btn-press: 50ms;
-  --dur-btn-release: 150ms;
-  --dur-btn-launch: 200ms;
+  --dur-btn-release: 120ms;
+  --dur-btn-launch: 120ms;
   --dur-hover: 120ms;
-  --dur-snap: 180ms;
-  --dur-spring: 360ms;
-  --dur-window: 320ms;
+  --dur-snap: 120ms;
+  --dur-spring: 120ms;
+  --dur-window: 120ms;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --spring-snappy: linear(0, 0.164, 0.454, 0.705, 0.873, 0.966, 1.008, 1.02, 1.018, 1.013, 1.007, 1.003, 1.001, 1);
-  --spring-bouncy: linear(0, 0.17, 0.48, 0.752, 0.93, 1.02, 1.049, 1.046, 1.031, 1.016, 1.006, 1, 0.998, 0.998, 0.999, 1);
-  --spring-gentle: linear(0, 0.09, 0.264, 0.442, 0.594, 0.713, 0.801, 0.864, 0.908, 0.939, 0.96, 0.973, 0.983, 0.989, 0.993, 0.995, 1);
+  --spring: var(--ease-out);
+  --spring-snappy: var(--ease-out);
+  --spring-bouncy: var(--ease-out);
+  --spring-gentle: var(--ease-out);
 
   --press-sink: 1px;
 
@@ -49,14 +49,9 @@
 .transcript-col > .enter > * { animation: msg-rise var(--dur-spring) var(--spring-snappy) backwards; }
 .approval.pending { animation: card-rise var(--dur-spring) var(--spring-snappy); }
 
-/* Hover lifts on `translate` so a transform elsewhere (emoji, chevron) still composes. Press sinks. */
+/* No hover lift (design-spec.md). Press sinks on `translate` so a transform elsewhere still composes. */
 .btn, .chip, .card.interactive {
   transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), translate var(--dur-btn-release) var(--spring-snappy);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .btn:hover:not(:disabled):not(:active),
-  .chip:hover:not(:disabled):not(:active),
-  .card.interactive:hover:not(:active) { translate: 0 -1px; }
 }
 .btn:active:not(:disabled), .chip:active:not(:disabled), .card.interactive:active {
   transform: none; /* styles.css sinks with transform; press lives on translate */

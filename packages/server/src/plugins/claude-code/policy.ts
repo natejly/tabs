@@ -61,10 +61,12 @@ const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: strin
 function gitRule(i: PolicyInput, a: string[]): R {
   const g = [...a]
   while (g.length && g[0]!.startsWith('-')) {
-    if (/^(-c|--config-env|--exec-path=)/.test(g[0]!)) return Q('git -c can run arbitrary commands')
+    if (/^(-c|--config-env|--exec-path|--git-dir|--work-tree|--namespace)/.test(g[0]!)) return Q('git -c can run arbitrary commands')
+    if (g[0] === '-C') { const d = pathRule(i, g[1] ?? '', false); if (d.r !== 'allow') return Q(`git -C outside the worktree (${(g[1] ?? '').slice(0, 80)})`) }
     g.splice(0, g[0] === '-C' ? 2 : 1)
   }
   const [sub, ...r] = g
+  if (r.some((x) => /^--(ext-diff|textconv|output|upload-pack|receive-pack|exec|open-files-in-pager|pager|no-index)\b/.test(x) || (/^-[oO]/.test(x) && ['diff', 'log', 'show', 'grep', 'format-patch'].includes(sub ?? '')))) return Q('git flag that runs a program or writes a file')
   const flags = r.filter((x) => x.startsWith('-')), args = r.filter((x) => !x.startsWith('-'))
   switch (sub) {
     case 'status': case 'diff': case 'log': case 'show': case 'blame': case 'ls-files': case 'rev-parse': case 'describe': case 'shortlog': case 'reflog': case 'grep': case 'ls-remote': case 'cat-file': case 'rev-list': case 'name-rev': case 'merge-base': case 'show-ref': case 'for-each-ref': case 'diff-tree': case 'remote': case 'config': case 'help': case 'version':
@@ -88,7 +90,7 @@ function gitRule(i: PolicyInput, a: string[]): R {
     case 'rebase': case 'filter-branch': case 'filter-repo': case 'replace': return Q(`git ${sub} rewrites history`)
     case 'reset': return G('git reset')
     case 'clean': return Q('git clean deletes files')
-    default: return G(`git ${sub ?? ''}`.trim())
+    default: return Q(`git ${sub ?? ''} is not a known subcommand (may be an alias)`.replace('  ', ' '))
   }
 }
 
@@ -184,15 +186,21 @@ function commandRules(i: PolicyInput, cmd: string): R[] {
   const out: R[] = []
   const flat = cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '') // heredoc bodies are data; fd dups (2>&1) would parse as a command separator
   if (TOKEN.test(flat)) out.push(Q('contains a token or secret'))
+  let away = false // a cd left the worktree: later relative paths no longer resolve against cwd
   for (const argv of parse(flat)) {
     const clean: string[] = []
     for (let k = 0; k < argv.length; k++) {
       const m = /^\d*(>>?\|?|&>>?)(.*)$/.exec(argv[k]!)
       if (!m) { if (/^\d*<$/.test(argv[k]!)) k++; else if (!/^\d*<[^<]/.test(argv[k]!)) clean.push(argv[k]!); continue }
       const t = m[2] || argv[++k] || ''
-      if (!t.startsWith('&')) out.push(pathRule(i, t, true))
+      if (!t.startsWith('&')) out.push(away && t !== '/dev/null' ? Q('redirect after a cd outside the worktree') : pathRule(i, t, true))
     }
-    if (clean.length) out.push(argvRule(i, clean))
+    if (clean.length) {
+      const n = path.basename(clean[0]!)
+      if (n === 'cd' || n === 'pushd' || n === 'popd') { const d = clean.slice(1).filter((x) => !x.startsWith('-'))[0]; if (n === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true }
+      else if (away && !READ_CMDS.has(n)) out.push(Q('runs after a cd outside the worktree'))
+      out.push(argvRule(i, clean))
+    }
   }
   return out.length ? out : [G('empty command')]
 }

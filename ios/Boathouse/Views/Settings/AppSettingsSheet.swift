@@ -54,6 +54,7 @@ struct VoiceSettingsSection: View {
     @State private var info: VoiceInfo?
     @State private var picked = VoiceStore.picked
     @State private var onDevice = VoiceStore.transcriber == .apple
+    @State private var ackMs: Int?
 
     var body: some View {
         Section {
@@ -65,6 +66,9 @@ struct VoiceSettingsSection: View {
                 }
             }
             Toggle("On-device transcription", isOn: $onDevice)
+            Picker("Quick acknowledgement", selection: $ackMs) {
+                ForEach(AutonomyModel.voiceAckChoices, id: \.ms) { Text($0.label).tag($0.ms) }
+            }.disabled(!state.canWrite)
             // No Models page on the phone, so the hint has no button: the key is added on the Mac.
             ForEach(LocalFallback.list(for: info).filter { $0.feature != .search }, id: \.title) { f in
                 Text(f.note + " Add an API key in Settings > Models on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
@@ -72,7 +76,14 @@ struct VoiceSettingsSection: View {
         } header: { Text("Voice") }
         .onChange(of: picked) { _, v in VoiceStore.picked = v }
         .onChange(of: onDevice) { _, v in VoiceStore.transcriber = v ? .apple : .live }
-        .task { info = try? await state.api?.voiceInfo() }
+        .onChange(of: ackMs) { old, v in
+            guard old != nil, let v else { return }
+            Task { await state.attempt { _ = try await state.api?.patchSettings(["voiceAckMs": .number(Double(v))]) } }
+        }
+        .task {
+            info = try? await state.api?.voiceInfo()
+            if let s = try? await state.api?.settings() { ackMs = AutonomyModel.nearestAck(Int(s["voiceAckMs"]?.numberValue ?? Double(AutonomyModel.voiceAckDefault))) }
+        }
     }
 }
 
@@ -83,12 +94,12 @@ struct AppearanceSection: View {
 
     var body: some View {
         Section {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 ForEach(Appearance.Mode.allCases, id: \.self) { m in
                     Button { theme = m.rawValue } label: {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 8) {
                             ThemeThumb(mode: m)
-                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme == m.rawValue ? Theme.accent : .clear, lineWidth: 2))
+                                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(theme == m.rawValue ? Theme.accent : .clear, lineWidth: 2))
                             Text(m.label).font(.caption).fontWeight(theme == m.rawValue ? .bold : .regular).foregroundStyle(Theme.text)
                         }
                     }.buttonStyle(.plain)
@@ -114,8 +125,8 @@ struct AppearanceSection: View {
 private struct ThemeThumb: View {
     let mode: Appearance.Mode
     private struct P { let bg, side, bubble, user: Color }
-    private static let light = P(bg: Color(hex: 0xffffff), side: Color(hex: 0xf6f7f8), bubble: Color(hex: 0xe3e5e8), user: Color(hex: 0x4a56d6))
-    private static let dark = P(bg: Color(hex: 0x0e0f11), side: Color(hex: 0x15171a), bubble: Color(hex: 0x25282d), user: Color(hex: 0x8b9cff))
+    private static let light = P(bg: Color(hex: 0xffffff), side: Color(hex: 0xf6f7f8), bubble: Color(hex: 0xe3e5e8), user: Color(hex: 0x3a55c8))
+    private static let dark = P(bg: Color(hex: 0x0e0f11), side: Color(hex: 0x15171a), bubble: Color(hex: 0x25282d), user: Color(hex: 0x7c93f0))
     private static let cream = P(bg: Color(hex: 0xfaf6ee), side: Color(hex: 0xf3ede0), bubble: Color(hex: 0xe4dccb), user: Color(hex: 0xa8501f))
 
     private func window(_ p: P) -> some View {
@@ -125,7 +136,7 @@ private struct ThemeThumb: View {
                 Capsule().fill(p.bubble).frame(width: 26, height: 6)
                 Capsule().fill(p.user).frame(width: 20, height: 6).frame(maxWidth: .infinity, alignment: .trailing)
                 Capsule().fill(p.bubble).frame(width: 22, height: 6)
-            }.padding(6).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(8).frame(maxWidth: .infinity, alignment: .leading)
         }.background(p.bg)
     }
 
@@ -138,8 +149,8 @@ private struct ThemeThumb: View {
             case .auto: window(Self.light).overlay(window(Self.dark).mask(HStack(spacing: 0) { Color.clear; Color.black }))
             }
         }
-        .frame(height: 54).clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border, lineWidth: 0.5))
+        .frame(height: 54).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
     }
 }
 

@@ -69,6 +69,8 @@ test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env })
   const victim = list.find((a: any) => a.name === 'Bot 10')
   const pr = await call('PATCH', `/api/agents/${victim.id}`, { hidden: true })
   expect(pr.hidden, JSON.stringify(pr).slice(0, 200)).toBe(true)
+  await page.reload() // do not depend on the live update landing in time on a loaded machine
+  await page.locator('.rail').waitFor()
   const head = page.locator('button.rail-sec-head, .rail-bench').first()
   await expect(head).toBeVisible({ timeout: 10_000 })
   await head.click()
@@ -87,8 +89,8 @@ test('#187 Context tab renders bar + TOC for a bot', async ({ page }) => {
   await expect(page.locator('.cm-bar').or(page.locator('.skeleton')).first()).toBeVisible({ timeout: 10_000 })
 })
 
-test('#246 Models settings page hidden without Dev mode', async ({ page }) => {
+test('#246/#284 Models settings page is visible without Dev mode', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.set-nav')).toBeVisible()
-  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Models$/ })).toHaveCount(0)
+  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Models$/ })).toHaveCount(1) // #284 took Models off Dev mode
 })

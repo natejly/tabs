@@ -6,6 +6,11 @@ export const SHORTCUTS: Record<string, { key: string; shift?: boolean }> = {
   stop: { key: '.' },
   details: { key: 'I' },
   dev: { key: 'T', shift: true },
+  files: { key: 'E', shift: true },
+  newnote: { key: 'N', shift: true },
+  composer: { key: 'L' },
+  sidebar: { key: 'B' },
+  find: { key: 'F' },
 }
 
 /** Badge text for a registry id ("I", "⇧T", "3"), or null when unknown. */
@@ -20,3 +25,20 @@ export function shortcutLabel(id: string): string | null {
 export function agentForDigit(key: string, ids: string[]): string | undefined {
   return /^[1-9]$/.test(key) ? ids[Number(key) - 1] : undefined
 }
+
+/** Cheat sheet (the `?` modal): "Mod" is ⌘ on the Mac, Ctrl elsewhere; "Ctrl" is always Control. */
+export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
+  { group: 'Go to', rows: [
+    ['Mod 1-9', 'Open the Nth Bot in the sidebar'], ['Mod K / Mod F', 'Search and switch'], ['Ctrl 1-4 (Mac)', 'Chat, Inbox, Files, Settings'],
+    ['Mod Shift E', 'Files'], ['Mod ,', 'Settings'], ['Ctrl Tab / Ctrl Shift Tab', 'Recent Bots, back and forth'], ['Mod Opt Up / Down', 'Previous / next Bot in the sidebar'],
+  ] },
+  { group: 'Create and act', rows: [
+    ['Mod N', 'New chat'], ['Mod Shift N', 'New note'], ['Mod L', 'Focus or leave the message box'], ['Esc', 'Leave the message box'], ['Mod .', 'Stop the current run'],
+  ] },
+  { group: 'Panels', rows: [['Mod B', 'Show or hide the sidebar'], ['Mod I', 'Show or hide the details panel'], ['Mod Shift T', 'Dev mode']] },
+  { group: 'Read and scroll (nothing typed in)', rows: [
+    ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
+  ] },
+  { group: 'Lists (nothing typed in)', rows: [['J / K', 'Next / previous item'], ['Enter', 'Open the item'], ['Backspace', 'Back'], ['?', 'This list']] },
+  { group: 'Split screen', rows: [['Mod Opt arrows, Mod Opt 1-9', 'Move between tiles'], ['Mod Opt X', 'Close the tile']] },
+]

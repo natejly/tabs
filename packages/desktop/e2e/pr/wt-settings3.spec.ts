@@ -1,3 +1,4 @@
+import { shotPath } from '../shot'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -5,10 +6,10 @@ import { expect, test } from '../fixtures'
 
 /** Visual QA for every Settings tab. SHOTS=before|after picks the folder. */
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
-const out = join(import.meta.dirname, '..', 'artifacts', 'settings3-qa', SHOTS)
+const out = shotPath('settings3-qa', SHOTS)
 
 const PLAIN = ['General', 'Autonomy', 'Appearance', 'Apps', 'Devices', 'Usage', 'Routines', 'System']
-const DEV = ['Memory', 'Computer', 'Activity', 'Models', 'Context', 'Limits', 'Loop log']
+const DEV = ['Memory', 'Computer', 'Activity', 'Context', 'Limits', 'Loop log']
 
 async function setDev(page: Page, on: boolean) {
   await page.evaluate((v) => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(v), on)

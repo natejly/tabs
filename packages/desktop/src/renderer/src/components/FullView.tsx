@@ -12,7 +12,7 @@ export function FullView({ onBack, onClose, actions, children }: { onBack?: () =
   return (
     <div className="fullview" role="dialog" aria-modal="true" aria-label="Viewer">
       <div className="fullview-bar">
-        {onBack && <button type="button" className="btn sm ghost icon" aria-label="Back" onClick={onBack} autoFocus><span style={{ display: 'flex', transform: 'rotate(180deg)' }}><Icon name="chevron" size={16} /></span></button>}
+        {onBack && <button type="button" className="btn sm ghost icon" aria-label="Back" onClick={onBack} autoFocus><span className="chev-back"><Icon name="chevron" size={16} /></span></button>}
         <span className="spacer" />
         {actions}
         {onClose && <button type="button" className="btn sm ghost icon" aria-label="Close" onClick={onClose}><Icon name="x" size={16} /></button>}

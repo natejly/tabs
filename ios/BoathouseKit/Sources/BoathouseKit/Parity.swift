@@ -6,10 +6,10 @@ import Foundation
 
 /// The Settings pages the phone shows: `visibleSettingsPages(false)` in lib/nav.ts (Dev mode off) minus Appearance (the phone follows the system), Apps accounts and Devices.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, plugins
+    case general, autonomy, plugins
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .general: return "General"; case .plugins: return "Plugins" }
+        switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .plugins: return "Plugins" }
     }
     /// ADVANCED_PAGES from the desktop: reachable only with Dev mode on, which the phone never has.
     public static let devPages = ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers"]
@@ -296,6 +296,26 @@ public struct SkillRow: Codable, Equatable, Sendable, Identifiable {
 }
 
 // MARK: - Settings writes and usage
+
+/// One row of GET /api/approvals (`PendingApproval` in the protocol).
+public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
+    public var approvalId: String; public var botId: String; public var title: String; public var summary: String; public var inline: Bool
+    public var id: String { approvalId }
+}
+
+/// Trusted-domains list and voice-ack choices (`settings.trustedDomains`, `settings.voiceAckMs`).
+public enum AutonomyModel {
+    /// Append a trimmed, non-empty, not-yet-listed domain.
+    public static func adding(_ domain: String, to list: [String]) -> [String] {
+        let d = domain.trimmingCharacters(in: .whitespacesAndNewlines)
+        return d.isEmpty || list.contains(where: { $0.caseInsensitiveCompare(d) == .orderedSame }) ? list : list + [d]
+    }
+    /// Voice acknowledgement delay choices in ms; 0 is off. The server default is 1200.
+    public static let voiceAckChoices: [(ms: Int, label: String)] = [(0, "Off"), (800, "Short (0.8 s)"), (1200, "Default (1.2 s)"), (2000, "Long (2 s)")]
+    public static let voiceAckDefault = 1200
+    /// Nearest choice, so an odd value set on the Mac still selects something.
+    public static func nearestAck(_ ms: Int) -> Int { voiceAckChoices.min { abs($0.ms - ms) < abs($1.ms - ms) }!.ms }
+}
 
 public enum SettingsModel {
     /// The server wants the whole Settings object back on PUT; merge the changed keys into what GET returned.

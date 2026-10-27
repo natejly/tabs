@@ -4,7 +4,7 @@ import { errText } from '../../api'
 import { useApp } from '../../context'
 import { codeApi, type CodeWorktree } from '../../lib/code/api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from '../../lib/code/permissions'
-import { Banner, Field } from '../../ui'
+import { Banner, Field, Spinner } from '../../ui'
 import { useCodeConfig } from './hooks'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
@@ -24,7 +24,7 @@ export function ReposSettings() {
   const [err, setErr] = useState<string | null>(null)
   const [ok, setOk] = useState(false)
   useEffect(() => { if (config && !draft) setDraft(config) }, [config, draft])
-  if (!draft) return <p className="hint">Loading…</p>
+  if (!draft) return <Spinner label="Loading…" />
   const bots = agents.filter((a) => a.kind === 'bot')
   const num = (k: 'maxBudgetUsd' | 'idleCloseMin') => (v: string) => setDraft({ ...draft, [k]: Number(v) })
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }

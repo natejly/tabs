@@ -29,7 +29,7 @@ test('hands-free panel sits in the chat and its settings are the live voice', as
   await expect(panel.locator('[aria-label="Voice settings"]')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'General' })).toHaveCount(0)
   const speed = panel.getByLabel('Voice speed')
-  await expect(speed).toHaveValue('160')
+  await expect(speed).toHaveValue('190') // default is 190 wpm since 88f98196
   await speed.evaluate((el) => {
     const input = el as HTMLInputElement
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set

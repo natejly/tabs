@@ -28,9 +28,9 @@ export function ModelsPage({ save }: { save: Save }) {
     </SettingRow>
   )
   return (
-    <Sec title="Models">
+    <>
+    <Sec title="Providers">
       <div className="stack gap">
-        <span className="item-title">Providers</span>
         <p className="hint">API keys are stored encrypted and are not shown again.</p>
         <ChatGptPlan />
         {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
@@ -38,6 +38,11 @@ export function ModelsPage({ save }: { save: Save }) {
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+    </Sec>
+    <Sec title="Defaults">
+      {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Default model', settings.model], ['Reviewer model', settings.reviewerModel]] as const).map(([name, id]) => (
+        id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} {id.slice(7)} is not on your ChatGPT plan, so it is billed to your API key.</Banner>
+      ))}
       {pick('Default model', 'Used by every Bot that has no model of its own.', 'model')}
       <SettingRow label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
@@ -61,7 +66,7 @@ export function ModelsPage({ save }: { save: Save }) {
       </SettingRow>
       {devMode && <details>
         <summary className="item-title">Per-Bot model ({bots.length})</summary>
-        {bots.length === 0 ? <EmptyState title="No Bots" /> : (
+        {bots.length === 0 ? <EmptyState title="No Bots yet" /> : (
           <table className="table">
             <thead><tr><th>Bot</th><th>Model</th></tr></thead>
             <tbody>
@@ -80,6 +85,7 @@ export function ModelsPage({ save }: { save: Save }) {
         )}
       </details>}
     </Sec>
+    </>
   )
 }
 
@@ -116,6 +122,9 @@ function ChatGptPlan() {
       </div>
       <SettingRow label="Plan fallback" desc="When the ChatGPT plan runs out, use the API key.">
         <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback === true} onChange={(v) => void patchSettings({ planFallback: v })} />
+      </SettingRow>
+      <SettingRow label="ChatGPT plan only" desc="Never bill your API key while signed in. Messages the plan can't take stop with a note instead.">
+        <Switch label="ChatGPT plan only" checked={settings.planOnly === true} onChange={(v) => void patchSettings({ planOnly: v })} />
       </SettingRow>
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>

@@ -9,7 +9,7 @@ import { Viewer } from '../components/Viewer'
 import { useApp } from '../context'
 import { panelItemOf } from '../lib/library'
 import type { PanelItem } from '../lib/panel'
-import { Avatar, Segmented, SkeletonList } from '../ui'
+import { Avatar, EmptyState, Segmented, SkeletonList } from '../ui'
 import { FilesBrowse } from './FilesBrowse'
 import { ErrorBanner } from './common'
 
@@ -47,7 +47,7 @@ export function Library() {
     const a = agents.find((x) => x.id === i.agentId)
     const on = sel?.item.id === i.open?.id
     const btn = (
-      <button className="doc-item" onClick={() => open(i)} title={i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined}>
+      <button className="doc-item" data-nav-item="" onClick={() => open(i)} title={i.external ? `Opens in your browser${i.external.account ? ` (${i.external.account})` : ''}` : undefined}>
         <span className="row gap">
           <FileThumb preview={i.preview ?? i.match} title={i.title} kind={i.open?.fileKind} id={i.open?.id} type={i.open?.type} version={i.open?.version} />
           <span className="truncate item-title grow">{i.title}</span>
@@ -75,7 +75,7 @@ export function Library() {
             <>
               <div className="files-tree" aria-label="Recent files">
                 <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-                {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 && <ul className="list doc-list">{page.items.map(row)}</ul>}
+                {page === null ? <SkeletonList rows={4} /> : (page.items.length > 0 ? <ul className="list doc-list">{page.items.map(row)}</ul> : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} />)}
                 {page && page.total > page.items.length && <button className="btn sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({page.total - page.items.length} left)</button>}
               </div>
               {full && sel && <FullView actions={<FileMenu f={{ type: sel.item.type as 'file', id: sel.item.id, name: sel.item.title, version: sel.item.version, agentId: sel.agentId, kind: sel.item.kind }} hide={['open']} onChanged={load} onDeleted={() => { setFull(false); setSel(null) }} />} onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={sel.item} fullscreen /></FullView>}

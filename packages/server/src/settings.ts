@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
 import type { Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
@@ -41,6 +41,7 @@ const patchSchema = z
     taskLocation: z.enum(['host', 'box']),
     approvalModes: z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]])),
     autonomy: z.enum(AUTONOMY_LEVELS as unknown as [Autonomy, ...Autonomy[]]),
+    autonomyOverride: z.boolean(),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
     allowWebhooks: z.boolean(),
@@ -61,6 +62,7 @@ const patchSchema = z
     assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
     quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
     planFallback: z.boolean(),
+    planOnly: z.boolean(),
     rerank: z.boolean(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
@@ -133,6 +135,22 @@ export class SettingsStore {
       if (!s.trustedDomains && (raw || seed.length)) kvSet(db, 'settings', JSON.stringify({ ...s, trustedDomains: seed }))
       kvSet(db, 'settings_trusted_migrated', '1')
     }
+    // The level is the source of truth: make decide/auto-review/modes follow it. Never lowers anyone's autonomy.
+    if (!kvGet(db, 'settings_autonomy_source_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.autonomyOverride === undefined) {
+          const L = s.autonomy ?? 'high', d = autonomyPatch(L)
+          const decide = s.assistant?.decide ?? true, on = s.autoReview?.isEnabled ?? true, modes = { ...DEFAULT_APPROVAL_MODES, ...s.approvalModes }
+          const same = decide === d.assistant.decide && on === d.autoReview.isEnabled && SURFACES.every((x) => modes[x] === d.approvalModes[x])
+          const untouched = SURFACES.every((x) => modes[x] === DEFAULT_APPROVAL_MODES[x]) && s.assistant?.decide !== false && s.autoReview?.isEnabled !== false
+          const patch = same ? { autonomyOverride: false } : (s.autonomy === undefined || s.autonomy === 'high') && untouched ? { autonomy: 'high', autonomyOverride: false } : { autonomy: L, autonomyOverride: true }
+          kvSet(db, 'settings', JSON.stringify({ ...s, ...patch }))
+        }
+      }
+      kvSet(db, 'settings_autonomy_source_migrated', '1')
+    }
   }
 
   /** The effective IANA zone: the owner's choice, else the system's. */
@@ -143,22 +161,24 @@ export class SettingsStore {
     // `webPages` was a screenshots-only vs page-map choice; page maps are always on now, so a saved value is dropped.
     const { webPages: _gone, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown }
     const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
+    const d = s.autonomyOverride === true ? undefined : autonomyPatch(s.autonomy ?? DEFAULT_SETTINGS.autonomy) // the level decides unless overridden
     return {
       ...DEFAULT_SETTINGS,
       ...s,
       model: normModel(s.model || DEFAULT_SETTINGS.model), // bare ids are anthropic's
       reviewerModel: normModel(s.reviewerModel || DEFAULT_SETTINGS.reviewerModel),
-      autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview },
-      approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes },
+      autoReview: { ...DEFAULT_SETTINGS.autoReview, ...s.autoReview, ...d?.autoReview },
+      approvalModes: { ...DEFAULT_SETTINGS.approvalModes, ...s.approvalModes, ...d?.approvalModes },
       budget: { ...DEFAULT_SETTINGS.budget, ...s.budget },
       // Pre-profile installs stored the text as loop.globalInstructions; it is read as the profile (never rewritten away).
       loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
-      assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
+      assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       quickChecks: quickOf(s.quickChecks),
       planFallback: s.planFallback === true,
+      planOnly: s.planOnly === true,
       rerank: s.rerank === true,
     }
   }
@@ -192,7 +212,7 @@ export class SettingsStore {
     const next: Settings = {
       ...cur,
       ...p,
-      autoReview: { ...cur.autoReview, ...p.autoReview },
+      autoReview: { ...cur.autoReview, ...lvl?.autoReview, ...p.autoReview },
       approvalModes: { ...cur.approvalModes, ...lvl?.approvalModes, ...p.approvalModes },
       budget: { ...cur.budget, ...p.budget },
       loop: { ...cur.loop, ...p.loop },
@@ -202,7 +222,15 @@ export class SettingsStore {
       assistant: { ...cur.assistant, ...lvl?.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
       quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
       planFallback: p.planFallback ?? cur.planFallback,
+      planOnly: p.planOnly ?? cur.planOnly,
       rerank: p.rerank ?? cur.rerank,
+    }
+    // Override off: stored == effective. An explicit decide/auto-review/mode that differs from the level's preset (older client, API) turns the override on instead of being dropped.
+    if (!(p.autonomyOverride ?? cur.autonomyOverride)) {
+      const d = autonomyPatch(next.autonomy)
+      const differs = (p.assistant?.decide ?? d.assistant.decide) !== d.assistant.decide || (p.autoReview?.isEnabled ?? d.autoReview.isEnabled) !== d.autoReview.isEnabled || SURFACES.some((x) => (p.approvalModes?.[x] ?? d.approvalModes[x]) !== d.approvalModes[x])
+      if (differs && !lvl) next.autonomyOverride = true // a level change in the same patch wins (whole-object PUT-backs carry the old preset)
+      else Object.assign(next, { assistant: { ...next.assistant, ...d.assistant }, autoReview: { ...next.autoReview, ...d.autoReview }, approvalModes: d.approvalModes, autonomyOverride: false })
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
     return this.get()

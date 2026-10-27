@@ -1,24 +1,24 @@
-import { isTailnetIpv4 } from '@boathouse/protocol'
+import { ONBOARDING_STEPS, type OnboardingDetected, type OnboardingStep } from '@boathouse/protocol'
 
-export type Step = 1 | 2 | 3 | 4 | 5 | 6
+export type Step = OnboardingStep
+/** Server detection plus the one thing only the desktop can know: every OS permission already granted (or none askable). */
+export type Detected = OnboardingDetected & { permissions: boolean }
 
-/** Step 4 is connect-apps (only with cards). Step 5 is phone access (skipped when already done or the server is on a tailnet address). Step 6 is try-it. */
-export const tourSteps = (hasCards: boolean, skipPhone = false): Step[] =>
-  [1, 2, 3, ...(hasCards ? [4 as Step] : []), ...(skipPhone ? [] : [5 as Step]), 6]
+const at = (s: Step) => ONBOARDING_STEPS.indexOf(s)
 
-export const nextStep = (s: Step, hasCards: boolean, skipPhone = false): Step => {
-  const v = tourSteps(hasCards, skipPhone)
-  const i = v.indexOf(s)
-  if (i < 0) return v[0] ?? 1
-  return v[Math.min(i + 1, v.length - 1)]!
+/** Steps to walk, in order. A step is dropped when its thing is already set up; welcome and tour always stay. */
+export const wizardSteps = (d: Partial<Detected>): Step[] =>
+  ONBOARDING_STEPS.filter((s) =>
+    s === 'models' ? !d.models : s === 'apps' ? !d.google : s === 'permissions' ? !d.permissions : s === 'phone' ? !d.phone : s === 'bot' ? !d.bot : true)
+
+/** The step after `cur`, even when `cur` itself is not visible; 'done' past the last one. */
+export const nextStep = (cur: Step, visible: readonly Step[]): Step | 'done' => visible.find((s) => at(s) > at(cur)) ?? 'done'
+
+/** The step before `cur`, or null at the start. */
+export const prevStep = (cur: Step, visible: readonly Step[]): Step | null => [...visible].reverse().find((s) => at(s) < at(cur)) ?? null
+
+/** Where to reopen: the saved step, or the next visible one when it has since been satisfied. */
+export const resumeStep = (saved: Step | undefined, visible: readonly Step[]): Step => {
+  const s = saved ?? 'welcome'
+  return visible.includes(s) ? s : visible.find((v) => at(v) > at(s)) ?? visible[visible.length - 1] ?? 'welcome'
 }
-
-export const prevStep = (s: Step, hasCards: boolean, skipPhone = false): Step => {
-  const v = tourSteps(hasCards, skipPhone)
-  const i = v.indexOf(s)
-  return i <= 0 ? v[0]! : v[i - 1]!
-}
-
-/** Skip the phone step when it was already finished, or a bound host is inside 100.64.0.0/10. */
-export const skipPhoneStep = (o: { hosts: readonly string[]; done: boolean }): boolean =>
-  o.done || o.hosts.some((h) => isTailnetIpv4(h))
