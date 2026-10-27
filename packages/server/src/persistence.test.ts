@@ -21,10 +21,11 @@ test('errorNudge: alternatives until the persistence limit, then stop and report
   const u = ['the web']
   assert.match(errorNudge('web_fetch', 'boom\nmore', 0, 'high', u), /Reason: boom more\. .*Try an alternative: the web/)
   assert.match(errorNudge('x', 'e', 3, 'high', u), /Try an alternative/)
-  assert.match(errorNudge('x', 'e', 4, 'high', u), /Stop and report the exact blocker/)
-  assert.match(errorNudge('x', 'e', 1, 'low', u), /Stop and report/)
+  assert.match(errorNudge('x', 'e', 4, 'high', u), /Stop and tell the owner plainly which step failed.*not done/)
+  assert.match(errorNudge('x', 'e', 0, 'high', u), /say which step failed and that it is not done/)
+  assert.match(errorNudge('x', 'e', 1, 'low', u), /Stop and tell the owner/)
   assert.match(errorNudge('x', 'e', 0, 'low', u), /Try an alternative/)
-  assert.match(errorNudge('x', 'e', 2, 'normal', u), /Stop and report/)
+  assert.match(errorNudge('x', 'e', 2, 'normal', u), /Stop and tell the owner/)
   assert.equal(errorNudge('x', 'e'.repeat(500), 0, 'high', []).includes('e'.repeat(201)), false)
 })
 

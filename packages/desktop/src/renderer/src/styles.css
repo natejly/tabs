@@ -1528,11 +1528,19 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .outbox-mail > .error-text { padding: 0 var(--s-4) var(--s-3); }
 .btn.armed { border-color: var(--warn); }
 /* ---- voice: quick entry ---- */
-.quick { display: flex; align-items: flex-end; gap: var(--s-2); height: 100vh; padding: var(--s-3) var(--s-4); background: var(--surface); box-sizing: border-box; -webkit-app-region: drag; }
-.quick > * { -webkit-app-region: no-drag; }
-.quick select { max-width: 150px; }
-.quick textarea { flex: 1; resize: none; border: 0; background: transparent; box-shadow: none; min-height: 32px; max-height: 96px; field-sizing: content; font-size: var(--fs-3); }
-.quick-note { position: fixed; left: var(--s-4); bottom: var(--s-1); }
+html:has(.quick), body:has(.quick) { background: transparent; }
+.quick { padding: var(--s-4); -webkit-app-region: drag; }
+.quick-card { display: flex; flex-direction: column; border: 1px solid var(--border-strong); border-radius: var(--radius-bubble); background: color-mix(in srgb, var(--surface) 92%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.12); overflow: hidden; }
+.quick-card > * { -webkit-app-region: no-drag; }
+.quick-row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2); min-height: 52px; -webkit-app-region: drag; }
+.quick-row > * { -webkit-app-region: no-drag; }
+.quick-bot { position: relative; flex: none; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 170px; height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-full); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-1); cursor: pointer; }
+.quick-bot:hover, .quick-bot:focus-within { background: var(--surface-hover); color: var(--text); }
+.quick-bot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-bot select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; appearance: none; }
+.quick textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; box-shadow: none; padding: var(--s-1) 0; min-height: 28px; max-height: 130px; field-sizing: content; font-size: 19px; line-height: 26px; }
+.quick-keys { flex: none; display: inline-flex; gap: var(--s-1); opacity: 0.7; }
+.quick-note { padding: 0 var(--s-4) var(--s-2); }
 
 /* ===== active plugin dock ===== */
 .dock { position: fixed; right: var(--s-3); top: 50%; transform: translateY(-50%); z-index: 45; display: flex; flex-direction: column; gap: var(--s-2); }
