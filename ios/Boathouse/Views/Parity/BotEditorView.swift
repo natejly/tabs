@@ -108,7 +108,7 @@ private struct WorkerCardRow: View {
                     Spacer()
                     Pill(text: kindText)
                 }
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     ProgressView().scaleEffect(0.6).frame(width: 14, height: 14)
                     Text(elapsed).font(.caption).foregroundStyle(Theme.text3)
                 }

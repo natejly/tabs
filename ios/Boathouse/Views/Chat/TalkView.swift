@@ -27,8 +27,8 @@ struct TalkView: View {
             if hands.ptt, hands.problem == nil { holdButton }
         }
         .padding(10)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.border, lineWidth: 1))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
         .frame(maxWidth: 440)
         .padding(.horizontal, 12)
@@ -80,7 +80,7 @@ struct TalkView: View {
         if await state.api?.voiceEnding(text) == true {
             early?.stop()
             hands.send(.botBusy(false))
-            hands.speak("Bye!")
+            hands.speak("Bye.")
             try? await Task.sleep(for: .seconds(1))
             end()
             return
@@ -179,7 +179,7 @@ struct TalkView: View {
                     .buttonStyle(AccentButtonStyle()).frame(minHeight: 44)
             }
         }
-        .padding(10).background(Theme.surface2, in: RoundedRectangle(cornerRadius: 14))
+        .padding(10).background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
     }
 
     private var settings: some View {
@@ -213,7 +213,7 @@ struct TalkView: View {
             Toggle("Push to talk", isOn: Bindable(hands).ptt).tint(Theme.accent).frame(minHeight: 44)
         }
         .font(.subheadline).foregroundStyle(Theme.text).tint(Theme.accent)
-        .padding(10).background(Theme.surface2, in: RoundedRectangle(cornerRadius: 14))
+        .padding(10).background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
     }
 
     /// The voice thread: the last four turns, scrolls inside, follows the newest line.
@@ -243,7 +243,7 @@ struct TalkView: View {
     private func bubble(_ text: String, user: Bool) -> some View {
         Text(text).font(.footnote).foregroundStyle(Theme.text)
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(user ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: 12))
+            .background(user ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
             .frame(maxWidth: .infinity, alignment: user ? .trailing : .leading)
     }
 

@@ -33,8 +33,8 @@ struct RootView: View {
         }
         .overlay(alignment: .bottom) {
             if let t = state.toast {
-                Text(t).font(.footnote.weight(.medium)).padding(.horizontal, 14).padding(.vertical, 10)
-                    .card(Theme.surface2, radius: 20).padding(.bottom, 90)
+                Text(t).font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
+                    .card(Theme.surface2, radius: Theme.radiusLg).padding(.bottom, 90)
                     .transition(.opacity)
             }
         }

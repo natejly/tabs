@@ -3,6 +3,7 @@ import UIKit
 
 /// Desktop tokens (styles.css): `:root` is dark, `[data-theme='light']` is light. Colors follow the system appearance unless `Appearance` overrides it.
 enum Theme {
+    static let radiusSm: CGFloat = 4, radiusLg: CGFloat = 8
     private static func hex(_ v: UInt32, _ a: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
     }
@@ -18,7 +19,7 @@ enum Theme {
     /// Accent for the current mode: a chosen swatch, else the theme's own.
     private static func accentUI(_ dark: Bool, _ cream: Bool) -> UIColor {
         if let (d, l) = Appearance.accent.pair { return hex(dark ? d : l) }
-        return hex(dark ? 0x8b9cff : cream ? 0xa8501f : 0x4a56d6)
+        return hex(dark ? 0x7c93f0 : cream ? 0xa8501f : 0x3a55c8)
     }
     private static func accentDyn(_ f: @escaping (UIColor, Bool) -> UIColor) -> Color {
         Color(UIColor { t in
@@ -104,7 +105,7 @@ struct AccentButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 14).padding(.vertical, 9)
+            .padding(.horizontal, 16).padding(.vertical, 8)
             .foregroundStyle(filled ? fg : tone)
             .background(filled ? tone : Color.clear, in: Capsule())
             .overlay(Capsule().strokeBorder(filled ? Color.clear : Theme.borderStrong, lineWidth: 0.5))

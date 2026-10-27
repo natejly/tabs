@@ -41,12 +41,12 @@ struct InboxView: View {
     }
 
     private func row(_ i: InboxItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Button { open(i) } label: {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 8) {
                     BotAvatar(agent: state.agent(i.agentId), size: 32)
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             if !i.read { Circle().fill(Theme.accent).frame(width: 7, height: 7).accessibilityLabel("Unread") }
                             Text(i.title).font(.subheadline.weight(.medium)).lineLimit(2)
                         }
