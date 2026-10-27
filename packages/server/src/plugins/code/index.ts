@@ -19,6 +19,7 @@ export function callable(ctx: Ctx, agent: Agent, isChild = false, grant?: readon
   const out: Avail[] = []
   for (const m of ctx.plugins.activeFor(agent)) {
     if (!Array.isArray(m.tools)) continue
+    if (isChild && (m.id === 'agents' || (m.childExcluded && !grant))) continue // same as buildSnapshot
     for (const def of m.tools) {
       if (def.name === NAME || m.outbound.includes(def.name) || (isChild && def.parentOnly) || def.when?.(ctx, agent) === false || ctx.plugins.policy(m.id, def.name) === 'block') continue
       if (allow ? !allow.has(def.name) : isChild && TERMINAL.has(def.name)) continue
@@ -55,7 +56,8 @@ const STUB_BUDGET = 1800 // ponytail: stubs past this are tools.search; raise if
 const BASE = `Run TypeScript/JavaScript in a locked-down sandbox (Deno in your computer: no network, files or env) that calls your tools as async functions: \`const r = await tools.gmail_search({...})\` resolves to the tool's text. \`return\` a value and/or console.log.
 Use it for 3 or more dependent tool calls, a fan-out over many items (Promise.all), or filtering big results so only the answer reaches you. For one or two calls, call the tool directly.
 Code calls get the same approvals, audit and secret handling as normal calls. Outbound tools (send, publish) cannot be called from code. Limits: ${LIMITS.timeoutMs / 1000} s of run time, ${LIMITS.maxCalls} tool calls, ${LIMITS.maxOutput / 1000} KB of output. No import statements.
-tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.`
+tools.list() returns [{name, description}] and tools.search(query) returns the best matches with their signatures, including tools not shown below.
+A failed tool call does not throw: it resolves to a string starting with "ERROR: ".`
 
 function describe(ctx: Ctx, agent: Agent): string {
   // Conditional tools that are not hot appear and disappear. Leave them out of this description, including the "N more" count, or the cached prefix moves.
