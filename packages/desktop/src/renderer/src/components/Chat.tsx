@@ -40,7 +40,6 @@ import { useTile } from '../lib/tileContext'
 import { appKey } from '../lib/inEditor'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
-const SidePanel = lazy(() => import('./SidePanel').then((m) => ({ default: m.SidePanel })))
 
 const PAGE = 100
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
@@ -63,8 +62,11 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
   const [hasPrev, setHasPrev] = useState(cached?.hasPrev ?? false)
-  const [{ side: sideOpen, pane: paneOpen, req: paneReq }, right] = useReducer(rightReducer, rightInit)
+  const [{ open, view: rview, req: paneReq }, right] = useReducer(rightReducer, rightInit)
+  const sideOpen = open && rview === 'side'
+  const paneOpen = open && rview === 'pane'
   const paneOpenRef = useRef(false)
+  const noTabs = useRef(true) // toggling with no viewer tabs must open the Bot pane, not the empty live view
   paneOpenRef.current = paneOpen
   const paneWasOpen = useRef(false)
   const paneBeforeSide = useRef(false) // 'show-side' flips pane→side before the viewer's reveal effect runs, which would otherwise see the pane as already closed
@@ -76,6 +78,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const active = useRef(true) // split-screen: window shortcuts and bus events act only in the focused tile
   active.current = !tile || tile.focused
   const panel = panels[agentId] ?? panelInit
+  noTabs.current = panel.tabs.length === 0
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
@@ -95,7 +98,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); right({ t: 'toggle' }) }
+      if (appKey(e, mac) === 'i') { if (!active.current) return; e.preventDefault(); right({ t: 'toggle', pane: noTabs.current }) }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -330,9 +333,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
 
   const toggle = (
-    <Tip label={`${paneOpen ? 'Hide' : 'Show'} side panel`}>
-      <button type="button" data-shortcut="details" className={`btn ghost icon${paneOpen ? ' on' : ''}`} aria-label={paneOpen ? 'Hide side panel' : 'Show side panel'}
-        aria-pressed={paneOpen} onClick={() => right({ t: 'toggle' })}>
+    <Tip label={`${open ? 'Hide' : 'Show'} side panel`}>
+      <button type="button" data-shortcut="details" className={`btn ghost icon${open ? ' on' : ''}`} aria-label={open ? 'Hide side panel' : 'Show side panel'}
+        aria-pressed={open} onClick={() => right({ t: 'toggle', pane: noTabs.current })}>
         <Icon name="panel" />
       </button>
     </Tip>
@@ -434,7 +437,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       )}
       <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
         onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
-        onPane={(tab) => { right({ t: 'openPane', req: { tab }, keepSide: true }); dispatch({ t: 'close' }) }} />
+        onPane={(tab) => { right({ t: 'openPane', req: { tab } }); dispatch({ t: 'close' }) }} />
     </>
   )
   const shownSide = backTab ? null : sideView(sideOpen, panel.tabs, panel.active)
@@ -445,14 +448,13 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         {view ?? body}
         {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
-      {shownSide === 'live' && <LiveToolPanel entries={entries} live={live} onClose={() => right({ t: 'closeSide' })} />}
-      {(shownSide === 'file' || shownSide === 'code') && <Suspense fallback={<PageFallback />}><SidePanel state={panel} dispatch={dispatch} /></Suspense>}
-      {!shownSide && (paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => right({ t: 'closePane' })} /></Suspense>}
+      {((sideOpen && shownSide) || paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => right({ t: 'closePane' })}
+        viewer={{ state: panel, dispatch, showing: sideOpen && !!shownSide, live: <LiveToolPanel entries={entries} live={live} />, onShow: () => right({ t: 'showSide' }), onPane: (tab) => { if (rview === 'side') right({ t: 'openPane', req: { tab } }) } }} /></Suspense>}
     </div>
   )
 }
 
-function LiveToolPanel({ entries, live, onClose }: { entries: Entry[]; live: Live[]; onClose(): void }) {
+function LiveToolPanel({ entries, live }: { entries: Entry[]; live: Live[] }) {
   const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [e.body] : []))
   const t = [...tools].reverse().find((x) => x.status === 'running') ?? tools.at(-1)
   const stream = [...live].reverse().find((l) => !l.done)
@@ -461,13 +463,10 @@ function LiveToolPanel({ entries, live, onClose }: { entries: Entry[]; live: Liv
   const preview = described?.preview
   const tail = (t?.outputTail ?? t?.output ?? stream?.input ?? '').split('\n').slice(-12).join('\n')
   return (
-    <aside className="live-panel" aria-label="Tool running">
-      <div className="row gap">
-        <strong className="grow">{t || stream ? 'working…' : 'Nothing running'}</strong>
-        <button type="button" className="btn ghost icon" aria-label="Close tool panel" onClick={onClose}><Icon name="x" /></button>
-      </div>
+    <div className="live-panel" aria-label="Tool running">
+      <strong>{t || stream ? 'working…' : 'Nothing running'}</strong>
       <div className="truncate">{title}{preview ? ` · ${preview}` : ''}</div>
       {tail && <pre className="live-panel-out">{tail}</pre>}
-    </aside>
+    </div>
   )
 }

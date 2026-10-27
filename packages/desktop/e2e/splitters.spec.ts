@@ -37,7 +37,7 @@ const SPECS: Spec[] = [
     name: 'Bot details pane', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1,
     open: async (p) => { await p.locator('.rail-bot').first().click(); await p.getByRole('button', { name: 'Show side panel' }).click() },
   },
-  { name: 'viewer side panel', label: 'Resize panel', pane: '.side-panel', axis: 'x', grow: -1, open: openPanel },
+  { name: 'viewer side panel', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1, open: openPanel },
   {
     name: 'editor preview', label: 'Resize preview', pane: '.editor-prev-wrap', axis: 'y', grow: -1,
     open: async (p) => {
