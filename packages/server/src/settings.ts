@@ -145,7 +145,7 @@ export class SettingsStore {
           const decide = s.assistant?.decide ?? true, on = s.autoReview?.isEnabled ?? true, modes = { ...DEFAULT_APPROVAL_MODES, ...s.approvalModes }
           const same = decide === d.assistant.decide && on === d.autoReview.isEnabled && SURFACES.every((x) => modes[x] === d.approvalModes[x])
           const untouched = SURFACES.every((x) => modes[x] === DEFAULT_APPROVAL_MODES[x]) && s.assistant?.decide !== false && s.autoReview?.isEnabled !== false
-          const patch = same ? { autonomyOverride: false } : s.autonomy === undefined && untouched ? { autonomy: 'high', autonomyOverride: false } : { autonomy: L, autonomyOverride: true }
+          const patch = same ? { autonomyOverride: false } : (s.autonomy === undefined || s.autonomy === 'high') && untouched ? { autonomy: 'high', autonomyOverride: false } : { autonomy: L, autonomyOverride: true }
           kvSet(db, 'settings', JSON.stringify({ ...s, ...patch }))
         }
       }

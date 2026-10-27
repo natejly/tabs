@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DANGER_IDS, SURFACES, autonomyPatch } from '@boathouse/protocol'
+import { DANGER_IDS, DEFAULT_APPROVAL_MODES, SURFACES, autonomyPatch } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from './testutil.js' // first: loads the plugin graph in its normal order
 import { kvGet, kvSet } from './db.js'
 import { SettingsStore } from './settings.js'
@@ -93,6 +93,9 @@ test('settings migration: matching stays derived; stale defaults rise to high; c
     const e2 = run({ autonomy: undefined, assistant: { decide: false } }) // customized without a level: kept, not raised
     assert.equal(e2.autonomyOverride, true)
     assert.equal(e2.assistant.decide, false)
+    const f = run({ autonomy: 'high', approvalModes: DEFAULT_APPROVAL_MODES }) // stored high + untouched defaults: derived, not frozen
+    assert.equal(f.autonomyOverride, false)
+    assert.equal(f.autonomy, 'high')
   } finally { cleanup() }
 })
 
