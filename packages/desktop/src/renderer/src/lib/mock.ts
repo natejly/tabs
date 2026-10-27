@@ -149,7 +149,7 @@ export const mockVoice: DesktopApi['voice'] = (() => {
     say: async () => {},
     stopSaying: async () => {},
     listVoices: async () => [{ name: 'Samantha', lang: 'en_US' }, { name: 'Daniel', lang: 'en_GB' }],
-    quickEntry: { hide: async () => {}, openMain: async () => {} },
+    quickEntry: { hide: async () => {}, openMain: async () => {}, resize: async () => {} },
   }
 })()
 
