@@ -3,18 +3,22 @@ import { runtimeFor } from './plugins/local/index.js'
 import { completionRows, isQuickLocal } from './plugins/local/runtime.js'
 export { localQuickReady } from './plugins/local/runtime.js'
 import { payFor, PlanStop } from './plugins/chatgpt/pay.js'
-import { planFor, postNote } from './plugins/chatgpt/session.js'
+import { planFor, postNote, readFlag } from './plugins/chatgpt/session.js'
 import { resolveKey } from './providers/keys.js'
+import { readResponse } from './providers/openai.js'
 import { postJson } from './providers/wire.js'
 import type { BillingSource, PayReason } from '@boathouse/protocol'
 
 export const DECISIONS_MODEL = 'gpt-6-luna'
 export const QUICK_SURE = 0.95
 
+/** 'openai:gpt-5-nano' is the legacy stored id of the same Responses path. */
+const isResponsesLuna = (id: string) => id === 'openai:gpt-6-luna' || id === 'openai:gpt-5-nano'
+
 export const hasOpenAIKey = (ctx: Ctx): boolean => !!resolveKey(ctx, 'openai')
 
 export function quickModelAvailable(ctx: Ctx, id = ctx.settings.get().quickChecks.model): boolean {
-  if (id === 'decisions:gpt-6-luna' || id === 'openai:gpt-5-nano') return hasOpenAIKey(ctx)
+  if (id === 'decisions:gpt-6-luna' || isResponsesLuna(id)) return hasOpenAIKey(ctx) || readFlag(ctx).status === 'connected'
   if (isQuickLocal(id)) return !!runtimeFor(ctx, 'logprobs')?.logprobs
   return false
 }
@@ -50,13 +54,20 @@ async function decisionsCall(ctx: Ctx, input: string, questions: Question[], o: 
   }
   const res = await postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/decisions', key, body, signal)
   const j = (await res.json()) as { answers?: RawA[]; usage?: UsageLike }
-  meter(ctx, `openai:${DECISIONS_MODEL}`, j.usage, input.length + JSON.stringify(body.questions).length, o)
+  meter(ctx, `openai:${DECISIONS_MODEL}`, j.usage, input.length + JSON.stringify(body.questions).length, o, 'api_key')
   return j.answers ?? []
 }
 
-/** One input-only OpenAI Decisions call. name -> probability, or null when the model refused that question. Throws on no key, HTTP failure, timeout. */
+/** One input-only OpenAI Decisions call. name -> probability, or null when the model refused that question. When Decisions can't be used (plan only, no key, HTTP failure, timeout) and the caller didn't abort, each question is asked on Responses gpt-6-luna instead; throws the Decisions error if that fails too. */
 export async function decide(ctx: Ctx, input: string, questions: Question[], o: Opts = {}): Promise<Record<string, number | null>> {
-  const answers = await decisionsCall(ctx, input, questions, o)
+  let answers: RawA[]
+  try { answers = await decisionsCall(ctx, input, questions, o) } catch (e) {
+    if (o.signal?.aborted) throw e
+    try {
+      const rs = await Promise.all(questions.map((q) => responsesAnswer(ctx, yesNo(q.instructions, input, true), ['yes', 'no'], o)))
+      return Object.fromEntries(questions.map((q, i) => [q.name, asYes(rs[i]!)]))
+    } catch { throw e }
+  }
   return Object.fromEntries(questions.map((q) => {
     const a = answers.find((x) => x.name === q.name)
     return [q.name, a?.type === 'predicate' && typeof a.probability === 'number' ? a.probability : null]
@@ -90,7 +101,9 @@ export function bestLabel(rows: { token: string; logprob: number }[], labels: st
   return { option, probability: Math.exp(bestLp - max) / sum }
 }
 
-function responseRows(j: { output?: { content?: { logprobs?: { token?: string; logprob?: number; top_logprobs?: { token?: string; logprob?: number }[] }[] }[] }[] }): { token: string; logprob: number }[] {
+interface RespItem { content?: { text?: string; logprobs?: { token?: string; logprob?: number; top_logprobs?: { token?: string; logprob?: number }[] }[] }[] }
+
+function responseRows(j: { output?: RespItem[] }): { token: string; logprob: number }[] {
   const rows: { token: string; logprob: number }[] = []
   for (const item of j.output ?? []) for (const c of item.content ?? []) for (const lp of c.logprobs ?? []) {
     if (typeof lp.logprob === 'number') rows.push({ token: String(lp.token ?? ''), logprob: lp.logprob })
@@ -99,21 +112,49 @@ function responseRows(j: { output?: { content?: { logprobs?: { token?: string; l
   return rows
 }
 
-async function responsesChoice(ctx: Ctx, prompt: string, labels: string[], o: Opts): Promise<{ option: string; probability: number } | null> {
+const clamp = (n: number) => Math.min(1, Math.max(0, n))
+
+/**
+ * Quick check on Responses gpt-6-luna (plan token first via payFor, then the API key). Throws.
+ * Probability: (a) true token probability when logprob rows come back, else (b) the model's self-reported JSON confidence
+ * (less calibrated, same QUICK_SURE bar), else (c) null. Retries once without logprobs on HTTP 400.
+ */
+async function responsesAnswer(ctx: Ctx, prompt: string, labels: string[], o: Opts): Promise<{ option: string; probability: number } | null> {
+  const { value: j, billing, reason } = await payFor({
+    modelId: 'gpt-6-luna', images: false, agentId: o.agentId, plan: planFor(ctx), apiKey: () => resolveKey(ctx, 'openai')?.key, noKey: 'No OpenAI key',
+    run: async (token) => {
+      const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 5000), ...(o.signal ? [o.signal] : [])])
+      const body = {
+        model: 'gpt-6-luna', input: [{ role: 'user', content: [{ type: 'input_text', text: prompt }] }], store: false, stream: true, max_output_tokens: 200,
+        include: ['message.output_text.logprobs'], top_logprobs: 5,
+        text: { format: { type: 'json_schema', name: 'answer', strict: true, schema: {
+          type: 'object', additionalProperties: false, required: ['answer', 'confidence'],
+          properties: { answer: { type: 'string', enum: labels }, confidence: { type: 'number' } },
+        } } },
+      }
+      const send = (b: object) => postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/responses', token, b, signal)
+      let res: Response
+      try { res = await send(body) } catch (e) {
+        if ((e as { status?: number }).status !== 400) throw e
+        const { include: _i, top_logprobs: _t, ...plain } = body
+        res = await send(plain)
+      }
+      return (await readResponse(res)) as { usage?: UsageLike; output?: RespItem[] }
+    },
+  })
+  meter(ctx, 'openai:gpt-6-luna', j.usage, prompt.length, o, billing, reason)
+  const hit = bestLabel(responseRows(j), labels)
+  if (hit) return hit
+  const text = (j.output ?? []).flatMap((i) => i.content ?? []).map((c) => c.text ?? '').join('')
   try {
-    const { value: j, billing, reason } = await payFor({
-      modelId: 'gpt-5-nano', images: false, agentId: o.agentId, plan: planFor(ctx), apiKey: () => resolveKey(ctx, 'openai')?.key, noKey: 'No OpenAI key',
-      run: async (token) => {
-        const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 3000), ...(o.signal ? [o.signal] : [])])
-        const res = await postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/responses', token, {
-          model: 'gpt-5-nano', input: prompt, store: false, max_output_tokens: 32, include: ['message.output_text.logprobs'],
-        }, signal)
-        return (await res.json()) as { usage?: UsageLike; output?: { content?: { logprobs?: { token?: string; logprob?: number; top_logprobs?: { token?: string; logprob?: number }[] }[] }[] }[] }
-      },
-    })
-    meter(ctx, 'openai:gpt-5-nano', j.usage, prompt.length, o, billing, reason)
-    return bestLabel(responseRows(j), labels)
-  } catch (e) {
+    const p = JSON.parse(text) as { answer?: unknown; confidence?: unknown }
+    const option = labels.find((l) => l === p.answer)
+    return option && typeof p.confidence === 'number' ? { option, probability: clamp(p.confidence) } : null
+  } catch { return null }
+}
+
+async function responsesChoice(ctx: Ctx, prompt: string, labels: string[], o: Opts): Promise<{ option: string; probability: number } | null> {
+  try { return await responsesAnswer(ctx, prompt, labels, o) } catch (e) {
     if (e instanceof PlanStop) postNote(ctx, o.agentId, e.message)
     return null
   }
@@ -124,8 +165,9 @@ export async function llamaChoice(base: string, prompt: string, labels: string[]
   return bestLabel(await completionRows(base, prompt, labels.length, f, signal), labels)
 }
 
-const yesNo = (question: string, input: string) => `Answer with the single word yes or no.\nQuestion: ${question}\n\n${input}`
-const choosePrompt = (question: string, options: string[], input: string) => `Answer with exactly one of these words: ${options.join(', ')}.\nQuestion: ${question}\n\n${input}`
+const JSON_ASK = ' Reply as JSON: {"answer": ..., "confidence": 0..1 probability that your answer is right}.'
+const yesNo = (question: string, input: string, json = false) => `${json ? 'Answer yes or no.' + JSON_ASK : 'Answer with the single word yes or no.'}\nQuestion: ${question}\n\n${input}`
+const choosePrompt = (question: string, options: string[], input: string, json = false) => `Answer with exactly one of these words: ${options.join(', ')}.${json ? JSON_ASK : ''}\nQuestion: ${question}\n\n${input}`
 
 function asYes(r: { option: string; probability: number } | null): number | null {
   if (!r) return null
@@ -134,14 +176,18 @@ function asYes(r: { option: string; probability: number } | null): number | null
 
 async function choiceOn(ctx: Ctx, question: string, options: string[], input: string, o: Opts): Promise<{ option: string; probability: number } | null> {
   const model = ctx.settings.get().quickChecks.model
-  if (model === 'openai:gpt-5-nano') return responsesChoice(ctx, options.length === 2 && options[0] === 'yes' ? yesNo(question, input) : choosePrompt(question, options, input), options, o)
+  if (isResponsesLuna(model)) return responsesChoice(ctx, options.length === 2 && options[0] === 'yes' ? yesNo(question, input, true) : choosePrompt(question, options, input, true), options, o)
   if (isQuickLocal(model)) {
     const rt = runtimeFor(ctx, 'logprobs')
     if (!rt?.logprobs) return null
     const prompt = options[0] === 'yes' ? yesNo(question, input) : choosePrompt(question, options, input)
     return bestLabel(await rt.logprobs({ model, prompt, n: Math.max(options.length, 5), signal: o.signal }), options)
   }
-  const answers = await decisionsCall(ctx, input, [{ name: 'q', instructions: question, ...(options[0] === 'yes' ? {} : { options }) }], o)
+  let answers: RawA[]
+  try { answers = await decisionsCall(ctx, input, [{ name: 'q', instructions: question, ...(options[0] === 'yes' ? {} : { options }) }], o) } catch (e) {
+    if (o.signal?.aborted) throw e
+    return responsesChoice(ctx, options.length === 2 && options[0] === 'yes' ? yesNo(question, input, true) : choosePrompt(question, options, input, true), options, o)
+  }
   const a = answers.find((x) => x.name === 'q') ?? answers[0]
   if (options[0] === 'yes') return a?.type === 'predicate' && typeof a.probability === 'number' ? { option: 'yes', probability: a.probability } : null
   if (a?.probabilities) {

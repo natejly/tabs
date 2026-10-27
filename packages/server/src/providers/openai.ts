@@ -117,7 +117,7 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
 }
 
 // The plan-paid Responses API streams items via output_item.done and completes with output: [].
-async function readResponse(res: Response, h?: { start(k: 'text'): void; delta(k: 'text', t: string): void }): Promise<any> {
+export async function readResponse(res: Response, h?: { start(k: 'text'): void; delta(k: 'text', t: string): void }): Promise<any> {
   const items: any[] = []
   for await (const e of sse(res)) {
     if (e.data === '[DONE]') break
