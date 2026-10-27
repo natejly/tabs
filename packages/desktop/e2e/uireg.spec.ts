@@ -147,7 +147,7 @@ test('details: no memories or add buttons; todo list and subagents stay', async 
   await expect(page.getByRole('complementary', { name: 'Bot panel' }).getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
   await expect(pane.getByRole('list', { name: 'Plan' })).toContainText('Write the regression')
   await expect.soft(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
-  await expect.soft(pane.getByRole('button', { name: /^Add\b/ })).toHaveCount(0)
+  await expect.soft(pane.getByRole('button', { name: /^Add\b(?! routine$)/ })).toHaveCount(0) // the always-on Routines section keeps its Add routine (#216)
 })
 
 test('composer: chat mic button', async ({ page }) => {
