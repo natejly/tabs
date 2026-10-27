@@ -233,6 +233,7 @@ export function Combobox({ id, value, options, onChange, label }: {
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])'
 
 const modalStack: string[] = []
+export const modalOpen = () => modalStack.length > 0
 
 /** Dialog shell: Esc closes, backdrop click closes, focus moves in, Tab is trapped, focus is restored on close. */
 export function Modal({ title, onClose, children, footer, size, label, dismissable = true }: {

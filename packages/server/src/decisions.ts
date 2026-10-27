@@ -40,6 +40,9 @@ const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: num
 async function decisionsCall(ctx: Ctx, input: string, questions: Question[], o: Opts): Promise<RawA[]> {
   const key = resolveKey(ctx, 'openai')?.key
   if (!key) throw new Error('No OpenAI key')
+  // /v1/decisions has no plan path, so "ChatGPT plan only" means no call at all while signed in
+  const plan = planFor(ctx)
+  if (plan?.planOnly() && (await plan.token(false)).token) throw new Error('ChatGPT plan only is on')
   const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 3000), ...(o.signal ? [o.signal] : [])])
   const body = {
     model: DECISIONS_MODEL, input,
