@@ -3,7 +3,7 @@ import UIKit
 
 /// Desktop tokens (styles.css): `:root` is dark, `[data-theme='light']` is light. Colors follow the system appearance unless `Appearance` overrides it.
 enum Theme {
-    static let radiusSm: CGFloat = 4, radiusLg: CGFloat = 8
+    static let radiusSm: CGFloat = 4, radiusLg: CGFloat = 8, radiusBubble: CGFloat = 20
     private static func hex(_ v: UInt32, _ a: CGFloat = 1) -> UIColor {
         UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
     }

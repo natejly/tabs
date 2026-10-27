@@ -23,7 +23,8 @@ Anything not expressible with these tokens is a bug in the component, not a reas
 | token | value | used for |
 |---|---|---|
 | `--radius-sm` | 4px | buttons, inputs, badges, kbd, menu items, chips, thumbnails |
-| `--radius-lg` | 8px | cards, panes, menus, popovers, modals, composer, message bubbles |
+| `--radius-lg` | 8px | cards, panes, menus, popovers, modals, composer |
+| `--radius-bubble` | 20px | message bubbles (tail corner `--radius-sm`) |
 | `--radius-full` | 999px | only true circles and pills that represent a toggle/switch or avatar dot |
 
 `--radius-md` aliases to `--radius-sm` and `--radius-xl` aliases to `--radius-lg`, so old call sites keep working. Avatars keep their squircle shape (identity, not chrome).
