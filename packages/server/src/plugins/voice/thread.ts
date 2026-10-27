@@ -273,7 +273,7 @@ async function answerLookup(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: str
   const messages: Msg[] = hist.map((l, i) => ({ role: l.role, content: i === hist.length - 1 ? `${text}\n\nCalendar data, already fetched:\n${data}\nSay only the answer, concise but with every fact asked for.` : l.text }))
   let end = false
   const msg = await ctx.claude.stream({
-    model: routed.model, system, messages, tools: [END], effort: VOICE_EFFORT, agentId: agent.id, source: 'user', signal,
+    model: routed.model, system, messages, tools: [END], effort: VOICE_EFFORT, agentId: agent.id, source: 'voice', signal,
   }, {
     start() {},
     delta(kind, d) { if (kind === 'text' && !signal?.aborted) { ack.text(); said += d; onDelta(d) } },
@@ -296,7 +296,7 @@ async function converse(ctx: Ctx, agent: Agent, hist: VoiceLine[], text: string,
   let task = ''
   for (let round = 0; round < 3; round++) {
     const msg = await ctx.claude.stream({
-      model: routed.model, system, messages, tools, effort: VOICE_EFFORT, agentId: agent.id, source: 'user', signal,
+      model: routed.model, system, messages, tools, effort: VOICE_EFFORT, agentId: agent.id, source: 'voice', signal,
     }, {
       start() {},
       delta(kind, d) {

@@ -2,8 +2,8 @@ import fs from 'node:fs'
 import { QUERY_PREFIX } from '../retrieval/embedder.js'
 import { llamaInfo } from '../retrieval/llama.js'
 
-/** llama.cpp build that can serve the quick-check GGUFs. Nothing shipping qualifies yet. */
-export const LLAMA_QUICK_MIN = 1_000_000
+/** First llama.cpp build with `-hf` and `/completion` n_probs (b11146 and b11799 are verified here). */
+export const LLAMA_QUICK_MIN = 4000
 export const localQuickReady = (version?: string): boolean => Number(version || 0) >= LLAMA_QUICK_MIN
 
 /** Quick-check ids and the GGUF llama.cpp starts for them. Other runtimes see the bare id. */
@@ -12,6 +12,23 @@ export const QUICK_GGUF: Record<string, string> = {
   'local:gemma-3-1b': 'ggml-org/gemma-3-1b-it-GGUF:Q8_0',
 }
 export const isQuickLocal = (id: string): boolean => id in QUICK_GGUF
+/** True when llama.cpp already has this quick GGUF in its -hf cache (files are `<owner>_<repo>_<file>.gguf`), so starting it downloads nothing. */
+const cachedMemo = new Map<string, { at: number; v: boolean }>()
+export const resetQuickModelMemo = (): void => cachedMemo.clear()
+export function quickModelCached(id: string): boolean {
+  const m = cachedMemo.get(id)
+  if (m && Date.now() - m.at < 5000) return m.v // readdirSync sits on the quick-check latency path
+  const v = scanQuickModel(id)
+  cachedMemo.set(id, { at: Date.now(), v })
+  return v
+}
+function scanQuickModel(id: string): boolean {
+  const spec = QUICK_GGUF[id]
+  if (!spec) return false
+  const [repo, quant] = spec.split(':') as [string, string]
+  const dir = process.env.LLAMA_CACHE || (process.platform === 'darwin' ? `${process.env.HOME}/Library/Caches/llama.cpp` : `${process.env.HOME}/.cache/llama.cpp`)
+  try { return fs.readdirSync(dir).some((f) => f.startsWith(repo.replace('/', '_')) && f.includes(quant) && f.endsWith('.gguf')) } catch { return false }
+}
 
 export const RUNTIME_IDS = ['ollama', 'llama', 'lmstudio', 'mlx', 'litellm', 'openai-compat'] as const
 export type RuntimeId = (typeof RUNTIME_IDS)[number]
@@ -154,8 +171,11 @@ export async function completionRows(base: string, prompt: string, n: number, f:
     body: JSON.stringify({ prompt, n_predict: 1, temperature: 0, n_probs: Math.max(n, 5), cache_prompt: false }),
   })
   if (!res.ok) throw new Error(`llama-server ${res.status}`)
-  const j = await res.json() as { completion_probabilities?: { probs?: { tok_str?: string; token?: string; logprob?: number; prob?: number }[] }[] }
-  return (j.completion_probabilities?.[0]?.probs ?? []).flatMap((p) => {
+  type P = { tok_str?: string; token?: string; logprob?: number; prob?: number }
+  const j = await res.json() as { completion_probabilities?: { probs?: P[]; top_logprobs?: P[] }[] }
+  // old builds answer `probs` (tok_str/prob), current ones `top_logprobs` (token/logprob)
+  const first = j.completion_probabilities?.[0]
+  return (first?.probs ?? first?.top_logprobs ?? []).flatMap((p) => {
     const token = String(p.tok_str ?? p.token ?? '')
     if (typeof p.logprob === 'number') return [{ token, logprob: p.logprob }]
     if (typeof p.prob === 'number' && p.prob > 0) return [{ token, logprob: Math.log(p.prob) }]

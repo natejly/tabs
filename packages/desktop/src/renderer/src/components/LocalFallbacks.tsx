@@ -1,26 +1,45 @@
 import { localFallbacks, type LocalFallback } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, voiceInfo, errText } from '../api'
+import { useAppOptional } from '../context'
 import { emit } from '../lib/bus'
 import { Banner } from '../ui'
 
 const DISMISSED = 'boathouse.localFallbacksDismissed'
 const read = (): boolean => { try { return localStorage.getItem(DISMISSED) === '1' } catch { return false } }
 
-/** Features running on local stand-ins (no OpenAI key). Empty until the server has answered. */
+/** Features running on local stand-ins (no API key). Empty until the server has answered. */
 export function useLocalFallbacks(): LocalFallback[] {
   const [list, setList] = useState<LocalFallback[]>([])
+  const settings = useAppOptional()?.settings
+  const quickModel = settings?.quickChecks?.enabled === false ? undefined : settings?.quickChecks?.model
+  const backgroundModel = settings?.reviewerModel
   useEffect(() => {
     let live = true
     const load = () => {
-      Promise.all([voiceInfo(), api.retrievalStatus().catch(() => null)])
-        .then(([v, r]) => { if (live) setList(localFallbacks({ openaiKey: v.transcriber.openaiReady, ...(r?.provider ? { retrieval: r.provider } : {}) })) })
+      Promise.all([voiceInfo(), api.retrievalStatus().catch(() => null), api.providers().catch(() => []), api.chatgpt().catch(() => null), api.localRuntimes().catch(() => null)])
+        .then(([v, r, provs, gpt, rt]) => {
+          if (!live) return
+          const keyed = (id: string) => provs.some((p) => p.id === id && p.connected)
+          setList(localFallbacks({
+            openaiKey: v.transcriber.openaiReady,
+            anthropicKey: keyed('anthropic'),
+            fireworksKey: keyed('fireworks'),
+            chatgptPlan: gpt?.status === 'connected' && gpt.sharing,
+            localRuntime: !!rt?.runtimes.some((x) => x.running),
+            quickLocal: rt?.quickEngine === 'local',
+            speech: true,
+            ...(quickModel ? { quickModel } : {}),
+            ...(backgroundModel ? { backgroundModel } : {}),
+            ...(r?.provider ? { retrieval: r.provider } : {}),
+          }))
+        })
         .catch(() => {})
     }
     load()
     window.addEventListener('focus', load)
     return () => { live = false; window.removeEventListener('focus', load) }
-  }, [])
+  }, [quickModel, backgroundModel])
   return list
 }
 
@@ -46,7 +65,7 @@ export function LocalFallbackBanner() {
   const dismiss = () => { try { localStorage.setItem(DISMISSED, '1') } catch { /* private mode */ } setGone(true) }
   return (
     <Banner onDismiss={dismiss}>
-      No OpenAI key: {list.map((f) => f.title.toLowerCase()).join(', ')} run on this computer, with lower quality.{' '}
+      No API key: {list.map((f) => f.title.toLowerCase()).join(', ')} run on this computer or are off, with lower quality.{' '}
       <button type="button" className="btn sm" onClick={openModels}>Add API key</button>
     </Banner>
   )

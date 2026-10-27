@@ -4,6 +4,7 @@ import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { payFor } from '../plugins/chatgpt/pay.js'
 import type { Tokens } from '../usage.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
+import { PLAN_POLICY } from '../util.js'
 import { failure, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
@@ -98,14 +99,14 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
   return {
     async stream(req, h) {
       const modelId = splitModel(req.model).id
-      const res = await authed(req, (token, viaPlan) => postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal))
+      const res = await authed(req, (token, viaPlan) => postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, viaPlan ? PLAN_POLICY : undefined))
       return fromResponse(await readResponse(res, h))
     },
     async review(req: ReviewRequest) {
-      const res = await authed(req, (token) => postJson('OpenAI', f, `${base}/responses`, token, {
+      const res = await authed(req, (token, viaPlan) => postJson('OpenAI', f, `${base}/responses`, token, {
         model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
-      }))
+      }, undefined, viaPlan ? PLAN_POLICY : undefined))
       const m = fromResponse(await readResponse(res))
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')

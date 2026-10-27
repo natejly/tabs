@@ -296,7 +296,8 @@ export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
 /** The budget feature a usage `source` counts toward. */
 export function featureOf(source: string): BudgetFeature {
   switch (source) {
-    case 'user': return 'chat'
+    case 'user': case 'voice': case 'triage': case 'stt': case 'tts': case 'realtime': return 'chat' // voice/triage were 'user' before they got their own ledger source: keep their budget feature
+    case 'codex': case 'cursor': return 'claude-code'
     case 'routine': return 'routines'
     case 'task': return 'tasks'
     case 'heartbeat': return 'heartbeat'

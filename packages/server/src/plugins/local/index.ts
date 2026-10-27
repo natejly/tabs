@@ -5,10 +5,11 @@ import { embedServer, LlamaEmbedder, LlamaServer, llamaInfo } from '../retrieval
 import type { LocalRuntime } from '../../slots.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
+import { tierModel } from '../../providers/models.js'
 import type { PluginManifest } from '../types.js'
 import {
   baseFor, cachedStatus, completionRows, chatAt, detectRuntime, embedAt, listAt, localQuickReady, logprobsAt,
-  pickRuntime, QUICK_GGUF, RUNTIME_IDS, RUNTIME_LABEL, setCachedStatus, type RuntimeId, type RuntimeRow,
+  pickRuntime, QUICK_GGUF, quickModelCached, RUNTIME_IDS, RUNTIME_LABEL, setCachedStatus, type RuntimeId, type RuntimeRow,
 } from './runtime.js'
 
 interface Saved { url: string; enc?: string; last4?: string }
@@ -49,7 +50,7 @@ const quickServer = (model: string) => {
   const gguf = QUICK_GGUF[model]
   if (!gguf) return undefined
   let s = quickServers.get(model)
-  if (!s) { s = new LlamaServer(() => ['-hf', gguf, '-c', '2048']); quickServers.set(model, s) }
+  if (!s) { s = new LlamaServer(() => ['-hf', gguf]); quickServers.set(model, s) }
   return s
 }
 
@@ -68,6 +69,8 @@ export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
       if (!localQuickReady(llamaInfo()?.version)) throw new Error('This llama.cpp build cannot score answers')
       const server = quickServer(o.model)
       if (!server) throw new Error('Unknown local model')
+      // a cold start (load, or the first -hf download) must not stall a latency-path check: start it, skip this one
+      if (server.state() !== 'ready') { void server.ensure().catch(() => {}); throw new Error('Local quick model is warming up') }
       const { port } = await server.ensure()
       return completionRows(`http://127.0.0.1:${port}`, o.prompt, o.n, fetch, o.signal)
     }
@@ -97,6 +100,22 @@ export function runtimeFor(ctx: Ctx, need?: 'logprobs' | 'embeddings'): LocalRun
   const id = pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime'), need)
   return id ? makeRuntime(ctx, id as RuntimeId) : undefined
 }
+
+/**
+ * Runtime that scores quick checks for `model`. llama.cpp wins (it starts the quick GGUF itself); else the first other logprobs runtime.
+ * `cachedOnly` (the no-key fallback) accepts only llama.cpp with the GGUF already downloaded, so nothing is fetched behind the owner's back.
+ */
+export function quickRuntime(ctx: Ctx, model: string, cachedOnly = false): LocalRuntime | undefined {
+  if (forced.has(ctx)) return forced.get(ctx) ?? undefined
+  const rows = runtimeRows(ctx)
+  const llama = rows.find((r) => r.id === 'llama')!
+  if (llama.logprobs && (llama.installed || llama.running) && (!cachedOnly || quickModelCached(model))) return makeRuntime(ctx, 'llama')
+  const id = cachedOnly ? undefined : pickRuntime(rows.filter((r) => r.id !== 'llama'), ctx.slots.chosen('local-runtime'), 'logprobs')
+  return id ? makeRuntime(ctx, id as RuntimeId) : undefined
+}
+
+/** A local server is up that can answer chat requests (background-model fallback). */
+export const localChatReady = (ctx: Ctx): boolean => forced.has(ctx) ? !!forced.get(ctx) : runtimeRows(ctx).some((r) => r.running)
 
 export function activeBase(ctx: Ctx): string {
   const id = (pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime')) ?? 'openai-compat') as RuntimeId
@@ -160,11 +179,23 @@ const local: PluginManifest = {
     impl: (ctx: Ctx) => makeRuntime(ctx, id),
     status: (ctx: Ctx) => statusFor(ctx, id),
   })),
+  // no usable key or plan sign-in for a provider, but a local server runs: the low tier falls back to it.
+  // session.js is imported lazily: it registers itself with providers/keys at load, which imports this file.
+  start: (ctx) => {
+    let dead = false
+    void import('../chatgpt/session.js').then(({ readFlag }) => {
+      if (dead) return
+      ctx.settings.lowFallback = (p) => (ctx.settings.keyed?.(p) || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : tierModel('local', 'low'))
+    })
+    return () => { dead = true; ctx.settings.lowFallback = undefined }
+  },
   routes: (app, ctx) => {
     app.get('/api/local-runtimes', async (c) => {
       const runtimes = await refreshRuntimes(ctx)
       const s = saved(ctx)
-      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
+      // lazy: decisions.ts imports this file (and, through chatgpt/session, providers/keys, which imports it too)
+      const { quickCheckEngine } = await import('../../decisions.js')
+      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, quickEngine: quickCheckEngine(ctx), ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
     })
     app.put('/api/local-endpoint', async (c) => {
       const body = z.object({ url: z.string().trim().max(300), key: z.string().max(500).optional() }).parse(await c.req.json())
