@@ -225,11 +225,9 @@ export function Switcher() {
               body = <li key={(c ?? a)!.id} {...li} className={`${sel ? 'sel' : ''}${a?.role ? ' has-role' : ''}`}>
                 {c ? <CrewAvatar members={c.memberIds.flatMap((id) => agents.find((x) => x.id === id) ?? [])} size={22} /> : <Avatar agent={a!} size="sm" />}
                 {c ? <span className="truncate">{c.name}</span> : <BotLabel agent={a!} />}
-                {c && <span className="badge">Crew</span>}
-                {a?.archived && <span className="badge">Archived</span>}
-                {a?.hidden && <span className="badge">Hidden</span>}
+                {(a?.archived || a?.hidden) && <span className="badge">{a.archived && a.hidden ? 'Archived, hidden' : a.archived ? 'Archived' : 'Hidden'}</span>}
                 <span className="spacer" />
-                {c ? <span className="hint">{plural(c.memberIds.length, 'Bot')}</span>
+                {c ? <span className="hint">Crew · {plural(c.memberIds.length, 'Bot')}</span>
                   : devMode ? <span className="hint row gap-1"><span className={`dot ${a!.status}`} />{agentStatusLabel(a!.status)}</span> : a!.status === 'waiting' ? <span className="hint">Needs your OK</span> : null}
               </li>
             } else if (it.k === 'cmd') {

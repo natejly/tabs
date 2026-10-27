@@ -49,7 +49,7 @@ struct LibraryView: View {
 
     private func rowButton(_ i: BoathouseKit.LibraryItem) -> some View {
         Button { open(i) } label: {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     if let o = i.open, ["file", "canvas", "doc"].contains(o.type) {
                         FileThumb(fileId: o.id, kind: AttachmentKind(kind: nil, name: i.title), thumbType: o.type, version: o.version, symbol: o.type == "canvas" ? "rectangle.on.rectangle" : o.type == "doc" ? "doc.text" : nil)

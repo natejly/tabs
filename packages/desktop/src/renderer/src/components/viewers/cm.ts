@@ -29,7 +29,7 @@ export const blockTheme = EditorView.theme({
   ...findTheme(),
 })
 function findTheme() {
-  return { '.cm-find': { backgroundColor: 'color-mix(in srgb, var(--warn, #e0a800) 35%, transparent)', borderRadius: '2px' }, '.cm-find-cur': { backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' } }
+  return { '.cm-find': { backgroundColor: 'color-mix(in srgb, var(--warn, #e0a800) 35%, transparent)', borderRadius: 'var(--radius-sm)' }, '.cm-find-cur': { backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' } }
 }
 export const highlight = syntaxHighlighting(HighlightStyle.define([
   { tag: t.heading, color: 'var(--accent)', fontWeight: '600' },

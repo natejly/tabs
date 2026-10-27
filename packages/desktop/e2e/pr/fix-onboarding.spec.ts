@@ -17,7 +17,7 @@ test('wizard: opens fresh, Skip walks to the tour, X resumes at the saved step, 
 
   // Skip until the tour (the visible steps depend on what is already set up).
   const tour = dlg.getByText('A quick look around')
-  for (let i = 0; i < 8 && !(await tour.isVisible()); i++) await dlg.getByRole('button', { name: 'Skip', exact: true }).click()
+  for (let i = 0; i < 8 && !(await tour.isVisible()); i++) await dlg.getByRole('button', { name: 'Skip step', exact: true }).click()
   await expect(tour).toBeVisible()
   await expect.poll(async () => (await call(env, 'GET', '/api/onboarding')).wizardStep).toBe('tour')
 

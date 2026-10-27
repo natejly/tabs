@@ -80,7 +80,7 @@ private struct Overlay: View {
                 p.addRoundedRect(in: box, cornerSize: CGSize(width: 24, height: 24))
             }
             .fill(.black.opacity(0.55), style: FillStyle(eoFill: true))
-            RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.9), lineWidth: 3).frame(width: side, height: side).position(x: box.midX, y: box.midY)
+            RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(.white.opacity(0.9), lineWidth: 3).frame(width: side, height: side).position(x: box.midX, y: box.midY)
         }
         .allowsHitTesting(false).ignoresSafeArea()
     }
