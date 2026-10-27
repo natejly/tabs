@@ -288,6 +288,8 @@ const onboarding: PluginManifest = {
       const b = await c.req.json().catch(() => ({})) as { id?: unknown }
       const t = SETUP_TEMPLATES.find((x) => x.id === b.id)
       if (!t) throw new HttpError(400, 'unknown template')
+      const have = ctx.agents.list().find((a) => !a.isMain && a.name === t.input.name) // a resumed wizard must not duplicate
+      if (have) return c.json(have)
       const skills = (t.input.skills ?? []).filter((n) => ctx.skills.has(n))
       return c.json(ctx.agents.create({ ...t.input, ...(skills.length ? { skills } : {}) }), 201)
     })

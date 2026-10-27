@@ -2,6 +2,7 @@ import type { BillingSource, PayReason } from '@boathouse/protocol'
 
 export const PLAN_NOTICE = 'Using your API key, ChatGPT plan limit reached'
 export const PLAN_STOPPED = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'
+export const PLAN_SIGNED_OUT = 'Your ChatGPT sign-in expired. Sign in again in Settings → Models, or turn on "When my ChatGPT plan runs out, use my API key".'
 export const PLAN_ONLY_STOPPED = 'ChatGPT plan only is on, and the plan can no longer serve this message. Turn it off in Settings → Models to use your API key, or sign in again.'
 export const SKIPPED: Record<'image' | 'not_on_plan', string> = {
   image: 'This message has an image, so it was billed to your OpenAI API key.',
@@ -81,7 +82,7 @@ export async function payFor<T>(o: {
       tell(reason, PLAN_NOTICE)
       return { value, billing: 'api_key', reason, notice: PLAN_NOTICE }
     }
-    throw new PlanStop(o.plan!.planOnly() ? PLAN_ONLY_STOPPED : PLAN_STOPPED)
+    throw new PlanStop(o.plan!.planOnly() ? PLAN_ONLY_STOPPED : reason === 'plan_signed_out' ? PLAN_SIGNED_OUT : PLAN_STOPPED)
   }
 
   const first = await o.plan.token(false)

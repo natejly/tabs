@@ -12,7 +12,7 @@ import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { VIEWS, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
-import { BoathouseMark } from './ui'
+import { BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { appKey } from './lib/inEditor'
 
@@ -329,7 +329,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
       const k = appKey(e, mac)
       if (!k) return
-      if (k === 'k') { e.preventDefault(); setSwitcherOpen((o) => !o) }
+      if (k === 'k') { e.preventDefault(); if (modalOpen()) return; setSwitcherOpen((o) => !o) }
       else if (k === 'n') {
         e.preventDefault()
         if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }

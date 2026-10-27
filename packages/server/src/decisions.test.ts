@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from './ctx.js'
 import { decide, predicate } from './decisions.js'
+import { bindPlan, planHooks } from './plugins/chatgpt/session.js'
+import type { PlanSource } from './plugins/chatgpt/pay.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const KEY = 'sk-secret-decisions-key'
@@ -37,4 +39,15 @@ test('decide: non-200 throws without the key; no key throws', () => withKey(asyn
   await assert.rejects(predicate(ctx, 'x', 'Q?', { fetch: bad }), (e: Error) => /nope/.test(e.message) && !e.message.includes(KEY))
   delete process.env.OPENAI_API_KEY
   await assert.rejects(predicate(ctx, 'x', 'Q?', { fetch: bad }), /No OpenAI key/)
+}))
+
+test('decide: ChatGPT plan only blocks the API-key call while signed in', () => withKey(async (ctx) => {
+  const plan = { planOnly: () => true, token: async () => ({ token: 't' }) } as unknown as PlanSource
+  bindPlan(() => plan)
+  try {
+    let called = false
+    const f = (async () => { called = true; return new Response('{}') }) as unknown as typeof fetch
+    await assert.rejects(decide(ctx, 'x', [{ name: 'q', instructions: 'Q?' }], { fetch: f }), /plan only/)
+    assert.equal(called, false)
+  } finally { bindPlan(planHooks) }
 }))

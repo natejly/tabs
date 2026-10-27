@@ -119,3 +119,14 @@ test('search: semantic mode adds files and memory found only by meaning; keyword
     cleanup()
   }
 })
+
+test('search: a word only in a file body finds the file', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.list().find((a) => a.isMain)!
+    const f = createFile(ctx, main.id, 'notes/tax.md', 'Accountant: Pat, quarterly lasagna', 'owner')
+    const hit = (await searchAll(ctx, 'lasagna')).find((h) => h.id === f.id)
+    assert.ok(hit)
+    assert.match(hit!.detail ?? '', /lasagna/)
+  } finally { cleanup() }
+})

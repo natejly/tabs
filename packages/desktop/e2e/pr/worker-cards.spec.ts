@@ -25,7 +25,7 @@ async function withWorker(page: import('@playwright/test').Page, agentId: string
 }
 
 async function openDetails(page: import('@playwright/test').Page, id: string) {
-  await page.locator(`.rail-bot[data-id="${id}"]`).click()
+  await page.locator(`.rail [data-id="${id}"]`).click() // wide rail rows are .rail-row, narrow tiles .rail-bot; both carry data-id
   await page.getByRole('button', { name: 'Show side panel' }).click()
   // Details is the default tab
 }

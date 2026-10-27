@@ -12,7 +12,7 @@ test('Routines: the list lines up with the page title', async ({ page, env, boot
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.locator('.set-nav').getByRole('tab', { name: 'Routines', exact: true }).click()
   const title = page.locator('.page-title', { hasText: 'Routines' })
-  const list = page.locator('.page > ul.list').first()
+  const list = page.locator('.page > ul.routine-cards').first() // RoutineCard list (00f984cc) replaced ul.list
   await expect(list).toBeVisible()
   const t = await boxOf(title)
   const l = await boxOf(list)

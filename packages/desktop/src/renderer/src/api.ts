@@ -264,6 +264,7 @@ export const api = {
       rows: u?.rows ?? [],
       today: { total: u?.today?.total ?? 0, perBot: u?.today?.perBot ?? {}, perProvider: u?.today?.perProvider ?? {}, perFeature: u?.today?.perFeature ?? {} },
       budget: { ...DEFAULT_BUDGET, ...(u?.budget ?? {}) },
+      breakdown: u?.breakdown,
     }
   },
   stopAll: async (): Promise<void> => {

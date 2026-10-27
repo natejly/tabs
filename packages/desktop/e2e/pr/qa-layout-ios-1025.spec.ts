@@ -67,8 +67,8 @@ test('fullscreen: Source switch edits, back arrow and Esc return to the list, X 
 })
 
 test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', async ({ page, env }) => {
-  await api(env, 'POST', '/api/files', { agentId: await bot01(env), name: 'page.html', text: '<h1 id="x">Hello html</h1><script>document.title="ran"</script>' })
-  const full = await openFile(page, 'page.html')
+  await api(env, 'POST', '/api/files', { agentId: await bot01(env), name: 'layout-page.html', text: '<h1 id="x">Hello html</h1><script>document.title="ran"</script>' })
+  const full = await openFile(page, 'layout-page.html')
   const frame = full.locator('iframe.viewer-frame')
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
   await expect(frame).toHaveAttribute('sandbox', /allow-scripts/)

@@ -8,7 +8,7 @@ import { ProviderError } from '../../providers/wire.js'
 import { createOpenAI } from '../../providers/openai.js'
 import { Usage } from '../../usage.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { IMAGE_NEEDS_KEY, PLAN_NOTICE, PLAN_ONLY_STOPPED, PLAN_STOPPED, PlanStop, SKIPPED, payFor, type PlanSource } from './pay.js'
+import { IMAGE_NEEDS_KEY, PLAN_NOTICE, PLAN_ONLY_STOPPED, PLAN_SIGNED_OUT, PLAN_STOPPED, PlanStop, SKIPPED, payFor, type PlanSource } from './pay.js'
 import { postNote } from './session.js'
 
 const tokens = { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
@@ -68,7 +68,7 @@ test('images never ask the plan for a token', async () => {
 
 test('fallback off stops; fallback on switches once and says so', async () => {
   const off = source({ token: async () => ({ failed: true }) })
-  await assert.rejects(payFor({ modelId: 'gpt-5', images: false, plan: off, apiKey: () => 'sk-test', noKey: 'no', run: async () => 1 }), (e: unknown) => e instanceof PlanStop && e.message === PLAN_STOPPED)
+  await assert.rejects(payFor({ modelId: 'gpt-5', images: false, plan: off, apiKey: () => 'sk-test', noKey: 'no', run: async () => 1 }), (e: unknown) => e instanceof PlanStop && e.message === PLAN_SIGNED_OUT)
   const on = source({ token: async () => ({ failed: true }), allowFallback: () => true })
   const out = await payFor({ modelId: 'gpt-5', images: false, agentId: 'a', plan: on, apiKey: () => 'sk-test', noKey: 'no', run: async (t) => t })
   assert.equal(out.billing, 'api_key')
