@@ -118,16 +118,17 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   for (const m of ctx.plugins.activeFor(agent)) {
     if (o.child && m.id === 'agents') continue // never, even if the allowlist names a tool on it
     if (o.child && m.childExcluded && !o.only) continue
-    const take = (name: string) => {
+    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent)
+    const granted = !!o.only && !!o.child && (v?.tools ?? m.tools).some((d) => o.only!.includes(d.name)) // a worker naming one of a plugin's tools also gets its reads (heartbeat allowlists stay exact)
+    const take = (name: string, ro = false) => {
       if (ctx.plugins.policy(m.id, name) === 'block') return false
-      if (o.only) return o.only.includes(name)
+      if (o.only) return o.only.includes(name) || (ro && granted)
       if (o.child && TERMINAL.has(name)) return false
       return true
     }
     const shown = (def: ToolDef) => def.when?.(ctx, agent) !== false
-    const v = m.forProvider?.(o.provider ?? 'anthropic', ctx, agent)
     for (const def of v?.tools ?? m.tools) {
-      if ((o.child && def.parentOnly) || !take(def.name)) continue
+      if ((o.child && def.parentOnly) || !take(def.name, !!def.readOnly)) continue
       if (readOnly && !def.readOnly) continue
       const hot = m.hot.includes(def.name) || (hostFirst && def.name.startsWith('host_'))
       if (!hot) latent.push({ plugin: m.id, name: def.name, pluginName: m.name })
