@@ -2052,3 +2052,13 @@ button.lp-empty:focus-visible { outline: 2px solid var(--accent); outline-offset
 .chev-back { display: inline-grid; place-content: center; transform: rotate(180deg); }
 .box-thumb { width: 128px; border-radius: var(--radius-sm); border: 1px solid var(--border); }
 .app-tile:has(> img) { background: #fff; } /* bundled marks are fixed-colour (some near-black), so they sit on white in both themes */
+
+/* Keyboard navigation (J/K focus): rows sit in clipping scrollers, so the ring goes inside; the shortcuts sheet. */
+[data-nav-item]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rail-tile[data-nav-item]:focus-visible { outline-offset: 0; }
+.cheat { display: grid; gap: var(--s-4); }
+.cheat-head { margin: 0 0 var(--s-2); font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.cheat dl { margin: 0; display: grid; gap: var(--s-1); }
+.cheat-row { display: flex; align-items: center; gap: var(--s-3); }
+.cheat-row dt { display: flex; gap: var(--s-1); flex-wrap: wrap; min-width: 190px; }
+.cheat-row dd { margin: 0; color: var(--text-2); }
