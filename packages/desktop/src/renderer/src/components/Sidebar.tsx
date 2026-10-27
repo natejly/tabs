@@ -38,7 +38,7 @@ function Tile({ label, tip = label, active, className = '', id, list, main, shor
     <Tip label={tip} side="right">
       <button
         className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
-        data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
+        data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
         onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
@@ -220,7 +220,7 @@ export function Sidebar() {
     const drag = dragFor(id, true)!
     return (
       <Tip key={a.id} label={state(a)} side="right">
-        <button data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
+        <button data-nav-item="" data-id={a.id} data-shortcut={slot(a.id)} data-main={a.isMain ? '' : undefined} className={`rail-row${active ? ' active' : ''}${a.hidden || a.archived ? ' hidden-bot' : ''}`} aria-current={active ? 'page' : undefined}
           data-drop={drag.mark} draggable={!a.isMain} onDragStart={a.isMain ? undefined : (e) => { startDrag(e, id); drag.start() }} onDragEnd={drag.end}
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
@@ -244,7 +244,7 @@ export function Sidebar() {
     const members = (model.crews.find((t) => t.crew.id === c.id)?.memberIds ?? []).flatMap((id) => byId.get(id) ?? [])
     return (
       <Tip key={c.id} label={`${c.name} · ${members.length} ${members.length === 1 ? 'Bot' : 'Bots'}`} side="right">
-        <button data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
+        <button data-nav-item="" data-id={c.id} className={`rail-row rail-row-crew${active ? ' active' : ''}`} aria-current={active ? 'page' : undefined}
           data-drop={drag.mark} draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.id); drag.start() }} onDragEnd={drag.end}
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => select(c.id)} onContextMenu={crewCtx(c)}>
@@ -372,6 +372,12 @@ export function Sidebar() {
 
   const rail = usePane('boathouse.railWidth', defaultWidth(), RAIL_MIN, RAIL_MAX, RAIL_SNAP)
   const wide = rail.size >= RAIL_SNAP
+  // ⌘B: wide <-> icon rail; the wide width comes back. (The icon rail stays: it holds the window controls.)
+  const lastWide = useRef(WIDE_W)
+  if (wide) lastWide.current = rail.size
+  const railRef = useRef(rail)
+  railRef.current = rail
+  useEffect(() => on('toggle-sidebar', () => { const r = railRef.current; r.set(r.size >= RAIL_SNAP ? r.min : lastWide.current) }), [])
   const renamingCrew = st.crews.find((s) => s.id === renaming)
   const benchAgents = model.bench.flatMap((b) => { const a = byId.get(b.id); return a ? [{ agent: a, archived: b.archived }] : [] })
   const unlisted = unlistedBots(railAgents, view === 'chat' ? selectedId : null, !devMode)
@@ -409,15 +415,15 @@ export function Sidebar() {
     const on = view === n.view
     const open = () => setView(n.view)
     return wide
-      ? <Tip key={n.label} label={n.label} side="right"><button className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} data-shortcut={n.view === 'settings' ? 'settings' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{extra}</button></Tip>
-      : <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : undefined} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{extra}</Tile>
+      ? <Tip key={n.label} label={n.label} side="right"><button data-nav-item="" className={`rail-row rail-row-nav${on ? ' active' : ''}`} aria-label={n.label} aria-current={on ? 'page' : undefined} data-shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} onClick={open}><Icon name={n.icon} size={20} />{n.label}{extra}</button></Tip>
+      : <Tile key={n.label} shortcut={n.view === 'settings' ? 'settings' : n.view === 'library' ? 'files' : undefined} label={n.label} active={on} onClick={open}><Icon name={n.icon} size={20} />{extra}</Tile>
   }
   return (
     <nav className={`rail${wide ? ' wide' : ''}`} aria-label="Main" style={{ width: rail.size }}>
       <Splitter pane={rail} edge="right" label="Resize sidebar" />
       <div className="rail-drag" />
       {wide
-        ? <Tip label={inboxTip} side="right"><button className={`rail-row rail-row-nav rail-inbox${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
+        ? <Tip label={inboxTip} side="right"><button data-nav-item="" className={`rail-row rail-row-nav rail-inbox${view === 'inbox' ? ' active' : ''}`} aria-label="Inbox" aria-current={view === 'inbox' ? 'page' : undefined} onClick={() => setView('inbox')}><Icon name="bell" size={20} />Inbox{inboxBadge}</button></Tip>
         : <Tile label="Inbox" tip={inboxTip} className="rail-bell" active={view === 'inbox'} onClick={() => setView('inbox')}><Icon name="bell" size={20} />{inboxBadge}</Tile>}
       {wide ? (
         <div className="rail-scroll rail-rows">

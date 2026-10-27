@@ -27,7 +27,7 @@ function Row({ item, onError }: { item: InboxItem; onError(e: unknown): void }) 
     openHref(item.href)
   }
   return (
-    <li className={`inbox-row${item.archived ? ' archived' : ''}`} onClick={open}>
+    <li className={`inbox-row${item.archived ? ' archived' : ''}`} data-nav-item="" tabIndex={0} onClick={open}>
       <Avatar agent={agent} size={32} />
       <div className="inbox-body">
         <div className="row">
