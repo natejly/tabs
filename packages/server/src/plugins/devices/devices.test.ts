@@ -77,9 +77,15 @@ test('devices: pairing, device-token scope, revoke, no secrets in audit', async 
     const dev = { authorization: `Bearer ${deviceToken}`, 'content-type': 'application/json' }
     assert.equal((await fetch(base + '/api/agents', { headers: dev })).status, 200)
     const sse = new AbortController()
-    const ev = await fetch(`${base}/events?token=${deviceToken}`, { signal: sse.signal })
+    assert.equal((await fetch(`${base}/events?token=${deviceToken}`)).status, 401) // device tokens never ride in a URL
+    const ticket = ((await (await fetch(base + '/api/events/ticket', { method: 'POST', headers: dev })).json()) as { ticket: string }).ticket
+    const ev = await fetch(`${base}/events?ticket=${ticket}`, { signal: sse.signal })
     assert.equal(ev.status, 200)
+    assert.equal((await fetch(`${base}/events?ticket=${ticket}`)).status, 401) // single use
     sse.abort()
+    const hdr = new AbortController()
+    assert.equal((await fetch(`${base}/events`, { headers: dev, signal: hdr.signal })).status, 200)
+    hdr.abort()
     assert.equal((await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: dev, body: j({ url: 'http://x.io' }) })).status, 403)
     assert.equal((await fetch(base + '/api/devices', { headers: dev })).status, 403)
     assert.equal((await fetch(base + '/api/devices/m-work', { method: 'DELETE', headers: dev })).status, 403)

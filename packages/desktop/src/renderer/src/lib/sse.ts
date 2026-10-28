@@ -2,9 +2,9 @@ import { SSE_CHANNELS, type SseChannel, type SseChannelMap } from '@boathouse/pr
 
 export type SseMessage = { [C in SseChannel]: { channel: C; data: SseChannelMap[C] } }[SseChannel]
 
-/** Build the /events URL. The token goes in the query string (EventSource cannot set headers). */
-export function buildEventsUrl(conn: { url: string; token: string }, opts: { agentId?: string; since?: number; activity?: boolean } = {}): string {
-  const q = new URLSearchParams({ token: conn.token })
+/** Build the /events URL. EventSource cannot set headers, so the URL carries a single-use ticket from POST /api/events/ticket, never the token. */
+export function buildEventsUrl(conn: { url: string }, ticket: string, opts: { agentId?: string; since?: number; activity?: boolean } = {}): string {
+  const q = new URLSearchParams({ ticket })
   if (opts.agentId) q.set('agentId', opts.agentId)
   if (opts.since) q.set('since', String(opts.since))
   if (opts.activity) q.set('activity', '1')

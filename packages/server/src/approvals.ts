@@ -432,17 +432,23 @@ export class Approvals {
       }
       if (resolution === 'always') {
         if (w.remember) w.always = true
-        else if (w.grant) { this.ctx.agents.grantTool(w.botId, w.toolName); this.ctx.audit.log('approval_grant', w.botId, { approvalId, toolName: w.toolName }) }
+        else if (w.grant) { this.ctx.agents.grantTool(w.botId, w.toolName); this.ctx.audit.log('approval_grant', w.botId, { approvalId, toolName: w.toolName }); this.sweep(approvalId, (o) => !!o.grant && o.botId === w.botId && o.toolName === w.toolName) }
         else throw new HttpError(400, 'This request cannot be always-allowed')
       }
       if (resolution === 'always-chat') {
         if (!w.scope) throw new HttpError(400, 'This request cannot be always-approved in this chat')
         this.chatRules.add(w.chat, w.botId, w.toolName, w.scope)
         this.ctx.audit.log('approval_chat_rule', w.botId, { approvalId, toolName: w.toolName, rule: w.scope.label })
+        this.sweep(approvalId, (o) => !!o.scope && !!this.chatRules.match(o.chat, o.botId, o.toolName, o.scope))
       }
       return this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user', edited && { input: edited, keys: describeEdits(w.input, edited).keys })
     }
     return edited && w.recheck ? w.recheck(edited, w.input).then(go, (e) => { throw e instanceof HttpError ? e : new HttpError(400, e instanceof Error ? e.message : 'Bad edit') }) : go(edited)
+  }
+
+  /** A new standing allow also approves the other pending cards it now covers (same Bot/tool/scope). Touch ID cards always need their own proof. */
+  private sweep(except: string, covered: (w: Waiter) => boolean): void {
+    for (const [id, o] of [...this.waiters]) if (id !== except && o.strength !== 'touchid' && covered(o)) this.finish(id, 'approved', undefined, 'user')
   }
 
   /** Is this approval still waiting on the owner? */

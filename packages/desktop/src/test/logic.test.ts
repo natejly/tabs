@@ -26,9 +26,9 @@ test('decodeFrame / buildEventsUrl / backoff', () => {
   assert.equal(decodeFrame('nope', '{}'), null)
   assert.equal(decodeFrame('task', 'null'), null)
   assert.deepEqual(decodeFrame('agent', '{"id":"x"}'), { channel: 'agent', data: { id: 'x' } } as never)
-  const url = buildEventsUrl({ url: 'http://h', token: 't k' }, { agentId: 'a1', since: 42 })
-  assert.equal(url, 'http://h/events?token=t+k&agentId=a1&since=42')
-  assert.equal(buildEventsUrl({ url: 'http://h', token: 't' }), 'http://h/events?token=t')
+  const url = buildEventsUrl({ url: 'http://h' }, 't k', { agentId: 'a1', since: 42 })
+  assert.equal(url, 'http://h/events?ticket=t+k&agentId=a1&since=42')
+  assert.equal(buildEventsUrl({ url: 'http://h' }, 't'), 'http://h/events?ticket=t')
   assert.deepEqual([0, 1, 2, 10].map(backoffMs), [1000, 2000, 4000, 15000])
 })
 
