@@ -38,7 +38,7 @@ const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, pop
   agent: Agent; focused: boolean; drop: boolean; rect?: { x: number; y: number; w: number; h: number }
   select(id: string): void; close(bot: string): void; popOut(bot: string): void; minimize(bot: string): void
 }) {
-  const info = useMemo(() => ({ focused, close: () => close(agent.id), popOut: () => popOut(agent.id) }), [focused, close, popOut, agent.id])
+  const info = useMemo(() => ({ focused, close: () => close(agent.id), minimize: () => minimize(agent.id), popOut: () => popOut(agent.id) }), [focused, close, minimize, popOut, agent.id])
   const focus = () => { if (!focused) select(agent.id) }
   const place = rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : undefined
   return (
@@ -46,10 +46,6 @@ const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, pop
       ref={(el) => { if (el) el.style.setProperty('view-transition-name', vt(agent.id)) }}
       style={place} onPointerDownCapture={focus} onFocusCapture={focus}>
       <ScopedBot agent={agent}><TileCtx.Provider value={info}><Chat /></TileCtx.Provider></ScopedBot>
-      <Tip label="Minimize">
-        <button type="button" className="tile-min" aria-label={`Minimize ${agent.name}`} onClick={() => minimize(agent.id)}><Icon name="minus" size={12} /></button>
-      </Tip>
-      <TileClose label={agent.name} onClose={() => close(agent.id)} />
     </div>
   )
 })
