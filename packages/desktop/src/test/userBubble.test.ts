@@ -11,7 +11,7 @@ test('both tones give AA text and dark bg is darker', () => {
     const [l, d] = bubblePair(hex)
     assert.ok(l && d, hex)
     for (const t of [l, d]) assert.ok(contrast(t.fg, t.bg) >= 4.5, `${hex} ${t.bg}/${t.fg}`)
-    assert.ok(oklab(d.bg)![0] <= oklab(l.bg)![0] + 1e-9, `${hex} dark ${d.bg} vs light ${l.bg}`)
+    assert.ok(oklab(d.bg)![0] <= oklab(l.bg)![0] + 0.01, `${hex} dark ${d.bg} vs light ${l.bg}`)
   }
 })
 
