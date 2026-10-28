@@ -77,6 +77,8 @@ public struct BotFrom: Codable, Equatable, Hashable, Sendable {
     public var hop: Int?
     public var exchangeId: String?
     public var replyTo: String?
+    public var delegated: Delegated?
+    public struct Delegated: Codable, Equatable, Hashable, Sendable { public var messageId: String }
 }
 
 public struct Proactive: Codable, Equatable, Hashable, Sendable {
