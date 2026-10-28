@@ -13,10 +13,11 @@ function noteTodos(c: ToolCtx, prev: { id?: string; content: string; status: str
   const created: string[] = []
   const completed: string[] = []
   const known = new Set((prev ?? []).map((t) => t.content))
+  const noted = (c.turn.doneNoted ??= new Set())
   for (const t of next) {
     const old = before.get(t.id) ?? (prev ?? []).find((p) => p.content === t.content)
     if (!known.has(t.content)) created.push(t.content)
-    else if (old && old.status !== 'completed' && t.status === 'completed') completed.push(t.content)
+    else if (old && old.status !== 'completed' && t.status === 'completed' && !noted.has(t.content)) { completed.push(t.content); noted.add(t.content) }
   }
   const emit = (items: string[], singular: (s: string) => string, plural: (n: number, first: string) => string) => {
     if (!items.length) return

@@ -12,7 +12,7 @@ import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
-import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, tokenParts, visibleEntry } from '../lib/visibility'
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
@@ -274,7 +274,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     return () => clearTimeout(t)
   }, [tail, loaded])
 
-  const feed = useMemo(() => dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode))), [entries, devMode])
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode)))), [entries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
