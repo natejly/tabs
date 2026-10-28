@@ -132,3 +132,139 @@ struct BHIcon: View {
             .accessibilityHidden(true)
     }
 }
+
+// MARK: - SVG fragments
+
+/// One parsed SVG element (g, path, rect, circle, ellipse, polygon) with its style resolved against its parents.
+struct SVGNode {
+    var path: Path?
+    var fill: Color?
+    var stroke: Color?
+    var strokeWidth: CGFloat = 1
+    var cap: CGLineCap = .butt
+    var join: CGLineJoin = .miter
+    var opacity: Double = 1, fillOpacity: Double = 1, strokeOpacity: Double = 1
+    var transform: CGAffineTransform = .identity
+    var cls = ""
+    var clipToBody = false
+    var strokeFirst = false
+    var children: [SVGNode] = []
+}
+
+/// Per-draw state for the animated parts of a fragment: `.eyes` scale vertically (blink), `.look`/`.av-eyewear` shift (glances).
+struct SVGDrawEnv {
+    var eye: CGFloat = 1
+    var look: CGSize = .zero
+    var body: Path?
+}
+
+/// Minimal SVG fragment parser/renderer for the avatar art (AvatarArt.swift is generated from the desktop parts), fragments are parsed once and cached.
+enum SVGScene {
+    private static var cache: [String: [SVGNode]] = [:]
+    private static let lock = NSLock()
+
+    /// Parsed nodes for `key`, building the SVG text (placeholders substituted) only on a miss.
+    static func nodes(key: String, _ svg: @autoclosure () -> String) -> [SVGNode] {
+        lock.lock(); defer { lock.unlock() }
+        if let hit = cache[key] { return hit }
+        let parsed = Parser().parse(svg())
+        cache[key] = parsed
+        return parsed
+    }
+
+    static func hex(_ h: UInt32) -> String { String(format: "#%06x", h) }
+
+    static func draw(_ nodes: [SVGNode], _ ctx: inout GraphicsContext, _ env: SVGDrawEnv = SVGDrawEnv()) {
+        for n in nodes { draw(n, ctx, env) }
+    }
+
+    private static func draw(_ n: SVGNode, _ parent: GraphicsContext, _ env: SVGDrawEnv) {
+        var c = parent
+        if n.transform != .identity { c.concatenate(n.transform) }
+        if n.opacity < 1 { c.opacity *= n.opacity }
+        if n.clipToBody, let b = env.body { c.clip(to: b) }
+        if n.cls.contains("eyes") { c.concatenate(CGAffineTransform(translationX: 0, y: 48).scaledBy(x: 1, y: env.eye).translatedBy(x: 0, y: -48)) }
+        if n.cls == "look" || n.cls.contains("av-eyewear") { c.translateBy(x: env.look.width, y: env.look.height) }
+        if let p = n.path {
+            let st = StrokeStyle(lineWidth: n.strokeWidth, lineCap: n.cap, lineJoin: n.join)
+            func fill() { if let f = n.fill { c.fill(p, with: .color(f.opacity(n.fillOpacity))) } }
+            func stroke() { if let s = n.stroke { c.stroke(p, with: .color(s.opacity(n.strokeOpacity)), style: st) } }
+            if n.strokeFirst { stroke(); fill() } else { fill(); stroke() }
+        }
+        for k in n.children { draw(k, c, env) }
+    }
+
+    private final class Parser: NSObject, XMLParserDelegate {
+        var stack: [SVGNode] = [SVGNode()]
+        var styles: [SVGNode] = []
+
+        func parse(_ svg: String) -> [SVGNode] {
+            let x = XMLParser(data: Data("<r>\(svg)</r>".utf8)); x.delegate = self; x.parse()
+            return stack.first?.children.first?.children ?? []
+        }
+
+        static func color(_ s: String) -> Color? {
+            guard s.hasPrefix("#") else { return nil }
+            var h = String(s.dropFirst())
+            if h.count == 3 { h = h.map { "\($0)\($0)" }.joined() }
+            guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+            return Color(red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
+        }
+
+        static func transform(_ s: String) -> CGAffineTransform {
+            var t = CGAffineTransform.identity
+            let parts = s.components(separatedBy: ")")
+            for part in parts {
+                let bits = part.split(separator: "(")
+                guard bits.count == 2 else { continue }
+                let name = bits[0].trimmingCharacters(in: .whitespaces)
+                let v = bits[1].split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }.map { CGFloat($0) }
+                switch name {
+                case "translate": t = t.translatedBy(x: v.first ?? 0, y: v.count > 1 ? v[1] : 0)
+                case "scale": t = t.scaledBy(x: v.first ?? 1, y: v.count > 1 ? v[1] : (v.first ?? 1))
+                case "rotate": t = t.rotated(by: (v.first ?? 0) * .pi / 180)
+                default: break
+                }
+            }
+            return t
+        }
+
+        func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?, attributes a: [String: String]) {
+            var n = stack.last!
+            n.path = nil; n.children = []; n.transform = .identity; n.cls = a["class"] ?? ""; n.clipToBody = a["clip-path"] != nil
+            n.strokeFirst = a["paint-order"] == "stroke"
+            n.opacity = Double(a["opacity"] ?? "") ?? 1 // opacity is not inherited as a style, only applied once per node
+            if let f = a["fill"] { n.fill = f == "none" ? nil : Self.color(f) }
+            if let s = a["stroke"] { n.stroke = s == "none" ? nil : Self.color(s) }
+            if let w = a["stroke-width"].flatMap(Double.init) { n.strokeWidth = CGFloat(w) }
+            if let c = a["stroke-linecap"] { n.cap = c == "round" ? .round : c == "square" ? .square : .butt }
+            if let j = a["stroke-linejoin"] { n.join = j == "round" ? .round : j == "bevel" ? .bevel : .miter }
+            if let o = a["fill-opacity"].flatMap(Double.init) { n.fillOpacity = o }
+            if let o = a["stroke-opacity"].flatMap(Double.init) { n.strokeOpacity = o }
+            if let t = a["transform"] { n.transform = Self.transform(t) }
+            func d(_ k: String) -> CGFloat { CGFloat(Double(a[k] ?? "") ?? 0) }
+            switch name {
+            case "path": n.path = SVGPath.parse(a["d"] ?? "")
+            case "rect":
+                let r = CGRect(x: d("x"), y: d("y"), width: d("width"), height: d("height")), rx = d("rx")
+                n.path = rx > 0 ? Path(roundedRect: r, cornerRadius: rx) : Path(r)
+            case "circle": n.path = Path(ellipseIn: CGRect(x: d("cx") - d("r"), y: d("cy") - d("r"), width: 2 * d("r"), height: 2 * d("r")))
+            case "ellipse": n.path = Path(ellipseIn: CGRect(x: d("cx") - d("rx"), y: d("cy") - d("ry"), width: 2 * d("rx"), height: 2 * d("ry")))
+            case "polygon":
+                let v = (a["points"] ?? "").split(whereSeparator: { $0 == " " || $0 == "," }).compactMap { Double($0) }.map { CGFloat($0) }
+                var p = Path(); var i = 0
+                while i + 1 < v.count { i == 0 ? p.move(to: CGPoint(x: v[0], y: v[1])) : p.addLine(to: CGPoint(x: v[i], y: v[i + 1])); i += 2 }
+                p.closeSubpath(); n.path = p
+            default: break
+            }
+            // Per SVG: an element with no fill attribute anywhere above it fills black; our parts always set fill on shapes, so only default the root.
+            if name == "r" { n.fill = Color.black }
+            stack.append(n)
+        }
+
+        func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+            let done = stack.removeLast()
+            stack[stack.count - 1].children.append(done)
+        }
+    }
+}

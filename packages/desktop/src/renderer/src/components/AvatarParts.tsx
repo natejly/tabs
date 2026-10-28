@@ -7,7 +7,7 @@ const line = { fill: 'none', strokeLinecap: 'round', strokeLinejoin: 'round' } a
 const STAR = Array.from({ length: 10 }, (_, i) => { const r = i % 2 ? 3.6 : 8.4, a = (i * Math.PI) / 5 - Math.PI / 2; return `${(r * Math.cos(a)).toFixed(1)},${(r * Math.sin(a)).toFixed(1)}` }).join(' ')
 
 /** Chest emblem: 18-unit line icon in a -9..9 box (drawn by glyphG). */
-function glyphPaths(id: AvatarGlyph): ReactNode {
+export function glyphPaths(id: AvatarGlyph): ReactNode {
   switch (id) {
     case 'briefcase': return <><rect x="-8" y="-4" width="16" height="11" rx="2" /><path d="M-3,-4 V-7 H3 V-4 M-8,1 H8" /></>
     case 'envelope': return <><rect x="-8" y="-6" width="16" height="12" rx="2" /><path d="M-8,-5 L0,1 L8,-5" /></>
@@ -56,6 +56,8 @@ export const hatG = (id: AvatarHat, ac: string, ink: string): ReactNode => {
   const h = hatShape(id, ac, ink)
   return h && (id === 'headphones' || id === 'headset' || id === 'hood' ? h : <g className="av-hat" transform="translate(0 3) translate(50 14) scale(1.15) translate(-50 -14)">{h}</g>)
 }
+/** The soft hood behind the head: wraps over the top and down the sides past the body edge, so it reads as a hoodie hood, not a cap. Drawn before the body; hatShape draws the rim over the forehead. */
+export const hatBackG = (avatar: FullAvatar, ink: string): ReactNode => avatar.hat === 'hood' && !avatar.photo ? <g className="av-hood-back"><path d="M5,72 C0,22 24,2 50,2 C76,2 100,22 95,72 C90,62 86,64 80,70 L20,70 C14,64 10,62 5,72 Z" fill={AVATAR_ACCENTS[avatar.colors.accent]} stroke={ink} strokeWidth="2" strokeLinejoin="round" /></g> : null
 function hatShape(id: AvatarHat, ac: string, ink: string): ReactNode {
   const f = { fill: ac, ...o(ink) }
   switch (id) {
@@ -72,7 +74,7 @@ function hatShape(id: AvatarHat, ac: string, ink: string): ReactNode {
     case 'cowboy': return <g><path d="M33,19 C31,8 36,2 42,6 C46,8 54,8 58,6 C64,2 69,8 67,19 Z" {...f} /><path d="M13,13 C20,22 34,20 50,20 C66,20 80,22 87,13 C87,12 82,17 74,17.5 H26 C18,17 13,12 13,13 Z" {...f} /><path d="M33,15 H67" stroke={ink} strokeWidth="1.6" /></g>
     case 'visor': return <g><path d="M27,19 H73 L81,28 C66,34 34,34 19,28 Z" fill={ac} fillOpacity=".92" {...o(ink)} /><rect x="26" y="15" width="48" height="6.4" rx="3.2" {...f} /></g>
     case 'headset': return <g><path d="M21,42 C19,-4 81,-4 79,42" fill="none" stroke={ink} strokeWidth="6.4" strokeLinecap="round" /><path d="M21,42 C19,-4 81,-4 79,42" fill="none" stroke={ac} strokeWidth="3.4" strokeLinecap="round" /><rect x="13" y="34" width="12" height="20" rx="5.5" {...f} /><rect x="75" y="34" width="12" height="20" rx="5.5" {...f} /><path d="M81,53 C81,65 72,66 63.5,63" fill="none" stroke={ink} strokeWidth="2.2" strokeLinecap="round" /><circle cx="62" cy="63" r="3.4" {...f} /></g>
-    case 'hood': return <g><path d="M10,56 C6,16 28,2 50,2 C72,2 94,16 90,56 C88,36 76,19 50,19 C24,19 12,36 10,56 Z" {...f} /><path d="M26,20 C36,16 64,16 74,20" fill="none" stroke={ink} strokeWidth="1.6" strokeLinecap="round" opacity=".5" /></g>
+    case 'hood': return <g className="av-hood"><path d="M8.5,54 C7,20 26,6 50,6 C74,6 93,20 91.5,54 C89,33 74,26 50,26 C26,26 11,33 8.5,54 Z" {...f} /><path d="M22,18 C34,13 66,13 78,18" fill="none" stroke={ink} strokeWidth="1.4" strokeLinecap="round" opacity=".4" /></g>
     default: return null
   }
 }
