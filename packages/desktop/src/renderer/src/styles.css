@@ -1997,6 +1997,10 @@ button.reaction-pill { cursor: pointer; }
 
 /* ===== appearance picker ===== */
 .theme-row { display: flex; flex-wrap: wrap; gap: var(--s-4); }
+.font-size-val { flex: none; min-width: 2ch; text-align: right; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.set-row-control > input[type='range'] { flex: 1; min-width: 0; }
+.font-preview { margin: var(--s-2) 0; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.font-preview p { margin: 0 0 var(--s-2); }
 .theme-opt { display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: 0; border: 0; background: none; color: var(--text-2); font-size: var(--fs-1); cursor: pointer; }
 .theme-opt[aria-checked='true'] { color: var(--text); font-weight: 600; }
 .theme-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius-md); }

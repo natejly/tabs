@@ -23,6 +23,7 @@ import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { resolvedGlobal, toPatch } from './SettingsContext'
 import { SettingRow } from './settingRow'
+import { FontSettings } from './SettingsFonts'
 import { LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { PluginSettings } from '../components/PluginSurfaces'
@@ -215,25 +216,7 @@ function Appearance({ save }: { save: Save }) {
           ))}
         </div>
       </SettingRow>
-      <SettingRow label="Font">
-        {(id) => (
-          <select id={id} value={settings.fontFamily ?? 'system'} onChange={(e) => save({ fontFamily: e.target.value as SettingsT['fontFamily'] })}>
-            <option value="system">System</option>
-            <option value="inter">Inter</option>
-            <option value="serif">Serif</option>
-            <option value="mono">Monospace</option>
-          </select>
-        )}
-      </SettingRow>
-      <SettingRow label="Text size">
-        {(id) => (
-          <select id={id} value={settings.density ?? 'default'} onChange={(e) => save({ density: e.target.value as SettingsT['density'] })}>
-            <option value="compact">Compact</option>
-            <option value="default">Default</option>
-            <option value="comfortable">Comfortable</option>
-          </select>
-        )}
-      </SettingRow>
+      <FontSettings save={save} />
       {devMode && <SettingRow label="Corner radius">
         {(id) => (
           <select id={id} value={settings.radius ?? 'default'} onChange={(e) => save({ radius: e.target.value as SettingsT['radius'] })}>

@@ -101,3 +101,18 @@ test('a Bot follows the live default until it has its own model; turn overrides 
     assert.equal(ctx.settings.modelFor(cleared), 'local:other')
   } finally { cleanup() }
 })
+
+test('font settings: curated ids and local families pass; CSS injection is rejected; textSize is clamped', () => {
+  const { ctx, cleanup } = mk()
+  for (const fontFamily of ['system', 'rounded', 'plex', 'atkinson', 'quattro', 'mono', 'local:Helvetica Neue']) assert.equal(ctx.settings.put({ fontFamily }).fontFamily, fontFamily)
+  for (const monoFont of ['jetbrains', 'fira', 'plex-mono', 'berkeley', 'local:SF Mono']) assert.equal(ctx.settings.put({ monoFont }).monoFont, monoFont)
+  for (const bad of ["local:x';}body{", 'local:a"b', 'local:a\\b', 'local:a;b', 'local:', 'local:' + 'a'.repeat(81), 'comic-sans']) {
+    assert.throws(() => ctx.settings.put({ fontFamily: bad }))
+    assert.throws(() => ctx.settings.put({ monoFont: bad }))
+  }
+  assert.equal(ctx.settings.get().fontFamily, 'local:Helvetica Neue')
+  assert.equal(ctx.settings.put({ textSize: 99 }).textSize, 4)
+  assert.equal(ctx.settings.put({ textSize: -9 }).textSize, -2)
+  assert.equal(ctx.settings.put({ textSize: 1.6 }).textSize, 2)
+  cleanup()
+})

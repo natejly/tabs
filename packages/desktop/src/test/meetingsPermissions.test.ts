@@ -37,6 +37,12 @@ test('meetings: every other permission stays denied; clipboard write stays allow
   assert.equal(ok('clipboard-sanitized-write', undefined, true), true)
 })
 
+test('local-fonts: only the app\'s own main frame', () => {
+  assert.equal(ok('local-fonts', { ...mainDev }, true, dev), true)
+  assert.equal(ok('local-fonts', { isMainFrame: false, requestingUrl: `${dev}/` }, true, dev), false)
+  assert.equal(ok('local-fonts', { isMainFrame: true, requestingUrl: 'https://evil.example/' }, true, dev), false)
+})
+
 test('fullscreen: only the app\'s own main frame', () => {
   assert.equal(ok('fullscreen', { ...mainDev }, true, dev), true)
   assert.equal(ok('fullscreen', { ...mainDev }, false, dev), false)

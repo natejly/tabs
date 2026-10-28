@@ -90,7 +90,12 @@ export interface Settings {
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
   theme: 'dark' | 'light' | 'system' | 'cream'
-  fontFamily: 'system' | 'inter' | 'serif' | 'mono'
+  /** UI/chat font: a FONT_IDS id or `local:<installed family>`. */
+  fontFamily: string
+  /** Code font: a MONO_FONT_IDS id or `local:<installed family>`. */
+  monoFont: string
+  /** Text size in px relative to the default, -2..4. Unset = derived from `density`. */
+  textSize?: number
   density: 'compact' | 'default' | 'comfortable'
   accent: 'default' | 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'green' | 'graphite'
   radius: 'default' | 'sharp' | 'round'
@@ -324,6 +329,11 @@ export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOption
 /** The effective zone for a Settings.timezone value ('' follows the system). */
 export const resolveTimezone = (tz: string | undefined): string => tz || systemTimezone()
 
+export const FONT_IDS = ['system', 'rounded', 'serif', 'inter', 'plex', 'atkinson', 'quattro', 'mono'] as const
+export const MONO_FONT_IDS = ['system', 'jetbrains', 'fira', 'plex-mono', 'berkeley'] as const
+/** `local:` + an installed family name; no quotes, semicolons, braces or backslashes, so it can't escape a CSS string. */
+export const LOCAL_FONT_RE = /^local:[A-Za-z0-9 _.-]{1,80}$/
+
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
@@ -333,6 +343,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timezone: '',
   theme: 'dark',
   fontFamily: 'system',
+  monoFont: 'system',
   density: 'default',
   accent: 'default',
   radius: 'default',
