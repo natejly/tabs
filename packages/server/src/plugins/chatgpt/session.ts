@@ -75,7 +75,7 @@ export async function publicStatus(ctx: Ctx): Promise<{ status: SessionState['st
     ...(s.identity?.email ? { email: s.identity.email } : {}),
     ...(s.identity?.name ? { name: s.identity.name } : {}),
     usage: null, usageNote: USAGE_NOTE, manageUrl: CHATGPT_USAGE_URL,
-    planFallback: ctx.settings.get().planFallback === true,
+    planFallback: ctx.settings.get().planFallback !== false,
   }
 }
 
@@ -165,7 +165,7 @@ export function planHooks(ctx: Ctx): PlanSource {
         return { failed: true }
       }
     },
-    allowFallback: () => ctx.settings.get().planFallback === true,
+    allowFallback: () => ctx.settings.get().planFallback !== false,
     planOnly: () => ctx.settings.get().planOnly === true,
     apiKey: () => resolveKey(ctx, 'openai')?.key,
     needsSignIn: () => markNeedsSignIn(ctx),
