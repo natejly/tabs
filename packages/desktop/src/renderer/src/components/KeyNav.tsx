@@ -97,8 +97,9 @@ export function KeyNav() {
       const tabs = !!(e.target as Element | null)?.closest?.('.right-pane [role="tablist"]')
       const r = regionKey(e, mac, { zone, tabs }, !!document.querySelector(MODAL))
       if (!r || !cur) return false
-      if (r.t === 'tab') return panelTab(r.dir)
+      if (r.t === 'tab') { clearTimeout(moveTimer); return panelTab(r.dir) }
       if (r.t === 'move') {
+        clearTimeout(moveTimer) // a pending open-on-move must not swap the Bot after focus entered the chat
         const to = stepRegion(ids, cur, r.dir)
         if (!to) return false
         enter(to, st.current.select)

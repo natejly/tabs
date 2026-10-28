@@ -134,8 +134,11 @@ test('pair: re-pairing replaces the Chrome device row and kills the old device t
   assert.equal(list.filter((d) => d.label === 'Chrome side panel').length, 1)
   await app.request('/api/devices/chrome-extension', { method: 'DELETE', headers: H })
   assert.equal(await status(second), 401)
-  const third = ((await (await pair()).json()) as { deviceToken: string }).deviceToken // re-pair after revoke works
+  const panel = async (): Promise<Response> => app.request('/api/chromectl/pair?panel=1', { method: 'POST', headers: { origin: ORIGIN } }, LOCAL)
+  assert.equal((await panel()).status, 403) // the side panel's automatic re-pair must not undo the revoke
+  const third = ((await (await pair()).json()) as { deviceToken: string }).deviceToken // an explicit full pair re-enables
   assert.equal(await status(third), 200)
+  assert.equal((await panel()).status, 200)
 })
 
 test('pair: refused callers get no device token and mint no row; the audit log never holds a token', async () => {

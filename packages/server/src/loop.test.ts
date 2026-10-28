@@ -96,6 +96,23 @@ test('loop: gated box_shell is auto-reviewed, executed, and denied calls come ba
   }
 })
 
+test('loop: a box_shell card offers always-approve-in-chat despite the tool def carrying vault', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'git status' })], [text('done')]], () => ({ verdict: 'ask', reason: 'unsure' }))
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'status?')
+    const appr = () => ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'approval')
+    await waitFor(() => !!appr())
+    const a = appr()!
+    assert.ok(a.kind === 'approval' && a.chatScope === 'box_shell: git status*')
+    ctx.approvals.resolve((a as { approvalId: string }).approvalId, 'always-chat')
+    await ctx.loop.idle(main.id)
+  } finally {
+    cleanup()
+  }
+})
+
 test('loop: messages sent during a run are queued and delivered after it', async () => {
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))

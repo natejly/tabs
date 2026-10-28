@@ -57,12 +57,14 @@ export function takeTurn(agentId: string): { origin: VoiceOrigin; text: string }
 export function clearTurns(): void { turns.clear() }
 
 let recording = false
+let recAgent: string | null = null
 let wakeArmed = false
 const uiSubs = new Set<() => void>()
 const bumpUi = () => uiSubs.forEach((f) => f())
 const subUi = (f: () => void) => { uiSubs.add(f); return () => { uiSubs.delete(f) } }
-export const setPttRecording = (v: boolean) => { if (recording !== v) { recording = v; bumpUi() } }
+export const setPttRecording = (v: boolean, agentId?: string) => { recAgent = v ? agentId ?? null : null; if (recording !== v) { recording = v; bumpUi() } }
 export const setWakeArmed = (v: boolean) => { if (wakeArmed !== v) { wakeArmed = v; bumpUi() } }
 export const getPttRecording = () => recording
-export const usePttRecording = () => useSyncExternalStore(subUi, () => recording)
+/** `agentId` limits it to the composer that owns the recording (split tiles share one recorder). */
+export const usePttRecording = (agentId?: string) => useSyncExternalStore(subUi, () => recording && (!agentId || recAgent === agentId))
 export const useWakeArmed = () => useSyncExternalStore(subUi, () => wakeArmed)
