@@ -109,3 +109,54 @@ test('default on: a new Bot has chromectl; migrate gives existing Bots the plugi
   chromectl.migrate!(ctx)
   assert.ok(!ctx.agents.get(old.id)!.plugins!.includes('chromectl'))
 })
+
+test('pair: also returns a device token that authenticates /api chat routes as a device; the capture token does not', async () => {
+  const { app, pair } = mk()
+  const r = (await (await pair()).json()) as { token: string; deviceToken: string }
+  const as = (t: string) => ({ authorization: `Bearer ${t}` })
+  assert.equal((await app.request('/api/agents', { headers: as(r.deviceToken) })).status, 200)
+  assert.equal((await app.request('/api/agents', { headers: as(r.token) })).status, 401)
+  assert.deepEqual(((await (await app.request('/api/devices/me', { headers: as(r.deviceToken) })).json()) as { label: string }).label, 'Chrome side panel')
+  // devices management stays home-only
+  assert.equal((await app.request('/api/devices', { headers: as(r.deviceToken) })).status, 403)
+  const list = (await (await app.request('/api/devices', { headers: H })).json()) as { label: string; revocable: boolean }[]
+  assert.deepEqual(list.filter((d) => d.label === 'Chrome side panel').map((d) => d.revocable), [true])
+})
+
+test('pair: re-pairing replaces the Chrome device row and kills the old device token; Settings revoke works too', async () => {
+  const { app, pair } = mk()
+  const first = ((await (await pair()).json()) as { deviceToken: string }).deviceToken
+  const second = ((await (await pair()).json()) as { deviceToken: string }).deviceToken
+  const status = async (t: string) => (await app.request('/api/agents', { headers: { authorization: `Bearer ${t}` } })).status
+  assert.equal(await status(first), 401)
+  assert.equal(await status(second), 200)
+  const list = (await (await app.request('/api/devices', { headers: H })).json()) as { id: string; label: string }[]
+  assert.equal(list.filter((d) => d.label === 'Chrome side panel').length, 1)
+  await app.request('/api/devices/chrome-extension', { method: 'DELETE', headers: H })
+  assert.equal(await status(second), 401)
+  const third = ((await (await pair()).json()) as { deviceToken: string }).deviceToken // re-pair after revoke works
+  assert.equal(await status(third), 200)
+})
+
+test('pair: refused callers get no device token and mint no row; the audit log never holds a token', async () => {
+  const { app, ctx, pair } = mk()
+  const bad = await pair({ origin: 'https://evil.example' })
+  assert.equal(bad.status, 403)
+  assert.equal(((await (await app.request('/api/devices', { headers: H })).json()) as unknown[]).length, 0)
+  const r = (await (await pair()).json()) as { token: string; deviceToken: string }
+  const log = JSON.stringify(ctx.audit.list({ limit: 200 }))
+  assert.ok(!log.includes(r.token) && !log.includes(r.deviceToken))
+})
+
+test('pair?panel=1: mints only the device; the control token is not rotated and Your Chrome stays as it was', async () => {
+  const { app, ctx } = mk()
+  const first = (await (await app.request('/api/chromectl/pair', { method: 'POST', headers: { origin: ORIGIN } }, LOCAL)).json()) as { token: string }
+  ctx.settings.put({ disabledPlugins: ['chromectl'] })
+  const r = await app.request('/api/chromectl/pair?panel=1', { method: 'POST', headers: { origin: ORIGIN } }, LOCAL)
+  const body = (await r.json()) as { token?: string; deviceToken: string }
+  assert.equal(body.token, undefined)
+  assert.equal(verifyCaptureToken(ctx, first.token), true)
+  assert.equal(ctx.plugins.isOff('chromectl'), true)
+  assert.equal((await app.request('/api/agents', { headers: { authorization: `Bearer ${body.deviceToken}` } })).status, 200)
+  assert.equal((await app.request('/api/chromectl/pair?panel=1', { method: 'POST', headers: {} }, LOCAL)).status, 403)
+})

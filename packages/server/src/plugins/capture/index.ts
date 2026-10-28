@@ -126,7 +126,7 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ token })
   })
   app.delete('/api/capture/token', (c) => {
-    // Revoke means every credential: the extension's token goes too (it re-pairs from its popup).
+    // Revoke means every credential: the extension's token goes too (it re-pairs by itself).
     const { tokenHash: _h, createdAt: _c, extTokenHash: _e, extPairedAt: _p, ...rest } = row(ctx)
     save(ctx, rest)
     ctx.audit.log('capture_token_revoked', undefined, {})
