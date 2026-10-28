@@ -1,8 +1,9 @@
 import crypto from 'node:crypto'
 import { SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
-import type { Presentation, ApprovalResolution, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
+import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
+import { ChatRules, scopeFor, type Scope } from './chatrules.js'
 import { QUICK_SURE, quickChecksActive, triage } from './decisions.js'
 import { isDestructive } from './destructive.js'
 import { redactSecrets, redactValue } from './redact.js'
@@ -180,6 +181,9 @@ interface Waiter {
   remember?: boolean
   /** 'Always allow' grants `toolName` to the Bot (`Agent.allowTools`). */
   grant?: boolean
+  /** 'Always approve in this chat' remembers this scope for `chat`. */
+  scope?: Scope
+  chat: string
   toolName: string
   /** What the card says, for the pending list. */
   title: string
@@ -241,6 +245,11 @@ export class Approvals {
   private macChats = new Set<string>()
   /** Chats whose current turn the owner pinned to the Bot's own computer. */
   private boxChats = new Set<string>()
+  /** The owner's "always approve in this chat" choices. */
+  chatRules = new ChatRules()
+  chatRuleHit = (chat: string, botId: string, toolName: string, input: Record<string, unknown>, surface: Surface): ChatRule | undefined => { const s = scopeFor(toolName, input, surface); return s && this.chatRules.match(chat, botId, toolName, s) }
+  chatRulesFor = (agentId: string): ChatRule[] => { const a = this.ctx.agents.get(agentId); return a ? this.chatRules.list(`${agentId}:${a.currentSessionId}`) : [] }
+  revokeChatRule = (agentId: string, id: string): boolean => { const a = this.ctx.agents.get(agentId); return !!a && this.chatRules.revoke(`${agentId}:${a.currentSessionId}`, id) }
   macAllowed = (sid: string): boolean => this.macChats.has(sid)
   allowMac = (sid: string): void => void this.macChats.add(sid)
   boxOnly = (sid: string): boolean => this.boxChats.has(sid)
@@ -295,6 +304,8 @@ export class Approvals {
     remember?: string
     /** 'Always allow' on this card grants the tool to the Bot (set when nothing forces the card). */
     grant?: boolean
+    /** The caller asserts nothing forces the owner for this call: the owner may "always approve" its scope in this chat. */
+    chatRule?: boolean
   }): Promise<GateResult> {
     const { ctx } = this
     const { t } = p
@@ -303,6 +314,13 @@ export class Approvals {
     if (mode !== 'blocked' && p.source === 'user' && ctx.agents.get(t.agent.id)?.skipPermissions) mode = 'always-allow' // attended owner turns only; `force`/`strict` below still ask
     if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
+    const scope = p.chatRule && !p.force && mode !== 'blocked' && p.strength !== 'touchid' && !p.card?.vault ? scopeFor(p.toolName, p.input, p.surface) : undefined
+    const chat = `${t.tAgentId}:${t.tSessionId}`
+    const ruled = scope && this.chatRules.match(chat, t.agent.id, p.toolName, scope)
+    if (ruled) {
+      ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'chat-rule', rule: ruled.label })
+      return { ok: true, authorizedBy: 'standing' }
+    }
     let d = decide(p.surface, p.strict ? 'needs-approval' : mode)
     let reviewIntent: string | undefined
     if (d.outcome === 'review') {
@@ -312,7 +330,7 @@ export class Approvals {
     }
     const haveIntent = !!(p.intent?.trim() || reviewIntent || (typeof p.input.description === 'string' && p.input.description.trim()))
     let intent = p.intent?.trim() ? sanitizeText(p.intent.trim(), 160) : reviewIntent || deterministicIntent(p.toolName, p.input)
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; review?: { type: string; data: unknown } }, approvalId = uid()) => {
@@ -350,7 +368,7 @@ export class Approvals {
       id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: (intent || p.presentation?.summary || p.summary).slice(0, 300), actionable: true, // the same human wording as the card
       href: `chat/${t.tAgentId}?entry=${this.coll.get(approvalId)!.entryId}`,
       ...(inlineOk({ surface: p.surface, forced: p.force || p.strict, strength: p.strength })
-        ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }] }
+        ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }, ...(scope ? [{ id: 'always-chat', label: 'Always approve in chat' }] : [])] }
         : {}),
     })
     publish()
@@ -366,7 +384,7 @@ export class Approvals {
         resolve({ r, why, edited, always })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, remember: !!p.remember, grant: p.grant && !p.remember, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (!haveIntent && intentEnv.refine && !p.signal.aborted) void this.refineIntent(p.toolName, p.input, t.agent.id).then((x) => {
         const w = this.waiters.get(approvalId)
         if (!x || !w) return
@@ -400,20 +418,25 @@ export class Approvals {
     // Owner edits: validated by the plugin before anything settles, so a bad edit leaves the card waiting to be fixed.
     let edited: Record<string, unknown> | undefined
     if (edits && Object.keys(edits).length && resolution !== 'deny') {
-      if (resolution === 'always') throw new HttpError(400, 'An edited request cannot be turned into a standing allow')
+      if (resolution === 'always' || resolution === 'always-chat') throw new HttpError(400, 'An edited request cannot be turned into a standing allow')
       if (w.strength === 'touchid') throw new HttpError(400, 'A Touch ID approval approves exactly what the card shows, so it cannot be edited')
       if (!w.edit) throw new HttpError(400, 'This request cannot be edited')
       try { edited = w.edit(edits) } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, e instanceof Error ? e.message : 'Bad edit') }
     }
     const go = (edited?: Record<string, unknown>): boolean => {
       if (w.strength === 'touchid') {
-        if (resolution === 'always') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
+        if (resolution === 'always' || resolution === 'always-chat') throw new HttpError(400, 'A Touch ID approval cannot be turned into a standing allow')
         if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
       }
       if (resolution === 'always') {
         if (w.remember) w.always = true
         else if (w.grant) { this.ctx.agents.grantTool(w.botId, w.toolName); this.ctx.audit.log('approval_grant', w.botId, { approvalId, toolName: w.toolName }) }
         else throw new HttpError(400, 'This request cannot be always-allowed')
+      }
+      if (resolution === 'always-chat') {
+        if (!w.scope) throw new HttpError(400, 'This request cannot be always-approved in this chat')
+        this.chatRules.add(w.chat, w.botId, w.toolName, w.scope)
+        this.ctx.audit.log('approval_chat_rule', w.botId, { approvalId, toolName: w.toolName, rule: w.scope.label })
       }
       return this.finish(approvalId, resolution === 'deny' ? 'denied' : 'approved', undefined, 'user', edited && { input: edited, keys: describeEdits(w.input, edited).keys })
     }

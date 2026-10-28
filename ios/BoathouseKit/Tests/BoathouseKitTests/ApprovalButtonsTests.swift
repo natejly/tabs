@@ -3,14 +3,19 @@ import XCTest
 
 final class ApprovalButtonsTests: XCTestCase {
     private func approval(_ status: ApprovalStatus = .pending, strength: String? = nil, unattended: Bool? = nil, expiresAt: Double? = nil,
-                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil, grant: Bool? = true, remember: String? = nil) -> ApprovalBody {
+                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil, grant: Bool? = true, remember: String? = nil, chatScope: String? = nil) -> ApprovalBody {
         ApprovalBody(approvalId: "p", toolUseId: "t", surface: surface, title: "Run", summary: "ls", detail: nil, presentation: nil, status: status,
-                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil, grant: grant, remember: remember)
+                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil, grant: grant, remember: remember, chatScope: chatScope)
     }
 
     func testPendingNormal() {
         XCTAssertEqual(ApprovalRules.ui(approval(), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
         XCTAssertEqual(ApprovalRules.ui(approval(strength: "normal"), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
+    }
+    func testAlwaysChatOnlyWithScope() {
+        XCTAssertEqual(ApprovalRules.ui(approval(chatScope: "Bash: git status*"), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow, .alwaysChat])
+        XCTAssertEqual(ApprovalRules.ui(approval(), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
+        XCTAssertEqual(ApprovalRules.ui(approval(strength: "touchid", chatScope: "x"), nowMs: 0).buttons, [])
     }
     func testUnattendedAddsRule() {
         XCTAssertEqual(ApprovalRules.ui(approval(unattended: true, expiresAt: 1000), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow, .makeRule])
