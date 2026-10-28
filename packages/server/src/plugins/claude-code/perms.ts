@@ -8,7 +8,8 @@ import type { Target } from '../../tools/types.js'
 import { cap, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { note, save, setState } from './runner.js'
-import { config, type Rec } from './store.js'
+import { classify } from './policy.js'
+import { config, repoOf, type Rec } from './store.js'
 
 /** SDK tool -> approval surface. Anything unknown (MCP tools) is treated like a shell. */
 export function surfaceFor(toolName: string): Surface {
@@ -112,6 +113,7 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
       t, surface, toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
       input, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
       signal: o.signal, source: rec.source,
+      chatRule: !risky && !['ask', 'deny'].includes(classify({ toolName, toolInput: input, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }).r),
       onAsk: (approvalId) => {
         asked = true
         mine = { approvalId, title: heading }
