@@ -23,7 +23,7 @@ fi
 echo "==> Building (Release, team $TEAM_ID, bundle id $BUNDLE_ID)"
 xcodebuild -project Boathouse.xcodeproj -scheme Boathouse -configuration Release \
   -destination 'generic/platform=iOS' -allowProvisioningUpdates \
-  DEVELOPMENT_TEAM="$TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+  DEVELOPMENT_TEAM="$TEAM_ID" BOATHOUSE_BUNDLE_ID="$BUNDLE_ID" \
   -derivedDataPath build build
 
 APP="build/Build/Products/Release-iphoneos/Boathouse.app"

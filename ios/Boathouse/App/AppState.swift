@@ -41,7 +41,7 @@ final class AppState {
     var banner: ConnectionBanner = .none
     var outbox: [OutboxItem] = []
     var toast: String?
-    var locked = false
+    var locked = false { didSet { if oldValue && !locked { openPendingTalk() } } }
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
@@ -70,6 +70,7 @@ final class AppState {
     /// Cellular uses the smaller, slower screen stream.
     var cellular = false
     private var pendingTalk = false
+    private var pendingTalkAgent: String?
     var loadingOlder = Set<String>()
 
     var lockEnabled: Bool {
@@ -103,8 +104,10 @@ final class AppState {
         outboxStore = Outbox(directory: base.appendingPathComponent("outbox"))
         NotificationCenter.default.addObserver(forName: .boathouseTalk, object: nil, queue: .main) { [weak self] note in
             let id = note.userInfo?["agentId"] as? String
+            MainActor.assumeIsolated { TalkIntent.pending = false }
             Task { @MainActor in self?.beginTalk(agentId: id) }
         }
+        if TalkIntent.pending { TalkIntent.pending = false; pendingTalk = true }  // cold launch from the Action button
         saved = Keychain.load()
         if let c = saved.activeCreds {
             creds = c
@@ -311,12 +314,12 @@ final class AppState {
         path = [.chat(agentId)]
     }
 
-    /// Siri and `boathouse://talk` land here. If the Bot list is not in yet, it waits for the next refresh.
+    /// Siri, the Action button and `boathouse://talk` land here. Waits for the Face ID unlock and for the Bot list; never opens the mic while locked.
     func beginTalk(agentId: String? = nil) {
-        guard !locked else { return }  // dropped, not deferred: no live mic behind Face ID
-        let id = agentId ?? agents.first?.id
-        guard let id else { pendingTalk = true; return }
-        pendingTalk = false
+        if let agentId { pendingTalkAgent = agentId }
+        guard !locked else { pendingTalk = true; return }
+        guard let id = pendingTalkAgent ?? agentId ?? agents.callTarget?.id else { pendingTalk = true; return }
+        pendingTalk = false; pendingTalkAgent = nil
         open(agentId: id)
         talk = TalkRoute(id: id)
     }
@@ -325,6 +328,9 @@ final class AppState {
         guard pendingTalk else { return }
         beginTalk()
     }
+
+    /// A stale request must not fire on a later open.
+    func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil }
 
     /// `boathouse://inbox/<id>`: open the chat the row points at when it has one.
     func openInbox(_ id: String) async {
