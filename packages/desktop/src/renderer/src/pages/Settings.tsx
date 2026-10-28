@@ -33,6 +33,7 @@ import { Usage } from './Usage'
 import { PhoneAccess } from '../components/onboarding/PhoneAccess'
 import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
+import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { ComputerSettings } from './SettingsComputer'
 import { RecentErrors } from './RecentErrors'
 import { SetupChecklist } from '../components/SetupChecklist'
@@ -74,6 +75,7 @@ function Placed({ title, place }: { title: string; place: string }) {
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
   const { settings, patchSettings, reloadSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
+  const interrupted = pending(useRecovery().items).length
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
@@ -105,6 +107,7 @@ export function Settings() {
       <button key={p.id} role="tab" aria-label={p.label} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
         <Icon name={p.icon} size={15} />
         <span className="grow">{p.label}</span>
+        {p.id === 'routines' && interrupted > 0 && <span className="badge warn" role="img" aria-label={`${interrupted} interrupted`}>{interrupted}</span>}
         {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
       </button>
     )
@@ -582,6 +585,7 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
         <SettingRow label="Messages allowed recipients" desc="People the Bot may text without asking.">{link('Open Messages', () => goto('apps', 'imessage'))}</SettingRow>
         <SettingRow label="Google accounts" desc="What each account may do, from read-only to sending.">{link('Open Google', () => goto('apps', 'google'))}</SettingRow>
       </Sec>
+      <Sec title="Interrupted work"><ResumeSetting /></Sec>
       <Sec title="Activity">
         <SettingRow label="Automated actions" desc="What the Bot did on its own, with Undo.">{link('View activity', () => { openAutomatedNext(); goto('activity') })}</SettingRow>
       </Sec>
@@ -799,5 +803,24 @@ function RuleList({ title, rules, onChange }: { title: string; rules: string[]; 
         {problem && <span className="error-text" role="alert">{problem}</span>}
       </div>
     </div>
+  )
+}
+
+/** What to do with work a crash, quit or sleep cut off. */
+function ResumeSetting() {
+  const { autoResume } = useRecovery()
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <SettingRow label="Resume interrupted work on launch" desc="Automatic resumption still respects each Bot's autonomy level.">
+      {(id) => (
+        <>
+          <select id={id} aria-label="Resume interrupted work on launch" value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
+            <option value="ask">Ask me</option>
+            <option value="auto">Automatically</option>
+          </select>
+          {err && <span className="error-text"> {err}</span>}
+        </>
+      )}
+    </SettingRow>
   )
 }

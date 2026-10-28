@@ -45,6 +45,17 @@ export function ModelsPage({ save }: { save: Save }) {
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} {id.slice(7)} is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
       {pick('Default model', 'Used by every Bot that has no model of its own.', 'model')}
+      {!devMode && bots.some((a) => a.model) && (
+        <Banner kind="info">
+          <div>These Bots use their own model, not the default:</div>
+          {bots.filter((a) => a.model).map((a) => (
+            <div key={a.id} className="row gap">
+              <span className="grow">{a.name} · {a.model!.replace(/^[^:]+:/, '')}</span>
+              <button className="btn sm" onClick={() => setBot(a, '')}>Use default</button>
+            </div>
+          ))}
+        </Banner>
+      )}
       <SettingRow label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
@@ -123,7 +134,7 @@ function ChatGptPlan() {
         {on && <button className="btn sm ghost danger" disabled={busy} onClick={() => void run(() => api.disconnectApp('chatgpt'))}>Sign out</button>}
       </div>
       <SettingRow label="Plan fallback" desc="When the ChatGPT plan runs out, use the API key.">
-        <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback === true} onChange={(v) => void patchSettings({ planFallback: v })} />
+        <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback !== false} onChange={(v) => void patchSettings({ planFallback: v })} />
       </SettingRow>
       <SettingRow label="ChatGPT plan only" desc="Never bill your API key while signed in. Messages the plan can't take stop with a note instead.">
         <Switch label="ChatGPT plan only" checked={settings.planOnly === true} onChange={(v) => void patchSettings({ planOnly: v })} />

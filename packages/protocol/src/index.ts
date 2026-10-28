@@ -359,7 +359,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activity: { enabled: true, model: '' },
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
-  planFallback: false,
+  planFallback: true,
   planOnly: false,
   rerank: false,
 }
@@ -1196,6 +1196,19 @@ export interface InboxList { items: InboxItem[]; unread: number }
 // ---- SSE channels (1.3) ----
 /** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
 export interface ToolInputEvent { type: 'tool_input'; agentId: string; sessionId: string; toolUseId: string; name: string; input: string; done?: true }
+/** One interrupted (or since handled) piece of orchestration the owner can pick back up after a crash, quit or sleep. */
+export interface RecoveryItem {
+  id: string
+  kind: 'claude-code' | 'turn' | 'worker' | 'task' | 'routine'
+  title: string
+  agentId?: string
+  agentName?: string
+  chatId?: string
+  /** e.g. branch · worktree */
+  detail?: string
+  interruptedAt: number
+  status: 'interrupted' | 'running' | 'resumed' | 'dismissed' | 'finished'
+}
 export interface SseChannelMap {
   entry: Entry
   agent: Agent
@@ -1215,9 +1228,11 @@ export interface SseChannelMap {
   toolinput: ToolInputEvent
   /** A finished voice handoff: the short line the call should read out. Not a chat entry. */
   voice: { type: 'summary'; agentId: string; text: string }
+  /** The crash-recovery list changed: refetch GET /api/recovery. */
+  recovery: { changedAt: number }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----

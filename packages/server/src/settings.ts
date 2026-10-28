@@ -177,7 +177,7 @@ export class SettingsStore {
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       quickChecks: quickOf(s.quickChecks),
-      planFallback: s.planFallback === true,
+      planFallback: s.planFallback !== false,
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
     }

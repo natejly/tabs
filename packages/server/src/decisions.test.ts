@@ -6,7 +6,7 @@ import path from 'node:path'
 import { decide, predicate, QUICK_SURE, quickCheckEngine, quickModelAvailable, quickOpenAiModel, triage } from './decisions.js'
 import { setRuntimeForTest } from './plugins/local/index.js'
 import { bindPlan, planHooks } from './plugins/chatgpt/session.js'
-import type { PlanSource } from './plugins/chatgpt/pay.js'
+import { resetPlanLimit, type PlanSource } from './plugins/chatgpt/pay.js'
 import type { LocalRuntime } from './slots.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
@@ -142,6 +142,7 @@ test('plan path: a 429 is not retried (one request), then the plan fallback / st
   try {
     assert.equal(await triage(ctx, 'Q?', 'x', { fetch: f }), null)
     assert.equal(calls, 1) // PlanStop after exactly one plan request
+    resetPlanLimit()
     const withKeyFallback = { ...planOnly, planOnly: () => false, allowFallback: () => true, apiKey: () => KEY } as unknown as PlanSource
     bindPlan(() => withKeyFallback)
     calls = 0; auth = []
