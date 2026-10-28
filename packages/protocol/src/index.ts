@@ -923,6 +923,8 @@ export type EntryBody =
       surface: Surface
       title: string
       summary: string
+      /** Plain-English what/why of the call (e.g. "List files in the repo to find the settings code"), shown above the raw command. */
+      intent?: string
       detail: string
       presentation?: Presentation
       status: ApprovalStatus
@@ -939,6 +941,8 @@ export type EntryBody =
       review?: { type: string; data: unknown }
       /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
       remember?: string
+      /** What "Always approve in this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
+      chatScope?: string
       /** "Always allow" on this card grants the tool to the Bot (`Agent.allowTools`). */
       grant?: boolean
       /** The tool a `grant` card would allow. */
@@ -1030,9 +1034,11 @@ export interface SendPromptRequest { agentId: string; messageId: string; text: s
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
-export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
+export type ApprovalResolution = 'allow-once' | 'deny' | 'always' | 'always-chat'
+/** `GET /api/agents/:id/chat-rules`: something the owner chose to always approve in this chat (`DELETE .../:ruleId` revokes it). In memory on the server. */
+export interface ChatRule { id: string; botId: string; toolName: string; pattern?: string; label: string; createdAt: number }
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; createdAt: number; href: string; inline: boolean }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean }
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 

@@ -281,3 +281,21 @@ test('autoAllowed: a lone & backgrounds the next command, so it is never covered
   assert.equal(ok('git status; rm x'), false)
   assert.equal(dangerous('Bash', { command: 'ls & git push --force' }), true)
 })
+
+t('always-chat: offered for gray-free calls, remembered for this chat; secrets and out-of-worktree writes never offered', async (x) => {
+  const p = x.use('Bash', { command: 'git status' })
+  const id = await pending(x)
+  assert.equal(x.approvals()[0]!.body.chatScope, 'Claude Code Bash: git status*')
+  x.ctx.approvals.resolve(id, 'always-chat')
+  assert.equal((await p).behavior, 'allow')
+  assert.equal(x.approvals().length, 1)
+  assert.equal((await x.use('Bash', { command: 'git status -s' })).behavior, 'allow') // no new card
+  assert.equal(x.approvals().length, 1)
+  for (const [tool, input] of [['Write', { file_path: '/etc/hosts', content: 'x' }], ['Bash', { command: 'cat .env' }]] as const) {
+    const q = x.use(tool, input)
+    const qid = await pending(x)
+    assert.equal(x.approvals().at(-1)!.body.chatScope, undefined, tool)
+    x.ctx.approvals.resolve(qid, 'deny')
+    await q
+  }
+})
