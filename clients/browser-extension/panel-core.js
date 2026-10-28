@@ -106,7 +106,7 @@ export function pickerBots(agents, openId) {
     .sort((a, b) => (b.isMain ? 1 : 0) - (a.isMain ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
-export const eventsUrl = (server, token, agentId, since) =>
-  `${server.replace(/\/+$/, '')}/events?agentId=${encodeURIComponent(agentId)}&since=${since || 0}&token=${encodeURIComponent(token)}`;
+export const eventsUrl = (server, ticket, agentId, since) =>
+  `${server.replace(/\/+$/, '')}/events?agentId=${encodeURIComponent(agentId)}&since=${since || 0}&ticket=${encodeURIComponent(ticket)}`;
 
 export const uuid = () => (globalThis.crypto?.randomUUID?.() ?? `m${Date.now()}${Math.random().toString(16).slice(2)}`);
