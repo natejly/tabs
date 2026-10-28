@@ -17,7 +17,7 @@ const CARDS: A[] = [
   card(4, 'host_shell', { title: 'Run a command on your Mac?', summary: 'Deletes the build folder and rebuilds it.', fields: [{ label: 'Command', value: 'rm -rf build\nnpm install\nnpm run build' }], warning: 'This request was influenced by content the Bot read from the web. Check it carefully.' }, { detail: '{"command":"rm -rf build\\nnpm install"}' }),
   card(5, 'outbound', { title: 'Use Weather lookup?', fields: [{ label: 'City', value: 'Boston' }, { label: 'Units', value: 'metric' }, { label: 'Days', value: '5' }] }),
   card(6, 'writes', { title: 'Delete an event?', items: [{ icon: 'calendar', primary: 'Not found: evt_8f3a2c' }], warning: 'Could not look up the details, so only the id is shown.' }),
-  card(7, 'host_shell', undefined, { title: 'Run a command', summary: 'git status', detail: '{"command":"git status"}' }),
+  card(7, 'host_shell', undefined, { title: 'Run a command', summary: 'git status', intent: 'Check which files have changed in the repo', detail: '{"command":"git status"}' }),
 ]
 
 /** Dev-only (`#approvals-a`/`-b`): mock approval cards for the screenshot hook; `-dev` shows the Technical details disclosure. */

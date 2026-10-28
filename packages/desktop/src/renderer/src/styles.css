@@ -671,6 +671,7 @@ button.sysline:hover { color: var(--text-2); }
 .approval:focus-visible { outline-offset: 2px; border-radius: var(--radius-lg); }
 .approval-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .approval-title { font-weight: 600; font-size: var(--fs-2); min-width: 0; overflow-wrap: anywhere; }
+.approval-intent { color: var(--text); font-weight: 500; }
 .approval-sub { color: var(--text-3); font-size: var(--fs-1); }
 .approval-detail { margin: 0; padding: var(--s-2) var(--s-3); background: var(--bg); border: 0; border-radius: var(--radius-md); font: 12px/1.5 var(--mono); max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* approval presentation: plain text only */
