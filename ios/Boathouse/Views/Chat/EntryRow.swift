@@ -1,6 +1,7 @@
 import BoathouseKit
 import ImageIO
 import SwiftUI
+import UIKit
 
 struct ReplyDraft: Equatable { var entryId: String; var quote: String }
 
@@ -170,12 +171,19 @@ struct TypingDots: View {
 }
 
 struct UserBubble: View {
+    @Environment(AppState.self) private var state
     let entry: Entry
     let m: UserMessageBody
     var quote: String?
     @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
     var scrollTo: (String) -> Void
+    /// Owner bubble in the Bot's color, toned per system appearance (cream is also light).
+    private static func tint(_ hex: String?) -> (bg: Color, fg: Color)? {
+        guard let l = AgentBubble.tone(hex, dark: false), let d = AgentBubble.tone(hex, dark: true) else { return nil }
+        func ui(_ v: UInt32) -> UIColor { UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1) }
+        return (Color(UIColor { $0.userInterfaceStyle == .dark ? ui(d.bg) : ui(l.bg) }), Color(UIColor { $0.userInterfaceStyle == .dark ? ui(d.fg) : ui(l.fg) }))
+    }
     var body: some View {
         let fromBot = m.from
         VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 8) {
@@ -190,9 +198,10 @@ struct UserBubble: View {
                 }.buttonStyle(.plain)
             }
             if !m.text.isEmpty {
+                let tint = fromBot == nil ? Self.tint(state.agent(entry.agentId)?.color) : nil
                 Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 8)
-                    .foregroundStyle(Theme.text)
-                    .background(fromBot == nil ? Theme.userBubble : Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
+                    .foregroundStyle(tint?.fg ?? Theme.text)
+                    .background(tint?.bg ?? (fromBot == nil ? Theme.userBubble : Theme.surface2), in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
             }
             if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
             ReactionPills(entry: entry, reactions: m.reactions)
