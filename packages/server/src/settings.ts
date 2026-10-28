@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, FONT_IDS, LOCAL_FONT_RE, MODES, MONO_FONT_IDS, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
 import type { Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
@@ -26,7 +26,9 @@ const patchSchema = z
     voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
     theme: z.enum(['dark', 'light', 'system', 'cream']),
-    fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
+    fontFamily: z.union([z.enum(FONT_IDS), z.string().regex(LOCAL_FONT_RE)]),
+    monoFont: z.union([z.enum(MONO_FONT_IDS), z.string().regex(LOCAL_FONT_RE)]),
+    textSize: z.number().finite().transform((n) => Math.min(4, Math.max(-2, Math.round(n)))),
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'graphite']),
     radius: z.enum(['default', 'sharp', 'round']),

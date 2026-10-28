@@ -1,3 +1,4 @@
+import BoathouseKit
 import SwiftUI
 import UIKit
 
@@ -52,6 +53,20 @@ enum Theme {
     })
 }
 
+/// Applies the synced font settings app-wide. Custom families only take effect where a view leaves the font unset.
+struct FontLook: ViewModifier {
+    @AppStorage(Appearance.fontKey) private var font = "system"
+    @AppStorage(Appearance.textSizeKey) private var textSize = 0.0
+    @ViewBuilder func body(content: Content) -> some View {
+        let c = FontPrefs.choice(font)
+        let design: Font.Design = switch c.design { case .standard: .default; case .rounded: .rounded; case .serif: .serif; case .monospaced: .monospaced }
+        let steps: [DynamicTypeSize] = [.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge]
+        let installed = c.custom.map { !UIFont.fontNames(forFamilyName: $0).isEmpty || UIFont(name: $0, size: 17) != nil } ?? false
+        let base = content.fontDesign(design).dynamicTypeSize(steps[3 + FontPrefs.typeStep(textSize)])
+        if installed { base.font(.custom(c.custom!, size: 17, relativeTo: .body)) } else { base }
+    }
+}
+
 /// Per-device appearance, stored in UserDefaults and read by the dynamic colors above.
 enum Appearance {
     enum Mode: String, CaseIterable { case auto, light, dark, cream
@@ -74,6 +89,8 @@ enum Appearance {
         }
     }
     static let themeKey = "appearance.theme", accentKey = "appearance.accent"
+    /// Synced from the server's settings in AppState.refresh(); read by BoathouseApp.
+    static let fontKey = "appearance.fontFamily", monoFontKey = "appearance.monoFont", textSizeKey = "appearance.textSize"
     static var theme: Mode { Mode(rawValue: UserDefaults.standard.string(forKey: themeKey) ?? "") ?? .auto }
     static var accent: Accent { Accent(rawValue: UserDefaults.standard.string(forKey: accentKey) ?? "") ?? .default }
 

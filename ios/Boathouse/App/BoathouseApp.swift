@@ -25,6 +25,7 @@ struct BoathouseApp: App {
                 .scrollIndicators(.hidden)
                 .environment(state)
                 .tint(Theme.accent)
+                .modifier(FontLook())
                 .preferredColorScheme(Appearance.Mode(rawValue: themeRaw)?.scheme)
                 .onOpenURL { state.handle($0) }
                 .task {

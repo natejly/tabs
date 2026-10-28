@@ -352,6 +352,11 @@ final class AppState {
             self.agents = agents; self.crews = crews
             for a in agents where a.status == .idle { activity[a.id] = nil }
             halted = settings["halted"]?.boolValue ?? false
+            let ud = UserDefaults.standard
+            ud.set(settings["fontFamily"]?.stringValue ?? "system", forKey: Appearance.fontKey)
+            ud.set(settings["monoFont"]?.stringValue ?? "system", forKey: Appearance.monoFontKey)
+            let density = ["compact": -1.0, "comfortable": 1.0][settings["density"]?.stringValue ?? ""] ?? 0
+            ud.set(settings["textSize"]?.numberValue ?? density, forKey: Appearance.textSizeKey)
             cache.saveAgents(agents); cache.saveCrews(crews)
             if let inbox = try? await api.inbox() { applyInbox(inbox) }
             if let p = try? await api.agentPreviews() { previews = p }

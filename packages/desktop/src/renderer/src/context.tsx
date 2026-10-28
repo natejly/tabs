@@ -6,7 +6,7 @@ import { emit, on, requestDoc, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
-import { appearanceVars, themeAttrs } from './lib/appearance'
+import { appearanceVars, loadLook, themeAttrs } from './lib/appearance'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
@@ -212,6 +212,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       root.dataset.theme = t.theme
       if (t.tone) root.dataset.tone = t.tone; else delete root.dataset.tone
       const vars = appearanceVars(settings, t.theme === 'dark')
+      loadLook(settings)
       for (const k of appliedVars) if (!(k in vars)) root.style.removeProperty(k)
       for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val)
       appliedVars = Object.keys(vars)

@@ -17,11 +17,12 @@ export function isAppUrl(url: string | undefined, devUrl?: string): boolean {
 }
 
 /**
- * Only the clipboard write, fullscreen and AUDIO-ONLY media (the meetings microphone) from the app's own main frame.
+ * Only the clipboard write, fullscreen, local-fonts and AUDIO-ONLY media (the meetings microphone) from the app's own main frame.
  * Video, screen, canvas: frames, remote content and a missing webContents are all denied.
  */
 export function permissionAllowed(permission: string, d: PermDetails | undefined, hasWebContents: boolean, devUrl?: string): boolean {
   if (permission === 'clipboard-sanitized-write') return true
+  if (permission === 'local-fonts') return hasWebContents && d?.isMainFrame === true && isAppUrl(d.requestingUrl, devUrl) // Settings > Appearance font list
   if (permission === 'fullscreen') return hasWebContents && d?.isMainFrame === true && isAppUrl(d.requestingUrl, devUrl) // ScreenCard's Full screen
   if (permission !== 'media' || !d || !hasWebContents) return false
   if (d.isMainFrame !== true || !isAppUrl(d.requestingUrl, devUrl)) return false

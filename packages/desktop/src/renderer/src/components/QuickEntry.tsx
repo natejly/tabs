@@ -2,7 +2,7 @@ import type { Agent, Settings } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { showHelp } from '../lib/helpme'
-import { appearanceVars, themeAttrs } from '../lib/appearance'
+import { appearanceVars, loadLook, themeAttrs } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { vd } from '../lib/voiceApi'
 
@@ -36,6 +36,7 @@ export function QuickEntry() {
       root.dataset.theme = t.theme
       if (t.tone) root.dataset.tone = t.tone; else delete root.dataset.tone
       const vars = look ? appearanceVars(look, t.theme === 'dark') : {}
+      if (look) loadLook(look)
       for (const k of applied) if (!(k in vars)) root.style.removeProperty(k)
       for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
       applied = Object.keys(vars)
