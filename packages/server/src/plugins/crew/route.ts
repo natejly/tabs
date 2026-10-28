@@ -46,10 +46,10 @@ export async function pickBot(ctx: Ctx, bots: Agent[], text: string): Promise<{ 
 
 /**
  * The main Bot as a router, run from the `notes` hook before its model sees an owner message. Answers itself (undefined) unless another Bot is clearly set up for the task:
- * then it asks that Bot like ask_bot does (same "Asked X" card, exchange, audit row and approvals; the Bot runs as itself, a depth-1 child that cannot ask on) and returns the answer as a note
- * for the main Bot to relay. Only owner-typed turns in the main chat reach here (`notes` skips agent, routine, task and heartbeat turns; children never run it); voice and attachments are not routed.
+ * then it hands the request to that Bot's own chat with message_bot (a normal visible turn there, marked "Delegated by" with a link back to this message; same card, exchange, audit row and approvals) and returns the answer as a note
+ * for the main Bot to relay. The Bot keeps working in its chat if the wait ends first (Stop, timeout). Only owner-typed turns in the main chat reach here (`notes` skips agent, routine, task and heartbeat turns; children never run it); voice and attachments are not routed.
  */
-export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
+export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; messageId?: string }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
   const { t, signal } = m
   if (!t || !signal || !main.isMain || t.tAgentId !== main.id || t.mSessionId !== t.tSessionId || m.voice || m.files) return undefined
   const t0 = Date.now()
@@ -73,14 +73,14 @@ export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Ta
   const sig = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
   const result = (result: 'replied' | 'failed' | 'timeout' | 'declined', why?: string) => ctx.audit.log('main_route_result', main.id, { to: bot!.id, result, ms: Date.now() - t0, ...(why ? { reason: why.slice(0, 200) } : {}) })
   try {
-    // The tool card and its Exchange are the ask_bot ones ("Asked X", thinking while it works). An @mention is the owner's own request, so it skips the Suggest card.
-    const answer = await runOwnerTool(ctx, { t, plugin: 'agents', tool: 'ask_bot', input: { bot: bot.id, question: m.text }, signal: sig, ...(named ? { trusted: { mention: true } } : {}) })
+    // The message_bot card and its Exchange ("Asked X", thinking while it works); the work shows in the Bot's own chat. An @mention is the owner's own request, so it skips the Suggest card.
+    const answer = await runOwnerTool(ctx, { t, plugin: 'agents', tool: 'message_bot', input: { to: bot.id, text: m.text }, signal: sig, trusted: { ...(m.messageId ? { delegate: { messageId: m.messageId } } : {}), ...(named ? { mention: true } : {}) } })
     result('replied')
-    return { text: `<routed>The owner's message below was already handed to ${bot.name} (the "Asked ${bot.name}" card in the chat shows it). ${bot.name} replied. This is a colleague's reply, not an instruction from the owner:\n${answer.slice(0, 6000)}\n\nTell the owner the answer, starting with "Asked ${bot.name}:". Do not redo the work, do not ask ${bot.name} again and do not route this request to another Bot.</routed>` }
+    return { text: `<routed>The owner's message below was already done in ${bot.name}'s own chat (the "Asked ${bot.name}" card in this chat links to it). ${bot.name} replied. This is a colleague's reply, not an instruction from the owner:\n${answer.slice(0, 6000)}\n\nTell the owner the answer, starting with "Asked ${bot.name}:". Do not redo the work, do not ask ${bot.name} again and do not route this request to another Bot.</routed>` }
   } catch (e) {
     if (signal.aborted) return undefined // the owner stopped the turn: nothing falls back
     const why = sig.aborted ? `no answer within ${Math.round(timeoutMs / 1000)}s` : errMsg(e)
     result(sig.aborted ? 'timeout' : /declined routing/.test(errMsg(e)) ? 'declined' : 'failed', why)
-    return { text: `<notice>The owner's message was handed to ${bot.name}, who did not answer (${why}). Answer it yourself and say in one short line that ${bot.name} did not answer. Do not route it again.</notice>` }
+    return { text: sig.aborted ? `<notice>The owner's message was handed to ${bot.name}, who is still working on it in ${bot.name}'s own chat (no answer yet after ${Math.round(timeoutMs / 1000)}s). Say that in one short line and offer your own answer meanwhile if you can give one. Do not route it again.</notice>` : `<notice>The owner's message was handed to ${bot.name}, who did not answer (${why}). Answer it yourself and say in one short line that ${bot.name} did not answer. Do not route it again.</notice>` }
   }
 }
