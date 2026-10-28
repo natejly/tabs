@@ -28,6 +28,8 @@ export interface TurnState {
   chain?: number
   /** L5: the one plan card of this turn. */
   planEntryId?: string
+  /** Task contents already announced as completed this turn (no repeat "Completed" lines after a reopen). */
+  doneNoted?: Set<string>
   /** Source of the run (suggestions are held for proactive turns, S3). */
   source: Initiator
   why?: string
