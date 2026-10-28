@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { ReviewRequest } from '../../claude.js'
+import { makeCtx, waitFor } from '../../testutil.js'
+import { exchanges } from '../agents/exchange.js'
+import { routeNote, ROUTE_MIN } from './route.js'
+import { Cast } from './testcast.js'
+
+/** A scripted router: `pick` answers the main-router review (or throws). */
+class RCast extends Cast {
+  pick: unknown = { id: 'none', confidence: 1 }
+  async review(r: ReviewRequest): Promise<unknown> {
+    this.reviews.push(r)
+    if (this.pick instanceof Error) throw this.pick
+    return this.pick
+  }
+}
+
+function setup() {
+  const cast = new RCast()
+  const { ctx, cleanup } = makeCtx(cast)
+  const main = ctx.agents.ensureMain()
+  const budget = ctx.agents.create({ name: 'Budget', instructions: 'Tracks spending and invoices.' })
+  const home = ctx.agents.create({ name: 'Home Budget', instructions: 'Household bills.' })
+  const t = { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }
+  const note = (text: string, o: { ms?: number; signal?: AbortSignal; voice?: boolean; session?: string } = {}) =>
+    routeNote(ctx, main, { text, t: o.session ? { ...t, mSessionId: o.session } : t, signal: o.signal ?? new AbortController().signal, voice: !!o.voice, files: false }, o.ms)
+  const audit = (kind: string) => ctx.audit.list({ kinds: [kind], limit: 20 }).reverse().map((e) => e.data)
+  return { cast, ctx, cleanup, main, budget, home, note, audit }
+}
+const run = (fn: (s: ReturnType<typeof setup>) => Promise<void>) => async () => { const s = setup(); try { await fn(s); for (const a of s.ctx.agents.list()) await s.ctx.loop.idle(a.id) } finally { s.cleanup() } }
+
+test('router: a confident pick forwards as an ask_bot (card, exchange, audit) and returns the answer to relay', run(async (s) => {
+  s.cast.pick = { id: s.budget.id, confidence: 0.9 }
+  s.cast.say(s.budget.id, { text: 'You spent 312 on groceries.' })
+  const n = await s.note('how much did I spend on groceries?')
+  assert.match(n!.text, /<routed>/)
+  assert.match(n!.text, /Asked Budget:/)
+  assert.match(n!.text, /312 on groceries/)
+  const [x] = exchanges(s.ctx).list()
+  assert.equal(x!.status, 'replied')
+  assert.equal(x!.to, s.budget.id)
+  assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.entryId === x!.fromEntryId && e.body.kind === 'tool_call' && e.body.name === 'ask_bot'), true)
+  assert.ok(s.ctx.audit.list({ kinds: ['bot_ask'] }).length)
+  assert.deepEqual(s.audit('main_route').map((d) => [d.decision, d.to, d.confidence]), [['route', s.budget.id, 0.9]])
+  assert.equal(s.audit('main_route_result')[0]!.result, 'replied')
+  assert.doesNotMatch(JSON.stringify(s.ctx.audit.list({ kinds: ['main_route'] })), /groceries/) // the message text stays out of the audit
+  // the review names the candidates and marks the owner's text as untrusted data
+  assert.match(s.cast.reviews[0]!.user, /Budget — Tracks spending/)
+  assert.equal(s.cast.reviews[0]!.source, 'main-router')
+}))
+
+test('router: low confidence, none, an error, an unknown id and no candidates all mean the main Bot answers', run(async (s) => {
+  for (const pick of [{ id: s.budget.id, confidence: ROUTE_MIN - 0.01 }, { id: 'none', confidence: 1 }, new Error('down'), { id: 'ghost', confidence: 1 }, { id: s.budget.id }, null]) {
+    s.cast.pick = pick
+    assert.equal(await s.note('thanks!'), undefined)
+  }
+  assert.equal(exchanges(s.ctx).list().length, 0)
+  assert.equal(s.audit('main_route').every((d) => d.decision === 'self'), true)
+  s.ctx.agents.update(s.budget.id, { archived: true })
+  s.ctx.agents.update(s.home.id, { archived: true })
+  const before = s.cast.reviews.length
+  assert.equal(await s.note('hello'), undefined)
+  assert.equal(s.cast.reviews.length, before) // nobody to pick: no model call
+}))
+
+test('router: an @Bot override routes with no model call, even when concierge is off, and skips the Suggest card', run(async (s) => {
+  s.cast.pick = new Error('must not be asked')
+  s.ctx.settings.put({ crew: { concierge: 'off' } })
+  s.cast.say(s.budget.id, { text: 'Done: 42.' })
+  const n = await s.note('@budget total the invoices')
+  assert.match(n!.text, /Asked Budget:/)
+  assert.equal(s.cast.reviews.length, 0)
+  assert.equal(s.audit('main_route')[0]!.decision, 'override')
+  s.ctx.settings.put({ crew: { concierge: 'suggest' } })
+  s.cast.say(s.home.id, { text: 'Rent is due.' })
+  const h = await s.note('hey @Home Budget, what is due?') // multi-word name: the longest match wins over "Budget"
+  assert.match(h!.text, /Asked Home Budget:/)
+  assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval'), false)
+}))
+
+test('router: concierge off without an @mention never routes', run(async (s) => {
+  s.ctx.settings.put({ crew: { concierge: 'off' } })
+  s.cast.pick = { id: s.budget.id, confidence: 1 }
+  assert.equal(await s.note('how much did I spend?'), undefined)
+  assert.equal(s.cast.reviews.length, 0)
+  assert.equal(exchanges(s.ctx).list().length, 0)
+  assert.equal(s.audit('main_route')[0]!.reason, 'concierge off')
+}))
+
+test('router: Suggest mode asks first; declining answers itself', run(async (s) => {
+  s.ctx.settings.put({ crew: { concierge: 'suggest' } })
+  s.cast.pick = { id: s.budget.id, confidence: 0.95 }
+  const p = s.note('how much did I spend?')
+  await waitFor(() => s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'approval'))
+  const ap = s.ctx.tx.page(s.main.id).find((e) => e.body.kind === 'approval')!.body
+  if (ap.kind !== 'approval') throw new Error('no card')
+  assert.equal(ap.title, 'Ask Budget?')
+  s.ctx.approvals.resolve(ap.approvalId, 'deny')
+  const n = await p
+  assert.match(n!.text, /did not answer/)
+  assert.equal(exchanges(s.ctx).list().length, 0)
+  assert.equal(s.audit('main_route_result')[0]!.result, 'declined')
+}))
+
+test('router: only owner-typed main-chat turns route; agent turns, side turns, voice and a paused Bot never do', run(async (s) => {
+  s.cast.pick = { id: s.budget.id, confidence: 1 }
+  // an agent-sourced turn goes through the real loop: the `notes` hook is skipped for it
+  s.cast.say(s.main.id, { text: 'ok' })
+  await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'a1', text: '@Budget please total', initiator: 'agent', from: { agentId: s.budget.id, name: 'Budget', hop: 1, exchangeId: 'x1' } })
+  await s.ctx.loop.idle(s.main.id)
+  assert.equal(s.cast.reviews.length, 0)
+  assert.equal(exchanges(s.ctx).list().length, 0)
+  assert.equal(s.audit('main_route').length, 0)
+  // a side turn, voice and the owner's pause
+  assert.equal(await s.note('@Budget total', { session: `${s.main.currentSessionId}~p1` }), undefined)
+  assert.equal(await s.note('@Budget total', { voice: true }), undefined)
+  s.ctx.agents.update(s.main.id, { pauseBotMessages: true })
+  assert.equal(await s.note('@Budget total'), undefined)
+  assert.equal(s.audit('main_route').at(-1)!.decision, 'skipped')
+  assert.equal(exchanges(s.ctx).list().length, 0)
+}))
+
+test('router: the forwarded job is a child run, so the specialist has no way to ask or hand off further', run(async (s) => {
+  s.cast.pick = { id: s.budget.id, confidence: 1 }
+  s.cast.say(s.budget.id, { text: 'ok' })
+  await s.note('total my invoices')
+  const req = s.cast.calls.find((c) => c.agentId === s.budget.id)!
+  const names = req.tools.map((t) => ('name' in t ? t.name : ''))
+  for (const bad of ['ask_bot', 'message_bot', 'task', 'spawn_subagent', 'run_in_background']) assert.equal(names.includes(bad), false, bad)
+}))
+
+test('router: a specialist past the timeout fails the exchange and the main Bot answers; an owner stop cancels without a fallback', run(async (s) => {
+  s.cast.pick = { id: s.budget.id, confidence: 1 }
+  s.cast.say(s.budget.id, { hang: true })
+  const n = await s.note('total my invoices', { ms: 20 })
+  assert.match(n!.text, /<notice>.*Budget.*did not answer \(no answer within/)
+  assert.equal(exchanges(s.ctx).list()[0]!.status, 'failed')
+  assert.equal(s.audit('main_route_result')[0]!.result, 'timeout')
+  const ac = new AbortController()
+  s.cast.say(s.budget.id, { hang: true })
+  const p = s.note('total my invoices again', { signal: ac.signal })
+  setTimeout(() => ac.abort(), 20)
+  assert.equal(await p, undefined)
+}))
+
+test('router: through the loop the main Bot receives the answer to relay in the message head', run(async (s) => {
+  s.cast.pick = { id: s.budget.id, confidence: 0.9 }
+  s.cast.say(s.budget.id, { text: 'You spent 312.' })
+  s.cast.say(s.main.id, { text: 'Asked Budget: you spent 312.' })
+  await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'u1', text: 'what did I spend?' })
+  await s.ctx.loop.idle(s.main.id)
+  const main = s.cast.calls.filter((c) => c.agentId === s.main.id)
+  assert.equal(main.length, 1)
+  assert.match(JSON.stringify(main[0]!.messages), /already handed to Budget[\s\S]*You spent 312/)
+  assert.equal(exchanges(s.ctx).list().length, 1)
+}))

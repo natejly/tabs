@@ -136,8 +136,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   search?(ctx: Ctx, q: string): SearchHit[] | Promise<SearchHit[]>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
-  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns in a Bot's own chat. Must be fast; never throws (errors are logged). */
-  notes?(ctx: Ctx, agent: Agent, m: { text: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
+  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). Errors are logged. */
+  notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
