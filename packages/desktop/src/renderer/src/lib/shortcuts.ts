@@ -40,5 +40,5 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
     ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
   ] },
   { group: 'Lists (nothing typed in)', rows: [['J / K', 'Next / previous item'], ['Enter', 'Open the item'], ['Backspace', 'Back'], ['?', 'This list']] },
-  { group: 'Split screen', rows: [['Mod Opt arrows, Mod Opt 1-9', 'Move between tiles'], ['Mod Opt X', 'Close the tile']] },
+  { group: 'Split screen', rows: [['Mod Opt arrows, Mod Opt 1-9', 'Move between tiles'], ['Mod Left / Mod Right', 'Focus pane left / right'], ['Mod Opt X', 'Close the tile']] },
 ]

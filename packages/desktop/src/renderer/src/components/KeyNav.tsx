@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp, type View } from '../context'
 import { emit, on } from '../lib/bus'
-import { cycleIndex, keyAction, listIndex, pushMru, sectionIndex, stepId, turnIndex } from '../lib/keynav'
+import { cycleIndex, keyAction, listIndex, pushMru, msgStep, sectionIndex, stepId } from '../lib/keynav'
 import { CHEAT_SHEET } from '../lib/shortcuts'
 import { VIEWS } from '../lib/nav'
 import { Modal } from '../ui'
@@ -26,6 +26,7 @@ function navItems(chat: boolean): HTMLElement[] {
   const l = get(scope)
   return l.length || cur ? l : get('.rail')
 }
+const navCur = new WeakMap<HTMLElement, string>()
 const fmt = (k: string, mac: boolean) => k.replace(/\bMod\b/g, mac ? '⌘' : 'Ctrl').replace(/\bOpt\b/g, mac ? '⌥' : 'Alt').replace(/\bShift\b/g, mac ? '⇧' : 'Shift')
 
 /** Global keyboard navigation (see lib/keynav.ts for the key map): scrolling, J/K lists, sections, recent Bots, shortcuts sheet. */
@@ -53,10 +54,16 @@ export function KeyNav() {
       else if (a === 'turn-prev' || a === 'turn-next') {
         if (!sc) return false
         const base = sc.getBoundingClientRect().top - sc.scrollTop
-        const els = [...sc.querySelectorAll<HTMLElement>('[id^="entry-"]')]
+        const els = [...sc.querySelectorAll<HTMLElement>('[data-nav-msg]')]
         const tops = els.map((el) => el.getBoundingClientRect().top - base)
-        const i = turnIndex(tops, sc.scrollTop, a === 'turn-next' ? 1 : -1)
-        sc.scrollTo({ top: i >= 0 ? tops[i]! - 16 : a === 'turn-next' ? sc.scrollHeight : 0 })
+        const ids = els.map((el) => el.id)
+        const c = navCur.get(sc) ?? null
+        const ci = c ? ids.indexOf(c) : -1
+        const vis = ci >= 0 && tops[ci]! + els[ci]!.offsetHeight > sc.scrollTop && tops[ci]! < sc.scrollTop + sc.clientHeight
+        const i = msgStep(tops, ids, c, vis, sc.scrollTop + 16, a === 'turn-next' ? 1 : -1)
+        const el = els[i]
+        if (el) { navCur.set(sc, el.id); el.classList.remove('msg-flash'); void el.offsetWidth; el.classList.add('msg-flash'); setTimeout(() => el.classList.remove('msg-flash'), 1200) }
+        sc.scrollTo({ top: el ? tops[i]! - 16 : i < 0 ? 0 : sc.scrollHeight })
       }
       else if (a === 'list-next' || a === 'list-prev') {
         const l = navItems(view === 'chat')
