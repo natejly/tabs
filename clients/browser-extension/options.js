@@ -34,8 +34,8 @@ $('test').onclick = async () => {
 $('ctl').onchange = async () => {
   if ($('ctl').checked && !(await api.permissions.request({ origins: ['<all_urls>'] }))) {
     $('ctl').checked = false;
-    return ($('s').textContent = 'Chrome control needs access to all sites.');
+    return ($('s').textContent = 'Boathouse needs access to all sites to use Chrome.');
   }
   await api.storage.local.set({ controlEnabled: $('ctl').checked });
-  $('s').textContent = $('ctl').checked ? 'Chrome control on. Save the token, then it connects.' : 'Chrome control off.';
+  $('s').textContent = $('ctl').checked ? 'Boathouse can use Chrome. Save the token, then it connects.' : 'Boathouse can no longer use Chrome.';
 };
