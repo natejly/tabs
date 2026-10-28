@@ -23,45 +23,32 @@ export function oklab(hex: string): [number, number, number] | null {
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
 }
 const toLin = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-const rgb = (hex: string): number[] => [1, 3, 5].map((i) => toLin(parseInt(hex.slice(i, i + 2), 16) / 255))
-const lum = (hex: string): number => { const [r, g, b] = rgb(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+const lum = (hex: string): number => { const [r, g, b] = [1, 3, 5].map((i) => toLin(parseInt(hex.slice(i, i + 2), 16) / 255)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
 /** WCAG contrast ratio (1-21) of two #rrggbb colors; 1 if either is unparseable. */
 export function contrast(a: string, b: string): number {
   if (!oklab(a) || !oklab(b)) return 1
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
   return (x + 0.05) / (y + 0.05)
 }
-/** Real chat surface tokens (--bg, --surface, --surface-2, --surface-hover) of the desktop/iOS themes that text can sit on. */
-export const INK_BGS = {
-  light: ['#ffffff', '#f6f7f8', '#eff0f2', '#e6e8eb', '#faf6ee', '#f3ede0', '#ece4d3', '#e3d9c4'],
-  dark: ['#0e0f11', '#15171a', '#1c1e22', '#23262b'],
-} as const
 /** OKLab -> #rrggbb, scaling chroma down until in sRGB gamut. */
 function fromLab(L: number, a: number, b: number): string {
   for (let k = 1; ; k -= 0.02) {
     const l = (L + 0.3963377774 * a * k + 0.2158037573 * b * k) ** 3, m = (L - 0.1055613458 * a * k - 0.0638541728 * b * k) ** 3, s = (L - 0.0894841775 * a * k - 1.291485548 * b * k) ** 3
     const c = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
     if (k > 0.001 && c.some((v) => v < -0.0005 || v > 1.0005)) continue
-    return '#' + c.map((v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.max(v, 0) ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0')).join('')
+    return '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.max(v, 0) ** (1 / 2.4) - 0.055)))).toString(16).padStart(2, '0')).join('')
   }
 }
-/**
- * Text color from a Bot color: same hue/chroma feel, OKLab lightness stepped (down on light bgs, up on dark) until
- * contrast >= 4.5 against every bg in `bgs`. '' for an unparseable hex.
- */
-export function readableInk(hex: string, bgs: readonly string[]): string {
+/** User-bubble fill from a Bot color, toned for a light or dark theme, plus AA text on it. null if unparseable. */
+export function bubbleTone(hex: string, dark: boolean): { bg: string; fg: string } | null {
   const lab = oklab(hex)
-  if (!lab) return ''
-  const dark = lum(bgs[0]) < 0.5, [L, a, b] = lab
-  for (let l = L; l >= 0 && l <= 1; l += dark ? 0.01 : -0.01) {
-    const c = fromLab(l, a, b)
-    if (bgs.every((g) => contrast(c, g) >= 4.5)) return c
-  }
-  return dark ? '#ffffff' : '#000000'
+  if (!lab) return null
+  const [lo, hi, ch] = dark ? [0.42, 0.62, 0.9] : [0.55, 0.8, 1]
+  const bg = fromLab(Math.min(hi, Math.max(lo, lab[0])), lab[1] * ch, lab[2] * ch)
+  const fg = contrast(bg, '#ffffff') >= 4.5 ? '#ffffff' : contrast(bg, '#14161a') >= 4.5 ? '#14161a' : '#000000'
+  return { bg, fg }
 }
-/** Both inks for a Bot color: [for light themes, for dark themes]; ['', ''] if invalid. */
-export const inkPair = (hex: string): [string, string] => [readableInk(hex, INK_BGS.light), readableInk(hex, INK_BGS.dark)]
-
+export const bubblePair = (hex: string) => [bubbleTone(hex, false), bubbleTone(hex, true)] as const
 /** Euclidean OKLab distance x100. Unparseable colors count as far (100). */
 export function deltaE(a: string, b: string): number {
   const x = oklab(a), y = oklab(b)
