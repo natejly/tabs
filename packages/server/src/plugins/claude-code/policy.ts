@@ -7,8 +7,8 @@ import type { Ctx } from '../../ctx.js'
 import { isDestructive, parse } from '../../destructive.js'
 import { errMsg } from '../../util.js'
 import { inside } from './perms.js'
-import { liveRec, note, stepOf } from './runner.js'
-import { config, repoOf } from './store.js'
+import { ask } from './prompts.js'
+import { liveRec, stepOf } from './runner.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string }
@@ -247,18 +247,19 @@ const secrets = new Map<string, string>()
 export const newHookSecret = (id: string): string => (secrets.set(id, crypto.randomBytes(24).toString('hex')), secrets.get(id)!)
 export const dropHookSecret = (id: string): void => void secrets.delete(id)
 
-const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
+export const brief = (cwd: string, name: string, inp: Record<string, unknown>): string => (name === 'Bash' ? `\`${s(inp.command).replace(/\s+/g, ' ').slice(0, 90)}\`` : stepOf(cwd, name, inp))
 
-/** The PreToolUse payload -> Claude Code's hook output, or undefined (passthrough: the TUI's normal prompt). Logs every decision on the session. */
-export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unknown>): Promise<Record<string, unknown> | undefined> {
+/**
+ * The TUI's PermissionRequest payload (it fires only when the TUI would really prompt) -> Claude Code's hook output, or undefined (passthrough: the
+ * TUI's own prompt). Answered by `ask`: session allow list, rules, the Bot's autonomy, then the owner's card. `signal` aborts when curl gives up.
+ */
+export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unknown>, signal: AbortSignal = new AbortController().signal): Promise<Record<string, unknown> | undefined> {
   const rec = liveRec(ctx, id)
-  if (!rec || !config(ctx).permissions.agentDecides || h.hook_event_name !== 'PreToolUse' || typeof h.tool_name !== 'string') return
+  if (!rec || h.hook_event_name !== 'PermissionRequest' || typeof h.tool_name !== 'string') return
   const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
-  const i: PolicyInput = { toolName: h.tool_name, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }
-  const v = await decide(i, (x) => policyEnv.judge(ctx, x, rec.title))
-  const what = brief(rec.cwd, h.tool_name, toolInput)
-  note(ctx, rec, `${v.decision === 'allow' ? 'Auto-approved' : v.decision === 'deny' ? 'Auto-denied' : 'Escalated to you'}: ${what} — ${v.reason}`)
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: v.decision, permissionDecisionReason: v.reason } }
+  const v = await ask(ctx, rec, h.tool_name, toolInput, signal)
+  const decision = v.behavior === 'allow' ? { behavior: 'allow', ...(v.updatedInput !== toolInput ? { updatedInput: v.updatedInput } : {}) } : { behavior: 'deny', message: v.message }
+  return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } }
 }
 
 /** Loopback only, unauthenticated by the owner token; the per-session secret is the credential. */
@@ -268,7 +269,7 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
     const ok = !!want && want.length === got.length && crypto.timingSafeEqual(Buffer.from(want), Buffer.from(got))
     if (!ok || !isLoopback(c) || ctx.plugins.isOff('claude-code')) return c.body(null, 404)
     const h = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
-    const out = h && (await hookDecision(ctx, id, h).catch(() => undefined))
+    const out = h && (await hookDecision(ctx, id, h, c.req.raw.signal).catch(() => undefined))
     return out ? c.json(out) : c.body(null, 204)
   })
 }

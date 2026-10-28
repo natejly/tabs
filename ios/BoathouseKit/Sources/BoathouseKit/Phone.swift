@@ -174,13 +174,13 @@ public struct PlanWidget: Equatable, Sendable {
     }
 }
 
-/// `core.questions` (ask_owner with `questions`): one stacked card, one Submit.
+/// `core.questions` (ask_owner with `questions`) and `claude-code.questions` (a Claude Code question or post-restart approval): one stacked card, one Submit.
 public struct QuestionsWidget: Equatable, Sendable {
     public struct Question: Equatable, Sendable, Identifiable { public var id: String; public var header: String?; public var question: String; public var options: [ChoiceOption]; public var multi: Bool }
     public var title: String
     public var questions: [Question]
     public static func parse(type: String, data: JSONValue?) -> QuestionsWidget? {
-        guard type == "core.questions", let data else { return nil }
+        guard type == "core.questions" || type == "claude-code.questions", let data else { return nil }
         let qs = data["questions"]?.arrayValue?.compactMap { q -> Question? in
             guard let id = q["id"]?.stringValue, let text = q["question"]?.stringValue else { return nil }
             let opts = q["options"]?.arrayValue?.compactMap { o -> ChoiceOption? in

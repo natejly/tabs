@@ -115,7 +115,7 @@ export function buildAnswers(qs: Q[], picks: Record<string, string[]>, others: R
   return JSON.stringify(out)
 }
 
-const Questions: FC<WidgetProps> = ({ data, state, act }) => {
+export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
   const qs: Q[] = Array.isArray(data?.questions) ? data.questions : []
   const [picks, setPicks] = useState<Record<string, string[]>>({})
   const [others, setOthers] = useState<Record<string, string>>({})

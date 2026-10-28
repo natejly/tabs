@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
+import { spawn } from 'node:child_process'
+import type { AddressInfo } from 'node:net'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
+import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -529,7 +532,7 @@ t('stop while waiting denies the pending approval and retracts its inbox item', 
   const id = await x.start()
   await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
   const can = x.fakes[0]!.options.canUseTool!
-  const p = can('Bash', { command: 'ls' }, { signal: new AbortController().signal, toolUseID: 'tu1', title: 'Run ls', displayName: 'Bash' } as never)
+  const p = can('Bash', { command: 'git push --force' }, { signal: new AbortController().signal, toolUseID: 'tu1', title: 'Run ls', displayName: 'Bash' } as never)
   await waitFor(() => !!x.get(id).waiting)
   const approvalId = x.get(id).waiting!.approvalId
   assert.ok(x.ctx.inbox.get(`approval:${approvalId}`))
@@ -613,7 +616,7 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   assert.ok(i > 0 && i < p.argv.indexOf('--'))
   assert.ok(!p.argv.some((a) => /dangerously|bypass/i.test(a)))
   const cfg = JSON.parse(fs.readFileSync(p.argv[i + 1]!, 'utf8')) as { hooks: Record<string, unknown> }
-  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure'])
+  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure'])
   assert.equal(x.get(id).step, 'Starting')
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
   await waitFor(() => x.get(id).step === 'Thinking')
@@ -725,43 +728,98 @@ ti('interactive: no SessionStart within the startup budget says so instead of ha
   } finally { timing.startupMs = orig }
 })
 
-ti('interactive: PreToolUse asks the server for a verdict; the agent decides, logs it, and escalates real decisions', async (x, pty) => {
+ti('interactive: PermissionRequest asks the server; the agent decides, logs it, and escalates real decisions to the owner card', async (x, pty) => {
   const id = await x.start()
-  const cfg = JSON.parse(fs.readFileSync(pty().argv[pty().argv.indexOf('--settings') + 1]!, 'utf8')) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
-  const pre = cfg.hooks.PreToolUse![0]!.hooks[0]!.command
-  assert.match(pre, new RegExp(`curl -sf -m 25 -X POST -H 'x-hook-secret: [0-9a-f]{48}' --data-binary @- 'http://127.0.0.1:${x.ctx.cfg.port}/claude-code-hook/${id}'; exit 0$`))
-  assert.ok(!cfg.hooks.PreToolUse![0]!.hooks[0]!.command.includes('dangerously'))
-  for (const ev of Object.keys(cfg.hooks).filter((e) => e !== 'PreToolUse')) assert.ok(!cfg.hooks[ev]![0]!.hooks[0]!.command.includes('curl'))
-  const secret = /x-hook-secret: ([0-9a-f]+)/.exec(pre)![1]!
+  const cfg = JSON.parse(fs.readFileSync(pty().argv[pty().argv.indexOf('--settings') + 1]!, 'utf8')) as { hooks: Record<string, { hooks: { command: string; timeout?: number }[] }[]> }
+  const perm = cfg.hooks.PermissionRequest![0]!.hooks[0]!
+  assert.match(perm.command, new RegExp(`curl -sf -m 86400 -X POST -H 'x-hook-secret: [0-9a-f]{48}' --data-binary @- 'http://127.0.0.1:${x.ctx.cfg.port}/claude-code-hook/${id}'; exit 0$`))
+  assert.equal(perm.timeout, 86400)
+  assert.ok(!perm.command.includes('dangerously'))
+  for (const ev of Object.keys(cfg.hooks).filter((e) => e !== 'PermissionRequest')) assert.ok(!cfg.hooks[ev]![0]!.hooks[0]!.command.includes('curl'), ev) // PreToolUse is logging only
+  const secret = /x-hook-secret: ([0-9a-f]+)/.exec(perm.command)![1]!
   const orig = policyEnv.judge
   const judged: string[] = []
   policyEnv.judge = async (_c, i) => (judged.push(i.toolName), { decision: 'allow', reason: 'tiny local script' })
   try {
-    const pt = (tool_name: string, tool_input: Record<string, unknown>) => ({ hook_event_name: 'PreToolUse', tool_name, tool_input })
-    const out = (await hookDecision(x.ctx, id, pt('Bash', { command: 'pnpm test' })))!.hookSpecificOutput as Record<string, string>
-    assert.deepEqual([out.hookEventName, out.permissionDecision], ['PreToolUse', 'allow'])
-    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'git push --force' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'ask')
-    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'rm -rf ~' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'deny')
-    assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'python3 gen.py' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'allow')
+    const pr = (tool_name: string, tool_input: Record<string, unknown>) => ({ hook_event_name: 'PermissionRequest', tool_name, tool_input })
+    const dec = async (h: Record<string, unknown>) => ((await hookDecision(x.ctx, id, h))!.hookSpecificOutput as { hookEventName: string; decision: Record<string, unknown> })
+    const out = await dec(pr('Bash', { command: 'pnpm test' }))
+    assert.deepEqual([out.hookEventName, out.decision], ['PermissionRequest', { behavior: 'allow' }])
+    const bad = await dec(pr('Bash', { command: 'rm -rf ~' }))
+    assert.equal(bad.decision.behavior, 'deny')
+    assert.match(String(bad.decision.message), /^Auto-denied: /)
+    assert.equal((await dec(pr('Bash', { command: 'python3 gen.py' }))).decision.behavior, 'allow')
     assert.deepEqual(judged, ['Bash'])
+    const risky = hookDecision(x.ctx, id, pr('Bash', { command: 'git push --force' })) // always the owner's call
+    await waitFor(() => !!x.get(id).waiting?.approvalId)
+    x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')
+    assert.equal(((await risky)!.hookSpecificOutput as { decision: Record<string, unknown> }).decision.behavior, 'deny')
     const notes = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
     assert.ok(notes.some((n) => /^Auto-approved: `pnpm test` — /.test(n)))
-    assert.ok(notes.some((n) => /^Escalated to you: `git push --force` — /.test(n)))
     assert.ok(notes.some((n) => /^Auto-denied: `rm -rf ~` — /.test(n)))
     assert.equal(x.reports.length, 0) // auto-decisions never ping the Bot
+    assert.equal(await hookDecision(x.ctx, id, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }), undefined) // logging only
 
     const app = new Hono()
     hookRoutes(app, x.ctx)
     const local = { incoming: { socket: { remoteAddress: '127.0.0.1' } } }
-    const call = (sec: string, env: unknown = local) => app.request(`/claude-code-hook/${id}`, { method: 'POST', headers: { 'x-hook-secret': sec }, body: JSON.stringify(pt('Read', { file_path: path.join(x.root, 'a.ts') })) }, env as never)
+    const call = (sec: string, env: unknown = local, body: unknown = pr('Read', { file_path: path.join(x.root, 'a.ts') })) => app.request(`/claude-code-hook/${id}`, { method: 'POST', headers: { 'x-hook-secret': sec }, body: JSON.stringify(body) }, env as never)
     const ok = await call(secret)
     assert.equal(ok.status, 200)
-    assert.equal(((await ok.json()) as { hookSpecificOutput: Record<string, string> }).hookSpecificOutput.permissionDecision, 'allow')
+    assert.equal(((await ok.json()) as { hookSpecificOutput: { decision: { behavior: string } } }).hookSpecificOutput.decision.behavior, 'allow')
     assert.equal((await call('wrong')).status, 404)
     assert.equal((await call(secret, {})).status, 404) // not loopback
-
-    saveConfig(x.ctx, { ...config(x.ctx), permissions: { ...config(x.ctx).permissions, agentDecides: false } })
-    assert.equal((await call(secret)).status, 204) // passthrough: the TUI prompts as usual
-    assert.equal(await hookDecision(x.ctx, id, pt('Bash', { command: 'ls' })), undefined)
+    assert.equal((await call(secret, local, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {} })).status, 204) // passthrough
   } finally { policyEnv.judge = orig }
+})
+
+ti('interactive: the generated PermissionRequest shell command, run for real against a listening server, prints the hook JSON; any failure prints nothing', async (x, pty) => {
+  const id = await x.start()
+  const cfg = JSON.parse(fs.readFileSync(pty().argv[pty().argv.indexOf('--settings') + 1]!, 'utf8')) as { hooks: Record<string, { hooks: { command: string }[] }[]> }
+  const cmd = cfg.hooks.PermissionRequest![0]!.hooks[0]!.command
+  const app = new Hono()
+  hookRoutes(app, x.ctx)
+  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const port = (server.address() as AddressInfo).port
+  const run = (c: string, stdin: string) => new Promise<{ out: string; code: number | null }>((resolve) => {
+    const p = spawn('sh', ['-c', c])
+    let out = ''
+    p.stdout.on('data', (b) => (out += b))
+    p.on('close', (code) => resolve({ out, code }))
+    p.stdin.end(stdin)
+  })
+  try {
+    const payload = JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'pnpm test' }, permission_suggestions: [] })
+    const r = await run(cmd.replace(`:${x.ctx.cfg.port}/`, `:${port}/`), payload)
+    assert.equal(r.code, 0)
+    assert.deepEqual(JSON.parse(r.out), { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } })
+    assert.ok(fs.readFileSync(pty().hooks(), 'utf8').includes('"PermissionRequest"')) // also logged for onHook
+    const wrongSecret = await run(cmd.replace(`:${x.ctx.cfg.port}/`, `:${port}/`).replace(/x-hook-secret: [0-9a-f]+/, 'x-hook-secret: nope'), payload)
+    assert.deepEqual([wrongSecret.out, wrongSecret.code], ['', 0]) // 404 -> the TUI prompts itself
+    const down = await run(cmd.replace(`:${x.ctx.cfg.port}/`, ':1/'), payload)
+    assert.deepEqual([down.out, down.code], ['', 0]) // server gone
+    // a card answered through the real endpoint: a force push waits for the owner, then the shell prints the deny
+    const slow = run(cmd.replace(`:${x.ctx.cfg.port}/`, `:${port}/`), JSON.stringify({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'git push --force' } }))
+    await waitFor(() => !!x.get(id).waiting?.approvalId)
+    x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')
+    const d = JSON.parse((await slow).out) as { hookSpecificOutput: { decision: { behavior: string; message: string } } }
+    assert.equal(d.hookSpecificOutput.decision.behavior, 'deny')
+    assert.match(d.hookSpecificOutput.decision.message, /The owner declined/)
+  } finally { server.close(); (server as unknown as { closeAllConnections(): void }).closeAllConnections() }
+})
+
+ti('interactive: a Notification permission_prompt while a Boathouse card is pending says so instead of "in the terminal"', async (x, pty) => {
+  const id = await x.start()
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  const ac = new AbortController()
+  const p = hookDecision(x.ctx, id, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'git push --force' } }, ac.signal)
+  await waitFor(() => !!x.get(id).waiting)
+  pty().hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' })
+  await waitFor(() => x.get(id).step === 'Waiting for your approval')
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(x.get(id).step, 'Waiting for your approval')
+  assert.equal(x.reports.length, 0)
+  x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')
+  await p
 })
