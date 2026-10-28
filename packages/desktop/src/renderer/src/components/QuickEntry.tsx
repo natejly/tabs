@@ -2,12 +2,11 @@ import type { Agent, Settings } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { showHelp } from '../lib/helpme'
-import { appearanceVars, themeAttrs } from '../lib/appearance'
+import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { vd } from '../lib/voiceApi'
 
 const LAST = 'quick-last-bot'
-let applied: string[] = []
 const draft = createDraftStore()
 const lastBot = () => { try { return localStorage.getItem(LAST) ?? undefined } catch { return undefined } }
 
@@ -27,19 +26,10 @@ export function QuickEntry() {
     api.agents().then((a) => { setAgents(a); setDown(false); setBotId((cur) => (cur && a.some((x) => x.id === cur) ? cur : a[0]?.id)) }).catch(() => setDown(true))
   }, [])
   useEffect(() => {
-    // Follows the app's look (theme incl. cream, accent, font); until Settings loads, prefers-color-scheme (main points it at the app theme).
+    // Follows the app's look (theme, accent, font); until Settings loads, prefers-color-scheme (main points it at the app theme).
     const dark = window.matchMedia('(prefers-color-scheme: dark)')
-    const root = document.documentElement
     let look: Settings | null = null
-    const theme = () => {
-      const t = themeAttrs(look?.theme ?? 'system', dark.matches)
-      root.dataset.theme = t.theme
-      if (t.tone) root.dataset.tone = t.tone; else delete root.dataset.tone
-      const vars = look ? appearanceVars(look, t.theme === 'dark') : {}
-      for (const k of applied) if (!(k in vars)) root.style.removeProperty(k)
-      for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
-      applied = Object.keys(vars)
-    }
+    const theme = () => { if (look) applyLook(look, dark.matches) } // no look yet: main's cached one (prepaint) stays
     const sync = () => { api.settings().then((l) => { look = l; theme() }).catch(() => {}) }
     theme(); dark.addEventListener('change', theme)
     load(); sync()
