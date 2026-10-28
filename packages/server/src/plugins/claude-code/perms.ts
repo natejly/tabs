@@ -5,10 +5,9 @@ import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { parse } from '../../destructive.js'
 import type { Target } from '../../tools/types.js'
-import { cap, uid } from '../../util.js'
-import { ntfyNotifier } from '../notify/push.js'
-import { note, save, setState } from './runner.js'
-import { config, type Rec } from './store.js'
+import { cap } from '../../util.js'
+import { ask } from './prompts.js'
+import type { Rec } from './store.js'
 
 /** SDK tool -> approval surface. Anything unknown (MCP tools) is treated like a shell. */
 export function surfaceFor(toolName: string): Surface {
@@ -38,14 +37,15 @@ export function detailOf(toolName: string, i: Record<string, unknown>): string {
     case 'NotebookEdit': return `${p}\n+ ${excerpt(i.new_source)}`
     case 'WebFetch': return str(i.url)
     case 'WebSearch': return str(i.query)
+    case 'ExitPlanMode': return cap(str(i.plan), 4096)
     default: return cap(JSON.stringify(i) ?? '', 4096)
   }
 }
 
 const READ = ['Read', 'Glob', 'Grep', 'LS']
 const EDITS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
-const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n|&/).map((x) => x.trim()).filter(Boolean)
-const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
+export const segments = (cmd: string): string[] => cmd.split(/&&|\|\||;|\||\n|&/).map((x) => x.trim()).filter(Boolean)
+export const words = (seg: string): string[] => seg.split(/\s+/).map((w) => w.replace(/^['"]+|['"]+$/g, '')).filter(Boolean)
 
 /** A Bash command with a git force push (--force, --force-with-lease, -f, +refspec) or a hard reset, in any `&&`/`;`/`|` segment. */
 export function dangerous(toolName: string, input: Record<string, unknown>): boolean {
@@ -91,48 +91,7 @@ export function autoAllowed(perms: CodePermissions, cwd: string, toolName: strin
   return segments(cmd).every((seg) => perms.allowedTools.some((e) => prefixed(seg, e))) && parse(cmd).every((argv) => perms.allowedTools.some((e) => { const w = words(e); return w.length > 0 && w.every((x, n) => argv[n] === x) }))
 }
 
-/** Pending asks per session, oldest first: two parallel tool prompts must both resolve before the state returns to running. */
-const pendingAsks = new WeakMap<Rec, { approvalId: string; title: string }[]>()
-
-/** Builds the SDK `canUseTool` callback for one session, routed through `ctx.approvals.gate`. `rec` is the live shared record. */
+/** Builds the SDK `canUseTool` callback for one session; the decision itself is `ask` (shared with the TUI's PermissionRequest hook). `rec` is the live shared record. */
 export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
-  return async (toolName, input, o) => {
-    const t = targetFor(ctx, rec)
-    if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
-    const surface = surfaceFor(toolName)
-    const label = o.displayName ?? toolName
-    const risky = dangerous(toolName, input)
-    if (!risky && (config(ctx).permissions.skipPermissions || autoAllowed(config(ctx).permissions, rec.cwd, toolName, input))) return { behavior: 'allow', updatedInput: input }
-    const heading = `Claude Code: ${label}${risky ? ' (force-push/hard reset)' : ''}`
-    const summary = (o.title ?? label).slice(0, 300)
-    let asked = false
-    let mine: { approvalId: string; title: string } | undefined
-    const scrub = (s: string) => ctx.vault?.scrubAll?.(s) ?? s
-    const g = await ctx.approvals.gate({
-      t, surface, toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-      input, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
-      signal: o.signal, source: rec.source,
-      onAsk: (approvalId) => {
-        asked = true
-        mine = { approvalId, title: heading }
-        pendingAsks.set(rec, [...(pendingAsks.get(rec) ?? []), mine])
-        rec.waiting = mine
-        note(ctx, rec, `Waiting for approval: ${toolName}`)
-        setState(ctx, rec, 'waiting')
-        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `boathouse://inbox/approval:${approvalId}` })).catch(() => {})
-      },
-    })
-    const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)
-    pendingAsks.set(rec, left)
-    if (!o.signal.aborted && rec.state === 'waiting') {
-      if (left.length) (rec.waiting = left[left.length - 1], save(ctx, rec, true))
-      else (delete rec.waiting, setState(ctx, rec, 'running'))
-    }
-    if (g.ok) {
-      if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}`)
-      return { behavior: 'allow', updatedInput: g.input ?? input }
-    }
-    note(ctx, rec, `Denied: ${toolName}${g.steered ? ' (owner replied in chat)' : ''}`)
-    return { behavior: 'deny', message: g.steered ? 'The owner replied in chat instead; ask again if it still matters' : `The owner declined: ${g.reason}` }
-  }
+  return (toolName, input, o) => ask(ctx, rec, toolName, input, o.signal, { title: o.title, displayName: o.displayName })
 }

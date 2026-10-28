@@ -76,7 +76,7 @@ public enum Visibility {
 
     private static let decisionWidgets: Set<String> = [
         "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff",
-        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "meetings.card", "ambition.plan",
+        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "claude-code.questions", "meetings.card", "ambition.plan",
     ]
     /// Cards the owner approves, edits, or sends (`decisionWidget`).
     public static func isDecisionWidget(_ type: String) -> Bool {
