@@ -38,6 +38,8 @@ export function resolvedLine(a: Approval, status: Approval['status']): string {
   const when = pres?.items?.length === 1 && pres.items[0]!.icon === 'calendar' && pres.items[0]!.secondary ? ` \u00b7 ${pres.items[0]!.secondary}` : ''
   if (when) target = `\u201c${target}\u201d`
   const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}${when}` : label
+  // Auto-review cards read as the decision and why: "Auto-approved: <intent> \u2014 <reason>".
+  if ((status === 'auto_approved' || status === 'auto_blocked') && a.intent) return `${badgeText(a, status)}: ${a.intent}${a.reason ? ` \u2014 ${a.reason}` : ''}`
   switch (status) {
     case 'approved': case 'auto_approved': return `\u2713 ${done}`
     case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
@@ -204,6 +206,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           <span className={`badge ${status}`}>{badgeText(approval, status)}</span>
         </span>
       </div>
+      {approval.intent && <div className="approval-intent">{approval.intent}</div>}
       {Review && approval.review ? (
         <>
           <div className="approval-sub">{pres?.summary || approval.summary}</div>
@@ -241,6 +244,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
                   Always allow
                 </button>
               )}
+              {approval.chatScope && !Object.keys(edits).length && (
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={`Approve now and auto-approve ${approval.chatScope} in this chat`}>Always approve in this chat</button>
+              )}
             </>
           )}
           {canRule && !rule && (
@@ -248,6 +254,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           )}
         </div>
       )}
+      {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">Remembers {approval.chatScope} for this chat only</div>}
       {rule && (
         <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>
       )}

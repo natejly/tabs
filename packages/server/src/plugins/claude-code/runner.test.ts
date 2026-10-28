@@ -757,8 +757,20 @@ ti('interactive: PermissionRequest asks the server; the agent decides, logs it, 
     x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')
     assert.equal(((await risky)!.hookSpecificOutput as { decision: Record<string, unknown> }).decision.behavior, 'deny')
     const notes = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
-    assert.ok(notes.some((n) => /^Auto-approved by .+: `pnpm test` — /.test(n)))
-    assert.ok(notes.some((n) => /^Auto-denied: `rm -rf ~` — /.test(n)))
+    assert.ok(notes.some((n) => /^Auto-approved by .+: Run the tests \(`pnpm test`\) — /.test(n)))
+    assert.ok(notes.some((n) => /^Auto-denied: Delete ~ \(`rm -rf ~`\) — /.test(n)))
+    // An always-approve-in-chat rule replaces the model on gray calls only: ask and deny rules still stand.
+    const ag = x.ctx.agents.ensureMain(), chat = `${ag.id}:${ag.currentSessionId}`
+    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'python3', label: 'python3 runs' })
+    const before = fake.reviews.length
+    assert.equal((await dec(pr('Bash', { command: 'python3 other.py', description: 'Generate the fixtures' }))).decision.behavior, 'allow')
+    assert.equal(fake.reviews.length, before) // the rule answered, not the model
+    assert.ok(events(x.ctx, id, 0, 100).some((e) => e.kind === 'note' && /^Auto-approved by .+: Generate the fixtures \(`python3 other.py`\) — Always-approved in this chat: python3 runs/.test(e.text)))
+    const rm = hookDecision(x.ctx, id, pr('Bash', { command: 'python3 x.py && git push --force' })) // risky: the rule never applies
+    await waitFor(() => !!x.get(id).waiting?.approvalId)
+    x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')
+    assert.equal(((await rm)!.hookSpecificOutput as { decision: Record<string, unknown> }).decision.behavior, 'deny')
+    assert.equal((await dec(pr('Bash', { command: 'rm -rf ~' }))).decision.behavior, 'deny') // deny stands
     assert.equal(x.reports.length, 0) // auto-decisions never ping the Bot
     assert.equal(await hookDecision(x.ctx, id, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }), undefined) // rules pass: Claude Code decides
 

@@ -48,10 +48,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'codex', 'ownerprofile', 'selfimprove']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'codex', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'chromectl', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'selfimprove', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'chromectl', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'selfimprove', 'recovery', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
@@ -65,7 +65,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     delete old.plugins
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), ['core', 'botintro', 'ctxtree', 'ambition', ...LEGACY_PLUGINS.slice(1)]) // legacy view before migrating; always-on plugins stay on
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), ['core', 'crew', 'botintro', 'ctxtree', 'ambition', 'recovery', ...LEGACY_PLUGINS.slice(1)]) // legacy view before migrating; always-on plugins stay on
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 

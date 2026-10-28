@@ -203,6 +203,15 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     /// The Bot's own model recommendation on a Claude Code approval.
     public struct Suggestion: Codable, Equatable, Hashable, Sendable { public var decision: String; public var reason: String }
     public var model: Suggestion?
+    /// Plain-English "what and why" for the command; nil on older servers.
+    public var intent: String?
+    /// What "Always approve in this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
+    public var chatScope: String?
+}
+
+public struct ChatRule: Codable, Sendable, Identifiable, Equatable {
+    public var id: String; public var botId: String; public var toolName: String
+    public var pattern: String?; public var label: String; public var createdAt: Double
 }
 
 public struct RoutineEventBody: Codable, Equatable, Hashable, Sendable { public var routineId: String; public var name: String; public var event: String }
@@ -737,7 +746,7 @@ public struct PairCompleteRequest: Codable, Sendable { public var code: String; 
 public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String }
 public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String? }
 
-public enum ApprovalResolution: String, Codable, Sendable { case allowOnce = "allow-once", deny, always }
+public enum ApprovalResolution: String, Codable, Sendable { case allowOnce = "allow-once", deny, always, alwaysChat = "always-chat" }
 public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution }
 
 public struct SendPromptResponse: Codable, Sendable { public var dispatched: Bool?; public var mode: String? }

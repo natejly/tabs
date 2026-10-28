@@ -14,7 +14,10 @@ const send = (ctx: Ctx, agentId: string, id: string, msg: string, extra: { initi
   ctx.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })
 const bodies = (ctx: Ctx, id: string): EntryBody[] => ctx.tx.page(id).map((e: Entry) => e.body)
 const pendingApprovals = (ctx: Ctx, id: string) => bodies(ctx, id).filter((b) => b.kind === 'approval' && b.status === 'pending')
-const lastUser = (req: { messages: Msg[] }) => req.messages.at(-1)!.content as Block[]
+const CLOCK = /^\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M \w+\]$/
+const lastUserRaw = (req: { messages: Msg[] }) => req.messages.at(-1)!.content as Block[]
+// steered messages carry a clock block; tests below compare the rest
+const lastUser = (req: { messages: Msg[] }) => lastUserRaw(req).filter((b) => !(b.type === 'text' && CLOCK.test((b as { text: string }).text)))
 const NOTE = (m: string) => `The owner didn't approve this. Instead they said: ${m}`
 
 /** A claude whose first `n` calls wait on the returned release. */
@@ -176,6 +179,7 @@ test('steer: a busy turn takes the message after the running tool finishes, neve
     assert.equal(blocks[0].type, 'tool_result')
     assert.ok(!blocks[0].is_error && /ran: ls/.test(blocks[0].content!)) // the tool completed normally
     assert.deepEqual(blocks[1], { type: 'text', text: 'use /tmp instead' })
+    assert.ok(lastUserRaw(claude.calls[1]).some((b) => b.type === 'text' && CLOCK.test((b as { text: string }).text))) // the steer is stamped
     const after = ctx.tx.get('s1')!.body
     assert.ok(after.kind === 'user_message' && !after.steering)
   } finally {

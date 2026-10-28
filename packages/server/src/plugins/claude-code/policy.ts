@@ -13,7 +13,7 @@ import { config, repoOf, type Rec } from './store.js'
 import { triage } from '../../decisions.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
-export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string }
+export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string }
 export type Judge = (i: PolicyInput) => Promise<Verdict>
@@ -228,12 +228,12 @@ export async function decide(i: PolicyInput, judge?: Judge): Promise<Verdict> {
   if (!judge) return { decision: 'ask', reason: `${c.why}; no judge` }
   try {
     const v = await judge(i)
-    return v.decision === 'allow' ? v : { decision: 'ask', reason: v.reason || c.why }
+    return v.decision === 'allow' ? v : { decision: 'ask', reason: v.reason || c.why, ...(v.intent ? { intent: v.intent } : {}) }
   } catch (e) { return { decision: 'ask', reason: `${c.why}; judge failed (${errMsg(e).slice(0, 60)})` } }
 }
 
 export const policyEnv = { judgeMs: 8000, quick: triage as (ctx: Ctx, question: string, input: string, o?: { agentId?: string; source?: string }) => Promise<number | null> }
-export interface Judged { decision: 'allow' | 'ask'; reason: string; confidence: number }
+export interface Judged { decision: 'allow' | 'ask'; reason: string; confidence: number; intent?: string }
 const conf = (v: unknown): number => (typeof v === 'number' && v >= 0 && v <= 1 ? v : 0)
 
 /** One structured call to the Bot's MAIN model, bounded by `judgeMs`; any failure throws (callers treat it as "ask the owner"). */
@@ -245,10 +245,10 @@ async function review(ctx: Ctx, rec: Rec, system: string, user: string, schema: 
     return (r && typeof r === 'object' ? r : {}) as Record<string, unknown>
   } finally { clearTimeout(t) }
 }
-const verdictSchema = { type: 'object', properties: { decision: { type: 'string', enum: ['allow', 'ask'] }, reason: { type: 'string' }, confidence: { type: 'number' } }, required: ['decision', 'reason', 'confidence'], additionalProperties: false }
-const judged = (r: Record<string, unknown>): Judged => ({ decision: r.decision === 'allow' ? 'allow' : 'ask', reason: s(r.reason).slice(0, 160) || 'judged by the model', confidence: conf(r.confidence) })
+const verdictSchema = { type: 'object', properties: { decision: { type: 'string', enum: ['allow', 'ask'] }, reason: { type: 'string' }, confidence: { type: 'number' }, intent: { type: 'string' } }, required: ['decision', 'reason', 'confidence', 'intent'], additionalProperties: false }
+const judged = (r: Record<string, unknown>): Judged => ({ decision: r.decision === 'allow' ? 'allow' : 'ask', reason: s(r.reason).slice(0, 160) || 'judged by the model', confidence: conf(r.confidence), ...(s(r.intent) ? { intent: s(r.intent).slice(0, 160) } : {}) })
 
-const SYSTEM = 'You approve or escalate one tool call from a coding agent working in a git worktree. Reply allow only if the call is clearly inside the task, reversible, local to the worktree, and sends nothing off the machine. Otherwise reply ask. Reason in under 12 words. Confidence is 0 to 1.'
+const SYSTEM = 'You approve or escalate one tool call from a coding agent working in a git worktree. Reply allow only if the call is clearly inside the task, reversible, local to the worktree, and sends nothing off the machine. Otherwise reply ask. Reason in under 12 words. Confidence is 0 to 1. Also give intent: one plain-English sentence (at most 15 words) of what the call does and why.'
 export async function judgeTool(ctx: Ctx, rec: Rec, i: PolicyInput, rule: string): Promise<Judged> {
   return judged(await review(ctx, rec, SYSTEM, `Task: ${rec.title}\nWorktree: ${i.cwd}\nBranch: ${i.branch ?? '?'}\nTool: ${i.toolName}\nRule note: ${rule}\nInput: ${JSON.stringify(i.toolInput).slice(0, 1500)}`, verdictSchema))
 }

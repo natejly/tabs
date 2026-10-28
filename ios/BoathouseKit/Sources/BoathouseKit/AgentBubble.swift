@@ -1,10 +1,7 @@
 import Foundation
 
-/// Port of protocol botid.ts readableInk/inkPair: a Bot's color re-lit (OKLab L only) to reach WCAG AA on every theme surface.
-public enum AgentInk {
-    public static let light: [UInt32] = [0xffffff, 0xf6f7f8, 0xeff0f2, 0xe6e8eb, 0xfaf6ee, 0xf3ede0, 0xece4d3, 0xe3d9c4]
-    public static let dark: [UInt32] = [0x0e0f11, 0x15171a, 0x1c1e22, 0x23262b]
-
+/// Port of protocol botid.ts bubbleTone: the owner's bubble fill from a Bot color (OKLab L clamped per theme) plus AA text on it.
+public enum AgentBubble {
     static func lin(_ h: UInt32) -> [Double] { [16, 8, 0].map { Double((h >> UInt32($0)) & 0xff) / 255 }.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) } }
     static func lum(_ h: UInt32) -> Double { let c = lin(h); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
     public static func contrast(_ a: UInt32, _ b: UInt32) -> Double { let (x, y) = (max(lum(a), lum(b)), min(lum(a), lum(b))); return (x + 0.05) / (y + 0.05) }
@@ -27,19 +24,13 @@ public enum AgentInk {
             return q[0] << 16 | q[1] << 8 | q[2]
         }
     }
-    public static func readable(_ hex: UInt32, on bgs: [UInt32]) -> UInt32 {
-        let dark = lum(bgs[0]) < 0.5, (L, a, b) = oklab(hex)
-        var l = L
-        while l >= 0 && l <= 1 {
-            let c = fromLab(l, a, b)
-            if bgs.allSatisfy({ contrast(c, $0) >= 4.5 }) { return c }
-            l += dark ? 0.01 : -0.01
-        }
-        return dark ? 0xffffff : 0
-    }
-    /// (light-theme ink, dark-theme ink) for "#rrggbb"; nil if unparseable.
-    public static func pair(_ hex: String?) -> (light: UInt32, dark: UInt32)? {
+    /// (bubble fill, text) for "#rrggbb" in a light or dark theme; nil if unparseable.
+    public static func tone(_ hex: String?, dark: Bool) -> (bg: UInt32, fg: UInt32)? {
         guard let h = hex, h.count == 7, h.hasPrefix("#"), let v = UInt32(h.dropFirst(), radix: 16) else { return nil }
-        return (readable(v, on: light), readable(v, on: dark))
+        let (L, a, b) = oklab(v)
+        let (lo, hi, ch) = dark ? (0.42, 0.62, 0.9) : (0.55, 0.80, 1.0)
+        let bg = fromLab(min(hi, max(lo, L)), a * ch, b * ch)
+        let fg: UInt32 = contrast(bg, 0xffffff) >= 4.5 ? 0xffffff : contrast(bg, 0x14161a) >= 4.5 ? 0x14161a : 0
+        return (bg, fg)
     }
 }

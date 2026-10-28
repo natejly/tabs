@@ -280,8 +280,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
+    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
     if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits))) throw new HttpError(404, 'No pending approval with that id')
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/agents/:id/chat-rules', (c) => c.json(ctx.approvals.chatRulesFor(c.req.param('id'))))
+  app.delete('/api/agents/:id/chat-rules/:ruleId', (c) => {
+    if (!ctx.approvals.revokeChatRule(c.req.param('id'), c.req.param('ruleId'))) throw new HttpError(404, 'No such rule')
     return c.json({ ok: true })
   })
 
