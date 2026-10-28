@@ -17,7 +17,7 @@ test('history cache breakpoint stays on the message before the latest user turn'
   const marked = second[1]!.content as { cache_control?: unknown }[]
   assert.ok(marked.at(-1)?.cache_control)
   assert.equal(JSON.stringify(second[2]).includes('cache_control'), false)
-  assert.equal(JSON.stringify(second[2]).includes('Current time'), true)
+  assert.equal(JSON.stringify(second[2]).includes(clock), true)
   const again = stampHistoryCache(second.map(({ role, content }) => ({ role, content: JSON.parse(JSON.stringify(content)) })))
   assert.equal(JSON.stringify(again[1]), JSON.stringify(second[1]))
 })
@@ -33,7 +33,7 @@ test('cached prefix is byte-stable when memory changes', async () => {
     const sysB = await buildSystem(ctx, agent, b)
     assert.equal(cachePrefix(sysA, a.params), cachePrefix(sysB, b.params))
     assert.match(JSON.stringify(sysB), /vegetarian/)
-    assert.doesNotMatch(cachePrefix(sysA, a.params), /vegetarian|Current time/)
+    assert.doesNotMatch(cachePrefix(sysA, a.params), /vegetarian|\[\w{3} \w{3} \d+ \d{4}/)
     const br = sysA.findIndex((x) => x.cache_control)
     assert.ok(br >= 0)
     assert.ok(sysA.slice(br + 1).every((x) => !x.cache_control))
@@ -59,5 +59,5 @@ test('product prompt keeps the feel rules and does not embed the clock', () => {
   for (const s of ['Never go silent', 'one ask_owner', 'Confirmed memory', 'create the routine and say so', 'Correction memory', 'cursor_run']) {
     assert.match(PRODUCT_PROMPT, new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   }
-  assert.doesNotMatch(PRODUCT_PROMPT, /Current time/)
+  assert.doesNotMatch(PRODUCT_PROMPT, /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2}/)
 })
