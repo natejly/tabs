@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cycleIndex, isTypingTarget, keyAction, listIndex, pushMru, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
+import { cycleIndex, isNavMessage, isTypingTarget, keyAction, listIndex, msgStep, paneSwitchOk, pushMru, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
 
 /** A target whose closest() matches when any listed selector fragment appears in the query. */
 const el = (...frags: string[]) => ({ closest: (s: string) => (frags.some((f) => s.includes(f)) ? {} : null) }) as unknown as EventTarget
@@ -123,4 +123,61 @@ test('turnIndex finds the next/previous message top', () => {
   assert.equal(turnIndex(tops, 100, -1), 0)
   assert.equal(turnIndex(tops, 0, -1), -1)
   assert.equal(turnIndex(tops, 300, 1), -1)
+})
+
+const field = (v: string, ...frags: string[]) => ({ ...(el(...frags) as object), value: v }) as unknown as EventTarget
+const composer = (v: string) => field(v, 'textarea', 'textarea[aria-label="Message"]')
+
+test('isNavMessage: only owner messages and non-blank agent replies', () => {
+  const um = (o: object = {}) => ({ kind: 'user_message', text: 'hi', initiator: 'user', ...o }) as never
+  assert.equal(isNavMessage(um()), true)
+  assert.equal(isNavMessage(um({ initiator: 'routine' })), false)
+  assert.equal(isNavMessage(um({ from: { agentId: 'a' } })), false)
+  assert.equal(isNavMessage({ kind: 'assistant_text', text: 'yo', streaming: false } as never), true)
+  assert.equal(isNavMessage({ kind: 'assistant_text', text: '  ', streaming: true } as never), false)
+  for (const kind of ['tool_call', 'notice', 'event_line', 'approval', 'error', 'widget', 'digest', 'routine_report']) assert.equal(isNavMessage({ kind } as never), false, kind)
+})
+
+test('msgStep: repeated next visits every message, even ones that cannot reach the top', () => {
+  const ids = ['a', 'b', 'c', 'd'], tops = [0, 100, 200, 300]
+  let cur: string | null = null, at = 16
+  const seen: number[] = []
+  for (let n = 0; n < 5; n++) {
+    const i = msgStep(tops, ids, cur, cur !== null, at, 1)
+    seen.push(i)
+    if (i >= ids.length) break
+    cur = ids[i]!
+    at = Math.min(tops[i]! - 16, 150) + 16 // scrollTop clamps near the bottom
+  }
+  assert.deepEqual(seen, [1, 2, 3, 4])
+})
+
+test('msgStep: ends, cursor fallback and prev', () => {
+  const ids = ['a', 'b', 'c'], tops = [0, 100, 200]
+  assert.equal(msgStep(tops, ids, 'a', true, 16, -1), -1) // before first -> top
+  assert.equal(msgStep(tops, ids, 'c', true, 216, 1), 3) // past last -> bottom
+  assert.equal(msgStep(tops, ids, 'b', true, 116, -1), 0)
+  assert.equal(msgStep(tops, ids, 'b', false, 216, -1), 2) // cursor off screen: reading line decides
+  assert.equal(msgStep(tops, ids, 'zz', true, 16, 1), 1) // unknown cursor
+  assert.equal(msgStep(tops, ids, null, false, 500, 1), 3)
+})
+
+test('Opt+Up/Down fire from an empty composer only', () => {
+  const alt = { altKey: true }
+  assert.equal(act('ArrowDown', composer(''), alt), 'turn-next')
+  assert.equal(act('ArrowUp', composer(''), alt), 'turn-prev')
+  assert.equal(act('ArrowDown', composer('hello'), alt), null)
+  assert.equal(act('ArrowDown', field('', 'input'), alt), null)
+  assert.equal(act('ArrowDown', composer(''), { altKey: true, shiftKey: true }), null)
+  assert.equal(act('ArrowDown', composer(''), { altKey: true, metaKey: true }), 'agent-next')
+})
+
+test('paneSwitchOk: free focus or empty field yes, text or editors no', () => {
+  assert.equal(paneSwitchOk(body), true)
+  assert.equal(paneSwitchOk(el('button')), true)
+  assert.equal(paneSwitchOk(composer('')), true)
+  assert.equal(paneSwitchOk(composer('x')), false)
+  assert.equal(paneSwitchOk({ ...(el('[contenteditable]') as object), textContent: '' } as unknown as EventTarget), true)
+  assert.equal(paneSwitchOk({ ...(el('[contenteditable]') as object), textContent: 'a' } as unknown as EventTarget), false)
+  for (const f of ['.xterm', '.cm-editor', '[data-md-editor]']) assert.equal(paneSwitchOk({ ...(el(f, 'textarea') as object), value: '' } as unknown as EventTarget), false, f)
 })

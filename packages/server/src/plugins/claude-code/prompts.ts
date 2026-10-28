@@ -2,6 +2,8 @@ import type { CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { EXPIRED_REASON } from '../../approvals.js'
 import { cap, HttpError, uid } from '../../util.js'
+import { deterministicIntent } from '../../approvals.js'
+import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.js'
@@ -150,9 +152,13 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const risky = dangerous(toolName, input)
   const keys = risky ? [] : allowKeys(toolName, input)
   const pi = policyInput(ctx, rec, toolName, input), rule = classify(pi)
+  const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
+  let judgeIntent: string | undefined
+  const intentOf = (): string => (typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : judgeIntent ?? deterministicIntent(toolName, input))
+  const said = (): string => `${intentOf()} (${brief(rec.cwd, toolName, input)})`
   const allow = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (audit(ctx, rec, toolName, 'allow', by, reason, extra), { behavior: 'allow', updatedInput: input })
   if (rule.r === 'deny') { // a rule deny is final: no escalation, no model
-    note(ctx, rec, `Auto-denied: ${brief(rec.cwd, toolName, input)} — ${rule.why}`)
+    note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
   if (!risky) {
@@ -163,10 +169,10 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const level = ctx.settings.get().autonomy, hard = risky || rule.r === 'ask'
   let m: ModelNote | undefined
   if (autoOn(ctx)) {
-    const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${brief(rec.cwd, toolName, input)} — ${reason}`), allow(by, reason, extra))
+    const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
     if (plan) {
       const j = level === 'high' ? await attempt(() => judgePlan(ctx, rec, typeof input.plan === 'string' ? input.plan : '')) : undefined
-      if (j) m = { by: 'model', ...j }
+      if (j) (m = { by: 'model', ...j }, judgeIntent = j.intent)
       if (j?.decision === 'allow' && j.confidence >= 0.9) {
         const q = (typeof input.plan === 'string' ? input.plan : 'the plan').replace(/\s+/g, ' ').slice(0, 250)
         const data: QData = { title: 'Claude Code: plan approved', sessionId: rec.id, questions: [{ id: 'plan', question: q, options: [{ id: 'keep', label: 'Looks good' }, { id: 'revise', label: 'Revise the plan' }], multi: false }], decided: { by: 'bot', answers: ['Plan approved'], reason: j.reason } }
@@ -175,6 +181,9 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
       }
     } else if (rule.r === 'allow') return done('rule', rule.why)
     else {
+      const agent = ctx.agents.get(rec.agentId)
+      const hit = !hard && agent ? ctx.approvals.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
+      if (hit) return done('rule', `Always-approved in this chat: ${hit.label}`)
       if (!hard) {
         const p = await attempt(() => policyEnv.quick(ctx, 'Is this tool call read-only or clearly inside the coding task, local and reversible?', JSON.stringify({ task: rec.title, cwd: rec.cwd, tool: toolName, input: cap(JSON.stringify(input) ?? '', 1500), rule: rule.why }), { agentId: rec.agentId, source: 'cc-approval' }))
         if (typeof p === 'number') m = { by: 'quick-check', decision: p >= QUICK_SURE ? 'allow' : 'ask', reason: `${Math.round(p * 100)}% sure it is read-only or in-task`, confidence: p }
@@ -188,21 +197,21 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   const label = o.displayName ?? toolName
   const heading = plan ? 'Claude Code: approve plan' : `Claude Code: ${label}${risky ? ' (force-push/hard reset)' : ''}`
-  const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let asked = false
   let mine: CodeWaiting | undefined
   const g = await ctx.approvals.gate({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : detailOf(toolName, input)), title: heading, strict: true,
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : detailOf(toolName, input)), title: heading, strict: true,
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     ...(m?.by === 'model' ? { card: { model: { decision: m.decision, reason: m.reason, by: m.by } } } : {}),
+    chatRule: !risky && !['ask', 'deny'].includes(rule.r),
     signal, source: rec.source,
     onAsk: (approvalId) => {
       asked = true
       mine = { kind: 'approval', approvalId, title: heading, toolName, detail: detailOf(toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
-      push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', `${heading} needs your approval`, `boathouse://inbox/approval:${approvalId}`)
+      push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${intentOf()} needs your approval`, `boathouse://inbox/approval:${approvalId}`)
     },
   })
   if (mine) unwait(ctx, rec, mine, signal.aborted)

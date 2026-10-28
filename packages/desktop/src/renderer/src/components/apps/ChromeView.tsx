@@ -7,7 +7,7 @@ import { Sec } from '../../pages/common'
 const steps = [
   'Open chrome://extensions in Chrome and turn on Developer mode.',
   'Click Load unpacked and pick the Boathouse extension folder.',
-  'Click the Boathouse icon in Chrome and turn on "Let Boathouse use Chrome".',
+  'A "Let Boathouse use Chrome" tab opens: click Allow. (Closed it? Click the Boathouse icon and turn on "Let Boathouse use Chrome".)',
 ]
 
 /** Apps > Your Chrome: whether the Boathouse extension is connected, and the install steps until it is. */
