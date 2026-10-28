@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { systemTimezone } from '@boathouse/protocol'
+import { systemTimezone, THEME_IDS } from '@boathouse/protocol'
 import { kvSet } from './db.js'
 import { SettingsStore } from './settings.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -42,6 +42,15 @@ test('an unknown timezone is rejected and the old zone is kept; "" still follows
   assert.equal(ctx.settings.timezone(), 'Pacific/Auckland')
   ctx.settings.put({ timezone: '' })
   assert.equal(ctx.settings.timezone(), systemTimezone())
+  cleanup()
+})
+
+test('theme: every theme id and "system" are accepted, unknown ids rejected', () => {
+  const { ctx, cleanup } = mk()
+  for (const theme of ['system', ...THEME_IDS]) assert.equal(ctx.settings.put({ theme }).theme, theme)
+  assert.throws(() => ctx.settings.put({ theme: 'neon' as never }))
+  assert.equal(ctx.settings.get().theme, THEME_IDS.at(-1))
+  assert.throws(() => ctx.settings.put({ accent: 'teal' as never }))
   cleanup()
 })
 

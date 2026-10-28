@@ -218,6 +218,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
         </>
       )}
+      {approval.model && <div className="approval-sub">{agents?.find((a) => a.id === agentId)?.name ?? 'Boathouse'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
       {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
       {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}

@@ -8,6 +8,7 @@ import { codeRoutes } from './routes.js'
 import { liveRec, recoverSessions, resume, steer, stop, tick } from './runner.js'
 import { config, merges, sessions } from './store.js'
 import { pickRepoWidget } from './pickrepo.js'
+import { questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { termUpgrades } from './termroutes.js'
 
@@ -32,7 +33,7 @@ const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCard
 /** Answer the session's pending permission card from its own card. */
 const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w) => {
   const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
-  if (!rec?.waiting) throw new HttpError(409, 'Nothing is waiting for approval')
+  if (!rec?.waiting?.approvalId) throw new HttpError(409, 'Nothing is waiting for approval')
   ctx.approvals.resolve(rec.waiting.approvalId, resolution)
   return { note }
 }
@@ -54,6 +55,7 @@ const plugin: PluginManifest = {
   guide: GUIDE,
   widgets: {
     'claude-code.pick_repo': pickRepoWidget,
+    'claude-code.questions': questionsWidget,
     'claude-code.session': {
       parse: parseCard,
       actions: {

@@ -19,6 +19,7 @@ function t(name: string, fn: (x: X) => Promise<void>, over: Partial<Rec> = {}): 
     const agentId = ctx.agents.ensureMain().id
     const rec = newRec(agentId, '/tmp', { state: 'running', live: true, ...over })
     sessions(ctx).put(rec)
+    saveConfig(ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: false } }) // these tests are the owner path; prompts.test.ts covers the Bot deciding
     const pushes: Push[] = []
     const orig = ntfyNotifier.push
     ntfyNotifier.push = (async (_c: Ctx, id: string, m: Omit<Push, 'agentId'>) => (pushes.push({ agentId: id, ...m }), 'sent')) as never
@@ -35,7 +36,7 @@ function t(name: string, fn: (x: X) => Promise<void>, over: Partial<Rec> = {}): 
     }
   })
 }
-const pending = (x: X) => waitFor(() => !!x.rec.waiting).then(() => x.rec.waiting!.approvalId)
+const pending = (x: X) => waitFor(() => !!x.rec.waiting).then(() => x.rec.waiting!.approvalId!)
 
 test('surface map', () => {
   const want: Record<string, Surface> = {
@@ -85,15 +86,14 @@ t('allow-once resolves to allow with the input; the state returns to running', a
   assert.equal(x.ctx.agents.get(x.agentId)!.approvalModes?.host_shell, undefined)
 })
 
-t('Always is refused on a Claude Code card; Allow once resolves to allow without flipping the Bot mode or returning updatedPermissions', async (x) => {
-  const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: 'ls:*' }], behavior: 'allow', destination: 'session' }]
-  const p = x.use('Bash', { command: 'ls' }, { suggestions })
+t('a Bash card offers Always allow for this session; Always allows the call, remembers it on the session and never flips the Bot mode', async (x) => {
+  const p = x.use('Bash', { command: 'ls' })
   const id = await pending(x)
-  assert.throws(() => x.ctx.approvals.resolve(id, 'always'), /cannot be always-allowed/)
-  x.ctx.approvals.resolve(id, 'allow-once')
+  assert.equal((x.approvals()[0]!.body as { remember?: string }).remember, 'Always allow for this session')
+  x.ctx.approvals.resolve(id, 'always')
   assert.deepEqual(await p, { behavior: 'allow', updatedInput: { command: 'ls' } })
+  assert.deepEqual(x.rec.allow, ['Bash:ls'])
   assert.notEqual(x.ctx.settings.modeFor(x.ctx.agents.get(x.agentId)!, 'host_shell'), 'always-allow')
-  assert.ok(!events(x.ctx, x.rec.id).some((e) => e.kind === 'note' && /always/.test(e.text)))
 })
 
 t('deny resolves to deny with the reason', async (x) => {
@@ -129,7 +129,7 @@ t("ask mode asks even when the Bot's host_shell mode is always-allow, and blocke
   x.ctx.approvals.resolve(id, 'allow-once')
   assert.equal((await p).behavior, 'allow')
   const p2 = x.use('WebFetch', { url: 'https://example.com' })
-  x.ctx.approvals.resolve(await waitFor(() => x.rec.waiting?.approvalId !== id).then(() => x.rec.waiting!.approvalId), 'deny')
+  x.ctx.approvals.resolve(await waitFor(() => x.rec.waiting?.approvalId !== id).then(() => x.rec.waiting!.approvalId!), 'deny')
   assert.equal((await p2).behavior, 'deny')
 })
 
@@ -152,7 +152,7 @@ t('skipPermissions allows everything, but a force push still asks (strict, flagg
 })
 
 t('auto mode runs edits inside the folder without asking; shell still asks', async (x) => {
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true } })
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: false } })
   assert.equal((await x.use('Edit', { file_path: '/tmp/a.ts', old_string: 'a', new_string: 'b' })).behavior, 'allow')
   assert.equal(x.approvals().length, 0)
   const p = x.use('Bash', { command: 'ls' })
@@ -260,7 +260,7 @@ t('two parallel asks: the state returns to running only after both resolve; wait
   const id1 = await pending(x)
   const p2 = x.use('Bash', { command: 'b' })
   await waitFor(() => x.rec.waiting?.approvalId !== id1)
-  const id2 = x.rec.waiting!.approvalId
+  const id2 = x.rec.waiting!.approvalId!
   x.ctx.approvals.resolve(id2, 'allow-once')
   await p2
   assert.equal(x.rec.state, 'waiting')

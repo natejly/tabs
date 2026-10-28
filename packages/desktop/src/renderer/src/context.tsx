@@ -6,7 +6,7 @@ import { emit, on, requestDoc, requestSide } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
-import { appearanceVars, themeAttrs } from './lib/appearance'
+import { applyLook } from './lib/appearance'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
@@ -16,7 +16,6 @@ import { BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { appKey } from './lib/inEditor'
 
-let appliedVars: string[] = []
 
 export type { View }
 export interface BotEvent { event: 'finished' | 'failed'; at: number }
@@ -204,28 +203,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
   useEffect(() => {
+    if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
     window.desktop.setTheme?.(settings.theme).catch(() => {})
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const root = document.documentElement
-    const apply = () => {
-      const t = themeAttrs(settings.theme, mq.matches)
-      root.dataset.theme = t.theme
-      if (t.tone) root.dataset.tone = t.tone; else delete root.dataset.tone
-      const vars = appearanceVars(settings, t.theme === 'dark')
-      for (const k of appliedVars) if (!(k in vars)) root.style.removeProperty(k)
-      for (const [k, val] of Object.entries(vars)) root.style.setProperty(k, val)
-      appliedVars = Object.keys(vars)
-    }
+    const apply = () => applyLook(settings, mq.matches)
     apply()
     if (settings.theme !== 'system') return
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
-  }, [settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
+  }, [ready, settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
-    setSettings({ ...DEFAULT_SETTINGS, ...s })
+    setSettings((cur) => { const n = { ...DEFAULT_SETTINGS, ...s }; return JSON.stringify(n) === JSON.stringify(cur) ? cur : n })
   }, [])
+  // Pick up changes made elsewhere (theme/accent from the phone) when the window comes back.
+  useEffect(() => {
+    if (!ready) return
+    const back = () => { if (document.visibilityState === 'visible') void refreshSettings().catch(() => {}) }
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }
+  }, [ready, refreshSettings])
   // While halted, poll so the banner clears if resumed from elsewhere.
   useEffect(() => {
     if (!ready || !settings.halted) return

@@ -5,6 +5,7 @@ import { CANVAS_CSP, canvasUrl, fileUrl, HEIGHT_SCRIPT } from '../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../lib/canvasState'
 import { imgSize, isEmbedSrc, resolveEmbed, type EmbedRef } from '../lib/embeds'
 import { isHtmlName } from '../lib/uploads'
+import { ResizableEmbed } from './ResizableEmbed'
 
 /** Opt-in for `Markdown`: html canvases render inline. `html` set = static export (embed html by name, fixed-height frames). */
 export type Embeds = { agentId?: string; ownerKind?: 'crew'; html?: Record<string, string> }
@@ -51,7 +52,9 @@ function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src
   }, [])
   return (
     <span className="md-embed">
-      <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} style={{ height: h }} {...frame} />
+      <ResizableEmbed id={item?.id} autoHeight={h}>
+        <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} {...frame} />
+      </ResizableEmbed>
       {item && <button type="button" className="btn ghost sm md-embed-open" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId) }}>Open</button>}
     </span>
   )

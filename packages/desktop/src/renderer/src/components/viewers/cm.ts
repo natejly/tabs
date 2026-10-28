@@ -39,6 +39,10 @@ export const highlight = syntaxHighlighting(HighlightStyle.define([
   { tag: [t.monospace, t.quote], color: 'var(--ok)' },
   { tag: [t.processingInstruction, t.contentSeparator, t.list], color: 'var(--text-3)' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
+  { tag: [t.keyword, t.operatorKeyword, t.modifier], color: 'var(--syn-keyword)' },
+  { tag: [t.string, t.regexp, t.special(t.string)], color: 'var(--syn-string)' },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: 'var(--syn-comment)', fontStyle: 'italic' },
+  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--syn-number)' },
 ]))
 
 /** Run a pure text transform on the main selection; returns false (default key behaviour) when it does not apply. */
