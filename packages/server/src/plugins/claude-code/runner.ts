@@ -12,6 +12,7 @@ import { addWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
+import type { CodeWaiting } from '@boathouse/protocol'
 import { restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, syncCard, type Rec } from './store.js'
@@ -121,8 +122,11 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
   }, SYNC_MS).unref())
 }
 export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text })
+/** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
+export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
 export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
+  if (state === 'running' && pendingAsks.get(s)?.length) state = 'waiting'
   if (s.state !== state) {
     s.state = state
     addEvent(ctx, s.id, { kind: 'status', state })

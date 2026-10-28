@@ -150,6 +150,8 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 /* ---------- layout ---------- */
 /* Window drag: a title-bar strip across the top of every main view. Later no-drag rules carve out the controls (Electron applies regions in DOM order). */
 .main-drag { position: absolute; top: 0; left: 0; right: 0; height: var(--s-12); -webkit-app-region: drag; }
+/* Banners rendered straight in .main (Halted, Recovery) sit after .main-drag in the DOM; lift them above the strip so their buttons get clicks. Below chat-float/splitter (5/6). */
+.main > .banner { position: relative; z-index: 1; }
 html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS swallows dragover inside drag regions */
 :where(button, a, input, select, textarea, summary, label, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='switch'], [role='checkbox'], [role='radio'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='slider'], [role='combobox'], [draggable='true'], [tabindex]:not([tabindex='-1']), [contenteditable]) { -webkit-app-region: no-drag; }
 .app { display: flex; height: 100%; background: var(--bg); }
