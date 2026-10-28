@@ -2,6 +2,7 @@ import type { Context, Hono } from 'hono'
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { pairExtensionToken, rateAllow } from '../capture/index.js'
+import { mintLocalDevice } from '../devices/index.js'
 
 /** The Boathouse extension's ID, fixed by the public `key` in clients/browser-extension/manifest.json. */
 export const EXTENSION_IDS = ['ddhfbohjlpendkdhjjbhkbddcnmmfgik']
@@ -26,9 +27,13 @@ export function pairRoutes(app: Hono, ctx: Ctx): void {
     if (!isLoopback(c) || !allowedOrigins().has(c.req.header('origin') ?? '')) return c.json({ error: 'Pairing is only for the Boathouse extension on this Mac.' }, 403)
     const ip = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? 'unknown'
     if (!rateAllow(ip)) return c.json({ error: 'Too many attempts' }, 429)
-    const token = pairExtensionToken(ctx)
-    enableYourChrome(ctx)
-    ctx.audit.log('chromectl_paired', undefined, {}) // never the token
-    return c.json({ token })
+    // ?panel=1: the side panel only needs its chat device; it must not rotate the control token or switch Your Chrome back on.
+    const panelOnly = c.req.query('panel') === '1'
+    const token = panelOnly ? undefined : pairExtensionToken(ctx)
+    if (!panelOnly) enableYourChrome(ctx)
+    // The side panel talks to the chat API, which a capture token can't; a device row (revocable in Settings > Devices) can.
+    const { deviceId, deviceToken } = mintLocalDevice(ctx, 'chrome-extension', 'Chrome side panel', 'web')
+    ctx.audit.log(panelOnly ? 'chromectl_panel_paired' : 'chromectl_paired', undefined, { deviceId }) // never the tokens
+    return c.json({ token, deviceToken })
   })
 }
