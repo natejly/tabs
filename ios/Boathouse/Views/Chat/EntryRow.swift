@@ -1,6 +1,7 @@
 import BoathouseKit
 import ImageIO
 import SwiftUI
+import UIKit
 
 struct ReplyDraft: Equatable { var entryId: String; var quote: String }
 
@@ -234,6 +235,11 @@ struct AssistantBubble: View {
     var stop: Bool
     @Binding var reply: ReplyDraft?
     var scrollTo: (String) -> Void
+    /// The Bot's color re-lit for AA contrast; light vs dark picks by system appearance (cream is also light).
+    private static func ink(_ p: (light: UInt32, dark: UInt32)) -> Color {
+        func ui(_ v: UInt32) -> UIColor { UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1) }
+        return Color(UIColor { $0.userInterfaceStyle == .light ? ui(p.light) : ui(p.dark) })
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if stop {
@@ -244,6 +250,7 @@ struct AssistantBubble: View {
             if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
             Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
                 .font(.system(size: 17))
+                .foregroundStyle(AgentInk.pair(state.agent(entry.authorAgentId ?? entry.agentId)?.color).map(Self.ink) ?? Theme.text)
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
@@ -557,7 +564,7 @@ struct MarkdownText: View {
     }
 
     private func cell(_ t: String, head: Bool) -> some View {
-        Inline(t).font(head ? .subheadline.weight(.semibold) : .subheadline)
+        Inline(t).font(head ? .subheadline.weight(.semibold) : .subheadline).foregroundStyle(Theme.text)
             .padding(.horizontal, 8).padding(.vertical, 8)
             .frame(minWidth: 60, alignment: .leading)
             .background(head ? Theme.surface : Color.clear)
@@ -565,7 +572,7 @@ struct MarkdownText: View {
     }
 
     private func mono(_ c: String) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) { Text(c).font(.system(.footnote, design: .monospaced)).padding(8) }
+        ScrollView(.horizontal, showsIndicators: false) { Text(c).font(.system(.footnote, design: .monospaced)).foregroundStyle(Theme.text).padding(8) }
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
             .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
     }
@@ -581,7 +588,7 @@ struct Inline: View {
         if let hit = Self.cache.object(forKey: s as NSString) { return hit.a }
         var out = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
         if var a = out {
-            for r in a.runs where r.inlinePresentationIntent?.contains(.code) == true { a[r.range].backgroundColor = Theme.surface }
+            for r in a.runs where r.inlinePresentationIntent?.contains(.code) == true { a[r.range].backgroundColor = Theme.surface; a[r.range].foregroundColor = Theme.text }
             out = a
         }
         Self.cache.setObject(Box(out), forKey: s as NSString)
