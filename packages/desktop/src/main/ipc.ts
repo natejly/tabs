@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url'
 import { parseExport } from './exportdoc'
 import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
-import { isWidgetUrl } from '@boathouse/protocol'
+import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
@@ -82,8 +82,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     setLocalToolPermission(p)
   })
   handle('desktop:setTheme', (t) => {
-    if (t !== 'dark' && t !== 'light' && t !== 'system' && t !== 'cream') throw new Error('Invalid theme')
-    nativeTheme.themeSource = t === 'cream' ? 'light' : t
+    if (t !== 'system' && !THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
+    nativeTheme.themeSource = t === 'system' ? 'system' : themeById(t).base // native chrome follows the theme's light/dark base
   })
   // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
   const keyFile = () => dataFile('touchid.key')

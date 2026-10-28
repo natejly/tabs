@@ -352,6 +352,7 @@ final class AppState {
             self.agents = agents; self.crews = crews
             for a in agents where a.status == .idle { activity[a.id] = nil }
             halted = settings["halted"]?.boolValue ?? false
+            Appearance.apply(server: settings) // theme/accent picked on the Mac or here
             cache.saveAgents(agents); cache.saveCrews(crews)
             if let inbox = try? await api.inbox() { applyInbox(inbox) }
             if let p = try? await api.agentPreviews() { previews = p }
