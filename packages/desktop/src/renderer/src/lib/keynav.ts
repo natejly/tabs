@@ -1,3 +1,4 @@
+import type { EntryBody } from '@boathouse/protocol'
 import { inEditor } from './inEditor'
 
 /** Keyboard navigation: pure key -> action mapping and list helpers. KeyNav.tsx dispatches the actions. */
@@ -12,6 +13,17 @@ const ACTIVATES = 'button, a[href], summary, [role="button"], [role="checkbox"],
 
 const closest = (t: EventTarget | null, s: string) => !!(t as { closest?(s: string): unknown } | null)?.closest?.(s)
 export const isTypingTarget = (t: EventTarget | null): boolean => closest(t, TYPING)
+/** The chat composer with nothing typed: Opt+Up/Down may still step through messages from it. */
+export const emptyComposer = (t: EventTarget | null): boolean => closest(t, 'textarea[aria-label="Message"]') && (t as { value?: string }).value === ''
+/** Cmd+Left/Right may move to the neighbouring pane: not in a terminal/editor, and in a text field only when it is empty (else the OS caret motion wins). */
+export function paneSwitchOk(t: EventTarget | null): boolean {
+  if (closest(t, '.xterm, .cm-editor, [data-md-editor], .screen-frame')) return false
+  if (!isTypingTarget(t)) return true
+  const f = t as { value?: string; textContent?: string | null }
+  return (f.value ?? f.textContent ?? '') === ''
+}
+/** Entries Opt+Up/Down visits: the owner's own messages and agent replies, nothing else. */
+export const isNavMessage = (b: EntryBody): boolean => (b.kind === 'user_message' ? b.initiator === 'user' && !b.from : b.kind === 'assistant_text' && !!b.text.trim())
 
 export type Action =
   | 'scroll-up' | 'scroll-down' | 'page-up' | 'page-down' | 'turn-prev' | 'turn-next' | 'list-next' | 'list-prev' | 'open' | 'back'
@@ -39,6 +51,7 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
   // Ctrl-<digit> jumps to a section on the Mac (off the Mac Ctrl-<digit> already picks an agent).
   if (mac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(k)) return `section:${Number(k)}`
   if (e.metaKey || e.ctrlKey) return null
+  if (e.altKey && !e.shiftKey && (k === 'ArrowUp' || k === 'ArrowDown') && emptyComposer(e.target)) return k === 'ArrowUp' ? 'turn-prev' : 'turn-next'
   if (isTypingTarget(e.target)) return null
   if (k === '?' && !e.altKey) return 'cheatsheet'
   const arrows = !closest(e.target, OWNS_ARROWS)
@@ -78,4 +91,15 @@ export function turnIndex(tops: number[], at: number, dir: 1 | -1): number {
   if (dir === 1) return tops.findIndex((t) => t > at + 8)
   for (let i = tops.length - 1; i >= 0; i--) if (tops[i]! < at - 8) return i
   return -1
+}
+
+/**
+ * Message Opt+Up/Down goes to: -1 = scroll to top, `ids.length` = scroll to bottom. Steps from the last visited message
+ * (`cur`) while it is still on screen, else from the reading line `at` (scrollTop + 16).
+ */
+export function msgStep(tops: number[], ids: string[], cur: string | null, curVisible: boolean, at: number, dir: 1 | -1): number {
+  const ci = cur ? ids.indexOf(cur) : -1
+  if (ci >= 0 && curVisible) return Math.min(ids.length, Math.max(-1, ci + dir))
+  const i = turnIndex(tops, at, dir)
+  return i < 0 && dir === 1 ? ids.length : i
 }
