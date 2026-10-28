@@ -75,7 +75,8 @@ public struct BotProfile: Equatable, Sendable {
 
     public init(agent: Agent, crews state: CrewsState) {
         name = agent.name
-        let mark = agent.emoji?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let raw = agent.emoji?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let mark = raw == "🤖" ? "" : raw // legacy default counts as unset
         avatar = mark.isEmpty ? String(agent.name.prefix(1)).uppercased() : mark
         instructions = agent.instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         model = ModelTier.label(agent.model)

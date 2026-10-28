@@ -10,7 +10,7 @@ import { allowKeys, ask, type Verdict } from './prompts.js'
 import { policyEnv } from './policy.js'
 import os from 'node:os'
 import path from 'node:path'
-import { recoverSessions } from './runner.js'
+import { recoverSessions, setState } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
 interface X {
@@ -122,6 +122,23 @@ t('Always allow for this session: the card offers it, the second call is allowed
   assert.equal((await other).behavior, 'deny')
   assert.deepEqual(x.audit().map((a) => [a.decision, a.decidedBy]), [['allow', 'owner'], ['allow', 'session'], ['deny', 'owner']])
   assert.deepEqual(sessions(x.ctx).get(x.rec.id)!.allow, ['Bash:pnpm test']) // persisted
+})
+
+t('two pending approvals: the session stays waiting (even if a hook asks for running) until the last one resolves', async (x) => {
+  const p1 = x.ask('Bash', { command: 'pnpm publish' })
+  await waitFor(() => !!x.rec.waiting)
+  const first = x.rec.waiting!.approvalId!
+  const p2 = x.ask('Bash', { command: 'git push origin main' })
+  await waitFor(() => x.rec.waiting!.approvalId !== first)
+  const second = x.rec.waiting!.approvalId!
+  x.ctx.approvals.resolve(first, 'deny')
+  assert.equal((await p1).behavior, 'deny')
+  setState(x.ctx, x.rec, 'running') // e.g. the resolved tool's PostToolUse hook
+  assert.equal(x.rec.state, 'waiting')
+  x.ctx.approvals.resolve(second, 'deny')
+  assert.equal((await p2).behavior, 'deny')
+  assert.equal(x.rec.state, 'running')
+  assert.equal(x.rec.waiting, undefined)
 })
 
 t('a force push ignores the session allow list and always goes to the owner, with no Always button', async (x) => {

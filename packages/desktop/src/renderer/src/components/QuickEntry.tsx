@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { showHelp } from '../lib/helpme'
 import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
+import { Avatar } from '../ui'
 import { vd } from '../lib/voiceApi'
 
 const LAST = 'quick-last-bot'
@@ -82,11 +83,11 @@ export function QuickEntry() {
       <div className="quick-card">
         <div className="quick-row">
           <label className="quick-bot" title="Bot (⌘↑ / ⌘↓)">
-            <span aria-hidden>{bot?.emoji}</span>
+            {bot && <span aria-hidden style={{ display: 'inline-grid' }}><Avatar agent={bot} size={18} /></span>}
             <span className="quick-bot-name">{bot?.name ?? 'Bot'}</span>
             <svg aria-hidden width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
             <select aria-label="Bot" value={botId ?? ''} onChange={(e) => { pick(e.target.value); area.current?.focus() }} disabled={!agents?.length}>
-              {(agents ?? []).map((a) => <option key={a.id} value={a.id}>{a.emoji} {a.name}</option>)}
+              {(agents ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </label>
           <textarea ref={area} rows={1} aria-label="Message" autoFocus value={text} placeholder={bot ? `Ask ${bot.name} anything` : 'Ask anything'}

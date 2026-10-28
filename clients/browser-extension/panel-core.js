@@ -17,6 +17,9 @@ export const maxUpdatedSeq = (list) => list.reduce((m, e) => Math.max(m, e.updat
 
 const short = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
+/** A bot's own emoji, or '' when unset. The old '🤖' default (stored on existing installs) counts as unset. */
+export const agentMark = (a) => { const e = String(a?.emoji ?? '').trim(); return e === '🤖' ? '' : e; };
+
 /** Sensitive cards (Touch ID, vault) can only be approved in the Boathouse app; the panel offers Deny and says so. */
 export function approvalActions(b) {
   if (b.status !== 'pending') return [];

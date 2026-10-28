@@ -76,3 +76,11 @@ test('pickerBots: main first, hidden and archived out unless open; eventsUrl enc
   assert.deepEqual(pickerBots(a, 'h').map((x) => x.id), ['m', 'h', 'z']);
   assert.equal(eventsUrl('http://localhost:1/', 't k', 'a/b', 3), 'http://localhost:1/events?agentId=a%2Fb&since=3&token=t%20k');
 });
+
+test('agentMark: own emoji kept, legacy robot default and empty are unset', async () => {
+  const { agentMark } = await import('./panel-core.js');
+  assert.equal(agentMark({ emoji: '🦊' }), '🦊');
+  assert.equal(agentMark({ emoji: '🤖' }), '');
+  assert.equal(agentMark({ emoji: '' }), '');
+  assert.equal(agentMark(undefined), '');
+});
