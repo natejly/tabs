@@ -1,5 +1,5 @@
-import { inkPair, type Entry, type ManifestItem, type PayReason, type TurnStats } from '@boathouse/protocol'
-import { type CSSProperties, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
@@ -249,9 +249,8 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'assistant_text': {
       const text = replyText(b)
       if (!text && b.streaming) return null
-      const [inkL, inkD] = inkPair(agents.find((a) => a.id === (entry.authorAgentId ?? entry.agentId))?.color ?? '')
       return (
-        <div className={`assistant msg${b.held && devMode ? ' held' : ''}`} style={inkL ? ({ '--ink-l': inkL, '--ink-d': inkD } as CSSProperties) : undefined}>
+        <div className={`assistant msg${b.held && devMode ? ' held' : ''}`}>
           {byline}
           {showsQuote(entries, entry.entryId, b.replyTo) && <QuoteLine replyTo={b.replyTo} />}
           {b.streaming && stopIds.has(entry.entryId) && (
