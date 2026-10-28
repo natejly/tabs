@@ -994,6 +994,8 @@ button.sysline:hover { color: var(--text-2); }
 .pb .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
 .pb[data-status="idle"] .look { animation: pb-idle-glance var(--gp, 9s) var(--gd, 0s) infinite; }
 .pb .sq { transform-box: fill-box; transform-origin: center; transform: scaleY(.55); }
+/* idle: a slow breathing bob, its period tied to the per-icon blink period so a list never moves in unison */
+.pb[data-status="idle"] .pbm { animation: pb-bob calc(var(--bp, 4.6s) * .85) var(--bd, 0s) ease-in-out infinite; }
 .pb[data-status="working"] .pbm { animation: pb-row 1.2s ease-in-out infinite; }
 .pb[data-status="waiting"] .pbm { animation: pb-hop 1.8s ease-in-out infinite; }
 .pb[data-status="thinking"] .look { animation: pb-glance 3.6s ease-in-out infinite; }
@@ -1753,6 +1755,7 @@ button.bchip { cursor: pointer; }
 .bot-picker li { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--fs-2); }
 .bot-picker li.sel { background: var(--surface-hover); }
 .bot-picker .bot-picker-none { color: var(--text-3); cursor: default; justify-content: center; }
+.av-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; margin: var(--s-2) 0; }
 .av-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-3); align-items: end; }
 .pat-grid, .badge-pick { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .pat-grid button, .badge-pick button { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--text-2); font-size: var(--fs-1); }

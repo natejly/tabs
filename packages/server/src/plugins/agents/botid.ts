@@ -1,5 +1,5 @@
 // Bot identity (look + role) and the "new Bot from a description" helpers. All feature logic lives here; core only stores the fields.
-import { AVATAR_SCHEMA, BLADE_PATTERNS, cleanAvatar, clampRole, fallbackAvatar, AVATAR_ACCESSORIES, AVATAR_ACCENTS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@boathouse/protocol'
+import { archetypeAvatar, archetypeById, AVATAR_SCHEMA, BLADE_PATTERNS, cleanAvatar, clampRole, fallbackAvatar, inferArchetype, AVATAR_ACCESSORIES, AVATAR_ACCENTS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, fallbackRole, lookDistance, migrateLooks, overlapCandidates, pickLook, roleFingerprint, roleStale, suggestNameFallback, type Agent } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -50,12 +50,13 @@ export function ensureIdentity(ctx: Ctx, agentId: string): void {
     Object.assign(patch, { role: fallbackRole(a.name, a.instructions, plugins), roleBy: 'auto', roleFrom: roleFingerprint(a.name, a.instructions, plugins) })
     kvSet(ctx.db, refinedKey(a.id), '')
   }
-  if (!a.isMain && (!a.avatar || (a.avatarBy === 'auto' && roleStale(a.avatarFrom, a.name, a.instructions, plugins)))) {
+  if (!a.isMain && (!a.avatar || (a.avatarBy === 'auto' && (!a.avatar.archetype || roleStale(a.avatarFrom, a.name, a.instructions, plugins))))) {
     Object.assign(patch, { avatar: fallbackAvatar({ id: a.id, name: a.name, role: (patch.role as string | undefined) ?? a.role, instructions: a.instructions, plugins }), avatarBy: 'auto', avatarFrom: roleFingerprint(a.name, a.instructions, plugins) })
     kvSet(ctx.db, avatarKey(a.id), '')
   }
   const cur = Object.keys(patch).length ? ctx.agents.update(a.id, patch) : a
-  if (!cur.isMain && cur.avatarBy === 'auto' && cur.avatarFrom && kvGet(ctx.db, avatarKey(cur.id)) !== cur.avatarFrom) queueAvatar(ctx, cur.id)
+  // A matched archetype is already a good look; only the fallback generalist asks the model.
+  if (!cur.isMain && cur.avatarBy === 'auto' && cur.avatar?.archetype === 'generalist' && cur.avatarFrom && kvGet(ctx.db, avatarKey(cur.id)) !== cur.avatarFrom) queueAvatar(ctx, cur.id)
   if (cur.roleBy === 'auto' && cur.roleFrom && kvGet(ctx.db, refinedKey(cur.id)) !== cur.roleFrom) refine(ctx, cur)
 }
 
@@ -91,7 +92,8 @@ async function modelAvatar(ctx: Ctx, a: Agent) {
   const r = await ctx.claude.review({ model: ctx.settings.lowModel(a), system: AVATAR_SYSTEM, user, schema: AVATAR_SCHEMA, agentId: a.id, source: SOURCE })
   const av = cleanAvatar(r)
   if (!av || av.glyph === 'none' && (r as { glyph?: unknown }).glyph !== 'none') throw new Error('no avatar in reply')
-  return av
+  // The model picks the classic parts; the rest of the look is the generalist preset.
+  return cleanAvatar({ ...archetypeAvatar('generalist', a), glyph: av.glyph, hat: av.hat, eyewear: av.eyewear, accessory: av.accessory, colors: av.colors })!
 }
 /** Serial background queue (so the boot backfill covers every Bot): one model call at a time, failure waits 10 min. */
 function queueAvatar(ctx: Ctx, id: string): void {
@@ -145,6 +147,13 @@ export function botidRoutes(app: Hono, ctx: Ctx): void {
     const a = ctx.agents.get(c.req.param('id'))
     if (!a || a.kind !== 'bot' || a.isMain) throw new HttpError(400, 'id must be a non-main Bot')
     const fp = roleFingerprint(a.name, a.instructions, a.plugins ?? [])
+    if (c.req.query('mode') === 'archetype') { // "Apply archetype": deterministic, no model; an explicit pick sticks as the owner's
+      const pick = c.req.query('archetype')
+      if (pick && !archetypeById(pick)) throw new HttpError(400, 'unknown archetype')
+      const avatar = archetypeAvatar(pick || inferArchetype(a), a)
+      kvSet(ctx.db, avatarKey(a.id), fp)
+      return c.json(ctx.agents.update(a.id, { avatar: { ...avatar, ...(a.avatar?.photo ? { photo: a.avatar.photo } : {}) }, avatarBy: pick ? 'owner' : 'auto', avatarFrom: fp }))
+    }
     let avatar
     try { avatar = await modelAvatar(ctx, a) } catch (e) {
       if (!/closed|not open/i.test(errMsg(e))) log.error('botid', `[botid] regenerate fell back: ${errMsg(e)}`)

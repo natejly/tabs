@@ -4,8 +4,9 @@ import { AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVAT
 
 test('cleanAvatar: garbage -> null, unknown/partial parts -> none, never throws', () => {
   for (const x of [null, undefined, 5, 'x', [], true]) assert.equal(cleanAvatar(x), null)
-  assert.deepEqual(cleanAvatar({}), { glyph: 'none', hat: 'none', eyewear: 'none', accessory: 'none', colors: { accent: 'ink' } })
-  assert.deepEqual(cleanAvatar({ glyph: 'star', hat: 'sombrero', eyewear: 7, accessory: null, colors: { accent: 'pink' } }), { glyph: 'star', hat: 'none', eyewear: 'none', accessory: 'none', colors: { accent: 'ink' } })
+  const NEW = { shape: 'pebble', expression: 'auto', blush: true, outfit: 'none', prop: 'none', badge: 'none', background: 'none' }
+  assert.deepEqual(cleanAvatar({}), { glyph: 'none', hat: 'none', eyewear: 'none', accessory: 'none', colors: { accent: 'ink' }, ...NEW })
+  assert.deepEqual(cleanAvatar({ glyph: 'star', hat: 'sombrero', eyewear: 7, accessory: null, colors: { accent: 'pink' } }), { glyph: 'star', hat: 'none', eyewear: 'none', accessory: 'none', colors: { accent: 'ink' }, ...NEW })
   assert.equal(cleanAvatar({ glyph: 'book', colors: 'red' })!.colors.accent, 'ink')
   assert.equal(cleanAvatar({ colors: { accent: 'gold' } })!.colors.accent, 'gold')
 })
@@ -16,9 +17,9 @@ test('fallbackAvatar: deterministic, valid, keyword rules', () => {
   assert.deepEqual(cleanAvatar(a), a)
   assert.equal(fallbackAvatar({ name: 'Recruiting' }).glyph, 'briefcase')
   assert.equal(fallbackAvatar({ name: 'Inbox Keeper' }).glyph, 'envelope')
-  assert.equal(fallbackAvatar({ name: 'Claude Code' }).glyph, 'terminal')
-  assert.equal(fallbackAvatar({ name: 'Cursor' }).glyph, 'cursor')
-  assert.equal(fallbackAvatar({ name: 'Zed', plugins: ['web'] }).glyph, 'search')
+  assert.equal(fallbackAvatar({ name: 'Claude Code' }).archetype, 'coder')
+  assert.equal(fallbackAvatar({ name: 'Cursor' }).glyph, 'code')
+  assert.equal(fallbackAvatar({ name: 'Zed', plugins: ['google'] }).glyph, 'envelope')
   assert.equal(fallbackAvatar({ name: 'Zed', instructions: 'Track my budget' }).glyph, 'chart')
   assert.equal(fallbackAvatar({ name: 'Zed' }).glyph, 'none')
 })

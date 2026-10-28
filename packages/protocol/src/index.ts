@@ -1805,6 +1805,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 
 export * from './botid.js'
 export * from './avatar.js'
+export * from './archetypes.js'
 export * from './noreply/noReply.js'
 export * from './where/where.js'
 

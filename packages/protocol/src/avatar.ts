@@ -2,37 +2,76 @@
 import { roleFingerprint } from './botid.js'
 
 export const AVATAR_GLYPHS = ['none', 'briefcase', 'envelope', 'terminal', 'cursor', 'calendar', 'chart', 'book', 'search', 'code', 'camera', 'music', 'heart', 'leaf', 'dollar', 'wrench', 'chat', 'pen', 'globe', 'star', 'home', 'plane', 'cart', 'shield'] as const
-export const AVATAR_HATS = ['none', 'cap', 'beanie', 'tophat', 'hardhat', 'chef', 'gradcap', 'headphones', 'beret', 'crown', 'party', 'cowboy'] as const
+export const AVATAR_HATS = ['none', 'cap', 'beanie', 'tophat', 'hardhat', 'chef', 'gradcap', 'headphones', 'beret', 'crown', 'party', 'cowboy', 'visor', 'headset', 'hood'] as const
 export const AVATAR_EYEWEAR = ['none', 'round', 'shades', 'monocle', 'goggles', 'square'] as const
 export const AVATAR_ACCESSORIES = ['none', 'tie', 'bowtie', 'scarf', 'badge', 'pencil', 'mug', 'flower', 'lanyard', 'mic'] as const
 export const AVATAR_ACCENTS = { ink: '#1b1d22', red: '#d9534f', blue: '#3b7dd8', green: '#3f9b5a', gold: '#e0a526', purple: '#7a5cc7', white: '#f7f5ee', brown: '#8a5a3b' } as const
+export const AVATAR_SHAPES = ['pebble', 'round', 'bean', 'blob'] as const
+export const AVATAR_EXPRESSIONS = ['auto', 'smile', 'grin', 'wink', 'sleepy', 'surprised', 'determined', 'starry'] as const
+export const AVATAR_OUTFITS = ['none', 'hoodie', 'labcoat', 'apron', 'vest'] as const
+export const AVATAR_PROPS = ['none', 'laptop', 'clipboard', 'magnifier', 'calculator', 'quill', 'planner', 'palette', 'wrench', 'lightbulb', 'envelope', 'clock', 'book', 'mic'] as const
+export const AVATAR_BADGES = ['none', 'star', 'check', 'heart', 'bolt', 'sparkle'] as const
+export const AVATAR_BACKGROUNDS = ['none', 'dots', 'sparkles', 'stripes', 'halo', 'waves'] as const
+export type AvatarShape = (typeof AVATAR_SHAPES)[number]
+export type AvatarExpression = (typeof AVATAR_EXPRESSIONS)[number]
+export type AvatarOutfit = (typeof AVATAR_OUTFITS)[number]
+export type AvatarProp = (typeof AVATAR_PROPS)[number]
+export type AvatarBadge = (typeof AVATAR_BADGES)[number]
+export type AvatarBackground = (typeof AVATAR_BACKGROUNDS)[number]
 export type AvatarGlyph = (typeof AVATAR_GLYPHS)[number]
 export type AvatarHat = (typeof AVATAR_HATS)[number]
 export type AvatarEyewear = (typeof AVATAR_EYEWEAR)[number]
 export type AvatarAccessory = (typeof AVATAR_ACCESSORIES)[number]
 export type AvatarAccent = keyof typeof AVATAR_ACCENTS
-export interface AvatarSpec { glyph: AvatarGlyph; hat: AvatarHat; eyewear: AvatarEyewear; accessory: AvatarAccessory; colors: { accent: AvatarAccent } }
+/** Stored avatar. Everything after `colors` is optional so specs saved before the Pebble redesign keep working; cleanAvatar fills the defaults. */
+export interface AvatarSpec {
+  glyph: AvatarGlyph; hat: AvatarHat; eyewear: AvatarEyewear; accessory: AvatarAccessory; colors: { accent: AvatarAccent }
+  shape?: AvatarShape; expression?: AvatarExpression; blush?: boolean; outfit?: AvatarOutfit; prop?: AvatarProp; badge?: AvatarBadge; background?: AvatarBackground
+  /** Archetype id that produced this spec (see archetypes.ts). */
+  archetype?: string
+  /** Owner photo as a small image data URL; when set the renderer shows it clipped to the body instead of the drawn character. */
+  photo?: string
+}
+/** cleanAvatar output: every drawn field present. */
+export type FullAvatar = AvatarSpec & Required<Pick<AvatarSpec, 'shape' | 'expression' | 'blush' | 'outfit' | 'prop' | 'badge' | 'background'>>
 
 /** Picker labels by part id (ids are unique across the part lists, except 'none'). */
 export const AVATAR_LABELS: Record<string, string> = {
   none: 'None', briefcase: 'Briefcase', envelope: 'Envelope', terminal: 'Terminal', cursor: 'Cursor', calendar: 'Calendar', chart: 'Chart', book: 'Book', search: 'Search', code: 'Code', camera: 'Camera', music: 'Music', heart: 'Heart', leaf: 'Leaf', dollar: 'Dollar', wrench: 'Wrench', chat: 'Chat', pen: 'Pen', globe: 'Globe', star: 'Star', home: 'Home', plane: 'Plane', cart: 'Cart', shield: 'Shield',
-  cap: 'Cap', beanie: 'Beanie', tophat: 'Top hat', hardhat: 'Hard hat', chef: 'Chef hat', gradcap: 'Grad cap', headphones: 'Headphones', beret: 'Beret', crown: 'Crown', party: 'Party hat', cowboy: 'Cowboy hat',
+  cap: 'Cap', beanie: 'Beanie', tophat: 'Top hat', hardhat: 'Hard hat', chef: 'Chef hat', gradcap: 'Grad cap', headphones: 'Headphones', beret: 'Beret', crown: 'Crown', party: 'Party hat', cowboy: 'Cowboy hat', visor: 'Visor', headset: 'Headset', hood: 'Hood',
   round: 'Round glasses', shades: 'Sunglasses', monocle: 'Monocle', goggles: 'Goggles', square: 'Square glasses',
   tie: 'Tie', bowtie: 'Bow tie', scarf: 'Scarf', badge: 'Badge', pencil: 'Pencil', mug: 'Mug', flower: 'Flower', lanyard: 'Lanyard', mic: 'Microphone',
   ink: 'Ink', red: 'Red', blue: 'Blue', green: 'Green', gold: 'Gold', purple: 'Purple', white: 'White', brown: 'Brown',
+  pebble: 'Pebble', bean: 'Bean', blob: 'Blob', // 'round' stays the glasses label; the shape picker uses AVATAR_SHAPE_LABELS
+  auto: 'Auto', smile: 'Smile', grin: 'Grin', wink: 'Wink', sleepy: 'Sleepy', surprised: 'Surprised', determined: 'Determined', starry: 'Starry-eyed',
+  hoodie: 'Hoodie', labcoat: 'Lab coat', apron: 'Apron', vest: 'Vest',
+  laptop: 'Laptop', clipboard: 'Clipboard', magnifier: 'Magnifier', calculator: 'Calculator', quill: 'Quill', planner: 'Planner', palette: 'Palette', lightbulb: 'Light bulb', clock: 'Clock',
+  check: 'Check', bolt: 'Bolt', sparkle: 'Sparkle',
+  dots: 'Dots', sparkles: 'Sparkles', stripes: 'Stripes', halo: 'Halo', waves: 'Waves',
 }
+export const AVATAR_SHAPE_LABELS: Record<AvatarShape, string> = { pebble: 'Pebble', round: 'Round', bean: 'Bean', blob: 'Blob' }
 
 const ACCENT_KEYS = Object.keys(AVATAR_ACCENTS) as AvatarAccent[]
 const pick = <T extends string>(list: readonly T[], v: unknown, d: T): T => (list as readonly unknown[]).includes(v) ? (v as T) : d
 
-/** Validate untrusted input: unknown or missing parts become 'none' (accent 'ink'); null if not an object. Never throws. */
-export function cleanAvatar(x: unknown): AvatarSpec | null {
+export const AVATAR_PHOTO_MAX = 300_000
+/** Photos are the one free-form field, so the trust boundary is strict: small raster data URLs only (no SVG, no remote URLs). */
+export const isAvatarPhoto = (v: unknown): v is string => typeof v === 'string' && v.length <= AVATAR_PHOTO_MAX && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v)
+
+/** Validate untrusted input: unknown or missing parts become their defaults ('none', accent 'ink', pebble, auto face, blush on); null if not an object. Never throws. */
+export function cleanAvatar(x: unknown): FullAvatar | null {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return null
   const o = x as Record<string, unknown>, c = o.colors && typeof o.colors === 'object' ? (o.colors as Record<string, unknown>) : {}
-  return { glyph: pick(AVATAR_GLYPHS, o.glyph, 'none'), hat: pick(AVATAR_HATS, o.hat, 'none'), eyewear: pick(AVATAR_EYEWEAR, o.eyewear, 'none'), accessory: pick(AVATAR_ACCESSORIES, o.accessory, 'none'), colors: { accent: pick(ACCENT_KEYS, c.accent, 'ink') } }
+  const arch = typeof o.archetype === 'string' && /^[a-z][a-z0-9-]{0,23}$/.test(o.archetype) ? o.archetype : undefined
+  return {
+    glyph: pick(AVATAR_GLYPHS, o.glyph, 'none'), hat: pick(AVATAR_HATS, o.hat, 'none'), eyewear: pick(AVATAR_EYEWEAR, o.eyewear, 'none'), accessory: pick(AVATAR_ACCESSORIES, o.accessory, 'none'), colors: { accent: pick(ACCENT_KEYS, c.accent, 'ink') },
+    shape: pick(AVATAR_SHAPES, o.shape, 'pebble'), expression: pick(AVATAR_EXPRESSIONS, o.expression, 'auto'), blush: typeof o.blush === 'boolean' ? o.blush : true,
+    outfit: pick(AVATAR_OUTFITS, o.outfit, 'none'), prop: pick(AVATAR_PROPS, o.prop, 'none'), badge: pick(AVATAR_BADGES, o.badge, 'none'), background: pick(AVATAR_BACKGROUNDS, o.background, 'none'),
+    ...(arch ? { archetype: arch } : {}), ...(isAvatarPhoto(o.photo) ? { photo: o.photo } : {}),
+  }
 }
 
-/** JSON schema for model output. */
+/** JSON schema for model output (the model picks the four classic parts; the archetype supplies the rest). */
 export const AVATAR_SCHEMA = {
   type: 'object',
   properties: {
@@ -45,47 +84,3 @@ export const AVATAR_SCHEMA = {
 
 /** Fingerprint of what an auto avatar was made from (same idea as the role's). */
 export const avatarFingerprint = roleFingerprint
-
-type Parts = Partial<Omit<AvatarSpec, 'colors'>>
-const RULES: [RegExp, Parts][] = [
-  [/\b(recruit\w*|hiring|candidates?|hr)\b/, { glyph: 'briefcase', accessory: 'tie' }],
-  [/\b(claude code|terminal|shell|cli)\b/, { glyph: 'terminal', hat: 'headphones' }],
-  [/\bcursor\b/, { glyph: 'cursor' }],
-  [/\b(inbox|e-?mails?|gmail|mail|newsletters?)\b/, { glyph: 'envelope' }],
-  [/\b(calendar|schedul\w*|appointments?|agenda)\b/, { glyph: 'calendar' }],
-  [/\b(budgets?|financ\w*|invoices?|expenses?|accounting|taxes)\b/, { glyph: 'chart', accessory: 'tie' }],
-  [/\b(money|bank(ing)?|payments?)\b/, { glyph: 'dollar' }],
-  [/\b(research\w*|search|look ?up)\b/, { glyph: 'search', eyewear: 'round' }],
-  [/\b(code|coding|dev|developer|programming|engineer\w*)\b/, { glyph: 'code' }],
-  [/\b(writing|writer|blog|notes?|journal|editor)\b/, { glyph: 'pen', accessory: 'pencil' }],
-  [/\b(travel|trips?|flights?)\b/, { glyph: 'plane' }],
-  [/\b(cook\w*|recipes?|meals?|chef|dinner)\b/, { glyph: 'heart', hat: 'chef' }],
-  [/\b(school|study|learn\w*|tutor|homework|teacher)\b/, { glyph: 'book', hat: 'gradcap' }],
-  [/\b(build\w*|fix\w*|repair|handyman|diy)\b/, { glyph: 'wrench', hat: 'hardhat' }],
-  [/\b(music|songs?|playlists?|podcasts?)\b/, { glyph: 'music', hat: 'headphones' }],
-  [/\b(health|fitness|workouts?|gym|wellness)\b/, { glyph: 'heart' }],
-  [/\b(garden\w*|plants?|lawn)\b/, { glyph: 'leaf' }],
-  [/\b(shopping|groceries|grocery|deals?)\b/, { glyph: 'cart' }],
-  [/\b(security|privacy|passwords?)\b/, { glyph: 'shield' }],
-  [/\b(social|chat|messages?|imessage|texts?|sms)\b/, { glyph: 'chat' }],
-  [/\b(photos?|camera|pictures?)\b/, { glyph: 'camera' }],
-  [/\b(home|house|household)\b/, { glyph: 'home' }],
-]
-const PLUGIN_GLYPH: [string, AvatarGlyph][] = [['google', 'envelope'], ['web', 'search'], ['code', 'code'], ['files', 'book'], ['computer', 'terminal'], ['mac', 'terminal']]
-const fnv = (s: string): number => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return h >>> 0 }
-
-/** Deterministic avatar: keyword rules (name+role, then plugins, then instructions), remaining parts from a hash of id/name (mostly 'none'). `salt` varies the hash. */
-export function fallbackAvatar(bot: { id?: string; name: string; role?: string; instructions?: string; plugins?: string[] }, salt = ''): AvatarSpec {
-  const head = `${bot.name} ${bot.role ?? ''}`.toLowerCase(), plugins = bot.plugins ?? []
-  const hit: Parts = RULES.find(([re]) => re.test(head))?.[1]
-    ?? (() => { const g = PLUGIN_GLYPH.find(([p]) => plugins.includes(p))?.[1]; return g ? { glyph: g } : undefined })()
-    ?? RULES.find(([re]) => re.test((bot.instructions ?? '').toLowerCase()))?.[1] ?? {}
-  const h = fnv(`${bot.id ?? bot.name}${salt}`), at = <T extends string>(list: readonly T[], mod: number, shift: number): T => (h >>> shift) % mod === 0 ? list[1 + ((h >>> (shift + 4)) % (list.length - 1))] : list[0]
-  return {
-    glyph: hit.glyph ?? 'none',
-    hat: hit.hat ?? at(AVATAR_HATS, 3, 0),
-    eyewear: hit.eyewear ?? at(AVATAR_EYEWEAR, 4, 8),
-    accessory: hit.accessory ?? at(AVATAR_ACCESSORIES, 4, 16),
-    colors: { accent: ACCENT_KEYS[(h >>> 24) % ACCENT_KEYS.length] },
-  }
-}
