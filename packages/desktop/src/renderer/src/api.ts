@@ -219,6 +219,8 @@ export const api = {
   /** Add a job to an existing Bot's instructions. */
   /** Regenerate a Bot's avatar parts (server asks a cheap model; falls back to rules). */
   regenAvatar: (id: string) => req<Agent>('POST', `/api/botid/avatar/${id}`),
+  /** Dress a Bot from an archetype preset (omit `archetype` to use the detected one). */
+  applyArchetype: (id: string, archetype?: string) => req<Agent>('POST', `/api/botid/avatar/${id}?mode=archetype${archetype ? `&archetype=${encodeURIComponent(archetype)}` : ''}`),
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
