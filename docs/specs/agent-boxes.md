@@ -98,7 +98,7 @@ flowchart LR
   subgraph Box["Bot box (Apple container microVM)"]
     sup["boxsup (root, tiny)<br/>pty owner, setpriv drop"]
     boxd["boxd (uid boxd)<br/>link, hook relay, auth proxy,<br/>event ring, budget"]
-    claude["claude (uid box)<br/>cwd /home/box/work/&lt;repo&gt;/&lt;wt&gt;"]
+    claude["claude (uid box)<br/>cwd /home/box/work/REPO/WT"]
     hook["boxd-hook"]
     managed["/etc/claude-code/<br/>managed-settings.json (root)"]
     qa["QA: repo tests, xvfb,<br/>Chromium, Playwright"]
