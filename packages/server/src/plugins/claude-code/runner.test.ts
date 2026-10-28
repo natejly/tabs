@@ -12,16 +12,17 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { hookDecision, hookRoutes, policyEnv } from './policy.js'
+import { hookDecision, hookRoutes } from './policy.js'
 import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
 import { config, env as clock, events, originOf, saveConfig, sessions, type Rec } from './store.js'
 
-interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
+interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
 
 /** One test with a temp ctx, a scripted SDK, a fake clock and a fake memory level. */
 function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (x: H) => Promise<void>, cfg: Parameters<typeof setup>[2] = {}, key = true): void {
   test(name, async () => {
-    const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+    const claude = new FakeClaude([])
+    const { ctx, root, cleanup } = makeCtx(claude)
     setup(ctx, root, cfg, key)
     const fake = installFake(typeof scripts === 'function' ? scripts(root) : scripts)
     const origLevel = mem.level
@@ -32,7 +33,7 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
     const agentId = ctx.agents.ensureMain().id
     try {
       await fn({
-        ctx, root, agentId, fakes: fake.fakes, reports: fake.reports, h,
+        ctx, claude, root, agentId, fakes: fake.fakes, reports: fake.reports, h,
         start: async (over = {}) => { const r = newRec(agentId, root, over); await startSession(ctx, r); return r.id },
         get: (id) => sessions(ctx).get(id)!,
         kinds: (id) => events(ctx, id, 0, 1000).map((e) => e.kind),
@@ -735,12 +736,13 @@ ti('interactive: PermissionRequest asks the server; the agent decides, logs it, 
   assert.match(perm.command, new RegExp(`curl -sf -m 86400 -X POST -H 'x-hook-secret: [0-9a-f]{48}' --data-binary @- 'http://127.0.0.1:${x.ctx.cfg.port}/claude-code-hook/${id}'; exit 0$`))
   assert.equal(perm.timeout, 86400)
   assert.ok(!perm.command.includes('dangerously'))
-  for (const ev of Object.keys(cfg.hooks).filter((e) => e !== 'PermissionRequest')) assert.ok(!cfg.hooks[ev]![0]!.hooks[0]!.command.includes('curl'), ev) // PreToolUse is logging only
+  assert.equal(cfg.hooks.PreToolUse![0]!.hooks[0]!.command, perm.command) // PreToolUse asks the server too (AskUserQuestion / ExitPlanMode / rules)
+  assert.equal(cfg.hooks.PreToolUse![0]!.hooks[0]!.timeout, 86400)
+  for (const ev of Object.keys(cfg.hooks).filter((e) => e !== 'PermissionRequest' && e !== 'PreToolUse')) assert.ok(!cfg.hooks[ev]![0]!.hooks[0]!.command.includes('curl'), ev)
   const secret = /x-hook-secret: ([0-9a-f]+)/.exec(perm.command)![1]!
-  const orig = policyEnv.judge
-  const judged: string[] = []
-  policyEnv.judge = async (_c, i) => (judged.push(i.toolName), { decision: 'allow', reason: 'tiny local script' })
-  try {
+  const fake = x.claude
+  fake.reviewer = () => ({ decision: 'allow', reason: 'tiny local script', confidence: 0.99 })
+  ;{
     const pr = (tool_name: string, tool_input: Record<string, unknown>) => ({ hook_event_name: 'PermissionRequest', tool_name, tool_input })
     const dec = async (h: Record<string, unknown>) => ((await hookDecision(x.ctx, id, h))!.hookSpecificOutput as { hookEventName: string; decision: Record<string, unknown> })
     const out = await dec(pr('Bash', { command: 'pnpm test' }))
@@ -749,16 +751,16 @@ ti('interactive: PermissionRequest asks the server; the agent decides, logs it, 
     assert.equal(bad.decision.behavior, 'deny')
     assert.match(String(bad.decision.message), /^Auto-denied: /)
     assert.equal((await dec(pr('Bash', { command: 'python3 gen.py' }))).decision.behavior, 'allow')
-    assert.deepEqual(judged, ['Bash'])
+    assert.equal(fake.reviews.length, 1) // only the gray call reached the model
     const risky = hookDecision(x.ctx, id, pr('Bash', { command: 'git push --force' })) // always the owner's call
     await waitFor(() => !!x.get(id).waiting?.approvalId)
     x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')
     assert.equal(((await risky)!.hookSpecificOutput as { decision: Record<string, unknown> }).decision.behavior, 'deny')
     const notes = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
-    assert.ok(notes.some((n) => /^Auto-approved: `pnpm test` — /.test(n)))
+    assert.ok(notes.some((n) => /^Auto-approved by .+: `pnpm test` — /.test(n)))
     assert.ok(notes.some((n) => /^Auto-denied: `rm -rf ~` — /.test(n)))
     assert.equal(x.reports.length, 0) // auto-decisions never ping the Bot
-    assert.equal(await hookDecision(x.ctx, id, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }), undefined) // logging only
+    assert.equal(await hookDecision(x.ctx, id, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } }), undefined) // rules pass: Claude Code decides
 
     const app = new Hono()
     hookRoutes(app, x.ctx)
@@ -770,7 +772,27 @@ ti('interactive: PermissionRequest asks the server; the agent decides, logs it, 
     assert.equal((await call('wrong')).status, 404)
     assert.equal((await call(secret, {})).status, 404) // not loopback
     assert.equal((await call(secret, local, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {} })).status, 204) // passthrough
-  } finally { policyEnv.judge = orig }
+  }
+})
+
+ti('interactive: PreToolUse answers AskUserQuestion with updatedInput, forces the dialog for risky rules, denies by rule, and passes everything else through', async (x, pty) => {
+  const id = await x.start()
+  const pre = (tool_name: string, tool_input: Record<string, unknown>) => hookDecision(x.ctx, id, { hook_event_name: 'PreToolUse', tool_name, tool_input }) as Promise<{ hookSpecificOutput: Record<string, unknown> } | undefined>
+  const qs = { questions: [{ question: 'Which database?', header: 'DB', multiSelect: false, options: [{ label: 'Postgres' }, { label: 'SQLite' }] }] }
+  ;x.claude.reviewer = () => ({ answers: ['SQLite'], reason: 'embedded', confidence: 0.9 })
+  const a = (await pre('AskUserQuestion', qs))!.hookSpecificOutput
+  assert.deepEqual([a.hookEventName, a.permissionDecision], ['PreToolUse', 'allow'])
+  assert.deepEqual(a.updatedInput, { ...qs, answers: { 'Which database?': 'SQLite' } })
+  const d = (await pre('Bash', { command: 'rm -rf ~' }))!.hookSpecificOutput
+  assert.equal(d.permissionDecision, 'deny')
+  assert.match(String(d.permissionDecisionReason), /wipe the filesystem/)
+  assert.equal((await pre('Bash', { command: 'rm -rf ../elsewhere' }))!.hookSpecificOutput.permissionDecision, 'ask')
+  assert.equal((await pre('Bash', { command: 'git push --force' }))!.hookSpecificOutput.permissionDecision, 'ask')
+  assert.equal(await pre('Bash', { command: 'pnpm test' }), undefined) // allow: Claude Code's own rules
+  assert.equal(await pre('Bash', { command: 'python3 gen.py' }), undefined) // gray: passthrough, no model here
+  assert.equal(await hookDecision(x.ctx, id, { hook_event_name: 'PermissionRequest', tool_name: 'AskUserQuestion', tool_input: qs }), undefined) // PreToolUse already answered it
+  assert.equal(x.claude.reviews.length, 1)
+  void pty
 })
 
 ti('interactive: the generated PermissionRequest shell command, run for real against a listening server, prints the hook JSON; any failure prints nothing', async (x, pty) => {

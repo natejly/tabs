@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { decide, type PolicyInput } from './policy.js'
+import { classify, decide, type PolicyInput } from './policy.js'
 
 const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pol-')))
 const repo = path.dirname(wt)
@@ -158,4 +158,15 @@ test('policy: gray area calls the judge; allow passes, ask/error/no judge escala
 
 test('policy: a judge cannot overrule a rule', async () => {
   assert.equal((await decide(bash('git push --force'), async () => ({ decision: 'allow', reason: 'x' }))).decision, 'ask')
+})
+
+test('policy: a read-only command after a cd outside the worktree is gray (the model judges); anything else after the cd asks', () => {
+  const demo = path.join(os.homedir(), 'Desktop/boathouse-demo')
+  assert.equal(classify(bash(`cd ${demo} && ls; git status -sb; grep -rn "canvas_create" .`)).r, 'gray')
+  assert.equal(classify(bash(`cd ~/Desktop/boathouse-demo && ls; git status -sb; grep -rn "canvas_create" .`)).r, 'gray')
+  assert.equal(classify(bash('cd /tmp && git diff HEAD~1 && git log -3')).r, 'gray')
+  assert.equal(classify(bash('cd /tmp && git commit -m x')).r, 'ask')
+  assert.equal(classify(bash('cd /tmp && pnpm test')).r, 'ask')
+  assert.equal(classify(bash('cd /tmp && git -C /etc status')).r, 'ask')
+  assert.equal(classify(bash('cd /tmp && git push --force')).r, 'ask')
 })

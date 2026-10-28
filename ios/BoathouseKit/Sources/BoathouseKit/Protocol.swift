@@ -200,6 +200,9 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var grant: Bool?
     /// A "remember" card (label of its button): never offers Always allow.
     public var remember: String?
+    /// The Bot's own model recommendation on a Claude Code approval.
+    public struct Suggestion: Codable, Equatable, Hashable, Sendable { public var decision: String; public var reason: String }
+    public var model: Suggestion?
 }
 
 public struct RoutineEventBody: Codable, Equatable, Hashable, Sendable { public var routineId: String; public var name: String; public var event: String }

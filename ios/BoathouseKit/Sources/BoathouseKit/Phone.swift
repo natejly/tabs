@@ -179,6 +179,8 @@ public struct QuestionsWidget: Equatable, Sendable {
     public struct Question: Equatable, Sendable, Identifiable { public var id: String; public var header: String?; public var question: String; public var options: [ChoiceOption]; public var multi: Bool }
     public var title: String
     public var questions: [Question]
+    /// A Claude Code question the Bot already answered ("a / b — reason"): the owner can override or Keep.
+    public var decided: String?
     public static func parse(type: String, data: JSONValue?) -> QuestionsWidget? {
         guard type == "core.questions" || type == "claude-code.questions", let data else { return nil }
         let qs = data["questions"]?.arrayValue?.compactMap { q -> Question? in
@@ -190,7 +192,8 @@ public struct QuestionsWidget: Equatable, Sendable {
             return Question(id: id, header: q["header"]?.stringValue, question: text, options: opts, multi: q["multi"]?.boolValue == true)
         } ?? []
         guard !qs.isEmpty else { return nil }
-        return QuestionsWidget(title: data["title"]?.stringValue ?? "", questions: qs)
+        let d = data["decided"].flatMap { x in x["answers"]?.arrayValue.map { $0.compactMap(\.stringValue).joined(separator: " / ") + " — " + (x["reason"]?.stringValue ?? "") } }
+        return QuestionsWidget(title: data["title"]?.stringValue ?? "", questions: qs, decided: d)
     }
     /// JSON for the `answer` action; nil until every question has a pick or Other text.
     public func answers(picks: [String: Set<String>], other: [String: String]) -> String? {

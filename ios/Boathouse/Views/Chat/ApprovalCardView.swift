@@ -25,6 +25,7 @@ struct ApprovalCardView: View {
                     Text(ApprovalRules.badge(approval, status: ui.status)).font(.caption.weight(.medium)).foregroundStyle(tone(ui.status))
                 }
                 Text(approval.presentation?.summary ?? approval.summary).font(.footnote).foregroundStyle(Theme.text2)
+                if let m = approval.model { Text("\(state.name(of: agentId)) suggests: \(m.decision == "allow" ? "Approve" : "Ask you") — \(m.reason)").font(.caption).foregroundStyle(Theme.text3) }
                 if let w = approval.presentation?.warning { Text(w).font(.footnote).foregroundStyle(Theme.warn) }
                 if ui.status == .pending, approval.unattended == true || approval.strength == "touchid", let exp = approval.expiresAt {
                     Text("Expires in \(ApprovalRules.countdown(ms: exp - nowMs))").font(.caption.monospacedDigit()).foregroundStyle(Theme.text3)
