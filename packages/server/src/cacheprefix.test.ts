@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Agent } from '@boathouse/protocol'
 import type { PluginManifest } from './plugins/types.js'
-import { systemBlocks } from './prompt.js'
+import { contextLine, systemBlocks } from './prompt.js'
 import { mem } from './plugins/optmem/optmem.js'
 import { cachePrefix } from './snapshot.js'
+import { loadMemo, saveMemo } from './feel.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 
 test('stable persona blocks are reused when only the tail changes', () => {
@@ -32,7 +33,7 @@ test('cache prefix is byte-stable across turns when memory and the clock change'
     assert.equal(cachePrefix(a.system, a.tools), cachePrefix(b.system, b.tools))
     assert.equal(JSON.stringify(a.system), JSON.stringify(b.system)) // wake pinned for the session; the history breakpoint includes it
     assert.notEqual(JSON.stringify(a.messages), JSON.stringify(b.messages))
-    assert.doesNotMatch(cachePrefix(a.system, a.tools), /Current time|vegetarian/)
+    assert.doesNotMatch(cachePrefix(a.system, a.tools), /\[\w{3} \w{3} \d+ \d{4}|vegetarian/)
     assert.doesNotMatch(JSON.stringify(b.system), /vegetarian/)
     const rows = ctx.trace.tail(50).map((l) => JSON.parse(l) as { type: string; ttftMs?: number; latencyMs?: number; costUsd?: number; cacheHit?: boolean })
     assert.ok(rows.some((r) => r.type === 'step'))
@@ -77,5 +78,41 @@ test('tool calls log duration and a subagent logs spawn and finish', async () =>
     assert.equal(typeof tool?.durationMs, 'number')
     assert.ok(rows.some((r) => r.type === 'subagent' && r.phase === 'spawn'))
     assert.ok(rows.some((r) => r.type === 'subagent' && r.phase === 'finish' && r.status === 'done'))
+  } finally { cleanup() }
+})
+
+test('contextLine is compact, zoned, and notes a gap only past an hour', () => {
+  const now = new Date('2026-10-28T03:31:00Z') // 11:31 PM EDT on Oct 27
+  const at = (ago: number) => contextLine('America/New_York', now, now.getTime() - ago)
+  assert.equal(contextLine('America/New_York', now), '[Tue Oct 27 2026 11:31 PM ET]')
+  assert.equal(at(30 * 60_000), '[Tue Oct 27 2026 11:31 PM ET]')
+  assert.equal(at(5 * 3_600_000), '[Tue Oct 27 2026 11:31 PM ET] (resumed after 5 hours)')
+  assert.equal(at(3 * 86_400_000), '[Tue Oct 27 2026 11:31 PM ET] (resumed after 3 days)')
+  assert.match(contextLine('Not/AZone', now), /^\[2026-10-28T03:31:00.000Z\]$/)
+})
+
+test('earlier messages stay a byte-identical prefix when the clock jumps days', async () => {
+  const claude = new FakeClaude([[text('one')], [text('two')], [text('three')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    for (const [i, t] of ['a', 'b', 'c'].entries()) {
+      if (i === 2) { // the owner comes back 3 days later: age the thread memo instead of faking Date
+        const memo = loadMemo(ctx.db, ctx.agents.get(main.id)!.currentSessionId!)!
+        saveMemo(ctx.db, ctx.agents.get(main.id)!.currentSessionId!, { ...memo, updatedAt: Date.now() - 3 * 86_400_000 })
+      }
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: `m${i}`, text: t })
+      await ctx.loop.idle(main.id)
+    }
+    const strip = (v: unknown) => JSON.parse(JSON.stringify(v, (k, x) => (k === 'cache_control' ? undefined : x))) as { role: string; content: unknown }[]
+    const calls = claude.calls.map((c) => ({ sys: JSON.stringify(c.system) + JSON.stringify(c.tools), msgs: strip(c.messages).map((m) => JSON.stringify(m)), raw: JSON.stringify(c.system) }))
+    for (let n = 0; n < 2; n++) {
+      assert.equal(calls[n]!.sys, calls[n + 1]!.sys)
+      calls[n]!.msgs.forEach((m, k) => assert.equal(m, calls[n + 1]!.msgs[k]))
+    }
+    for (const c of calls) assert.doesNotMatch(c.raw, /\[\w{3} \w{3} \d+ \d{4}/)
+    assert.doesNotMatch(calls[0]!.msgs.at(-1)!, /resumed after/)
+    assert.doesNotMatch(calls[1]!.msgs.at(-1)!, /resumed after/)
+    assert.match(calls[2]!.msgs.at(-1)!, /resumed after 3 days/)
   } finally { cleanup() }
 })
