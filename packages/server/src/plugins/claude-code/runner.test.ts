@@ -756,9 +756,11 @@ ti('interactive: PreToolUse asks the server for a verdict; the agent decides, lo
     assert.equal((await hd('Write', { file_path: '/etc/hosts', content: 'x' })).permissionDecision, 'ask')
     assert.equal((await hd('Bash', { command: 'rm -rf ~' })).permissionDecision, 'deny')
     const notes = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
-    assert.ok(notes.some((n) => /^Auto-approved: `pnpm test` — /.test(n)))
-    assert.ok(notes.some((n) => /^Escalated to you: `git push --force` — /.test(n)))
-    assert.ok(notes.some((n) => /^Auto-denied: `rm -rf ~` — /.test(n)))
+    assert.ok(notes.some((n) => /^Auto-approved: Run the tests \(`pnpm test`\) — /.test(n)))
+    assert.ok(notes.some((n) => /^Escalated to you: Push commits \(`git push --force`\) — /.test(n)))
+    assert.ok(notes.some((n) => /^Auto-denied: Delete ~ \(`rm -rf ~`\) — /.test(n)))
+    await hookDecision(x.ctx, id, pt('Bash', { command: 'python3 gen.py', description: 'Generate the fixtures' }))
+    assert.ok(events(x.ctx, id, 0, 100).some((e) => e.kind === 'note' && /^Auto-approved: Generate the fixtures \(`python3 gen.py`\) — /.test(e.text))) // the Bash description wins
     assert.equal(x.reports.length, 0) // auto-decisions never ping the Bot
 
     const app = new Hono()

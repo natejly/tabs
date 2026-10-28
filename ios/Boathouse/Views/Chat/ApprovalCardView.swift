@@ -24,6 +24,7 @@ struct ApprovalCardView: View {
                     Spacer()
                     Text(ApprovalRules.badge(approval, status: ui.status)).font(.caption.weight(.medium)).foregroundStyle(tone(ui.status))
                 }
+                if let i = approval.intent, !i.isEmpty { Text(i).font(.subheadline) }
                 Text(approval.presentation?.summary ?? approval.summary).font(.footnote).foregroundStyle(Theme.text2)
                 if let w = approval.presentation?.warning { Text(w).font(.footnote).foregroundStyle(Theme.warn) }
                 if ui.status == .pending, approval.unattended == true || approval.strength == "touchid", let exp = approval.expiresAt {

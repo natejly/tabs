@@ -4,6 +4,7 @@ import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { parse } from '../../destructive.js'
+import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import { cap, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
@@ -109,9 +110,10 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
     let asked = false
     let mine: { approvalId: string; title: string } | undefined
     const scrub = (s: string) => ctx.vault?.scrubAll?.(s) ?? s
+    const intent = typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : undefined
     const g = await ctx.approvals.gate({
       t, surface, toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-      input, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
+      input, intent, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
       signal: o.signal, source: rec.source,
       chatRule: !risky && !['ask', 'deny'].includes(classify({ toolName, toolInput: input, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }).r),
       onAsk: (approvalId) => {
@@ -121,7 +123,7 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
         rec.waiting = mine
         note(ctx, rec, `Waiting for approval: ${toolName}`)
         setState(ctx, rec, 'waiting')
-        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `boathouse://inbox/approval:${approvalId}` })).catch(() => {})
+        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${intent ?? label} needs your approval`, urgent: true, click: `boathouse://inbox/approval:${approvalId}` })).catch(() => {})
       },
     })
     const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)
