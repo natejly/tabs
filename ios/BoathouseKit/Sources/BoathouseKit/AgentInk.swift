@@ -2,8 +2,8 @@ import Foundation
 
 /// Port of protocol botid.ts readableInk/inkPair: a Bot's color re-lit (OKLab L only) to reach WCAG AA on every theme surface.
 public enum AgentInk {
-    public static let light: [UInt32] = [0xffffff, 0xf6f7f8, 0xeff0f2, 0xe6e8eb, 0xfaf6ee, 0xf3ede0, 0xece4d3, 0xe3d9c4]
-    public static let dark: [UInt32] = [0x0e0f11, 0x15171a, 0x1c1e22, 0x23262b]
+    public static let light: [UInt32] = ThemeCatalog.inkLight
+    public static let dark: [UInt32] = ThemeCatalog.inkDark
 
     static func lin(_ h: UInt32) -> [Double] { [16, 8, 0].map { Double((h >> UInt32($0)) & 0xff) / 255 }.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) } }
     static func lum(_ h: UInt32) -> Double { let c = lin(h); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }

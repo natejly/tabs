@@ -1,5 +1,6 @@
 // Bot identity helpers: look (color + blade pattern), role line, corner badge, overlap + naming. Pure; browser and node.
 import type { Agent } from './index.js'
+import { THEMES } from './themes.js'
 
 // ---- Look ----
 /** Blade colors: soft, mid-saturation, solid; readable on light and dark. */
@@ -31,11 +32,9 @@ export function contrast(a: string, b: string): number {
   const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p)
   return (x + 0.05) / (y + 0.05)
 }
-/** Real chat surface tokens (--bg, --surface, --surface-2, --surface-hover) of the desktop/iOS themes that text can sit on. */
-export const INK_BGS = {
-  light: ['#ffffff', '#f6f7f8', '#eff0f2', '#e6e8eb', '#faf6ee', '#f3ede0', '#ece4d3', '#e3d9c4'],
-  dark: ['#0e0f11', '#15171a', '#1c1e22', '#23262b'],
-} as const
+/** Chat surface tokens (--bg, --surface, --surface-2, --surface-hover) of every theme, by base: text must stay readable on all of them. */
+const bgsOf = (base: 'light' | 'dark'): string[] => [...new Set(THEMES.filter((t) => t.base === base).flatMap((t) => [t.t.bg, t.t.surface, t.t.surface2, t.t.surfaceHover]))]
+export const INK_BGS = { light: bgsOf('light'), dark: bgsOf('dark') } as const
 /** OKLab -> #rrggbb, scaling chroma down until in sRGB gamut. */
 function fromLab(L: number, a: number, b: number): string {
   for (let k = 1; ; k -= 0.02) {
