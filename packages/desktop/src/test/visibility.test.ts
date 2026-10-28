@@ -45,6 +45,7 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)
   assert.equal(decisionWidget('claude-code.pick_repo'), true)
+  assert.equal(decisionWidget('claude-code.questions'), true)
   assert.equal(decisionWidget('claude-code.session'), false)
   assert.equal(decisionWidget('computer.handoff'), true)
   const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })

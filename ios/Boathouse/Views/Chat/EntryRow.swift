@@ -68,7 +68,7 @@ struct EntryRow: View, Equatable {
             } else if let plan = PlanWidget.parse(type: w.type, data: w.data) {
                 PlanWidgetView(entryId: entry.entryId, plan: plan, active: w.state == nil || w.state == "active", note: w.note)
             } else if let qs = QuestionsWidget.parse(type: w.type, data: w.data) {
-                QuestionsWidgetView(entryId: entry.entryId, q: qs, active: w.state == nil || w.state == "active")
+                QuestionsWidgetView(entryId: entry.entryId, agentId: agentId, q: qs, active: w.state == nil || w.state == "active")
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
             } else if let m = WidgetCards.model(type: w.type, data: w.data, state: w.state, fallback: w.fallback) {
@@ -388,6 +388,7 @@ struct PlanWidgetView: View {
 struct QuestionsWidgetView: View {
     @Environment(AppState.self) private var state
     let entryId: String
+    let agentId: String
     let q: QuestionsWidget
     let active: Bool
     @State private var picks: [String: Set<String>] = [:]
@@ -398,6 +399,7 @@ struct QuestionsWidgetView: View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
                 if !q.title.isEmpty { Text(q.title).font(.subheadline.weight(.semibold)) }
+                if let d = q.decided { Text("\(state.name(of: agentId)) answered: \(d)").font(.caption).foregroundStyle(Theme.text3) }
                 ForEach(q.questions) { item in
                     VStack(alignment: .leading, spacing: 8) {
                         if let h = item.header, !h.isEmpty { Pill(text: h) }
@@ -417,9 +419,9 @@ struct QuestionsWidgetView: View {
                 if active {
                     let answers = q.answers(picks: picks, other: other)
                     HStack {
-                        Button("Submit") { if let answers { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "answer", input: ["answers": answers]) } } } }
+                        Button(q.decided == nil ? "Submit" : "Override") { if let answers { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "answer", input: ["answers": answers]) } } } }
                             .buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite || answers == nil).accessibilityLabel("Submit answers")
-                        Button("Dismiss") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "dismiss", input: [:]) } } }
+                        Button(q.decided == nil ? "Dismiss" : "Keep") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "dismiss", input: [:]) } } }
                             .font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
                     }
                 }
