@@ -356,6 +356,7 @@ test('steer: a steer still pending at restart becomes a normal queued message an
     const main = ctx.agents.ensureMain()
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'steer me', initiator: 'user', steering: true }, undefined, 's1')
     kvSet(ctx.db, `queue:${main.id}`, JSON.stringify([{ messageId: 's1', text: 'steer me', initiator: 'user', at: Date.now(), steer: true }]))
+    ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' }) // default 'ask' holds the turn
     ctx.loop.resume()
     const chip = ctx.tx.get('s1')!.body
     assert.ok(chip.kind === 'user_message' && !chip.steering)
