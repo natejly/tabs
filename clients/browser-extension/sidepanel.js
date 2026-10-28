@@ -78,7 +78,7 @@ async function openChat() {
     banner('');
   } catch (e) { return fail(e); }
   drawThread(true);
-  connectEvents();
+  connectEvents().catch(fail);
 }
 
 function fail(e) {
@@ -89,11 +89,14 @@ function fail(e) {
   } else banner(isLocal(S.server) ? "Can't reach Boathouse. Is the app running?" : e.message, { bad: true, action: ['Retry', start] });
 }
 
-function connectEvents() {
+async function connectEvents() {
   S.es?.close();
   clearTimeout(S.esTimer);
   const botId = S.botId;
-  const es = (S.es = new EventSource(eventsUrl(S.server, S.deviceToken, botId, maxUpdatedSeq(S.entries))));
+  let ticket; // EventSource can't send headers: trade the token for a 30s single-use ticket so the token never sits in a URL
+  try { ticket = (await call('POST', '/api/events/ticket')).ticket; } catch (e) { if (e instanceof AuthError) throw e; ticket = ''; }
+  if (botId !== S.botId) return;
+  const es = (S.es = new EventSource(eventsUrl(S.server, ticket, botId, maxUpdatedSeq(S.entries))));
   es.onopen = () => { S.retry = 0; };
   es.addEventListener('entry', (ev) => {
     if (botId !== S.botId) return;

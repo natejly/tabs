@@ -6,7 +6,7 @@ import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
-export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[]; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[] }
+export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[]; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[] }
 /** Every session event, for claude_code_wait: (sessionId, event). */
 export const codeBus = new EventEmitter().setMaxListeners(0)
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')

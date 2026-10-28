@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import type { CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { alwaysHuman, EXPIRED_REASON } from '../../approvals.js'
@@ -51,6 +52,12 @@ export function allowKeys(toolName: string, input: Record<string, unknown>): str
   return keys
 }
 
+/** Same tool + same input = same key. */
+export const callKey = (toolName: string, input: Record<string, unknown>): string => crypto.createHash('sha256').update(`${toolName}\0${JSON.stringify(input)}`).digest('hex').slice(0, 32)
+const ended = (rec: Rec): boolean => rec.state === 'stopped' || rec.state === 'failed'
+/** A bot-answered card: remembered so it closes (no more override) once the session ends. */
+function trackDecided(rec: Rec, entryId: string): void { rec.decidedCards = [...(rec.decidedCards ?? []), entryId].slice(-20) }
+
 // ---- pending asks ----
 /** Pending asks per session, oldest first: two parallel prompts must both resolve before the state returns to running. */
 const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
@@ -81,7 +88,7 @@ async function autoAnswer(ctx: Ctx, rec: Rec, qs: Qs): Promise<{ answers: string
 }
 
 // ---- AskUserQuestion: a durable card, answered from chat, the session view, or iOS ----
-interface QData extends Questions { sessionId: string; resume?: { toolName: string; title: string }; /** The Bot answered for the owner: the card stays so they can override (answer) or Keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
+interface QData extends Questions { sessionId: string; resume?: { toolName: string; title: string; key?: string }; /** The Bot answered for the owner: the card stays so they can override (answer) or Keep. */ decided?: { by: 'bot'; answers: string[]; reason: string } }
 type Reply = { answers: string[] } | { dismissed: true }
 /** entryId -> settle. No entry = nothing is waiting in this process (server restarted): the action resumes the session instead. */
 const waiters = new Map<string, (r: Reply) => void>()
@@ -101,7 +108,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   const fallback = `${data.title}: ${data.questions.map((q) => q.question).join(' / ')}`.slice(0, 600)
   const auto = await autoAnswer(ctx, rec, qs)
   if (auto) {
-    ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data: { ...data, decided: { by: 'bot', answers: auto.answers, reason: auto.reason } }, fallback, state: 'active' })
+    trackDecided(rec, ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data: { ...data, decided: { by: 'bot', answers: auto.answers, reason: auto.reason } }, fallback, state: 'active' }).entryId)
     note(ctx, rec, `Answered by ${botName(ctx, rec)}: ${auto.answers.join(' / ')} — ${auto.reason}`.slice(0, 300))
     audit(ctx, rec, 'AskUserQuestion', 'allow', 'bot', auto.reason, model({ by: 'model', decision: 'allow', ...auto }))
     return { behavior: 'allow', updatedInput: { ...input, answers: Object.fromEntries(qs.map((q, i) => [String(q.question ?? ''), auto.answers[i]!])) } }
@@ -162,6 +169,12 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
     return (audit(ctx, rec, toolName, 'deny', 'rule', rule.why), { behavior: 'deny', message: `Auto-denied: ${rule.why}` })
   }
+  const ck = callKey(toolName, input)
+  if (rec.once?.includes(ck)) { // the owner approved this exact call on the post-restart resume card
+    rec.once = rec.once.filter((k) => k !== ck)
+    save(ctx, rec)
+    return allow('owner', 'approved on the resume card')
+  }
   if (!risky) {
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     if (perms.skipPermissions || autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', perms.skipPermissions ? 'skip permissions' : 'allowed by the Coding permissions')
@@ -179,7 +192,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
       if (j?.decision === 'allow' && j.confidence >= 0.9) {
         const q = (typeof input.plan === 'string' ? input.plan : 'the plan').replace(/\s+/g, ' ').slice(0, 250)
         const data: QData = { title: 'Claude Code: plan approved', sessionId: rec.id, questions: [{ id: 'plan', question: q, options: [{ id: 'keep', label: 'Looks good' }, { id: 'revise', label: 'Revise the plan' }], multi: false }], decided: { by: 'bot', answers: ['Plan approved'], reason: j.reason } }
-        ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}: ${q}`.slice(0, 600), state: 'active' })
+        trackDecided(rec, ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}: ${q}`.slice(0, 600), state: 'active' }).entryId)
         return done('bot', j.reason, model(m!))
       }
     } else if (rule.r === 'allow') return done('rule', rule.why)
@@ -211,7 +224,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     signal, source: rec.source,
     onAsk: (approvalId) => {
       asked = true
-      mine = { kind: 'approval', approvalId, title: heading, toolName, detail: detailOf(toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
+      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: detailOf(toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
       push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${given() ?? label} needs your approval`, `boathouse://inbox/approval:${approvalId}`)
@@ -250,7 +263,7 @@ export const questionsWidget: WidgetType = {
     if (typeof d?.sessionId !== 'string') throw new Error('Invalid question card')
     const r = d.resume
     const dec = d.decided
-    return { ...parseQuestions(v, 4), sessionId: d.sessionId, ...(dec && Array.isArray(dec.answers) ? { decided: { by: 'bot', answers: dec.answers.map((x) => String(x).slice(0, 300)).slice(0, 4), reason: String(dec.reason ?? '').slice(0, 200) } } : {}), ...(r && typeof r.toolName === 'string' ? { resume: { toolName: r.toolName.slice(0, 100), title: String(r.title).slice(0, 200) } } : {}) } satisfies QData
+    return { ...parseQuestions(v, 4), sessionId: d.sessionId, ...(dec && Array.isArray(dec.answers) ? { decided: { by: 'bot', answers: dec.answers.map((x) => String(x).slice(0, 300)).slice(0, 4), reason: String(dec.reason ?? '').slice(0, 200) } } : {}), ...(r && typeof r.toolName === 'string' ? { resume: { toolName: r.toolName.slice(0, 100), title: String(r.title).slice(0, 200), ...(typeof r.key === 'string' ? { key: r.key.slice(0, 64) } : {}) } } : {}) } satisfies QData
   },
   actions: {
     answer: {
@@ -263,9 +276,11 @@ export const questionsWidget: WidgetType = {
         if (f) f({ answers: text })
         else {
           const rec = live(ctx, d.sessionId)
+          if (d.decided && ended(rec)) throw new HttpError(409, 'That session has ended, so this answer can no longer be changed')
           if (d.decided) await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner overrode your auto-answer: ${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('; ')}. Adjust what you did.`, 'overrode the auto-answer')
           else if (d.resume) {
             const ok = rows[0]?.ids.includes('approve') === true
+            if (ok && d.resume.key) rec.once = [...new Set([...(rec.once ?? []), d.resume.key])].slice(-20), save(ctx, rec) // the retried identical call is allowed without a new prompt
             await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Boathouse was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
           } else await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner answered your questions while Boathouse was restarting:\n${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('\n')}\nContinue with these answers.`)
         }
@@ -301,7 +316,7 @@ export function restoreWaiting(ctx: Ctx, rec: Rec): void {
     const data: QData = {
       title: `Before Boathouse restarted, ${w.title.replace(/^Claude Code: /, '')} was waiting for you`.slice(0, 200), sessionId: rec.id,
       questions: [{ id: 'decision', question: `${w.title}${w.detail ? `: ${w.detail}` : ''}`.slice(0, 300), options: [{ id: 'approve', label: 'Approve and continue' }, { id: 'deny', label: 'Deny' }], multi: false }],
-      resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, '') },
+      resume: { toolName: w.toolName ?? 'tool', title: w.title.replace(/^Claude Code: /, ''), ...(w.key ? { key: w.key } : {}) },
     }
     const e = ctx.tx.add(a.id, a.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}. Approve to continue, or deny.`.slice(0, 600), state: 'active' })
     rec.waiting = { kind: 'resume', entryId: e.entryId, title: w.title, toolName: w.toolName }

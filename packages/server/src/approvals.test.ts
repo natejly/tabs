@@ -5,7 +5,8 @@ import type { Entry, Initiator } from '@boathouse/protocol'
 import { autoReview, decide } from './approvals.js'
 import { coreInbox } from './plugins/core/inbox.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
-import { HttpError } from './util.js'
+import { HttpError, uid } from './util.js'
+import core from './plugins/core/index.js'
 
 test('Mac grant is per chat; whereOverride notes grant or bar host tools for one turn', () => {
   const { ctx } = makeCtx(new FakeClaude([]))
@@ -441,6 +442,28 @@ test('always approve in this chat: remembers the pattern for this chat only; for
     const risky = await ask('git push')
     assert.equal(body().chatScope, undefined) // never offered for risky commands
     risky.ctrl.abort(); await risky.p
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('always-chat also approves identical parallel pending cards; deleting the Bot clears its chat rules', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  const { ctx, agent } = s
+  const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+  const call = (command: string) => ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: uid(), toolEntryId: uid(), input: { command }, summary: command, detail: command, signal: new AbortController().signal, chatRule: true })
+  try {
+    const a = call('git status'), b = call('git status'), other = call('git log')
+    await waitFor(() => ctx.approvals.pending().length === 3)
+    const ids = ctx.approvals.pending().filter((p) => p.summary === 'git status').map((p) => p.approvalId)
+    ctx.approvals.resolve(ids[0]!, 'always-chat')
+    assert.equal((await a).ok, true)
+    assert.equal((await b).ok, true) // the twin resolved too
+    assert.equal(ctx.approvals.pending().length, 1) // a different pattern still waits
+    assert.equal(ctx.approvals.chatRulesFor(agent.id).length, 1)
+    ctx.approvals.resolve(ctx.approvals.pending()[0]!.approvalId, 'deny'); await other
+    await core.onAgentDelete!(ctx, agent.id)
+    assert.equal(ctx.approvals.chatRulesFor(agent.id).length, 0)
   } finally {
     s.cleanup()
   }
