@@ -55,6 +55,7 @@ struct BoathouseApp: App {
                     case .background:
                         state.background()
                         if state.lockEnabled && state.phase == .ready { state.locked = true; state.talk = nil }
+                        state.dropPendingTalk()
                     default: break
                     }
                 }

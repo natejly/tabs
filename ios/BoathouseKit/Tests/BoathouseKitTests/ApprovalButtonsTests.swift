@@ -3,14 +3,19 @@ import XCTest
 
 final class ApprovalButtonsTests: XCTestCase {
     private func approval(_ status: ApprovalStatus = .pending, strength: String? = nil, unattended: Bool? = nil, expiresAt: Double? = nil,
-                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil, grant: Bool? = true, remember: String? = nil) -> ApprovalBody {
+                          surface: String = "host_shell", vault: ApprovalBody.Vault? = nil, grant: Bool? = true, remember: String? = nil, chatScope: String? = nil) -> ApprovalBody {
         ApprovalBody(approvalId: "p", toolUseId: "t", surface: surface, title: "Run", summary: "ls", detail: nil, presentation: nil, status: status,
-                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil, grant: grant, remember: remember)
+                     decidedBy: nil, reason: nil, expiresAt: expiresAt, unattended: unattended, strength: strength, nonce: nil, vault: vault, edited: nil, grant: grant, remember: remember, chatScope: chatScope)
     }
 
     func testPendingNormal() {
         XCTAssertEqual(ApprovalRules.ui(approval(), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
         XCTAssertEqual(ApprovalRules.ui(approval(strength: "normal"), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
+    }
+    func testAlwaysChatOnlyWithScope() {
+        XCTAssertEqual(ApprovalRules.ui(approval(chatScope: "Bash: git status*"), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow, .alwaysChat])
+        XCTAssertEqual(ApprovalRules.ui(approval(), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow])
+        XCTAssertEqual(ApprovalRules.ui(approval(strength: "touchid", chatScope: "x"), nowMs: 0).buttons, [])
     }
     func testUnattendedAddsRule() {
         XCTAssertEqual(ApprovalRules.ui(approval(unattended: true, expiresAt: 1000), nowMs: 0).buttons, [.approve, .deny, .alwaysAllow, .makeRule])
@@ -44,5 +49,20 @@ final class ApprovalButtonsTests: XCTestCase {
         XCTAssertEqual(ApprovalRules.countdown(ms: 65_000), "1:05")
         XCTAssertEqual(ApprovalRules.countdown(ms: -5), "0:00")
         XCTAssertEqual(ApprovalRules.badge(approval(.approved), status: .approved), "Approved by you")
+    }
+}
+
+final class ApprovalIntentTests: XCTestCase {
+    private func decode(_ extra: String) throws -> ApprovalBody {
+        let j = #"{"approvalId":"a","surface":"host_shell","title":"Run","summary":"ls","status":"auto_approved","reason":"read-only"\#(extra)}"#
+        return try JSONDecoder().decode(ApprovalBody.self, from: Data(j.utf8))
+    }
+    func testIntentOptional() throws {
+        XCTAssertNil(try decode("").intent)
+        XCTAssertEqual(try decode(#","intent":"List files""#).intent, "List files")
+    }
+    func testAutoLineIncludesIntent() throws {
+        let a = try decode(#","intent":"List files""#)
+        XCTAssertEqual(ApprovalRules.resolvedLine(a, status: .autoApproved), "Auto-approved: List files — read-only")
     }
 }

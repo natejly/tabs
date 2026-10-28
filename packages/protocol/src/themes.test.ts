@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BLADE_COLORS, contrast, inkPair } from './botid.js'
+import { contrast } from './botid.js'
 import { ACCENTS, THEMES, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
 
 const HEX = /^#[0-9a-f]{6}$/i
@@ -31,9 +31,3 @@ test('every accent swatch works on every theme of its base', () => {
   }
 })
 
-test('Bot ink stays readable on every theme surface', () => {
-  for (const hex of Object.values(BLADE_COLORS)) {
-    const [l, d] = inkPair(hex)
-    for (const { id, base, t } of THEMES) for (const k of ['bg', 'surface', 'surface2', 'surfaceHover'] as const) atLeast(`${id} ink ${hex}`, base === 'light' ? l : d, t[k], 4.5)
-  }
-})

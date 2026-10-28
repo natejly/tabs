@@ -23,8 +23,8 @@ final class ThemeSyncTests: XCTestCase {
         for t in ThemeCatalog.themes {
             for a in ThemeCatalog.accents {
                 let c = t.dark ? a.dark : a.light
-                XCTAssertGreaterThanOrEqual(AgentInk.contrast(ThemeSync.accentFg(on: c, preferDark: t.dark), c), 4.5, "\(t.id) \(a.id)")
-                XCTAssertGreaterThanOrEqual(AgentInk.contrast(c, t.bg), 3, "\(t.id) \(a.id)")
+                XCTAssertGreaterThanOrEqual(AgentBubble.contrast(ThemeSync.accentFg(on: c, preferDark: t.dark), c), 4.5, "\(t.id) \(a.id)")
+                XCTAssertGreaterThanOrEqual(AgentBubble.contrast(c, t.bg), 3, "\(t.id) \(a.id)")
             }
         }
     }

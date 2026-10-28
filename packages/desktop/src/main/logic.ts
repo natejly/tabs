@@ -37,7 +37,7 @@ const needsUser = (message: string): boolean => /fail|limit/i.test(message)
 export function notificationFor(entry: Entry, agentName: string): { title: string; body: string; key: string } | null {
   const b = entry.body
   if (b.kind === 'approval' && b.status === 'pending')
-    return { title: `${agentName} needs approval`, body: clip(b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending` }
+    return { title: `${agentName} needs approval`, body: clip(b.intent ? `${b.title}: ${b.intent}` : b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending` }
   if (b.kind === 'task_event' && b.event === 'failed')
     return { title: `${agentName}: ${b.title} failed`, body: clip(b.result ?? b.title, 140), key: `${entry.entryId}:failed` }
   if (b.kind === 'task_event' && b.event === 'finished' && b.taskKind === 'subagent')

@@ -6,6 +6,8 @@ import { DEFAULT_APPROVAL_MODES } from '@boathouse/protocol'
 import type { Sandbox } from './slots.js'
 import type { BetaMessage, Block, ClaudeClient, ReviewRequest, StreamHandlers, TurnRequest } from './claude.js'
 import { loadConfig } from './config.js'
+import { intentEnv } from './approvals.js'
+intentEnv.refine = false // tests opt in: the background rewrite would add a review call to every pending card
 import type { PluginManifest } from './plugins/types.js'
 import { BUILTIN } from './plugins/builtin.js'
 import { createCtx, type Ctx } from './ctx.js'

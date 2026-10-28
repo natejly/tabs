@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { SURFACES, SURFACE_TITLES } from '@boathouse/protocol'
 import type { Entry, Initiator } from '@boathouse/protocol'
 import { autoReview, decide } from './approvals.js'
+import { coreInbox } from './plugins/core/inbox.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import { HttpError } from './util.js'
 
@@ -393,5 +394,70 @@ test('a new chat clears skipPermissions', () => {
     assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
   } finally {
     cleanup()
+  }
+})
+
+test('always approve in this chat: remembers the pattern for this chat only; force, blocked, revoke and missing scope hold', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  const { ctx, agent } = s
+  const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+  const call = (command: string, o: { force?: boolean; chatRule?: boolean; tt?: Target; signal?: AbortSignal } = {}) =>
+    ctx.approvals.gate({ t: o.tt ?? t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: 'te', input: { command }, summary: command, detail: command, signal: o.signal ?? new AbortController().signal, force: o.force, chatRule: o.chatRule ?? true })
+  const body = () => s.approvalEntries().at(-1)!.body as Extract<Entry['body'], { kind: 'approval' }>
+  const ask = async (command: string, o: Parameters<typeof call>[1] = {}) => {
+    const n = s.approvalEntries().length, ctrl = new AbortController(), p = call(command, { ...o, signal: ctrl.signal })
+    await waitFor(() => s.approvalEntries().length === n + 1)
+    return { p, ctrl, id: body().approvalId }
+  }
+  try {
+    const first = await ask('git status')
+    assert.equal(body().chatScope, 'box_shell: git status*')
+    assert.equal(ctx.inbox.list().find((i) => i.id === `approval:${first.id}`)?.actions?.at(-1)?.id, 'always-chat')
+    ctx.approvals.resolve(first.id, 'always-chat')
+    assert.equal((await first.p).ok, true)
+    const n = s.approvalEntries().length
+    assert.deepEqual(await call('git status -s'), { ok: true, authorizedBy: 'standing' }) // same derived pattern, no card
+    assert.equal(s.approvalEntries().length, n)
+    const other = await ask('git log') // different pattern still asks
+    other.ctrl.abort(); await other.p
+    const t2: Target = { ...t, tSessionId: 'another-session' }
+    const chat2 = await ask('git status', { tt: t2 }) // another chat still asks
+    chat2.ctrl.abort(); await chat2.p
+    const forced = await ask('git status', { force: true })
+    forced.ctrl.abort(); await forced.p
+    const notElig = await ask('git status', { chatRule: false })
+    assert.equal(body().chatScope, undefined)
+    assert.throws(() => ctx.approvals.resolve(notElig.id, 'always-chat'), (e: unknown) => e instanceof HttpError && e.status === 400)
+    notElig.ctrl.abort(); await notElig.p
+    ctx.agents.update(agent.id, { approvalModes: { box_shell: 'blocked' } })
+    assert.equal((await call('git status')).ok, false) // blocked still denies
+    ctx.agents.update(agent.id, { approvalModes: { box_shell: 'needs-approval' } })
+    const rules = ctx.approvals.chatRulesFor(agent.id)
+    assert.equal(rules.length, 1)
+    assert.equal(ctx.approvals.revokeChatRule(agent.id, 'nope'), false)
+    assert.equal(ctx.approvals.revokeChatRule(agent.id, rules[0]!.id), true)
+    const again = await ask('git status') // revoked: asks again
+    again.ctrl.abort(); await again.p
+    const risky = await ask('git push')
+    assert.equal(body().chatScope, undefined) // never offered for risky commands
+    risky.ctrl.abort(); await risky.p
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('inbox action always-chat works on an inline-safe card', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  const { ctx, agent } = s
+  const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+  try {
+    const p = ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: 'te', input: { command: 'ls' }, summary: 'ls', detail: 'ls', signal: new AbortController().signal, chatRule: true })
+    await waitFor(() => s.approvalEntries().length === 1)
+    const item = ctx.inbox.list().find((i) => i.kind === 'approval')!
+    await coreInbox.act!(ctx, item, { id: 'always-chat', label: '' })
+    assert.equal((await p).ok, true)
+    assert.equal(ctx.approvals.chatRulesFor(agent.id)[0]?.pattern, 'ls')
+  } finally {
+    s.cleanup()
   }
 })

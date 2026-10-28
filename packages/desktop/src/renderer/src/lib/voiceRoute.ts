@@ -63,5 +63,6 @@ const bumpUi = () => uiSubs.forEach((f) => f())
 const subUi = (f: () => void) => { uiSubs.add(f); return () => { uiSubs.delete(f) } }
 export const setPttRecording = (v: boolean) => { if (recording !== v) { recording = v; bumpUi() } }
 export const setWakeArmed = (v: boolean) => { if (wakeArmed !== v) { wakeArmed = v; bumpUi() } }
+export const getPttRecording = () => recording
 export const usePttRecording = () => useSyncExternalStore(subUi, () => recording)
 export const useWakeArmed = () => useSyncExternalStore(subUi, () => wakeArmed)

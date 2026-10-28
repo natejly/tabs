@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { ScopedBot, useApp } from '../context'
+import { paneSwitchOk } from '../lib/keynav'
 import { withMotion } from '../lib/motion'
 import { TileCtx } from '../lib/tileContext'
 import { gridOf, leaves, loadMinimized, neighbor, openIds, remove, saveMinimized, type TileNode, type Zone } from '../lib/tiles'
@@ -12,6 +13,7 @@ import { Tip } from '../ui'
 /**
  * Split-screen chats. Shortcuts (Mod = ⌘ on Mac, Ctrl elsewhere), active only while tiles show:
  *   Mod+Alt+Arrow  focus the neighbouring tile
+ *   Mod+Left/Right focus the tile to the left/right (not while typing text; see paneSwitchOk)
  *   Mod+Alt+1..9   focus tile n (reading order of the open grid)
  *   Mod+Alt+X      close the focused tile (Mod+Alt+W is "close all windows" on macOS)
  *   Esc            leave split screen (ignored when a dialog or menu already handled it)
@@ -103,7 +105,15 @@ export function Tiles({ layout, onLayout, dropBot }: { layout: TileNode; onLayou
         exit()
         return
       }
-      if (!(MAC ? e.metaKey : e.ctrlKey) || !e.altKey || e.shiftKey) return
+      if (!(MAC ? e.metaKey : e.ctrlKey) || e.shiftKey) return
+      if (!e.altKey) {
+        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.defaultPrevented || !grid || !paneSwitchOk(e.target)) return
+        const to = neighbor(grid.rects, focus, e.key === 'ArrowLeft' ? 'left' : 'right')
+        if (!to) return
+        go(to)
+        e.preventDefault()
+        return
+      }
       const dir = ARROWS[e.code]
       const n = /^Digit([1-9])$/.exec(e.code)
       const shown = openRef.current

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { kvGet, kvSet } from '../../db.js'
 import { ownerOnly } from '../../auth.js'
 import type { PluginManifest } from '../types.js'
 import { extensionPaired } from '../capture/index.js'
@@ -11,11 +12,17 @@ import { chromeTool } from './tool.js'
 const chromectl: PluginManifest = {
   id: 'chromectl', name: 'Your Chrome', icon: 'globe', version: '1.0.0',
   description: "Let a Bot act in your own Chrome (a \"Boathouse\" tab group) via the Boathouse extension",
-  defaultEnabled: false, tools: [chromeTool], hot: [], outbound: [], collections: ['chromectl'],
+  defaultEnabled: true, tools: [chromeTool], hot: [], outbound: [], collections: ['chromectl'],
   // Page content is untrusted. No gateWhenTainted: the site allowlist is the gate, so reading never makes every click ask.
   untrusted: ['chrome'],
   guide: "The chrome tool acts in the owner's own signed-in Chrome. Pick it only when the task needs their logins or open pages; otherwise use the computer tool.",
   upgrades: chromeUpgrades,
+  // Once: existing Bots have an explicit plugin list, so defaultEnabled never reaches them. A later per-Bot disable sticks.
+  migrate: (ctx) => {
+    if (kvGet(ctx.db, 'chromectl.given')) return
+    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('chromectl')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'chromectl'] })
+    kvSet(ctx.db, 'chromectl.given', '1')
+  },
   publicRoutes: pairRoutes, // authenticates itself: loopback + the extension's Origin
   routes(app, ctx) {
     app.use('/api/chromectl/*', ownerOnly)
