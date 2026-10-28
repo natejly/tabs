@@ -154,7 +154,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const pi = policyInput(ctx, rec, toolName, input), rule = classify(pi)
   const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let judgeIntent: string | undefined
-  const intentOf = (): string => (typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : judgeIntent ?? deterministicIntent(toolName, input))
+  const given = (): string | undefined => (typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : judgeIntent)
+  const intentOf = (): string => given() ?? deterministicIntent(toolName, input)
   const said = (): string => `${intentOf()} (${brief(rec.cwd, toolName, input)})`
   const allow = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (audit(ctx, rec, toolName, 'allow', by, reason, extra), { behavior: 'allow', updatedInput: input })
   if (rule.r === 'deny') { // a rule deny is final: no escalation, no model
@@ -211,7 +212,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
       mine = { kind: 'approval', approvalId, title: heading, toolName, detail: detailOf(toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
-      push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${intentOf()} needs your approval`, `boathouse://inbox/approval:${approvalId}`)
+      push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${given() ?? label} needs your approval`, `boathouse://inbox/approval:${approvalId}`)
     },
   })
   if (mine) unwait(ctx, rec, mine, signal.aborted)
