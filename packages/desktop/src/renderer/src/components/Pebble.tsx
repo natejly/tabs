@@ -4,7 +4,7 @@ import { bladeFor, COLORS, CALLS, inkFor, patternInk } from '../lib/bean'
 import { BladePattern } from './BladePattern'
 import { avatarAnim, blinkTiming, glanceTiming, prefersReducedMotion, useTalkLevel } from '../lib/avatarMotion'
 import { watchOffscreen } from '../lib/avatarVisibility'
-import { AvatarBack, AvatarFront, backgroundG, badgeG, BG_SCALE } from './AvatarParts'
+import { AvatarBack, AvatarFront, backgroundG, badgeG, BG_SCALE, hatBackG } from './AvatarParts'
 
 type Who = { id?: string; name?: string; color?: string; blade?: string; avatar?: AvatarSpec }
 /** Bots without a stored avatar (and the gallery's bare samples) still get the cute default face. */
@@ -46,7 +46,7 @@ function mouth(m: Mouth, l: Look) {
 }
 
 /** Face for a status. Only idle honors `expr`; thinking, working and waiting keep their status faces since they carry meaning. */
-function face(st: AgentStatus, expr: AvatarExpression, l: Look, happy: boolean, detail: boolean) {
+export function face(st: AgentStatus, expr: AvatarExpression, l: Look, happy: boolean, detail: boolean) {
   const L = 50 - ED, R = 50 + ED, m = (k: Mouth) => detail && mouth(k, l)
   switch (st) {
     case 'thinking': return <><g className="look"><g className="sq"><g className="eyes">{DOT(L + 1.6, EY - 1.6, l)}{DOT(R + 1.6, EY - 1.6, l)}</g></g></g>{m('side')}</>
@@ -80,6 +80,7 @@ export function PebbleShape({ agent, status, edge, edgeWidth = 1, motion = false
     <>
       <linearGradient id={`${k}g`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity=".16" /><stop offset=".5" stopColor="#fff" stopOpacity="0" /></linearGradient>
       <clipPath id={`${k}c`}><path d={shape} /></clipPath>
+      {hatBackG(av, ink)}
       <path d={shape} fill={base} />
       {av.photo ? (
         <>

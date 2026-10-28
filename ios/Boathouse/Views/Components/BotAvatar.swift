@@ -48,7 +48,7 @@ enum Bean {
     }
 }
 
-/// Pebble: a rounded square painted like the bot's blade, eyes showing its status.
+/// Pebble: the Bot's character, drawn from the same SVG parts as desktop (AvatarArt is generated from them). Mirrors components/Pebble.tsx.
 struct Pebble: View {
     let agent: Agent?
     var status: AgentStatus = .idle
@@ -59,72 +59,125 @@ struct Pebble: View {
     var look: CGSize = .zero
 
     var body: some View {
-        let base = Bean.base(of: agent), pat = agent?.blade ?? "solid"
-        let spec = agent?.avatar, big = size >= 22
-        let ink = Bean.ink(base), baseC = Bean.color(base)
+        let base = Bean.base(of: agent), pat = agent?.blade ?? "solid", spec = agent?.avatar ?? AvatarSpec()
+        let big = size >= 22, status = status, eye = eye, look = look
         Canvas { ctx, sz in
             ctx.scaleBy(x: sz.width / 100, y: sz.height / 100)
-            let body = SVGPath.parse(Bean.shape)
-            ctx.fill(body, with: .color(baseC))
-            if pat != "solid" {
-                ctx.drawLayer { l in
-                    l.clip(to: body)
-                    l.drawLayer { p in
-                        p.fill(Bean.pattern(pat), with: .color(Bean.patternInk(base)))
-                        p.drawLayer { e in
-                            e.addFilter(.blur(radius: 2.5))
-                            e.blendMode = .destinationOut
-                            e.fill(Path(roundedRect: CGRect(x: 25, y: 31, width: 50, height: 30), cornerRadius: 15), with: .color(.black))
-                        }
-                    }
-                }
-            }
-            ctx.fill(body, with: .linearGradient(Gradient(colors: [.white.opacity(0.14), .white.opacity(0)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: 50)))
-            ctx.stroke(body, with: .color(Bean.mix(base, to: 0, 0.2)), lineWidth: 1)
-            if let spec, big { AvatarParts.chest(&ctx, spec, ink: ink, base: base) }
-        }
-        .overlay {
-            Canvas { ctx, sz in
-                ctx.scaleBy(x: sz.width / 100, y: sz.height / 100)
-                ctx.translateBy(x: look.width, y: look.height)
-                Self.eyes(&ctx, status, ink, baseC)
-            }
-            .scaleEffect(x: 1, y: eye, anchor: UnitPoint(x: 0.5, y: 0.46))
-        }
-        .overlay {
-            if let spec, spec.eyewear != "none" || spec.hat != "none" {
-                Canvas { ctx, sz in
-                    ctx.scaleBy(x: sz.width / 100, y: sz.height / 100)
-                    ctx.drawLayer { l in l.translateBy(x: look.width, y: look.height); AvatarParts.eyewear(&l, spec) }
-                    AvatarParts.hat(&ctx, spec)
-                }
-            }
+            PebbleArt.draw(&ctx, spec, base: base, pattern: pat, status: status, detail: big, eye: eye, look: look)
         }
         .frame(width: size, height: size)
         .accessibilityLabel(agent?.name ?? "Bot")
     }
+}
 
-    private static func eyes(_ ctx: inout GraphicsContext, _ st: AgentStatus, _ ink: Color, _ ring: Color) {
-        let x = 50.0, y = 46.0, s = 1.25, d = 7.5 * s, r = 3.6 * s
-        func dot(_ cx: Double, _ cy: Double, _ k: Double = 1) {
-            let rect = CGRect(x: cx - r * k, y: cy - r * k, width: 2 * r * k, height: 2 * r * k)
-            ctx.stroke(Path(ellipseIn: rect), with: .color(ring), lineWidth: 2.2 * s * 2)
-            ctx.fill(Path(ellipseIn: rect), with: .color(ink))
+/// Colors a part's placeholders resolve to.
+private struct PartColors: Hashable {
+    let ac, ink, ring, hi, base, deco: String
+    init(_ s: AvatarSpec, base b: UInt32) {
+        let inkH = Bean.lum(b) < 0.25 ? UInt32(0xF7F5EE) : UInt32(0x1B1D22)
+        ac = SVGScene.hex(AvatarSpec.accentHex(s.accent)); ink = SVGScene.hex(inkH); ring = SVGScene.hex(b); base = ring
+        hi = inkH == 0xF7F5EE ? ring : "#ffffff"
+        let c = Bean.rgb(b); deco = SVGScene.hex((UInt32(c.0 * 0.7) << 16) | (UInt32(c.1 * 0.7) << 8) | UInt32(c.2 * 0.7))
+    }
+    func apply(_ t: String) -> String {
+        t.replacingOccurrences(of: "@AC@", with: ac).replacingOccurrences(of: "@INK@", with: ink).replacingOccurrences(of: "@RING@", with: ring)
+            .replacingOccurrences(of: "@HI@", with: hi).replacingOccurrences(of: "@BASE@", with: base).replacingOccurrences(of: "@DECO@", with: deco)
+    }
+}
+
+/// The 100-unit drawing: layer order is background tile, hood back, body, pattern, outfit, glyph, accessory, blush, face, eyewear, hat, prop, badge.
+enum PebbleArt {
+    static let shapes: [String: Path] = [
+        "pebble": SVGPath.parse("M50,6 C80,6 94,18 94,50 C94,82 80,94 50,94 C20,94 6,82 6,50 C6,18 20,6 50,6 Z"),
+        "round": SVGPath.parse("M50,6 C74.3,6 94,25.7 94,50 C94,74.3 74.3,94 50,94 C25.7,94 6,74.3 6,50 C6,25.7 25.7,6 50,6 Z"),
+        "bean": SVGPath.parse("M50,6 C72,6 84,16 85,38 C86,50 94,58 94,72 C94,87 78,94 50,94 C22,94 6,87 6,72 C6,58 14,50 15,38 C16,16 28,6 50,6 Z"),
+        "blob": SVGPath.parse("M52,6 C82,7 95,24 93,52 C91,81 77,94 47,94 C17,94 5,79 7,48 C9,19 24,5 52,6 Z"),
+    ]
+    private static let bgScale = CGAffineTransform(translationX: 50, y: 53).scaledBy(x: 0.84, y: 0.84).translatedBy(x: -50, y: -53)
+    private static let rightSide: Set<String> = ["badge", "lanyard", "pencil", "mug", "scarf"]
+    private static let photos = NSCache<NSString, UIImage>()
+
+    private static func part(_ table: String, _ id: String, _ src: [String: String], _ c: PartColors) -> [SVGNode] {
+        guard let t = src[id] else { return [] }
+        return SVGScene.nodes(key: "\(table):\(id)|\(c.hashValue)", c.apply(t))
+    }
+    private static func glyphSpot(_ acc: String, _ prop: String) -> (Double, Double, Double)? {
+        if prop != "none" { return ["none", "bowtie", "scarf", "pencil", "mug"].contains(acc) ? (37, 77, 0.8) : nil }
+        return acc == "tie" ? (69, 75, 0.78) : acc == "badge" || acc == "lanyard" ? (31, 75, 0.78) : (50, 74, 1)
+    }
+
+    static func photo(_ url: String) -> UIImage? {
+        let key = "\(url.count)-\(url.hashValue)" as NSString
+        if let hit = photos.object(forKey: key) { return hit }
+        guard let comma = url.firstIndex(of: ","), let d = Data(base64Encoded: String(url[url.index(after: comma)...])), let img = UIImage(data: d) else { return nil }
+        photos.setObject(img, forKey: key)
+        return img
+    }
+
+    static func draw(_ ctx: inout GraphicsContext, _ av: AvatarSpec, base: UInt32, pattern pat: String, status: AgentStatus, detail: Bool, eye: CGFloat, look: CGSize) {
+        let c = PartColors(av, base: base), baseC = Bean.color(base)
+        let body = shapes[av.shape] ?? shapes["pebble"]!
+        let env = SVGDrawEnv(eye: eye, look: look, body: body)
+        let hasPhoto = av.photo != nil, photo = av.photo.flatMap(Self.photo)
+        let bg = detail && av.background != "none" && !hasPhoto
+        if bg {
+            SVGScene.draw(part("bg", av.background, AvatarArt.backgrounds, c), &ctx, env)
+            ctx.concatenate(bgScale)
         }
-        switch st {
-        case .idle:
-            for cx in [x - d, x + d] {
-                var p = Path(); p.move(to: CGPoint(x: cx - 3.6 * s, y: y)); p.addQuadCurve(to: CGPoint(x: cx + 3.6 * s, y: y), control: CGPoint(x: cx, y: y + 3 * s))
-                ctx.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: 2.4 * s, lineCap: .round))
+        if av.hat == "hood" && !hasPhoto { SVGScene.draw(SVGScene.nodes(key: "hoodBack|\(c.hashValue)", c.apply(AvatarArt.hoodBack)), &ctx, env) }
+        ctx.fill(body, with: .color(baseC))
+        let edge = Bean.mix(base, to: 0, 0.2)
+        if let photo {
+            ctx.drawLayer { l in
+                l.clip(to: body)
+                if let img = Optional(l.resolve(Image(uiImage: photo))) {
+                    let k = max(88 / photo.size.width, 88 / photo.size.height), w = photo.size.width * k, h = photo.size.height * k
+                    l.draw(img, in: CGRect(x: 50 - w / 2, y: 50 - h / 2, width: w, height: h))
+                }
             }
-        case .thinking: dot(x - d + 1.6 * s, y - 1.6 * s); dot(x + d + 1.6 * s, y - 1.6 * s)
-        case .working:
-            dot(x - d, y); dot(x + d, y)
-            var p = Path()
-            p.move(to: CGPoint(x: x - d - 4 * s, y: y - 7 * s)); p.addLine(to: CGPoint(x: x - d + 3 * s, y: y - 5.4 * s))
-            p.move(to: CGPoint(x: x + d + 4 * s, y: y - 7 * s)); p.addLine(to: CGPoint(x: x + d - 3 * s, y: y - 5.4 * s))
-            ctx.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
-        case .waiting: dot(x - d, y, 1.25); dot(x + d, y, 1.25)
+            if status != .idle { ctx.stroke(body, with: .color((status == .waiting ? Theme.warn : Theme.accent).opacity(0.95)), lineWidth: 5) }
+            ctx.stroke(body, with: .color(edge), lineWidth: 1)
+            if detail { SVGScene.draw(part("badge", av.badge, AvatarArt.badges, c), &ctx, env) }
+            return
+        }
+        if pat != "solid" {
+            ctx.drawLayer { l in
+                l.clip(to: body)
+                l.drawLayer { p in
+                    p.fill(Bean.pattern(pat), with: .color(Bean.patternInk(base)))
+                    p.drawLayer { e in
+                        e.addFilter(.blur(radius: 2.5))
+                        e.blendMode = .destinationOut
+                        e.fill(Path(roundedRect: CGRect(x: 22, y: 33, width: 56, height: 34), cornerRadius: 17), with: .color(.black))
+                    }
+                }
+            }
+        }
+        ctx.fill(body, with: .linearGradient(Gradient(colors: [.white.opacity(0.16), .white.opacity(0)]), startPoint: CGPoint(x: 0, y: 6), endPoint: CGPoint(x: 0, y: 50)))
+        ctx.stroke(body, with: .color(edge), lineWidth: 1)
+        if detail {
+            if av.outfit != "none" { ctx.drawLayer { l in l.clip(to: body); SVGScene.draw(part("outfit", av.outfit, AvatarArt.outfits, c), &l, env) } }
+            if let g = AvatarArt.glyphs[av.glyph], let (x, y, k) = glyphSpot(av.accessory, av.prop) {
+                let svg = "<g transform=\"translate(\(x) \(y)) scale(\(k))\" stroke=\"@INK@\" stroke-width=\"2.3\" opacity=\".62\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\(g)</g>"
+                SVGScene.draw(SVGScene.nodes(key: "glyph:\(av.glyph):\(x)|\(c.hashValue)", c.apply(svg)), &ctx, env)
+            }
+            let mirrored = av.prop != "none" && rightSide.contains(av.accessory)
+            SVGScene.draw(part(mirrored ? "accM" : "acc", av.accessory, mirrored ? AvatarArt.accessoriesMirrored : AvatarArt.accessories, c), &ctx, env)
+            if av.blush {
+                var bl = ctx; bl.opacity = 0.5
+                let pink = Color(red: 1, green: 0x6F / 255, blue: 0x8F / 255)
+                for x in [30.5, 69.5] { bl.fill(Path(ellipseIn: CGRect(x: x - 5.6, y: 56 - 3.4, width: 11.2, height: 6.8)), with: .color(pink)) }
+            }
+        }
+        let fk = status == .idle ? "idle:" + (AvatarSpec.expressions.contains(av.expression) ? av.expression : "auto") : status.rawValue
+        let key = (detail ? "" : "nd:") + fk
+        SVGScene.draw(part("face", key, AvatarArt.faces, c), &ctx, env)
+        if av.eyewear == "monocle" && av.accent == "white" { SVGScene.draw(SVGScene.nodes(key: "monocleW|\(c.hashValue)", c.apply(AvatarArt.monocleWhite)), &ctx, env) }
+        else { SVGScene.draw(part("eyewear", av.eyewear, AvatarArt.eyewear, c), &ctx, env) }
+        SVGScene.draw(part("hat", av.hat, AvatarArt.hats, c), &ctx, env)
+        if detail {
+            SVGScene.draw(part("prop", av.prop, AvatarArt.props, c), &ctx, env)
+            SVGScene.draw(part("badge", av.badge, AvatarArt.badges, c), &ctx, env)
         }
     }
 }
@@ -140,100 +193,6 @@ struct BoathouseMark: View {
                 .scaleEffect(x: 1, y: eye, anchor: UnitPoint(x: 0.5, y: 0.45))
         }
         .frame(width: size, height: size).accessibilityLabel("Boathouse")
-    }
-}
-
-/// Expressive parts in the same 100-unit box as desktop's SVG. Layer order: body, glyph, accessory, eyes, eyewear, hat.
-enum AvatarParts {
-    static let stroke = StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
-    static func accent(_ s: AvatarSpec) -> Color { Bean.color(AvatarSpec.accentHex(s.accent)) }
-
-    /// Line glyphs on a 24 grid, drawn at 18 units at the lower chest.
-    static let glyphs: [String: String] = [
-        "briefcase": "M3 8h18v12H3z M9 8V5h6v3 M3 13h18", "envelope": "M3 5h18v14H3z M3 6l9 7 9-7", "terminal": "M4 6l6 6-6 6 M12 19h8",
-        "cursor": "M5 3l14 7-6 2-2 6z", "calendar": "M4 5h16v15H4z M4 10h16 M8 3v4 M16 3v4", "chart": "M4 20V4 M4 20h16 M8 16v-4 M12 16V8 M16 16v-6",
-        "book": "M4 5c4-1 6 0 8 2 2-2 4-3 8-2v14c-4-1-6 0-8 2-2-2-4-3-8-2z M12 7v14", "search": "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M15.5 15.5L21 21",
-        "code": "M8 6l-6 6 6 6 M16 6l6 6-6 6", "camera": "M3 8h4l2-3h6l2 3h4v12H3z M12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z",
-        "music": "M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", "heart": "M12 20C4 14 3 10 3 8a4.5 4.5 0 0 1 9-1.5A4.5 4.5 0 0 1 21 8c0 2-1 6-9 12z",
-        "leaf": "M5 19C5 9 11 4 20 4c0 9-5 15-15 15z M5 19l8-8", "dollar": "M12 3v18 M16.5 7.5C15.5 6 14 5.5 12 5.5c-2.5 0-4.5 1.2-4.5 3.2 0 4.8 9 2.2 9 7 0 2-2 3.3-4.5 3.3-2 0-3.8-.7-4.8-2.2",
-        "wrench": "M15 4a4.5 4.5 0 0 0-4 6L4 17l3 3 7-7a4.5 4.5 0 0 0 6-4l-3 3-3-1-1-3z", "chat": "M4 5h16v11H10l-5 4v-4H4z", "pen": "M4 20l1-5L16 4l4 4L9 19z M14 6l4 4",
-        "globe": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3 12h18 M12 3c3 3 3 15 0 18 M12 3c-3 3-3 15 0 18", "star": "M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3L12 17l-5.6 3.2 1.2-6.3L3 9.6l6.3-.8z",
-        "home": "M3 11l9-7 9 7 M5 10v10h14V10 M10 20v-6h4v6", "plane": "M21 3L3 11l7 3 3 7z M10 14l11-11", "cart": "M2 4h3l3 12h11l2-8H6 M9 20a1 1 0 1 0 0 .01 M17 20a1 1 0 1 0 0 .01",
-        "shield": "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
-    ]
-
-    private static func fill(_ c: inout GraphicsContext, _ d: String, _ f: Color, _ line: Color, w: CGFloat = 1.5) {
-        let p = SVGPath.parse(d)
-        c.fill(p, with: .color(f)); c.stroke(p, with: .color(line), style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
-    }
-    private static func circle(_ c: inout GraphicsContext, _ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ f: Color?, _ line: Color?, w: CGFloat = 1.5) {
-        let p = Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r))
-        if let f { c.fill(p, with: .color(f)) }
-        if let line { c.stroke(p, with: .color(line), style: StrokeStyle(lineWidth: w, lineCap: .round)) }
-    }
-
-    /// Glyph then accessory (dropped below 22pt by the caller).
-    static func chest(_ c: inout GraphicsContext, _ s: AvatarSpec, ink: Color, base: UInt32) {
-        let line = Bean.mix(base, to: 0, 0.35), a = accent(s), det = Bean.ink(AvatarSpec.accentHex(s.accent))
-        if let d = glyphs[s.glyph] {
-            c.drawLayer { l in
-                l.translateBy(x: 41, y: 66); l.scaleBy(x: 0.75, y: 0.75)
-                l.stroke(SVGPath.parse(d), with: .color(ink.opacity(0.6)), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round))
-            }
-        }
-        switch s.accessory {
-        case "tie": fill(&c, "M46 56h8l-1 4h-6z", a, line); fill(&c, "M47 60h6l2.5 13L50 78l-5.5-5z", a, line)
-        case "bowtie": fill(&c, "M50 60L39 54v12z M50 60l11-6v12z", a, line); circle(&c, 50, 60, 2.6, a, line)
-        case "scarf": fill(&c, "M17 57Q50 70 83 57L84 65Q50 78 16 65Z", a, line); fill(&c, "M60 70l4 14 7-2-3-13z", a, line)
-        case "badge": fill(&c, "M22 62h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H22a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z", a, line); c.stroke(SVGPath.parse("M24 67h9 M24 70.5h5"), with: .color(det), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-        case "pencil": fill(&c, "M74 62L88 46l4 4-14 16z", a, line); fill(&c, "M74 62l4 4-6 2z", Color(red: 0.96, green: 0.86, blue: 0.7), line, w: 1.2)
-        case "mug": fill(&c, "M13 66h14v13a3 3 0 0 1-3 3H16a3 3 0 0 1-3-3z", a, line); c.stroke(SVGPath.parse("M27 69h2.5a3 3 0 0 1 0 7H27"), with: .color(line), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-        case "flower":
-            for k in 0..<5 { let t = Double(k) * 2 * .pi / 5; circle(&c, 79 + 4.6 * cos(t), 70 + 4.6 * sin(t), 3.3, a, line, w: 1.2) }
-            circle(&c, 79, 70, 2.6, Color(red: 0.94, green: 0.78, blue: 0.2), line, w: 1)
-        case "lanyard": c.stroke(SVGPath.parse("M34 53L50 72L66 53"), with: .color(a), style: StrokeStyle(lineWidth: 2.6, lineCap: .round, lineJoin: .round)); fill(&c, "M45 72h10v9a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2z", .white.opacity(0.9), line)
-        case "mic": circle(&c, 82, 64, 5.5, a, line); c.stroke(SVGPath.parse("M81 69.5L77 84"), with: .color(line), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-        default: break
-        }
-    }
-
-    static func eyewear(_ c: inout GraphicsContext, _ s: AvatarSpec) {
-        let ink = Color(red: 0x1B / 255, green: 0x1D / 255, blue: 0x22 / 255), a = accent(s), xs: [CGFloat] = [40.6, 59.4]
-        let st = StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
-        switch s.eyewear {
-        case "round": for x in xs { circle(&c, x, 46, 7.2, nil, ink, w: 2.2) }; c.stroke(SVGPath.parse("M47.8 45.5Q50 43.8 52.2 45.5 M33.4 45L29 43.5 M66.6 45L71 43.5"), with: .color(ink), style: st)
-        case "shades":
-            for x in xs { let p = Path(roundedRect: CGRect(x: x - 8, y: 39.5, width: 16, height: 12), cornerRadius: 4); c.fill(p, with: .color(ink.opacity(0.9))); c.stroke(p, with: .color(ink), style: st) }
-            c.stroke(SVGPath.parse("M48.6 43h2.8 M32.6 42L29 40.5 M67.4 42L71 40.5"), with: .color(ink), style: st)
-        case "monocle": circle(&c, 59.4, 46, 8, nil, ink, w: 2.2); c.stroke(SVGPath.parse("M66 51.5Q72 60 68 70"), with: .color(ink.opacity(0.7)), style: StrokeStyle(lineWidth: 1.2, lineCap: .round))
-        case "goggles":
-            c.stroke(SVGPath.parse("M24 46H31.6 M68.4 46H76"), with: .color(a), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-            for x in xs { circle(&c, x, 46, 8.2, a.opacity(0.3), ink, w: 2.6) }; c.stroke(SVGPath.parse("M48.8 46h2.4"), with: .color(ink), style: st)
-        case "square": for x in xs { c.stroke(Path(roundedRect: CGRect(x: x - 7.5, y: 40, width: 15, height: 12), cornerRadius: 2), with: .color(ink), style: st) }; c.stroke(SVGPath.parse("M48 44h4 M33 43L29 41.5 M67 43L71 41.5"), with: .color(ink), style: st)
-        default: break
-        }
-    }
-
-    static func hat(_ c: inout GraphicsContext, _ s: AvatarSpec) {
-        let ink = Color(red: 0x1B / 255, green: 0x1D / 255, blue: 0x22 / 255), a = accent(s), det = Bean.ink(AvatarSpec.accentHex(s.accent))
-        switch s.hat {
-        case "cap": fill(&c, "M28 19Q29 3 50 3Q71 3 72 19z", a, ink); fill(&c, "M64 16h20a3 3 0 0 1 0 5H64z", a, ink)
-        case "beanie": fill(&c, "M27 21Q27 5 50 5Q73 5 73 21z", a, ink); fill(&c, "M25 17h50a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H25a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z", a, ink); circle(&c, 50, 4, 4, a, ink)
-        case "tophat": fill(&c, "M36 16V3a2 2 0 0 1 2-2h24a2 2 0 0 1 2 2v13z", a, ink); fill(&c, "M27 16h46a2.5 2.5 0 0 1 0 5H27a2.5 2.5 0 0 1 0-5z", a, ink); c.fill(Path(CGRect(x: 36.5, y: 11, width: 27, height: 4)), with: .color(det.opacity(0.7)))
-        case "hardhat": fill(&c, "M28 20Q28 4 50 4Q72 4 72 20z", a, ink); fill(&c, "M23 17h54a2.5 2.5 0 0 1 0 5H23a2.5 2.5 0 0 1 0-5z", a, ink); fill(&c, "M46 4h8v14h-8z", a, ink, w: 1.2)
-        case "chef":
-            for (x, y, r) in [(38.0, 12.0, 8.0), (62.0, 12.0, 8.0), (50.0, 8.0, 9.0)] { circle(&c, x, y, r, a, ink) }
-            fill(&c, "M38 14h24v9a2 2 0 0 1-2 2H40a2 2 0 0 1-2-2z", a, ink)
-        case "gradcap": fill(&c, "M36 16v9q14 6 28 0v-9z", a, ink); fill(&c, "M50 3L82 13L50 23L18 13z", a, ink); c.stroke(SVGPath.parse("M78 14v10"), with: .color(det.opacity(0.8)), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-        case "headphones":
-            c.stroke(SVGPath.parse("M23 40Q22 5 50 5Q78 5 77 40"), with: .color(ink), style: StrokeStyle(lineWidth: 6, lineCap: .round)); c.stroke(SVGPath.parse("M23 40Q22 5 50 5Q78 5 77 40"), with: .color(a), style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
-            for x in [17.0, 74.0] { fill(&c, "M\(x) 36h9a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3V39a3 3 0 0 1 3-3z", a, ink) }
-        case "beret": fill(&c, "M24 19Q21 6 46 4Q74 2 77 16Q58 24 24 19z", a, ink); c.stroke(SVGPath.parse("M46 4L46 1"), with: .color(ink), style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
-        case "crown": fill(&c, "M29 21L28 6L40 14L50 3L60 14L72 6L71 21z", a, ink); for x in [40.0, 50.0, 60.0] { circle(&c, x, 17, 1.7, det.opacity(0.85), nil) }
-        case "party": fill(&c, "M35 20L50 1L65 20z", a, ink); c.stroke(SVGPath.parse("M42 12L58 15 M38.5 17L61 20"), with: .color(det.opacity(0.7)), style: StrokeStyle(lineWidth: 1.6, lineCap: .round)); circle(&c, 50, 2, 3, a, ink, w: 1.2)
-        case "cowboy": fill(&c, "M33 17Q32 3 41 4Q50 9 59 4Q68 3 67 17z", a, ink); fill(&c, "M12 17Q30 24 50 19Q70 24 88 17Q89 13 82 14H18Q11 13 12 17z", a, ink)
-        default: break
-        }
     }
 }
 
@@ -265,6 +224,8 @@ struct BotAvatar: View {
     /// Idle-only state: eyes shut for a blink, and the glance offset during the glance window.
     @State private var shut = false
     @State private var idleLook = CGSize.zero
+    /// Idle bob (desktop pb-bob: up 3 units and back every ~4s); only big icons bob, a list of tiny ones stays still.
+    @State private var bobUp = false
 
     var body: some View {
         let status = agent?.status ?? .idle
@@ -277,7 +238,15 @@ struct BotAvatar: View {
                 face(AvatarPose())
             } else if anim == .blink {
                 // Idle bots (most of a list) draw once and only re-render for the 0.2 s of each blink.
-                face(AvatarPose(eye: shut ? 0.1 : 1, lx: idleLook.width, ly: idleLook.height))
+                face(AvatarPose(y: bobUp ? -min(3, size * 0.08) : 0, eye: shut ? 0.1 : 1, lx: idleLook.width, ly: idleLook.height))
+                    .task(id: period) {
+                        guard size >= 40 else { return }
+                        let half = period * 0.85 / 2
+                        while !Task.isCancelled {
+                            withAnimation(.easeInOut(duration: half)) { bobUp.toggle() }
+                            try? await Task.sleep(for: .seconds(half))
+                        }
+                    }
                     .task(id: period) {
                         // Same beat as AvatarAnim.glance: blink, glance 0.5s later (~1.15s), closing blink at cycle end.
                         func blink() async { shut = true; try? await Task.sleep(for: .milliseconds(180)); shut = false }
@@ -394,3 +363,47 @@ struct AvatarStack: View {
         .accessibilityIdentifier("crewMemberStack")
     }
 }
+
+#if DEBUG
+/// Launch with `-avatarGallery` to see every avatar part (compare with docs/branding/avatar-archetypes.png).
+struct AvatarGallery: View {
+    private func bot(_ i: Int, _ f: (inout AvatarSpec) -> Void) -> Agent {
+        var s = AvatarSpec(accent: "gold"); f(&s)
+        let colors = Bean.colors.map { String(format: "#%06X", $0.hex) }
+        var a = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"g\#(i)","name":"G","color":"\#(colors[i % colors.count])"}"#.utf8))
+        a.avatar = s; return a
+    }
+    private func row(_ title: String, _ ids: [String], size: CGFloat = 56, _ f: @escaping (inout AvatarSpec, String) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.bold())
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 6))], alignment: .leading, spacing: 8) { ForEach(Array(ids.enumerated()), id: \.offset) { i, id in BotAvatar(agent: bot(i) { f(&$0, id) }, size: size) } }
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                row("Hats", Array(AvatarSpec.hats.dropFirst())) { $0.hat = $1 }
+                row("Expressions", AvatarSpec.expressions) { $0.expression = $1; $0.accent = "blue" }
+                row("Shapes", AvatarSpec.shapes) { $0.shape = $1; $0.hat = "beret"; $0.eyewear = "round" }
+                row("Eyewear", Array(AvatarSpec.eyewears.dropFirst())) { $0.eyewear = $1 }
+                row("Props", Array(AvatarSpec.props.dropFirst())) { $0.prop = $1 }
+                row("Outfits", Array(AvatarSpec.outfits.dropFirst())) { $0.outfit = $1; $0.accessory = "bowtie" }
+                row("Accessories", Array(AvatarSpec.accessories.dropFirst())) { $0.accessory = $1; $0.glyph = "code" }
+                row("Badges", Array(AvatarSpec.badges.dropFirst())) { $0.badge = $1 }
+                row("Backgrounds", Array(AvatarSpec.backgrounds.dropFirst())) { $0.background = $1; $0.outfit = "labcoat"; $0.prop = "magnifier"; $0.eyewear = "square" }
+                row("Looks (coder, researcher, chef, ops)", ["a", "b", "c", "d"]) { s, id in
+                    switch id {
+                    case "a": s = AvatarSpec(glyph: "code", hat: "none", eyewear: "round", accessory: "none", accent: "purple"); s.outfit = "hoodie"; s.prop = "laptop"
+                    case "b": s = AvatarSpec(glyph: "search", hat: "none", eyewear: "square", accessory: "none", accent: "blue"); s.outfit = "labcoat"; s.prop = "magnifier"
+                    case "c": s = AvatarSpec(glyph: "heart", hat: "chef", eyewear: "none", accessory: "none", accent: "red"); s.outfit = "apron"
+                    default: s = AvatarSpec(glyph: "wrench", hat: "hardhat", eyewear: "none", accessory: "none", accent: "gold"); s.outfit = "vest"; s.prop = "wrench"
+                    }
+                }
+                row("Same at 28 / 18pt", ["a", "b", "c", "d"], size: 28) { s, id in s.hat = id == "a" ? "hood" : "crown"; s.eyewear = "round"; s.prop = "laptop" }
+                row("Status faces", ["thinking", "working", "waiting"], size: 56) { _, _ in }
+            }.padding()
+        }
+        .background(Color(red: 0.96, green: 0.95, blue: 0.92)).preferredColorScheme(.light)
+    }
+}
+#endif

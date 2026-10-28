@@ -11,9 +11,17 @@ struct BoathouseApp: App {
         UIScrollView.appearance().showsHorizontalScrollIndicator = false
     }
 
+    @ViewBuilder private var root: some View {
+        #if DEBUG
+        if CommandLine.arguments.contains("-avatarGallery") { AvatarGallery() } else { RootView() }
+        #else
+        RootView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            root
                 .scrollIndicators(.hidden)
                 .environment(state)
                 .tint(Theme.accent)
