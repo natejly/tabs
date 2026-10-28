@@ -54,10 +54,11 @@ Terms used below:
 | 38 | iOS hands-free STT | `ios/Boathouse/App/HandsFree.swift:354` | Apple | SFSpeechRecognizer | Speech framework | free | yes |
 | 39 | iOS hold-to-talk fallback | `ios/Boathouse/App/VoiceSession.swift:111` `deviceTranscript` | Apple | SFSpeechURLRecognitionRequest | Speech framework | free | no |
 | 40 | iOS read-aloud | `ios/Boathouse/App/VoiceSession.swift:96`, `HandsFree.swift:268` | Apple | AVSpeechSynthesizer | AVFoundation | free | yes |
+| 41 | Main Bot router (pre-turn pick) | `plugins/crew/route.ts:38` `pickBot` | lowModel's | lowModel | review (JSON schema) | per provider | no |
 
 Quick-check **callers** (they all reach #20–#22 through `triage`, `triageChoice` or `predicate`, which is now `triage`) are listed in [Quick checks](#quick-checks-decisions-responses-local). Dev-only scripts are listed in [Dev scripts and evals](#dev-scripts-and-evals).
 
-Count: 34 product call sites on the server and clients (#1–#34), 6 on-device model uses (#35–#40), 8 quick-check callers that issue their own questions, and 4 dev scripts or evals that can spend real keys.
+Count: 35 product call sites on the server and clients (#1–#34 and #41), 6 on-device model uses (#35–#40), 8 quick-check callers that issue their own questions, and 4 dev scripts or evals that can spend real keys.
 
 ## Provider routing
 
@@ -222,8 +223,19 @@ These are non-streaming JSON-schema calls. They go through `ctx.claude.review`, 
 | 17 | `plugins/agents/botid.ts:169` | `POST /api/botid/suggest` | lowModel() | botid | none |
 | 18 | `plugins/crew/router.ts:49` | Crew reply routing when any quick-check score is null | lowModel() | crew-router | none |
 | 19 | `plugins/meetings/model.ts:11` askMarkdown | Meeting end or Regenerate (`summarize.ts`), note expansion (`expand.ts`), questions over transcripts (`ask.ts`) | `meetingPrefs.notesModel || lowModel()` | meetings | the summary keeps the existing notes and transcript |
+| 41 | `plugins/crew/route.ts:38` pickBot | An owner message to the main Bot, concierge Suggest or Auto, at least one other Bot, no @Bot in the text | lowModel() | main-router | the main Bot answers itself |
 
 With no key for the background provider, lowModel returns `local:default` when a local server is running (see [Terms](#llm-and-model-calls)); otherwise each call fails as in the table. #14 is the exception: it picks its own model and never uses lowModel. Budget refusals on #14–#18 are treated as cosmetic: they throw but do not pause the Bot.
+
+### 41. Main Bot router
+
+- **Where:** `plugins/crew/route.ts` `routeNote`, wired as the crew plugin's `notes` hook, so it runs before the main Bot's model sees an owner-typed message in its own chat. Agent, routine, task and heartbeat turns, side turns, voice and messages with attachments never route; children never run it.
+- **Switch:** `crew.concierge`. Off: no automatic route. Suggest: the route goes through `confirmRoute` (an approval card). Auto: routes without asking. An `@Bot` in the text (non-main, not archived; `mentions.ts` matching) routes with no model call, even when Off, and skips the Suggest card.
+- **Call:** one `review` on lowModel, `{id, confidence}` over the candidates (name, role, capabilities, 200 chars of instructions) with `id: "none"` as the normal answer. The owner's text is quoted as untrusted data; only listed ids count. Confidence under 0.75, an error or an unknown id means the main Bot answers.
+- **Forward:** `runOwnerTool` runs `ask_bot`, so the "Asked X" card, the Exchange, the `bot_ask` audit row, `refusal()` and the specialist's own approvals are the existing ones. The specialist runs as a depth-1 child and cannot ask or hand off. Its answer reaches the main Bot as a `<routed>` note to relay as "Asked X: ...".
+- **Waiting:** the card shows "X is thinking". 120 s timeout (`ROUTE_TIMEOUT_MS`): the exchange is marked failed and the main Bot answers with a one-line note. An owner stop cancels both with no fallback.
+- **Audit:** `main_route` (`self`, `route`, `override`, `skipped`; no message text) and `main_route_result` (`replied`, `failed`, `timeout`, `declined`).
+- **Ledger:** `source:'main-router'`.
 
 ## Quick checks (Decisions, Responses, local)
 
@@ -367,7 +379,7 @@ Sources and how they count toward budgets (`featureOf`, `packages/protocol/src/i
 
 | Source | Written by | Budget feature |
 |---|---|---|
-| `user`, `routine`, `task`, `heartbeat`, `agent`, `crew-router`, `claude-code` | main loop and plugins (unchanged) | chat, routines, tasks, heartbeat, agents, claude-code |
+| `user`, `routine`, `task`, `heartbeat`, `agent`, `crew-router`, `main-router`, `claude-code` | main loop and plugins (unchanged) | chat, routines, tasks, heartbeat, agents, claude-code |
 | `triage` | steer fallback (#5), approvals quick checks, meetings veto, the default for any `decisions.ts` call | chat |
 | `voice` | voice turns (#6, #7) | chat |
 | `meetings` | meetings assist (#8) and notes (#19) | background (default) |
@@ -504,6 +516,7 @@ Shorthand for retry layers:
 | #16, #17 Avatar spec, new-bot suggestion | as #9; the route returns the error | as #9 | as #9 | as #9 | as #9 |
 | #18 Crew router fallback | as #9; failure means nobody speaks (or the first candidate when the owner just spoke) | as #9 | as #9 | as #9 | as #9 |
 | #19 Meeting notes and ask | `notesModel` else lowModel (local stand-in as #9); error keeps the existing notes | as #9 | as #9 | as #9 | as #9 |
+| #41 Main Bot router | as #9; failure, an unknown id or confidence under 0.75 means the main Bot answers itself | as #9 | as #9 | as #9 | as #9 |
 | #20 Quick check: Decisions | No key: skipped, `decisionsCall` throws, so Responses (#21), else the local stand-in (Qwen, if the GGUF is cached and llama.cpp is at least b4000), else null | Plan-only on: no Decisions call (Decisions has no plan path), Responses on the plan. Plan, plan-only off, no key: as no key | 3 s timeout with up to 2 retries on 429, then Responses (#21), else null | Responses (#21), else null | null, so each caller's own fallback (see Quick checks callers) |
 | #21 Quick check: Responses | Plan connected: the plan. Else the local stand-in (cached Qwen), else null | The plan pays (T-P). On a 429 the key is used only with `planFallback`, otherwise null | Key: T-O inside the 5 s timeout, then null. Plan: no HTTP retry, key fallback as in the left column | null (a 400 retries once without logprobs first) | null |
 | #22 Quick check: local | n/a: this is the stand-in; it only runs when the GGUF is cached (nothing is downloaded) | same | n/a | server not running or build too old: null. Cold: starts, returns null while warming | works (no network) |

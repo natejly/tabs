@@ -122,7 +122,9 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
-    const text = await run(AbortSignal.any([c.signal, signal]))
+    const sg = AbortSignal.any([c.signal, signal])
+    const text = await run(sg)
+    if (sg.aborted) throw new Error('it was stopped before the answer came') // an aborted run resolves with whatever it had; that is not a reply
     done('replied', text)
     finishTrace('done')
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)
