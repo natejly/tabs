@@ -63,6 +63,9 @@ public enum ApprovalRules {
         var when = ""
         if let items = a.presentation?.items, items.count == 1, items[0].icon == "calendar", let s = items[0].secondary { when = " · " + s; target = "\u{201C}" + (items[0].primary.isEmpty ? target : items[0].primary) + "\u{201D}" }
         let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target + when : label
+        if status == .autoApproved || status == .autoBlocked, let i = a.intent, !i.isEmpty {
+            return badge(a, status: status) + ": " + i + (a.reason.map { $0.isEmpty ? "" : " — " + $0 } ?? "")
+        }
         switch status {
         case .approved, .autoApproved: return "✓ " + ok
         case .denied, .autoBlocked: return "✕ Declined " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())

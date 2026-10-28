@@ -7,11 +7,12 @@ import type { Ctx } from '../../ctx.js'
 import { isDestructive, parse } from '../../destructive.js'
 import { errMsg } from '../../util.js'
 import { inside } from './perms.js'
+import { deterministicIntent } from '../../approvals.js'
 import { liveRec, note, stepOf } from './runner.js'
 import { config, repoOf } from './store.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
-export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string }
+export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
 type R = { r: Rule; why: string }
 export type Judge = (i: PolicyInput) => Promise<Verdict>
@@ -224,21 +225,21 @@ export async function decide(i: PolicyInput, judge?: Judge): Promise<Verdict> {
   if (!judge) return { decision: 'ask', reason: `${c.why}; no judge` }
   try {
     const v = await judge(i)
-    return v.decision === 'allow' ? v : { decision: 'ask', reason: v.reason || c.why }
+    return v.decision === 'allow' ? v : { decision: 'ask', reason: v.reason || c.why, ...(v.intent ? { intent: v.intent } : {}) }
   } catch (e) { return { decision: 'ask', reason: `${c.why}; judge failed (${errMsg(e).slice(0, 60)})` } }
 }
 
 export const policyEnv = { judgeMs: 8000, judge: llmJudge as (ctx: Ctx, i: PolicyInput, title: string) => Promise<Verdict> }
 
-const SYSTEM = 'You approve or escalate one tool call from a coding agent working in a git worktree. Reply allow only if the call is clearly inside the task, reversible, local to the worktree, and sends nothing off the machine. Otherwise reply ask. Reason in under 12 words.'
+const SYSTEM = 'You approve or escalate one tool call from a coding agent working in a git worktree. Reply allow only if the call is clearly inside the task, reversible, local to the worktree, and sends nothing off the machine. Otherwise reply ask. Reason in under 12 words. Also give intent: one plain-English sentence (at most 15 words) of what the call does and why.'
 async function llmJudge(ctx: Ctx, i: PolicyInput, title: string): Promise<Verdict> {
   const user = `Task: ${title}\nWorktree: ${i.cwd}\nBranch: ${i.branch ?? '?'}\nTool: ${i.toolName}\nInput: ${JSON.stringify(i.toolInput).slice(0, 1500)}`
-  const schema = { type: 'object', properties: { decision: { type: 'string', enum: ['allow', 'ask'] }, reason: { type: 'string' } }, required: ['decision', 'reason'], additionalProperties: false }
+  const schema = { type: 'object', properties: { decision: { type: 'string', enum: ['allow', 'ask'] }, reason: { type: 'string' }, intent: { type: 'string' } }, required: ['decision', 'reason', 'intent'], additionalProperties: false }
   const ac = new AbortController()
   const t = setTimeout(() => ac.abort(), policyEnv.judgeMs)
   try {
-    const r = await Promise.race([ctx.claude.review({ model: ctx.settings.lowModel(), system: SYSTEM, user, schema, source: 'cc-approval' }), new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => no(new Error('timeout'))))]) as { decision?: string; reason?: unknown }
-    return { decision: r?.decision === 'allow' ? 'allow' : 'ask', reason: s(r?.reason).slice(0, 160) || 'judged by the model' }
+    const r = await Promise.race([ctx.claude.review({ model: ctx.settings.lowModel(), system: SYSTEM, user, schema, source: 'cc-approval' }), new Promise<never>((_, no) => ac.signal.addEventListener('abort', () => no(new Error('timeout'))))]) as { decision?: string; reason?: unknown; intent?: unknown }
+    return { decision: r?.decision === 'allow' ? 'allow' : 'ask', reason: s(r?.reason).slice(0, 160) || 'judged by the model', ...(s(r?.intent) ? { intent: s(r?.intent).slice(0, 160) } : {}) }
   } finally { clearTimeout(t) }
 }
 
@@ -257,7 +258,8 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   const i: PolicyInput = { toolName: h.tool_name, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }
   const v = await decide(i, (x) => policyEnv.judge(ctx, x, rec.title))
   const what = brief(rec.cwd, h.tool_name, toolInput)
-  note(ctx, rec, `${v.decision === 'allow' ? 'Auto-approved' : v.decision === 'deny' ? 'Auto-denied' : 'Escalated to you'}: ${what} — ${v.reason}`)
+  const intent = s(toolInput.description) || v.intent || deterministicIntent(h.tool_name, toolInput)
+  note(ctx, rec, `${v.decision === 'allow' ? 'Auto-approved' : v.decision === 'deny' ? 'Auto-denied' : 'Escalated to you'}: ${intent} (${what}) — ${v.reason}`)
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: v.decision, permissionDecisionReason: v.reason } }
 }
 
