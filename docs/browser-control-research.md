@@ -67,7 +67,7 @@ Researched 2026-10-25 from public docs, help-center articles and Anthropic blog 
 
 ## What Boathouse borrows, and where it differs
 
-| Claude in Chrome | Boathouse "Your Chrome" (`chromectl` plugin + Boathouse Capture extension) |
+| Claude in Chrome | Boathouse "Your Chrome" (`chromectl` plugin + Boathouse extension) |
 |---|---|
 | Dedicated, colored tab group; tools reject tabs outside it | Same: a "Boathouse" group (orange). Commands for tabs outside it are refused. |
 | `debugger` for input and screenshots, `scripting` for reading | Same split. Trusted CDP input events, and `executeScript` for read_page, find and get_text. |
