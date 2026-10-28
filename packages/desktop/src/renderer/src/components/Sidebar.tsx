@@ -280,10 +280,9 @@ export function Sidebar() {
     </Tip>
   )
 
-  // ArrowUp/Down moves focus between tiles; Alt+ArrowUp/Down moves the focused item.
+  // Alt+ArrowUp/Down moves the focused item; plain Up/Down (and Left/Right regions) are KeyNav's.
   const arrows = (e: React.KeyboardEvent) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
-    const t = [...e.currentTarget.querySelectorAll<HTMLElement>('.rail-tile')]
+    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || !e.altKey) return
     const cur = document.activeElement as HTMLElement
     e.preventDefault()
     if (e.altKey) {
@@ -293,7 +292,6 @@ export function Sidebar() {
       if (next !== layout) { refocus.current = id; apply(next) }
       return
     }
-    t[t.indexOf(cur) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
   }
   useEffect(() => {
     if (!refocus.current) return
