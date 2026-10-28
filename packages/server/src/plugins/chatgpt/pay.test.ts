@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
-import { test } from 'node:test'
+import { beforeEach, test } from 'node:test'
 import { DEFAULT_SETTINGS } from '@boathouse/protocol'
 import type { TurnRequest } from '../../claude.js'
 import { describeApiError } from '../../claude.js'
@@ -8,7 +8,7 @@ import { ProviderError } from '../../providers/wire.js'
 import { createOpenAI } from '../../providers/openai.js'
 import { Usage } from '../../usage.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { IMAGE_NEEDS_KEY, PLAN_NOTICE, PLAN_ONLY_STOPPED, PLAN_SIGNED_OUT, PLAN_STOPPED, PlanStop, SKIPPED, payFor, type PlanSource } from './pay.js'
+import { IMAGE_NEEDS_KEY, PLAN_NOTICE, PLAN_ONLY_STOPPED, PLAN_SIGNED_OUT, PLAN_STOPPED, PlanStop, SKIPPED, isPlanLimit, payFor, resetPlanLimit, type PlanSource } from './pay.js'
 import { postNote } from './session.js'
 
 const tokens = { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
@@ -35,6 +35,7 @@ const textReq = (): TurnRequest => ({
   messages: [{ role: 'user', content: 'hi' }] as TurnRequest['messages'], effort: 'low', tools: [],
 })
 
+beforeEach(resetPlanLimit) // plan exhaustion is module state
 test('plan token is preferred; the key is not called', async () => {
   const seen: string[] = []
   const out = await payFor({ modelId: 'gpt-5', images: false, plan: source(), apiKey: () => 'sk-test', noKey: 'no', run: async (t) => { seen.push(t); return 1 } })
@@ -90,6 +91,7 @@ test('a plan limit does not refresh; 401 refreshes once and then stops', async (
   assert.equal(forces, 0)
   assert.equal(limited.signedOut, 0)
 
+  resetPlanLimit()
   const authed = source({
     token: async (force) => (force ? { failed: true } : { token: 'plan-token' }),
   })
@@ -260,5 +262,48 @@ test('payFor reports why the API key paid', async () => {
   assert.equal(await why({ plan: source({ token: async () => ({ failed: true }), allowFallback: () => true }) }), 'plan_signed_out')
   const limited = (async (t: string) => { if (t === 'plan-token') throw Object.assign(new Error('x'), { status: 429 }); return t }) as never
   assert.equal(await why({ plan: source({ allowFallback: () => true }), run: limited }), 'plan_limit')
+  resetPlanLimit()
   assert.equal((await payFor({ ...base, images: false, plan: source(), run: async () => 1 })).reason, undefined)
+})
+
+const limitSse = (secs = 120) => new Response(`event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'usage_limit_reached', code: 'subscription_sharing_usage_limit_exceeded', message: 'The ChatGPT user has reached their Subscription Sharing usage limit. Use an API key instead.', resets_in_seconds: secs } })}\n\n`, { status: 200 })
+function limitClient(o: { key?: string; bearers: string[] }) {
+  return createOpenAI({
+    key: () => o.key, plan: () => source({ allowFallback: () => true, apiKey: () => o.key }),
+    fetch: (async (_u: string, init: { headers: { authorization: string } }) => { o.bearers.push(init.headers.authorization); return init.headers.authorization === 'Bearer plan-token' ? limitSse() : sse() }) as typeof fetch,
+  })
+}
+
+test('a plan limit that arrives as a stream error retries on the key, then skips the plan until reset', async (t) => {
+  resetPlanLimit()
+  const bearers: string[] = []
+  const client = limitClient({ key: 'sk-test', bearers })
+  const req = textReq()
+  await client.stream(req, sink)
+  assert.deepEqual(bearers, ['Bearer plan-token', 'Bearer sk-test'])
+  assert.equal(req.paid?.billing, 'api_key')
+  assert.equal(req.paid?.reason, 'plan_limit')
+  bearers.length = 0
+  await client.stream(textReq(), sink)
+  assert.deepEqual(bearers, ['Bearer sk-test']) // no plan request while exhausted
+  // after the reset the plan is tried again
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 3 * 60_000)
+  bearers.length = 0
+  await client.stream(textReq(), sink)
+  assert.deepEqual(bearers, ['Bearer plan-token', 'Bearer sk-test'])
+  resetPlanLimit()
+})
+
+test('plan limit with no API key says to add one, not the raw provider text', async () => {
+  resetPlanLimit()
+  const client = limitClient({ key: undefined, bearers: [] })
+  await assert.rejects(client.stream(textReq(), sink), (e: Error) => e instanceof PlanStop && /Add an OpenAI API key/.test(e.message) && /resets \(around/.test(e.message) && !/Subscription Sharing/.test(e.message))
+  resetPlanLimit()
+})
+
+test('isPlanLimit knows quota error codes', () => {
+  assert.ok(isPlanLimit({ code: 'insufficient_quota' }))
+  assert.ok(isPlanLimit({ code: 'subscription_sharing_usage_limit_exceeded' }))
+  assert.ok(!isPlanLimit({ code: 'invalid_request' }))
 })
