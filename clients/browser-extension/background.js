@@ -50,7 +50,8 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
-api.runtime.onInstalled.addListener(() => {
+api.runtime.onInstalled.addListener((d) => {
+  if (d.reason === 'install') api.tabs.create({ url: api.runtime.getURL('onboarding.html') }); // first run: the one Allow click (Chrome needs a gesture for all-sites access)
   for (const [id, title, contexts] of [
     ['page', 'Send page to Boathouse', ['page']],
     ['selection', 'Send selection to Boathouse', ['selection']],

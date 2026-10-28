@@ -22,10 +22,24 @@ function updateBadge() {
 }
 
 // ---- connection ----
+// On by default once Chrome has granted all sites (that needs a user gesture, so the first run is onboarding.html). An explicit false (popup switch off) always wins.
+async function isEnabled() {
+  const { controlEnabled } = await store('controlEnabled');
+  return controlEnabled ?? (await chrome.permissions.contains({ origins: ['<all_urls>'] }));
+}
+
+let pairing = false;
 async function connect() {
-  const { serverUrl = 'http://localhost:4000', token = '', controlEnabled = false, stopped: was = false } = await store(['serverUrl', 'token', 'controlEnabled', 'stopped']);
+  const { serverUrl = 'http://localhost:4000', token = '', stopped: was = false } = await store(['serverUrl', 'token', 'stopped']);
   stopped = was;
-  if (!controlEnabled || !token || ws) return;
+  if (ws || pairing || !(await isEnabled())) return;
+  if (!token) {
+    // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
+    if (!isLocal(serverUrl)) return;
+    pairing = true;
+    try { await pair(); } catch (e) { setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
+    return; // pair() stored the token; the storage listener reconnects
+  }
   const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
   let ping;
   sock.onopen = () => {
@@ -350,7 +364,7 @@ async function pair() {
   if (!isLocal(serverUrl)) throw new Error('Open options to paste a token for this server.');
   let res;
   try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair', { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
-  if (!res.ok) throw new Error(res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').');
+  if (!res.ok) throw Object.assign(new Error(res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
   const { token } = await res.json();
   await chrome.storage.local.set({ token, controlEnabled: true, stopped: false });
   return 'ok';
@@ -372,7 +386,7 @@ function controlMessage(msg) {
   if (!/^control:/.test(msg.type)) return undefined;
   return (async () => {
     if (msg.type === 'control:status') {
-      const { controlEnabled = false } = await store('controlEnabled');
+      const controlEnabled = await isEnabled();
       const connected = !!ws && ws.readyState === 1;
       const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
       return { enabled: controlEnabled, connected, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
