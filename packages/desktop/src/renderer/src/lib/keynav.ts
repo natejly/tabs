@@ -25,6 +25,34 @@ export function paneSwitchOk(t: EventTarget | null): boolean {
 /** Entries Opt+Up/Down visits: the owner's own messages and agent replies, nothing else. */
 export const isNavMessage = (b: EntryBody): boolean => (b.kind === 'user_message' ? b.initiator === 'user' && !b.from : b.kind === 'assistant_text' && !!b.text.trim())
 
+export type RegionCtx = { zone: 'rail' | 'chat' | 'panel' | null; tabs: boolean }
+export type RegionIntent = { t: 'move'; dir: 1 | -1 } | { t: 'tab'; dir: 1 | -1 } | { t: 'item'; to: 1 | -1 | 'first' | 'last' }
+const NEVER = '.xterm, .cm-editor, [data-md-editor], .screen-frame, [role="slider"], [role="separator"]'
+
+/**
+ * Window-region keys (see lib/regions.ts). `ctx.zone`: where focus is (null = no regions here); `ctx.tabs`: focus is in the panel's own tab strip,
+ * which switches tabs itself on plain Left/Right. Plain arrows and Cmd+Left/Right need a free target (not typing, or an empty field), except
+ * Cmd+Left/Right in the panel, which switches tabs even with text typed. Up/Down/Home/End move between items in the list and the panel only.
+ */
+export function regionKey(e: KeyLike, mac: boolean, ctx: RegionCtx, modal = false): RegionIntent | null {
+  const k = e.key
+  const horiz = k === 'ArrowLeft' || k === 'ArrowRight'
+  if (modal || !ctx.zone || e.altKey || e.shiftKey || !(horiz || k === 'ArrowUp' || k === 'ArrowDown' || k === 'Home' || k === 'End')) return null
+  const cmd = mac ? e.metaKey : e.ctrlKey
+  if ((mac ? e.ctrlKey : e.metaKey) || closest(e.target, NEVER)) return null
+  const typing = isTypingTarget(e.target)
+  if (horiz) {
+    const dir = k === 'ArrowRight' ? 1 : -1
+    if (ctx.zone === 'panel' && (cmd ? typing && !paneSwitchOk(e.target) : !ctx.tabs && paneSwitchOk(e.target) && !closest(e.target, OWNS_ARROWS))) return { t: 'tab', dir }
+    if (!cmd && closest(e.target, OWNS_ARROWS)) return null
+    return paneSwitchOk(e.target) && !(ctx.tabs && !cmd) ? { t: 'move', dir } : null
+  }
+  if (cmd || ctx.zone === 'chat' || typing) return null
+  if (ctx.tabs) return k === 'ArrowDown' ? { t: 'item', to: 'first' } : null
+  if (closest(e.target, OWNS_ARROWS)) return null
+  return { t: 'item', to: k === 'Home' ? 'first' : k === 'End' ? 'last' : k === 'ArrowUp' ? -1 : 1 }
+}
+
 export type Action =
   | 'scroll-up' | 'scroll-down' | 'page-up' | 'page-down' | 'turn-prev' | 'turn-next' | 'list-next' | 'list-prev' | 'open' | 'back'
   | 'cheatsheet' | 'search' | 'focus-composer' | 'toggle-sidebar' | 'files' | 'new-note' | 'agent-prev' | 'agent-next' | 'mru-next' | 'mru-prev'

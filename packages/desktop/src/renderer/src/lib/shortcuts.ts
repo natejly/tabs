@@ -40,5 +40,10 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
     ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
   ] },
   { group: 'Lists (nothing typed in)', rows: [['J / K', 'Next / previous item'], ['Enter', 'Open the item'], ['Backspace', 'Back'], ['?', 'This list']] },
-  { group: 'Split screen', rows: [['Mod Opt arrows, Mod Opt 1-9', 'Move between tiles'], ['Mod Left / Mod Right', 'Focus pane left / right'], ['Mod Opt X', 'Close the tile']] },
+  { group: 'Regions (sidebar, chats, details panel)', rows: [
+    ['Left / Right', 'Move to the region on the left / right (not in text)'], ['Mod Left / Mod Right', 'Same, also from an empty message box; with text it moves the caret'],
+    ['Up / Down', 'Previous / next Bot, chat or item in the sidebar and details panel'], ['Home / End', 'First / last item'],
+    ['Left / Right in the details panel', 'Switch its tabs'], ['Mod Left / Mod Right in the details panel', 'Switch its tabs, even while typing'],
+  ] },
+  { group: 'Split screen', rows: [['Mod Opt arrows, Mod Opt 1-9', 'Move between tiles'], ['Mod Left / Mod Right', 'Focus tile left / right, then the sidebar or panel at the edges'], ['Mod Opt X', 'Close the tile']] },
 ]
