@@ -243,6 +243,9 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
                   Always allow
                 </button>
               )}
+              {approval.chatScope && !Object.keys(edits).length && (
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={`Approve now and auto-approve ${approval.chatScope} in this chat`}>Always approve in this chat</button>
+              )}
             </>
           )}
           {canRule && !rule && (
@@ -250,6 +253,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           )}
         </div>
       )}
+      {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">Remembers {approval.chatScope} for this chat only</div>}
       {rule && (
         <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>
       )}

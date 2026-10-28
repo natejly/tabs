@@ -105,3 +105,11 @@ test('intent shows above the raw command and leads the auto-review line', async 
   assert.equal(resolvedLine({ ...a, status: 'auto_approved', reason: 'read-only' }, 'auto_approved'), 'Auto-approved: List files to find the settings code — read-only')
   assert.ok(!html(mk(undefined, { detail: 'ls' })).includes('approval-intent'))
 })
+
+test('Always approve in this chat: button and hint only for a pending card with chatScope', () => {
+  const h = html(mk(P, { chatScope: 'Bash: git status*' }))
+  assert.ok(h.includes('Always approve in this chat') && h.includes('Remembers Bash: git status* for this chat only') && h.includes('auto-approve Bash: git status* in this chat'))
+  assert.ok(!html(mk(P)).includes('Always approve in this chat'))
+  const done = html(mk(P, { chatScope: 'Bash: git status*', status: 'approved' }))
+  assert.ok(!done.includes('Always approve in this chat') && !done.includes('Remembers'))
+})

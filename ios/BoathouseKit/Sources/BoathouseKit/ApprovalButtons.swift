@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ApprovalButton: Equatable, Sendable { case approve, deny, alwaysAllow, makeRule }
+public enum ApprovalButton: Equatable, Sendable { case approve, deny, alwaysAllow, alwaysChat, makeRule }
 
 public struct ApprovalUI: Equatable, Sendable {
     public var buttons: [ApprovalButton]
@@ -22,6 +22,7 @@ public enum ApprovalRules {
             if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
             if canAlways(a) { b.append(.alwaysAllow) }
+            if a.chatScope != nil { b.append(.alwaysChat) }
             if a.unattended == true { b.append(.makeRule) } // the desktop offers a rule only on unattended cards
             return ApprovalUI(buttons: b, note: nil, status: status)
         case .expired:
