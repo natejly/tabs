@@ -2,6 +2,7 @@ import { eventLine, quoted } from '../eventline.js'
 import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
+import { contextLine } from '../prompt.js'
 import { errMsg } from '../util.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { TERMINAL_TOOLS } from '../snapshot.js'
@@ -91,7 +92,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(() => {
       ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
-      ctx.msgs.append(sid, { role: 'user', content: message })
+      ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
       return ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(i.tools !== undefined ? { tools: i.tools } : {}) })
     })
     chains.set(id, p.catch(() => {}))
