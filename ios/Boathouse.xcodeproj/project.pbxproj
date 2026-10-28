@@ -16,6 +16,7 @@
 		A1TALK000000000000000002 /* HandsFree.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1TALK000000000000000001 /* HandsFree.swift */; };
 		A1TALK000000000000000004 /* TalkIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1TALK000000000000000003 /* TalkIntent.swift */; };
 		A1TALK000000000000000006 /* TalkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1TALK000000000000000005 /* TalkView.swift */; };
+		B1UITE000000000000000012 /* IPadLayoutUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1UITE000000000000000011 /* IPadLayoutUITests.swift */; };
 		B1UITE000000000000000002 /* ScreenUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1UITE000000000000000001 /* ScreenUITests.swift */; };
 		1E68CF3B3074FE40023CBC51 /* ComposerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */; };
 		28606D6B435BF1846F329A2D /* ApprovalCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */; };
@@ -64,6 +65,7 @@
 		A1TALK000000000000000001 /* HandsFree.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandsFree.swift; sourceTree = "<group>"; };
 		A1TALK000000000000000003 /* TalkIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkIntent.swift; sourceTree = "<group>"; };
 		A1TALK000000000000000005 /* TalkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkView.swift; sourceTree = "<group>"; };
+		B1UITE000000000000000011 /* IPadLayoutUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadLayoutUITests.swift; sourceTree = "<group>"; };
 		B1UITE000000000000000001 /* ScreenUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenUITests.swift; sourceTree = "<group>"; };
 		B1UITE00000000000000000C /* BoathouseUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BoathouseUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0EEE506EEE44C44FEB96FA39 /* ComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerView.swift; sourceTree = "<group>"; };
@@ -121,6 +123,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B1UITE000000000000000002 /* ScreenUITests.swift in Sources */,
+				B1UITE000000000000000012 /* IPadLayoutUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -260,6 +263,7 @@
 			isa = PBXGroup;
 			children = (
 				B1UITE000000000000000001 /* ScreenUITests.swift */,
+				B1UITE000000000000000011 /* IPadLayoutUITests.swift */,
 			);
 			path = BoathouseUITests;
 			sourceTree = "<group>";
@@ -560,7 +564,7 @@
 					"@executable_path/Frameworks",
 				);
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -576,7 +580,7 @@
 					"@executable_path/Frameworks",
 				);
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -652,7 +656,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Boathouse;
 			};
 			name = Debug;
@@ -668,7 +672,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_TARGET_NAME = Boathouse;
 			};
 			name = Release;

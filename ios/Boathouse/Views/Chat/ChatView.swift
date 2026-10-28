@@ -18,6 +18,7 @@ struct ChatView: View {
     @State private var settling = false
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
+    @AppStorage("ipad-inspector") private var inspector = false
     @State private var confirmStop = false
     @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
@@ -218,7 +219,7 @@ struct ChatView: View {
     private func circle(_ icon: String, rotate: Double = 0) -> some View {
         BHIcon(name: icon, size: 22).rotationEffect(.degrees(rotate)).foregroundStyle(Theme.text)
             .frame(width: 44, height: 44).background(Theme.surface2, in: Circle())
-            .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+            .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1)).hoverEffect()
     }
 
     private func modeButton(_ title: String, plan: Bool, skip: Bool) -> some View {
@@ -236,10 +237,16 @@ struct ChatView: View {
 
     private var topBar: some View {
         HStack {
-            Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
-            Spacer(minLength: 8)
-            header
-            Spacer(minLength: 8)
+            if state.split {
+                header // top-left like the Mac app; the sidebar is the way back
+                Spacer(minLength: 8)
+                if !isCrew { Button { inspector.toggle() } label: { circle("folder") }.accessibilityLabel("Toggle files") }
+            } else {
+                Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
+                Spacer(minLength: 8)
+                header
+                Spacer(minLength: 8)
+            }
             Menu {
                 if !isCrew {
                     modeButton("Normal", plan: false, skip: false)
