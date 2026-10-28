@@ -1,4 +1,4 @@
-import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type AvatarSpec, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
+import { AMBITION_LEVELS, ARCHETYPE_CHOICES, archetypeAvatar, archetypeById, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_LABELS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPE_LABELS, AVATAR_SHAPES, inferArchetype, randomAvatar, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import type { CapabilitySlot, Device } from '@boathouse/protocol'
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, errText, type BotIdSuggestion } from '../api'
@@ -112,6 +112,7 @@ export function BotEditor() {
   // Avatar parts: null = untouched (new Bots preview the server's fallback; nothing is sent unless the owner picks).
   const [avBase, setAvBase] = useState<AvatarSpec | null>(existing?.avatar ?? null)
   const [av, setAv] = useState<AvatarSpec | null>(existing?.avatar ?? null)
+  const [pickArch, setPickArch] = useState('')
   const [avBusy, setAvBusy] = useState(false)
   const [badge, setBadge] = useState<BadgeId | 'none' | ''>(existing?.badge ?? '')
 
@@ -271,8 +272,33 @@ export function BotEditor() {
     )
   }
   const autoRole = existing?.roleBy === 'auto' && existing.role ? existing.role : fallbackRole(name, instructions, existing?.plugins ?? [])
-  const shownAv = av ?? fallbackAvatar({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : undefined, instructions, plugins: existing?.plugins })
-  const setPart = (k: 'glyph' | 'hat' | 'eyewear' | 'accessory', v: string) => setAv({ ...shownAv, [k]: v } as AvatarSpec)
+  const shownAv: FullAvatar = cleanAvatar(av) ?? fallbackAvatar({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : undefined, instructions, plugins: existing?.plugins })
+  const setPart = (k: keyof FullAvatar, v: unknown) => setAv({ ...shownAv, [k]: v } as AvatarSpec)
+  const detected = inferArchetype({ id: existing?.id, name: name || 'New Bot', role: roleOwner ? role : role || autoRole, instructions, plugins: existing?.plugins })
+  const archId = pickArch || detected
+  const keepPhoto = (a: FullAvatar): FullAvatar => (shownAv.photo ? { ...a, photo: shownAv.photo } : a)
+  const applyArch = async () => {
+    if (!existing) { setAv(keepPhoto(archetypeAvatar(archId, { name: name || 'New Bot' }))); return }
+    setAvBusy(true); setErr(null)
+    try {
+      const a = await api.applyArchetype(existing.id, archId)
+      if (a.avatar) { setAv(a.avatar); setAvBase(a.avatar) }
+      await refreshAgents()
+    } catch (e) { setErr(errText(e)) } finally { setAvBusy(false) }
+  }
+  const upload = (f: File | undefined) => { // downscale to a 256px square so the stored photo stays small
+    if (!f) return
+    const img = new Image(), url = URL.createObjectURL(f)
+    img.onload = () => {
+      const c = document.createElement('canvas'), n = 256, s = Math.min(img.width, img.height)
+      c.width = c.height = n
+      c.getContext('2d')?.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, n, n)
+      URL.revokeObjectURL(url)
+      setPart('photo', c.toDataURL('image/jpeg', 0.82))
+    }
+    img.onerror = () => { URL.revokeObjectURL(url); setErr('That image could not be read.') }
+    img.src = url
+  }
   const regenAvatar = async () => {
     if (!existing) return
     setAvBusy(true)
@@ -350,11 +376,25 @@ export function BotEditor() {
             {!existing?.isMain && (
               <fieldset className="av-pick">
                 <legend>Look</legend>
+                <p className="hint">Detected: <b data-testid="av-detected">{archetypeById(detected)?.label ?? 'Generalist'}</b>. The body color and pattern are the Color and Pattern above.</p>
+                <div className="av-actions">
+                  <span title="Small preview"><Avatar agent={preview} size={28} /></span>
+                  <button type="button" className="btn" onClick={() => setAv(keepPhoto(randomAvatar(String(Math.random()))))}>Randomize</button>
+                  <button type="button" className="btn" onClick={() => setAv(keepPhoto(archetypeAvatar(detected, { id: existing?.id, name: name || 'New Bot' })))}>Reset to archetype</button>
+                  <label className="btn" style={{ cursor: 'pointer' }}>Upload photo<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-testid="av-photo" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} /></label>
+                  {shownAv.photo && <button type="button" className="btn" onClick={() => { const { photo: _p, ...rest } = shownAv; setAv(rest as AvatarSpec) }}>Remove photo</button>}
+                </div>
                 <div className="av-grid">
-                  {([['glyph', 'Glyph', AVATAR_GLYPHS], ['hat', 'Hat', AVATAR_HATS], ['eyewear', 'Eyewear', AVATAR_EYEWEAR], ['accessory', 'Accessory', AVATAR_ACCESSORIES]] as const).map(([k, l, ids]) => (
+                  <Field label="Shape">{(id) => <select id={id} value={shownAv.shape} onChange={(e) => setPart('shape', e.target.value)}>{AVATAR_SHAPES.map((i) => <option key={i} value={i}>{AVATAR_SHAPE_LABELS[i]}</option>)}</select>}</Field>
+                  {([['expression', 'Expression', AVATAR_EXPRESSIONS], ['hat', 'Hat', AVATAR_HATS], ['eyewear', 'Eyewear', AVATAR_EYEWEAR], ['outfit', 'Outfit', AVATAR_OUTFITS], ['accessory', 'Accessory', AVATAR_ACCESSORIES], ['prop', 'Prop', AVATAR_PROPS], ['badge', 'Corner badge', AVATAR_BADGES], ['background', 'Background', AVATAR_BACKGROUNDS], ['glyph', 'Glyph', AVATAR_GLYPHS]] as const).map(([k, l, ids]) => (
                     <Field key={k} label={l}>{(id) => <select id={id} value={shownAv[k]} onChange={(e) => setPart(k, e.target.value)}>{ids.map((i) => <option key={i} value={i}>{AVATAR_LABELS[i]}</option>)}</select>}</Field>
                   ))}
                   <Field label="Accent">{(id) => <select id={id} value={shownAv.colors.accent} onChange={(e) => setAv({ ...shownAv, colors: { accent: e.target.value as AvatarSpec['colors']['accent'] } })}>{Object.keys(AVATAR_ACCENTS).map((i) => <option key={i} value={i}>{AVATAR_LABELS[i]}</option>)}</select>}</Field>
+                  <label className="check"><input type="checkbox" checked={shownAv.blush} onChange={(e) => setPart('blush', e.target.checked)} />Blush</label>
+                </div>
+                <div className="av-actions">
+                  <select aria-label="Archetype" value={archId} onChange={(e) => setPickArch(e.target.value)}>{ARCHETYPE_CHOICES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select>
+                  <button type="button" className="btn" disabled={avBusy} aria-busy={avBusy} onClick={() => void applyArch()}>Apply archetype</button>
                   {existing && <button type="button" className="btn" disabled={avBusy} aria-busy={avBusy} onClick={() => void regenAvatar()}>Regenerate</button>}
                 </div>
               </fieldset>
