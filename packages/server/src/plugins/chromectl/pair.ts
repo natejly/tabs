@@ -9,12 +9,12 @@ export const EXTENSION_IDS = ['ddhfbohjlpendkdhjjbhkbddcnmmfgik']
 const allowedOrigins = (): Set<string> =>
   new Set([...EXTENSION_IDS, ...(process.env.BOATHOUSE_EXTENSION_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean)].map((id) => `chrome-extension://${id}`))
 
-/** Turn Your Chrome on: globally, and for the main Bot (the default one). The owner can still switch it off per Bot in Apps. */
+/** Turn Your Chrome on: globally and for every Bot (it is on by default; this undoes a global off). The owner can still switch it off per Bot in Apps. */
 function enableYourChrome(ctx: Ctx): void {
   const off = ctx.settings.get().disabledPlugins
   if (off.includes('chromectl')) ctx.settings.put({ disabledPlugins: off.filter((id) => id !== 'chromectl') })
   const m = ctx.plugins.get('chromectl')
-  if (m) ctx.plugins.enableForAll(m, (a) => !!a.isMain)
+  if (m) ctx.plugins.enableForAll(m)
 }
 
 /**

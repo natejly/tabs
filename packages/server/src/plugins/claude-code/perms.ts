@@ -4,11 +4,13 @@ import type { CanUseTool } from '@anthropic-ai/claude-agent-sdk'
 import type { CodePermissions, Surface } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { parse } from '../../destructive.js'
+import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import { cap, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { note, save, setState } from './runner.js'
-import { config, type Rec } from './store.js'
+import { classify } from './policy.js'
+import { config, repoOf, type Rec } from './store.js'
 
 /** SDK tool -> approval surface. Anything unknown (MCP tools) is treated like a shell. */
 export function surfaceFor(toolName: string): Surface {
@@ -108,10 +110,12 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
     let asked = false
     let mine: { approvalId: string; title: string } | undefined
     const scrub = (s: string) => ctx.vault?.scrubAll?.(s) ?? s
+    const intent = typeof input.description === 'string' && input.description.trim() ? redactSecrets(scrub(input.description.trim())).slice(0, 160) : undefined
     const g = await ctx.approvals.gate({
       t, surface, toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-      input, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
+      input, intent, summary: scrub(summary), detail: scrub(detailOf(toolName, input)), title: heading, strict: true,
       signal: o.signal, source: rec.source,
+      chatRule: !risky && !['ask', 'deny'].includes(classify({ toolName, toolInput: input, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }).r),
       onAsk: (approvalId) => {
         asked = true
         mine = { approvalId, title: heading }
@@ -121,7 +125,7 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
         setState(ctx, rec, 'waiting')
         // The inbox item is published right after onAsk; if it is gone a tick later the approval already settled, so don't buzz for it.
         const id = `approval:${approvalId}`
-        void Promise.resolve().then(() => ctx.inbox.get(id) && ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `boathouse://inbox/${id}`, id })).catch(() => {})
+        void Promise.resolve().then(() => ctx.inbox.get(id) && ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${intent ?? label} needs your approval`, urgent: true, click: `boathouse://inbox/${id}`, id })).catch(() => {})
       },
     })
     const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)

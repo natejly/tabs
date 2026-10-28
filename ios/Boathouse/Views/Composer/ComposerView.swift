@@ -44,6 +44,10 @@ struct ComposerView: View {
             if let tint = modeTint {
                 HStack { Text(agent?.planMode == true ? "Plan" : "Skip permissions").font(.caption.weight(.medium)).foregroundStyle(tint); Spacer() }.padding(.horizontal, 16)
             }
+            if voice.recording {
+                HStack(spacing: 6) { BHIcon(name: "mic", size: 14); Text("Listening · ⌘D to insert · Esc to cancel").font(.caption); Spacer() }
+                    .foregroundStyle(Theme.bad).padding(.horizontal, 16).accessibilityElement(children: .ignore).accessibilityLabel("Recording")
+            }
             if !images.isEmpty || !files.isEmpty { chips }
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
             HStack(alignment: .bottom, spacing: 8) {
@@ -67,6 +71,7 @@ struct ComposerView: View {
             .padding(.horizontal, 12)
         }
         .padding(.vertical, 6)
+        .background { dictateKeys }
         .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
         #if DEBUG
         .task {
@@ -96,6 +101,18 @@ struct ComposerView: View {
         }
         .accessibilityLabel("Attach")
         .disabled(state.halted)
+    }
+
+    /// Hidden hardware-keyboard shortcuts: ⌘D toggles dictation, Esc cancels it.
+    private var dictateKeys: some View {
+        ZStack {
+            Button("Dictate") {
+                if voice.recording { Task { await finishTalk() } }
+                else { voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }
+            }.keyboardShortcut("d", modifiers: .command).disabled(state.halted)
+            if voice.recording { Button("Cancel dictation") { _ = voice.endHold() }.keyboardShortcut(.escape, modifiers: []) }
+        }
+        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
     }
 
     private var micButton: some View {

@@ -96,3 +96,20 @@ test('a resolved calendar card keeps its time on the one muted line', () => {
   const c = mk({ title: 'Create event?', items: [{ icon: 'calendar', primary: 'Lunch', secondary: 'Wed Oct 21 · 12–1 PM' }] }, { summary: 'Create event "Lunch"', status: 'approved' })
   assert.ok(html(c).includes('✓ Created “Lunch” · Wed Oct 21 · 12–1 PM'))
 })
+
+test('intent shows above the raw command and leads the auto-review line', async () => {
+  const { resolvedLine } = await import('../renderer/src/components/entries/ApprovalCardView')
+  const a = mk(undefined, { surface: 'host_shell', detail: 'ls -la', intent: 'List files to find the settings code' })
+  const h = html(a)
+  assert.ok(h.indexOf('List files to find') > -1 && h.indexOf('List files to find') < h.indexOf('ls -la'))
+  assert.equal(resolvedLine({ ...a, status: 'auto_approved', reason: 'read-only' }, 'auto_approved'), 'Auto-approved: List files to find the settings code — read-only')
+  assert.ok(!html(mk(undefined, { detail: 'ls' })).includes('approval-intent'))
+})
+
+test('Always approve in this chat: button and hint only for a pending card with chatScope', () => {
+  const h = html(mk(P, { chatScope: 'Bash: git status*' }))
+  assert.ok(h.includes('Always approve in this chat') && h.includes('Remembers Bash: git status* for this chat only') && h.includes('auto-approve Bash: git status* in this chat'))
+  assert.ok(!html(mk(P)).includes('Always approve in this chat'))
+  const done = html(mk(P, { chatScope: 'Bash: git status*', status: 'approved' }))
+  assert.ok(!done.includes('Always approve in this chat') && !done.includes('Remembers'))
+})
