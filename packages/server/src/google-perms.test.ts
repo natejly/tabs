@@ -174,8 +174,8 @@ test('PATCH perms is partial and validated per service; context block lists leve
 test('bots route: listed null stays null, unlisted null becomes all-but-this, default cleared, unknown bot rejected', async () => {
   const s = mk()
   s.put('a'); s.put('b')
-  const bot2 = s.ctx.agents.create({ name: 'Two', emoji: '🤖' })
-  const bot3 = s.ctx.agents.create({ name: 'Three', emoji: '🤖' })
+  const bot2 = s.ctx.agents.create({ name: 'Two', emoji: '' })
+  const bot3 = s.ctx.agents.create({ name: 'Three', emoji: '' })
   prefs(s.ctx).put({ id: s.main.id, agentId: s.main.id, allowed: ['a', 'b'], default: 'a' })
   prefs(s.ctx).put({ id: bot3.id, agentId: bot3.id, allowed: ['b'], default: null })
   const r = await s.req('PUT', '/api/apps/google/accounts/a/bots', { bots: [bot3.id] })

@@ -11,7 +11,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, policyEnv, policyInput, type Judged } from './policy.js'
-import { liveRec, note, resume, save, setState, steer } from './runner.js'
+import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
@@ -53,7 +53,6 @@ export function allowKeys(toolName: string, input: Record<string, unknown>): str
 
 // ---- pending asks ----
 /** Pending asks per session, oldest first: two parallel prompts must both resolve before the state returns to running. */
-const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 function wait(ctx: Ctx, rec: Rec, w: CodeWaiting): void {
   pendingAsks.set(rec, [...(pendingAsks.get(rec) ?? []), w])
   rec.waiting = w

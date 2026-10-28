@@ -1,6 +1,6 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
-import { approvalsByBot, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeAll, mergeEntry, pickerBots, tabRows, toRows, uuid } from './panel-core.js';
+import { agentMark, approvalsByBot, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeAll, mergeEntry, pickerBots, tabRows, toRows, uuid } from './panel-core.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const $ = (id) => document.getElementById(id);
@@ -60,9 +60,9 @@ async function loadAgents() {
 
 function drawPicker() {
   const { others } = approvalsByBot(S.pending, S.botId);
-  $('bot').replaceChildren(...pickerBots(S.agents, S.botId).map((a) => h('option', { value: a.id, selected: a.id === S.botId, textContent: (a.emoji ? a.emoji + ' ' : '') + a.name + (others[a.id] ? ` (${others[a.id]} waiting)` : '') })));
+  $('bot').replaceChildren(...pickerBots(S.agents, S.botId).map((a) => h('option', { value: a.id, selected: a.id === S.botId, textContent: (agentMark(a) ? agentMark(a) + ' ' : '') + a.name + (others[a.id] ? ` (${others[a.id]} waiting)` : '') })));
   const a = S.agents.find((x) => x.id === S.botId);
-  $('avatar').textContent = a?.emoji || '';
+  $('avatar').textContent = agentMark(a);
   $('avatar').style.background = a?.color && /^#[0-9a-f]{3,8}$/i.test(a.color) ? a.color + '33' : '';
 }
 
