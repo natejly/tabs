@@ -8,7 +8,7 @@ import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
-import { notifyEntry } from './notify'
+import { dismissAll, dismissHandled, dismissInbox, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parsePairLink } from './remote'
@@ -119,6 +119,7 @@ function open(): BrowserWindow {
   // An editor's beforeunload must not veto a real quit; its keepalive draft save runs during unload while the server is still up.
   win.webContents.on('will-prevent-unload', (e) => { if (lifecycle.isQuitting) e.preventDefault() })
   win.on('closed', () => { mainWindow = null })
+  win.on('focus', dismissAll)
   return win
 }
 
@@ -211,7 +212,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     if (!shots && !(process.env.BOATHOUSE_NO_DAEMON && !app.isPackaged)) void ready.then(startDaemon).catch((e) => console.error('[desktop] daemon:', e))
     void ready
       .then(() => {
-        startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate))
+        startEvents((entry) => notifyEntry(entry, () => mainWindow, navigate), dismissHandled, dismissInbox)
         startHaltedPoll()
       })
       .catch(() => {})

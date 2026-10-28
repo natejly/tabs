@@ -119,7 +119,9 @@ export function canUseToolFor(ctx: Ctx, rec: Rec): CanUseTool {
         rec.waiting = mine
         note(ctx, rec, `Waiting for approval: ${toolName}`)
         setState(ctx, rec, 'waiting')
-        void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `boathouse://inbox/approval:${approvalId}` })).catch(() => {})
+        // The inbox item is published right after onAsk; if it is gone a tick later the approval already settled, so don't buzz for it.
+        const id = `approval:${approvalId}`
+        void Promise.resolve().then(() => ctx.inbox.get(id) && ntfyNotifier.push(ctx, rec.agentId, { title: 'Claude Code needs approval', message: `Claude Code: ${label} needs your approval`, urgent: true, click: `boathouse://inbox/${id}`, id })).catch(() => {})
       },
     })
     const left = (pendingAsks.get(rec) ?? []).filter((a) => a !== mine)

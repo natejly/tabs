@@ -49,15 +49,53 @@ export function notificationFor(entry: Entry, agentName: string): { title: strin
   return null
 }
 
-export interface DeskNote { agentId: string; agentName: string; title: string; body: string }
+export interface DeskNote { agentId: string; agentName: string; title: string; body: string; key?: string }
+
+/** Notification keys an entry update makes stale: an approval someone already answered (here, on the phone, expiry). */
+export function handledKeys(entry: Entry): string[] {
+  const b = entry.body
+  return b.kind === 'approval' && b.status !== 'pending' ? [`${entry.entryId}:pending`] : []
+}
+
+/** Inbox ids are `<kind>:<entryId>` for entry-backed items (`result:`, `widget:`); read/archived/removed ones retire that entry's notifications. */
+export const inboxKeys = (id: string, known: Iterable<string>): string[] => {
+  const entryId = id.slice(id.indexOf(':') + 1)
+  return [...known].filter((k) => k.startsWith(`${entryId}:`))
+}
+
+/** Remembered keys survive restarts so an SSE replay never re-notifies. Bounded: oldest drop first. */
+export const SEEN_MAX = 500
+export function parseSeen(raw: string | undefined): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]')
+    return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string').slice(-SEEN_MAX) : []
+  } catch { return [] }
+}
+export function remember(seen: Set<string>, key: string): void {
+  seen.delete(key)
+  seen.add(key)
+  while (seen.size > SEEN_MAX) seen.delete(seen.values().next().value as string)
+}
+
+/** Removes `dead` keys from live groups; returns the groups left with nothing to show (their notification should close). */
+export function dropKeys<T extends { keys: Set<string> }>(groups: T[], dead: string[]): T[] {
+  const gone: T[] = []
+  for (const g of groups) {
+    if (!dead.some((k) => g.keys.delete(k))) continue
+    if (!g.keys.size) gone.push(g)
+  }
+  return gone
+}
+
+const keysOf = (g: DeskNote[]): string[] => g.flatMap((x) => (x.key ? [x.key] : []))
 
 /** One notification per chat. Several notes for the same Bot become a single grouped one. */
-export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string }[] {
+export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; keys: string[] }[] {
   const groups = new Map<string, DeskNote[]>()
   for (const n of notes) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
   return [...groups].map(([agentId, g]) => g.length === 1
-    ? { agentId, title: g[0]!.title, body: g[0]!.body }
-    : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180) })
+    ? { agentId, title: g[0]!.title, body: g[0]!.body, keys: keysOf(g) }
+    : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) })
 }
 
 /** Daemon respawn delay: 2 s doubling to 60 s. */
