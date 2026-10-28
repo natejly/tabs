@@ -37,7 +37,7 @@ async function connect() {
     // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
     if (!isLocal(serverUrl)) return;
     pairing = true;
-    try { await pair(); } catch (e) { setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
+    try { await pair(); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', e.message); return; } setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
     return; // pair() stored the token; the storage listener reconnects
   }
   const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
@@ -365,7 +365,8 @@ async function pair(panelOnly = false) {
   if (!isLocal(serverUrl)) throw new Error('Open options to paste a token for this server.');
   let res;
   try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair' + (panelOnly ? '?panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
-  if (!res.ok) throw Object.assign(new Error(res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
+  const revoked = res.status === 403 && panelOnly && (await res.json().catch(() => ({}))).error?.startsWith('Revoked');
+  if (!res.ok) throw Object.assign(new Error(revoked ? 'Revoked in Boathouse Settings > Devices. Turn Your Chrome on in the extension to pair again.' : res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
   const { token, deviceToken } = await res.json();
   // deviceToken authenticates the side panel's chat calls (a Settings > Devices row, revocable there).
   if (panelOnly) await chrome.storage.local.set({ deviceToken });

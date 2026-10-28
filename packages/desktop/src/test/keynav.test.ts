@@ -205,6 +205,11 @@ test('regions: order left to right, step without wrapping', () => {
   assert.equal(itemIndex(0, 0, 1), -1)
 })
 
+test('regions: a 2x2 tile grid steps row-major', () => {
+  const ids = orderRegions([{ id: 'panel', x: 900, y: 0 }, { id: 'tile:d', x: 500, y: 401 }, { id: 'tile:b', x: 500, y: 0 }, { id: 'tile:c', x: 100, y: 400 }, { id: 'rail', x: 0, y: 0 }, { id: 'tile:a', x: 100, y: 0 }])
+  assert.deepEqual(ids, ['rail', 'tile:a', 'tile:b', 'tile:c', 'tile:d', 'panel'])
+})
+
 test('regions: Left/Right and Cmd+Left/Right move off text, empty fields too; Ctrl off the Mac', () => {
   for (const zone of ['rail', 'chat'] as const) {
     assert.deepEqual(rk(R, body, { zone }), { t: 'move', dir: 1 })

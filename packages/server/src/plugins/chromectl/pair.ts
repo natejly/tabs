@@ -29,10 +29,13 @@ export function pairRoutes(app: Hono, ctx: Ctx): void {
     if (!rateAllow(ip)) return c.json({ error: 'Too many attempts' }, 429)
     // ?panel=1: the side panel only needs its chat device; it must not rotate the control token or switch Your Chrome back on.
     const panelOnly = c.req.query('panel') === '1'
+    // A revoked panel stays revoked until the owner pairs the extension again (non-panel flow); else its 401 re-pair loop would undo the revoke.
+    const minted = mintLocalDevice(ctx, 'chrome-extension', 'Chrome side panel', 'web', panelOnly)
+    if (!minted) return c.json({ error: 'Revoked in Boathouse Settings > Devices' }, 403)
     const token = panelOnly ? undefined : pairExtensionToken(ctx)
     if (!panelOnly) enableYourChrome(ctx)
     // The side panel talks to the chat API, which a capture token can't; a device row (revocable in Settings > Devices) can.
-    const { deviceId, deviceToken } = mintLocalDevice(ctx, 'chrome-extension', 'Chrome side panel', 'web')
+    const { deviceId, deviceToken } = minted
     ctx.audit.log(panelOnly ? 'chromectl_panel_paired' : 'chromectl_paired', undefined, { deviceId }) // never the tokens
     return c.json({ token, deviceToken })
   })

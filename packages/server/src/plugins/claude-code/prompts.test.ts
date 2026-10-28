@@ -235,6 +235,21 @@ t('risky calls are never auto-approved, even when the model and the quick check 
   assert.ok(x.audit().every((a) => a.decidedBy === 'owner'))
 }, { perms: G })
 
+t('MCP tools, human-only names and oversized inputs always go to the owner, even when the model is sure', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'fine', confidence: 1 }))
+  const orig = policyEnv.quick
+  policyEnv.quick = async () => 1
+  try {
+    for (const [tool, input] of [['mcp__mail__list_things', {}], ['Bash', { command: 'python3 gen.py #' + 'x'.repeat(1600) }]] as const) {
+      const p = x.ask(tool, { ...input })
+      await waitFor(() => !!x.rec.waiting?.approvalId)
+      x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+      assert.equal((await p).behavior, 'deny', tool)
+    }
+  } finally { policyEnv.quick = orig }
+  assert.ok(x.audit().every((a) => a.decidedBy === 'owner'))
+}, { perms: G })
+
 t('high: the main model answers a question when sure and every answer is an offered label; the card stays so the owner can Keep', async (x) => {
   reviewer(x, () => ({ answers: ['SQLite', 'Auth, Cache'], reason: 'the task says embedded', confidence: 0.9 }))
   const r = await x.ask('AskUserQuestion', QS)

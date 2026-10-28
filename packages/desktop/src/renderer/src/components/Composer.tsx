@@ -300,7 +300,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const stop = () => api.interrupt(agentId).catch((e) => setError(errText(e)))
 
   const hands = handsFreeButton(talk.active && talk.agentId === agentId)
-  const recording = usePttRecording()
+  const recording = usePttRecording(agentId)
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
   const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
