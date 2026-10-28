@@ -1,5 +1,6 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
+import type { AccentId, ThemeId } from './themes.js'
 import type { AvatarSpec } from './avatar.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
@@ -89,10 +90,10 @@ export interface Settings {
   voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'dark' | 'light' | 'system' | 'cream'
+  theme: 'system' | ThemeId
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
-  accent: 'default' | 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'green' | 'graphite'
+  accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
@@ -1814,6 +1815,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 }
 
 export * from './botid.js'
+export * from './themes.js'
 export * from './avatar.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'

@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
-import type { Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
+import { ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import type { AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { normDomains } from './trusted.js'
@@ -25,10 +25,10 @@ const patchSchema = z
     effort: z.enum(['low', 'medium', 'high']),
     voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['dark', 'light', 'system', 'cream']),
+    theme: z.enum(['system', ...THEME_IDS]),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
-    accent: z.enum(['default', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'graphite']),
+    accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide']),
     messageBubbles: z.enum(['auto', 'on', 'off']),

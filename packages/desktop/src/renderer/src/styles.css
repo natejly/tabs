@@ -117,36 +117,6 @@
   --scroll-thumb-hover: rgba(20, 22, 26, 0.32);
   color-scheme: light;
 }
-/* cream: a light variant (data-theme=light + data-tone=cream), so every [data-theme='light'] rule still applies */
-[data-tone='cream'] {
-  --bg: #faf6ee;
-  --surface: #f3ede0;
-  --surface-2: #ece4d3;
-  --surface-hover: #e3d9c4;
-  --border: #e4dccb;
-  --border-strong: #cbbfa6;
-  --text: #2b2218;
-  --text-2: #55483a;
-  --text-3: #6b5d50;
-  --accent: #a8501f;
-  --accent-hover: #8c3f14;
-  --accent-fg: #fffaf0;
-  --accent-soft: rgba(168, 80, 31, 0.11);
-  --ok: #2f6f3e;
-  --warn: #8a5a00;
-  --bad: #b3261e;
-  --info: #1f5f99;
-  --ok-soft: rgba(47, 111, 62, 0.11);
-  --warn-soft: rgba(138, 90, 0, 0.12);
-  --bad-soft: rgba(179, 38, 30, 0.09);
-  --info-soft: rgba(31, 95, 153, 0.09);
-  --backdrop: rgba(43, 34, 24, 0.4);
-  --shadow-1: 0 1px 2px rgba(60, 40, 15, 0.1);
-  --shadow-2: 0 12px 40px rgba(60, 40, 15, 0.2), 0 0 0 1px rgba(60, 40, 15, 0.07);
-  --scroll-thumb: rgba(60, 40, 15, 0.2);
-  --scroll-thumb-hover: rgba(60, 40, 15, 0.34);
-}
-
 /* ---------- base ---------- */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -721,9 +691,9 @@ button.sysline:hover { color: var(--text-2); }
 .md a .link-icon { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; border-radius: var(--radius-icon); overflow: hidden; background: #fff; }
 [data-theme='light'] .md a .link-icon { background: transparent; }
 .md code { font-family: var(--mono); font-size: 0.88em; }
-.md :not(pre) > code { background: var(--surface-2); border: 1px solid var(--border); padding: 1px 4px; border-radius: var(--radius-sm); }
+.md :not(pre) > code { background: var(--code-bg, var(--surface-2)); border: 1px solid var(--border); padding: 1px 4px; border-radius: var(--radius-sm); }
 .md blockquote { padding: 2px 0 2px var(--s-4); border-left: 3px solid var(--border-strong); color: var(--text-2); margin-left: 0; }
-.codeblock { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
+.codeblock { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--code-bg, var(--surface)); overflow: hidden; }
 .codeblock-head { display: flex; align-items: center; justify-content: space-between; padding: 2px var(--s-1) 2px var(--s-3); border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .codeblock-lang { font: 500 11px/1 var(--mono); color: var(--text-3); text-transform: lowercase; }
 .codeblock pre { margin: 0; padding: var(--s-3); overflow-x: auto; font: 13px/1.55 var(--mono); }

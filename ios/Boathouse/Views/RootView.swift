@@ -60,7 +60,7 @@ struct RootView: View {
                     TalkView(agentId: t.id).id(t.id)
                         .padding(.top, 4)
                         .environment(state)
-                        .preferredColorScheme(Appearance.Mode(rawValue: UserDefaults.standard.string(forKey: Appearance.themeKey) ?? "")?.scheme)
+                        .preferredColorScheme(Appearance.scheme(Appearance.theme))
                 }
             }
             .frame(width: 0, height: 0)
