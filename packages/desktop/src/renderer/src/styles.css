@@ -537,11 +537,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .byline { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin-bottom: var(--s-1); }
 .assistant { overflow-wrap: anywhere; font-size: var(--fs-3); line-height: var(--lh-4); }
 .assistant.held { opacity: 0.6; }
-/* Bot text in its own color: --ink-l/--ink-d are set inline (readableInk, AA on every theme surface); code, links, tables, quotes keep theirs */
-.assistant.msg { --agent-ink: var(--ink-d); }
-[data-theme='light'] .assistant.msg { --agent-ink: var(--ink-l); }
-.assistant.msg > .md, .assistant.msg > p.pre-wrap { color: var(--agent-ink, var(--text)); }
-.assistant.msg .md code, .assistant.msg .md table, .assistant.msg .codeblock { color: var(--text); }
 .msg-tag { color: var(--text-3); font-size: var(--fs-1); margin-bottom: var(--s-1); }
 .meta-row { color: var(--text-3); font-size: var(--fs-0); margin-bottom: var(--s-1); }
 .sysline { text-align: center; color: var(--text-3); font-size: var(--fs-1); }
