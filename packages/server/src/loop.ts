@@ -735,20 +735,41 @@ export class Loop {
       if (this.runs.has(agent.id)) continue
       const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
-      const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator; step?: string } | null
-      const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
-      const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
-      const cp = loadCheckpoint(ctx.db, agent.id)
-      const planned = !!(cp && cp.sessionId === agent.currentSessionId && nextStep(cp.todos))
-      if (!queue.length && !unanswered && !planned) continue
+      const left = this.interruptedOf(agent)
+      // A plugin may hold the interrupted turn for the owner (resumeHeld runs it later); queued messages still restore.
+      const held = !!left && ctx.plugins.list().some((p) => { try { return p.holdResume?.(ctx, agent, left) === true } catch { return false } })
+      if (!queue.length && (!left || held)) continue
       const run = new Run()
       run.queue = queue
-      if (unanswered && f) run.resume = { source: f.source }
-      else if (planned && cp) run.resume = { source: cp.source }
+      if (left && !held) run.resume = { source: left.source }
       this.runs.set(agent.id, run)
-      ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: unanswered })
+      ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
       run.done = this.drain(agent.id, run)
     }
+  }
+
+  /** What a restart left unfinished for a Bot: an unanswered turn, or a checkpoint plan with a next step. */
+  private interruptedOf(agent: Agent): { source: Initiator; kind: 'turn' | 'plan' } | undefined {
+    const { ctx } = this
+    const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator; step?: string } | null
+    const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
+    const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
+    if (unanswered && f) return { source: f.source, kind: 'turn' }
+    const cp = loadCheckpoint(ctx.db, agent.id)
+    return cp && cp.sessionId === agent.currentSessionId && nextStep(cp.todos) ? { source: cp.source, kind: 'plan' } : undefined
+  }
+
+  /** Runs the turn a `holdResume` plugin held at boot. False when the Bot is busy or has nothing left to resume. */
+  resumeHeld(agentId: string): boolean {
+    const agent = this.ctx.agents.get(agentId)
+    const left = agent && !this.runs.has(agentId) ? this.interruptedOf(agent) : undefined
+    if (!left) return false
+    const run = new Run()
+    run.resume = { source: left.source }
+    this.runs.set(agentId, run)
+    this.ctx.audit.log('resume', agentId, { queued: 0, inflight: left.kind === 'turn', held: 'released' })
+    run.done = this.drain(agentId, run)
+    return true
   }
 
   private async drain(agentId: string, run: Run): Promise<void> {

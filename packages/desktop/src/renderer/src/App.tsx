@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
+import { RecoveryBanner } from './components/Recovery'
 import { KeyNav } from './components/KeyNav'
 import { ShortcutHints } from './components/ShortcutHints'
 import { Sidebar } from './components/Sidebar'
@@ -53,6 +54,7 @@ function Shell() {
       <main className="main">
         <div className="main-drag" />
         <HaltedBanner />
+        <RecoveryBanner />
         <HelpNote />
         <PluginPanels slot="shell" />
         {view === 'chat' && (selectedCrew
