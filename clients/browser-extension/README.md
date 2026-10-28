@@ -6,7 +6,9 @@ Two things in one Manifest V3 extension. Capture (send a page, selection or link
 
 1. In Boathouse, open Apps > **Your Chrome**. It shows these steps, a "Show extension folder" button and the live connection status.
 2. `chrome://extensions` > turn on Developer mode > Load unpacked > pick the extension folder (`clients/browser-extension`, or the copy the app shows you).
-3. Click the Boathouse icon and turn on **Let Boathouse use Chrome**. Chrome asks for access to all sites (only now, not at install). The extension pairs with Boathouse by itself and turns Your Chrome on for your main Bot.
+3. A "Let Boathouse use Chrome" tab opens by itself on first install. Click **Allow**: Chrome asks for access to all sites (it needs that click, so it can't happen silently at install), then the extension pairs with Boathouse and turns Your Chrome on for **every Bot**. If Boathouse isn't running yet, it connects by itself (retrying with backoff) once you open it. "Not now" closes the tab; you can turn it on later with the popup switch.
+
+Your Chrome is on by default for all Bots (new Bots too; existing Bots got it once on update). To turn it off: per Bot in Apps > Your Chrome, or for the whole extension with the popup switch **Let Boathouse use Chrome** (an explicit off is respected and never turned back on).
 
 The badge shows **ON** (orange) while the extension is connected and not stopped. The popup's status line reads Connected, Controlling a tab, Stopped, Not connected or Off. Capture (Send page / selection) uses the same pairing.
 
