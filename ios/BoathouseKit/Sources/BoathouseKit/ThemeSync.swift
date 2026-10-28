@@ -13,6 +13,6 @@ public enum ThemeSync {
     public static func accentFg(on accent: UInt32, preferDark: Bool) -> UInt32 {
         let (ink, white): (UInt32, UInt32) = (0x0b0d18, 0xffffff)
         let pref = preferDark ? ink : white
-        return AgentInk.contrast(pref, accent) >= 4.5 ? pref : (preferDark ? white : ink)
+        return AgentBubble.contrast(pref, accent) >= 4.5 ? pref : (preferDark ? white : ink)
     }
 }

@@ -4,6 +4,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { verifyCaptureToken } from '../capture/index.js'
 import { Broker, brokerFor, type Sock } from './broker.js'
+import chromectl from './index.js'
 import { EXTENSION_IDS } from './pair.js'
 
 const H = { authorization: 'Bearer tok' }
@@ -64,7 +65,7 @@ test('pair: capture token (Mac Quick Actions) survives pairing; re-pair replaces
   assert.equal(verifyCaptureToken(ctx, mac) || verifyCaptureToken(ctx, second), false)
 })
 
-test('pair: turns Your Chrome on globally and for the main Bot only', async () => {
+test('pair: turns Your Chrome on globally and for every Bot', async () => {
   const { ctx, pair } = mk()
   const main = ctx.agents.ensureMain()
   const other = ctx.agents.create({ name: 'Other' })
@@ -75,7 +76,7 @@ test('pair: turns Your Chrome on globally and for the main Bot only', async () =
   await pair()
   assert.equal(ctx.plugins.isOff('chromectl'), false)
   assert.ok(ctx.plugins.idsFor(ctx.agents.get(main.id)!).includes('chromectl'))
-  assert.ok(!ctx.plugins.idsFor(ctx.agents.get(other.id)!).includes('chromectl'))
+  assert.ok(ctx.plugins.idsFor(ctx.agents.get(other.id)!).includes('chromectl'))
 })
 
 test('status: exposes extensionPaired and active (a command in the last 15 s)', async () => {
@@ -95,4 +96,16 @@ test('status: exposes extensionPaired and active (a command in the last 15 s)', 
   assert.equal((await status()).active, true)
   broker.lastCommandAt = Date.now() - 16_000
   assert.equal((await status()).active, false)
+})
+
+test('default on: a new Bot has chromectl; migrate gives existing Bots the plugin once; a later removal sticks', () => {
+  const { ctx } = mk()
+  assert.ok(ctx.plugins.idsFor(ctx.agents.create({ name: 'New' })).includes('chromectl'))
+  const old = ctx.agents.create({ name: 'Old' })
+  ctx.agents.update(old.id, { plugins: ['core', 'memory'] })
+  chromectl.migrate!(ctx)
+  assert.ok(ctx.agents.get(old.id)!.plugins!.includes('chromectl'))
+  ctx.agents.update(old.id, { plugins: ['core'] })
+  chromectl.migrate!(ctx)
+  assert.ok(!ctx.agents.get(old.id)!.plugins!.includes('chromectl'))
 })

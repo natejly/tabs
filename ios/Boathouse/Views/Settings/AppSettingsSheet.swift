@@ -73,7 +73,9 @@ struct VoiceSettingsSection: View {
             ForEach(LocalFallback.list(for: info).filter { $0.feature != .search }, id: \.title) { f in
                 Text(f.note + " Add an API key in Settings > Models on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
             }
-        } header: { Text("Voice") }
+        } header: { Text("Voice") } footer: {
+            Text("Call from the Action button: Settings > Action Button > Shortcut or Controls > Call Boathouse. You can add it to Control Center too.")
+        }
         .onChange(of: picked) { _, v in VoiceStore.picked = v }
         .onChange(of: onDevice) { _, v in VoiceStore.transcriber = v ? .apple : .live }
         .onChange(of: ackMs) { old, v in

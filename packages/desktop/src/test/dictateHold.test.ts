@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDictateHold } from '../renderer/src/lib/dictateHold'
+import { createDictateHold, dictateShortcut } from '../renderer/src/lib/dictateHold'
 
 function rig() {
   const log: string[] = []
@@ -21,4 +21,16 @@ test('hold past the delay records and release stops', () => {
 test('another key cancels, before or after recording starts', () => {
   const a = rig(); a.h.down(); a.h.key(); a.fire(); a.h.up(); assert.deepEqual(a.log, [])
   const b = rig(); b.h.down(); b.fire(); b.h.key(); b.h.up(); assert.deepEqual(b.log, ['start', 'cancel'])
+})
+
+const k = (o: Partial<Parameters<typeof dictateShortcut>[0]> = {}) => ({ key: 'd', code: 'KeyD', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
+test('dictateShortcut: toggle and cancel', () => {
+  assert.equal(dictateShortcut(k({ metaKey: true }), true, false), 'toggle')
+  assert.equal(dictateShortcut(k({ metaKey: true }), true, true), 'toggle')
+  assert.equal(dictateShortcut(k({ ctrlKey: true }), true, false), null)
+  assert.equal(dictateShortcut(k({ ctrlKey: true }), false, false), 'toggle')
+  assert.equal(dictateShortcut(k({ metaKey: true, shiftKey: true }), true, false), null)
+  assert.equal(dictateShortcut(k({ metaKey: true, repeat: true }), true, false), null)
+  assert.equal(dictateShortcut(k({ key: 'Escape', code: 'Escape' }), true, true), 'cancel')
+  assert.equal(dictateShortcut(k({ key: 'Escape', code: 'Escape' }), true, false), null)
 })
