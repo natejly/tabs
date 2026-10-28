@@ -95,4 +95,11 @@ final class VoiceThreadTests: XCTestCase {
         let s = try JSONDecoder().decode(VoiceSummary.self, from: Data(#"{"type":"summary","agentId":"a","text":"Done."}"#.utf8))
         XCTAssertEqual(s.text, "Done.")
     }
+
+    func testClaudeCodeQuestionsParseLikeCoreQuestions() {
+        let d = try! JSONDecoder().decode(JSONValue.self, from: Data(#"{"title":"Claude Code: DB","sessionId":"s1","questions":[{"id":"q1","question":"Which?","options":[{"id":"o1","label":"A"},{"id":"o2","label":"B"}],"multi":false}]}"#.utf8))
+        XCTAssertEqual(QuestionsWidget.parse(type: "claude-code.questions", data: d)?.questions.first?.options.count, 2)
+        XCTAssertNil(QuestionsWidget.parse(type: "other.questions", data: d))
+        XCTAssertTrue(Visibility.isDecisionWidget("claude-code.questions"))
+    }
 }

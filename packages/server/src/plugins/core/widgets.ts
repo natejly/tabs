@@ -42,12 +42,12 @@ async function answer(ctx: Ctx, w: WidgetEntry, label: string, sep = ' '): Promi
 }
 
 // ---- core.questions: one card, 1-3 multiple-choice questions ----
-interface Question { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }
-interface Questions { title: string; questions: Question[] }
-const parseQuestions = (v: unknown): Questions => {
+export interface Question { id: string; header?: string; question: string; options: { id: string; label: string }[]; multi: boolean }
+export interface Questions { title: string; questions: Question[] }
+export const parseQuestions = (v: unknown, max = 3): Questions => {
   const d = rec(v)
   const qs = d.questions
-  if (!Array.isArray(qs) || qs.length < 1 || qs.length > 3) throw new Error('"questions" must list 1-3 questions')
+  if (!Array.isArray(qs) || qs.length < 1 || qs.length > max) throw new Error(`"questions" must list 1-${max} questions`)
   const questions = qs.map((x, n): Question => {
     const q = rec(x)
     const o = q.options
@@ -58,6 +58,23 @@ const parseQuestions = (v: unknown): Questions => {
   })
   if (new Set(questions.map((q) => q.id)).size !== questions.length) throw new Error('question ids must be unique')
   return { title: clip(d.title, 'title', 200), questions }
+}
+
+/** The owner's `answers` input (JSON of Record<questionId, { options?: string[]; other?: string }>) checked against the card. Throws 400. */
+export function collectAnswers(d: Questions, input: Record<string, unknown>): { q: Question; ids: string[]; labels: string[]; other: string }[] {
+  let raw: unknown
+  try { raw = JSON.parse(typeof input.answers === 'string' ? input.answers : '') } catch { throw new HttpError(400, 'Answers must be JSON') }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'Answers must be an object')
+  return d.questions.map((q) => {
+    const a = (raw as Record<string, { options?: unknown; other?: unknown } | undefined>)[q.id]
+    const ids = Array.isArray(a?.options) ? (a.options as unknown[]).map(String) : []
+    const other = typeof a?.other === 'string' ? a.other.trim() : ''
+    if (!ids.length && !other) throw new HttpError(400, `Answer "${q.question}"`)
+    if (ids.length > 1 && !q.multi) throw new HttpError(400, `Pick one option for "${q.question}"`)
+    const labels = ids.map((id) => q.options.find((o) => o.id === id)?.label ?? '')
+    if (labels.includes('')) throw new HttpError(400, 'Not one of the options')
+    return { q, ids, labels, other }
+  })
 }
 
 /** The owner closes the card without answering: no turn, just a notice for the Bot's next one. */
@@ -147,19 +164,7 @@ export const coreWidgets: Record<string, WidgetType> = {
         input: { answers: { type: 'string', max: 4000 } },
         async run(ctx, w, input) {
           const d = w.body.data as Questions
-          let raw: unknown
-          try { raw = JSON.parse(typeof input.answers === 'string' ? input.answers : '') } catch { throw new HttpError(400, 'Answers must be JSON') }
-          if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'Answers must be an object')
-          const lines = d.questions.map((q) => {
-            const a = (raw as Record<string, { options?: unknown; other?: unknown } | undefined>)[q.id]
-            const ids = Array.isArray(a?.options) ? (a.options as unknown[]) : []
-            const other = typeof a?.other === 'string' ? a.other.trim() : ''
-            if (!ids.length && !other) throw new HttpError(400, `Answer "${q.question}"`)
-            if (ids.length > 1 && !q.multi) throw new HttpError(400, `Pick one option for "${q.question}"`)
-            const labels = ids.map((id) => q.options.find((o) => o.id === id)?.label ?? '')
-            if (labels.includes('')) throw new HttpError(400, 'Not one of the options')
-            return `${q.question}: ${[...labels, ...(other ? [`Other: ${other}`] : [])].join(', ')}`
-          })
+          const lines = collectAnswers(d, input).map((a) => `${a.q.question}: ${[...a.labels, ...(a.other ? [`Other: ${a.other}`] : [])].join(', ')}`)
           return answer(ctx, w, lines.join('\n'), '\n')
         },
       },

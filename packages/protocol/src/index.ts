@@ -949,6 +949,8 @@ export type EntryBody =
       toolName?: string
       /** Input fields the owner changed before approving. */
       edited?: string[]
+      /** The Bot's own model recommendation (Claude Code approvals): shown as one muted line. */
+      model?: { decision: 'allow' | 'ask'; reason: string; by: string }
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
@@ -1902,6 +1904,8 @@ export interface CodeConfig {
   /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
 }
+/** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
@@ -1929,7 +1933,7 @@ export interface CodeSession {
   turns: number
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
   lastText?: string
-  waiting?: { approvalId: string; title: string }
+  waiting?: CodeWaiting
   error?: string
   createdAt: number
   startedAt?: number
@@ -1981,7 +1985,7 @@ export interface CodeCardData {
   turns: number
   startedAt: number
   endedAt?: number
-  waiting?: { approvalId: string; title: string }
+  waiting?: CodeWaiting
   merge?: { jobId: string; state: CodeMergeJob['state'] }
 }
 export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }

@@ -200,6 +200,9 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var grant: Bool?
     /// A "remember" card (label of its button): never offers Always allow.
     public var remember: String?
+    /// The Bot's own model recommendation on a Claude Code approval.
+    public struct Suggestion: Codable, Equatable, Hashable, Sendable { public var decision: String; public var reason: String }
+    public var model: Suggestion?
     /// Plain-English "what and why" for the command; nil on older servers.
     public var intent: String?
     /// What "Always approve in this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
