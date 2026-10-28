@@ -54,6 +54,7 @@ const core: PluginManifest = {
   index: coreIndex,
   onAgentDelete: (ctx, id) => {
     void forgetSummaries(ctx, id)
+    ctx.approvals.chatRules.forget(id)
     for (const i of ctx.inbox.list({ agentId: id, includeArchived: true })) ctx.inbox.retract(i.id)
   },
   inbox: coreInbox,

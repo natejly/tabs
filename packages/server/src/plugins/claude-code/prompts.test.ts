@@ -6,7 +6,7 @@ import type { WidgetEntry } from '../types.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { init, installFake, newRec, setup } from './fakesdk.js'
-import { allowKeys, ask, type Verdict } from './prompts.js'
+import { allowKeys, ask, callKey, type Verdict } from './prompts.js'
 import { policyEnv } from './policy.js'
 import os from 'node:os'
 import path from 'node:path'
@@ -319,6 +319,16 @@ t('overriding an auto-answer steers the session with the owner answer', async (x
   } finally { for (const f of fake.fakes) f.close(); fake.restore() }
 }, { perms: G, rec: { live: false, sdkSessionId: 'sdk-9', startedAt: 1 } })
 
+t('a bot-answered card closes when the session ends: the card is done and an override is rejected', async (x) => {
+  reviewer(x, () => ({ answers: ['SQLite', 'Auth'], reason: 'embedded', confidence: 0.9 }))
+  await x.ask('AskUserQuestion', QS)
+  const c = x.cards()[0]!
+  setState(x.ctx, x.rec, 'stopped')
+  assert.equal((x.ctx.tx.get(c.entryId)!.body as { state: string }).state, 'done')
+  x.ctx.tx.update(c.entryId, { state: 'active' }) // even if a stale client still shows the button
+  await assert.rejects(runWidgetAction(x.ctx, c.entryId, 'answer', answers({ q1: { options: ['o1'] }, q2: { options: ['o1'] } })), /session has ended/)
+}, { perms: G, rec: { live: false } })
+
 t('the unattended approval expiry is audited as timeout', async (x) => {
   x.ctx.approvals.ttlMs = 30
   const r = await x.ask('Bash', { command: 'make deploy' })
@@ -349,6 +359,16 @@ restarted('restart: a session waiting on an approval gets a resume card; Approve
   assert.equal(sessions(x.ctx).get(x.rec.id)!.waiting, undefined)
   assert.deepEqual(x.audit().map((a) => [a.toolName, a.decision, a.decidedBy, a.restart]), [['Bash', 'allow', 'owner', true]])
 }, { waiting: { kind: 'approval', approvalId: 'gone', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'make deploy' } })
+
+restarted('restart: approving the resume card allows the retried identical call once, without a new prompt', async (x) => {
+  recoverSessions(x.ctx)
+  const c = await card(x)
+  await runWidgetAction(x.ctx, c.entryId, 'answer', answers({ decision: { options: ['approve'] } }))
+  const live = sessions(x.ctx).get(x.rec.id)! // recovery reloads the record: the retry runs against it
+  assert.equal((await ask(x.ctx, live, 'Bash', { command: 'make deploy' }, new AbortController().signal)).behavior, 'allow')
+  assert.equal(x.ctx.approvals.pending().length, 0)
+  assert.equal(live.once?.length, 0) // consumed
+}, { waiting: { kind: 'approval', approvalId: 'gone', title: 'Claude Code: Bash', toolName: 'Bash', detail: 'make deploy', key: callKey('Bash', { command: 'make deploy' }) } })
 
 restarted('restart: Deny resumes with a continue-without-it prompt', async (x, fake) => {
   recoverSessions(x.ctx)

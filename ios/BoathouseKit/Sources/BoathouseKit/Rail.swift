@@ -55,5 +55,5 @@ public enum Rail {
 
 public extension Array where Element == Agent {
     /// The Bot a bare "call Boathouse" rings: the main agent, else the first one.
-    var callTarget: Agent? { first { $0.isMain == true } ?? first }
+    var callTarget: Agent? { first { $0.isMain == true && $0.archived != true } ?? first { $0.archived != true } }
 }
