@@ -744,6 +744,17 @@ ti('interactive: PreToolUse asks the server for a verdict; the agent decides, lo
     assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'rm -rf ~' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'deny')
     assert.equal(((await hookDecision(x.ctx, id, pt('Bash', { command: 'python3 gen.py' })))!.hookSpecificOutput as Record<string, string>).permissionDecision, 'allow')
     assert.deepEqual(judged, ['Bash'])
+    // An always-approve-in-chat rule replaces the judge on gray calls only: classify's ask and deny stand.
+    const ag = x.ctx.agents.ensureMain(), chat = `${ag.id}:${ag.currentSessionId}`
+    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'python3', label: 'x' })
+    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Write', { label: 'x' })
+    const hd = async (tn: string, input: Record<string, unknown>) => (await hookDecision(x.ctx, id, pt(tn, input)))!.hookSpecificOutput as Record<string, string>
+    const ruled = await hd('Bash', { command: 'python3 other.py' })
+    assert.equal(ruled.permissionDecision, 'allow')
+    assert.match(ruled.permissionDecisionReason!, /^Always-approved in this chat/)
+    assert.deepEqual(judged, ['Bash']) // the judge was not called again
+    assert.equal((await hd('Write', { file_path: '/etc/hosts', content: 'x' })).permissionDecision, 'ask')
+    assert.equal((await hd('Bash', { command: 'rm -rf ~' })).permissionDecision, 'deny')
     const notes = events(x.ctx, id, 0, 100).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
     assert.ok(notes.some((n) => /^Auto-approved: `pnpm test` — /.test(n)))
     assert.ok(notes.some((n) => /^Escalated to you: `git push --force` — /.test(n)))

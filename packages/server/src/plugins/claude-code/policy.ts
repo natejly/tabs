@@ -6,7 +6,7 @@ import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { isDestructive, parse } from '../../destructive.js'
 import { errMsg } from '../../util.js'
-import { inside } from './perms.js'
+import { inside, surfaceFor } from './perms.js'
 import { liveRec, note, stepOf } from './runner.js'
 import { config, repoOf } from './store.js'
 
@@ -255,7 +255,9 @@ export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unkno
   if (!rec || !config(ctx).permissions.agentDecides || h.hook_event_name !== 'PreToolUse' || typeof h.tool_name !== 'string') return
   const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
   const i: PolicyInput = { toolName: h.tool_name, toolInput, cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch }
-  const v = await decide(i, (x) => policyEnv.judge(ctx, x, rec.title))
+  const agent = ctx.agents.get(rec.agentId)
+  const ruled = agent && ctx.approvals.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${h.tool_name}`, toolInput, surfaceFor(h.tool_name)) // a rule only replaces the judge: classify's ask/deny stand
+  const v = await decide(i, async (x) => (ruled ? { decision: 'allow', reason: `Always-approved in this chat: ${ruled.label}` } : policyEnv.judge(ctx, x, rec.title)))
   const what = brief(rec.cwd, h.tool_name, toolInput)
   note(ctx, rec, `${v.decision === 'allow' ? 'Auto-approved' : v.decision === 'deny' ? 'Auto-denied' : 'Escalated to you'}: ${what} — ${v.reason}`)
   return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: v.decision, permissionDecisionReason: v.reason } }
