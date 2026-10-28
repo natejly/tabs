@@ -1,6 +1,7 @@
 import { app, dialog, Notification, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
+import { extensionFolder } from './extensionFolder'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
@@ -194,6 +195,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
+  handle('desktop:showExtensionFolder', () => { const dir = extensionFolder(); shell.showItemInFolder(path.join(dir, 'manifest.json')); return dir })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')

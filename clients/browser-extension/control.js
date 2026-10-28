@@ -7,6 +7,7 @@ let backoff = 1000;
 let stopped = false;
 let current = null; // the group tab commands default to
 let reqId = 0;
+let lastCmd = 0; // when the server last sent a command (the popup shows "Controlling a tab" for a few seconds after)
 const waiting = new Map(); // our requests to the server (sites), by id
 const attached = new Set();
 
@@ -64,6 +65,7 @@ async function onServer(m) {
   }
   try {
     if (stopped) throw new Error(STOP_ERROR);
+    lastCmd = Date.now();
     send({ id: m.id, ok: true, result: await run(m.cmd, m.args || {}) });
   } catch (e) {
     send({ id: m.id, ok: false, error: e.message });
@@ -338,6 +340,32 @@ async function confirmWithOwner(a) {
   });
 }
 
+// ---- on / off ----
+const LOCAL = 'http://localhost:4000';
+const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
+
+// One-step pairing with a Boathouse on this Mac. Done here (not in the popup) so the request carries our chrome-extension:// Origin, which the server checks.
+async function pair() {
+  const { serverUrl = LOCAL } = await store('serverUrl');
+  if (!isLocal(serverUrl)) throw new Error('Open options to paste a token for this server.');
+  let res;
+  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair', { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
+  if (!res.ok) throw new Error(res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').');
+  const { token } = await res.json();
+  await chrome.storage.local.set({ token, controlEnabled: true, stopped: false });
+  return 'ok';
+}
+
+// Off: same cleanup as Stop (detach the debugger, remove the pill), then drop the socket so the badge clears.
+async function disable() {
+  await chrome.storage.local.set({ controlEnabled: false });
+  for (const id of attached) chrome.debugger.detach({ tabId: id }).catch(() => {});
+  attached.clear();
+  for (const t of await groupTabs()) mark(t.id, false);
+  if (ws) ws.close();
+  updateBadge();
+}
+
 // ---- popup / pill messages ----
 function controlMessage(msg) {
   if (msg.type === 'stop') return setStopped(true).then(() => 'stopped');
@@ -346,8 +374,12 @@ function controlMessage(msg) {
     if (msg.type === 'control:status') {
       const { controlEnabled = false } = await store('controlEnabled');
       const connected = !!ws && ws.readyState === 1;
-      return { enabled: controlEnabled, connected, stopped, sites: connected ? await ask('sites:get') : [] };
+      const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
+      return { enabled: controlEnabled, connected, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
     }
+    if (msg.type === 'control:pair') return pair();
+    if (msg.type === 'control:enable') { await chrome.storage.local.set({ controlEnabled: true }); return 'ok'; }
+    if (msg.type === 'control:disable') { await disable(); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
     if (msg.type === 'control:sites') return ask('sites:set', { sites: msg.sites });
     throw new Error('unknown control message');
