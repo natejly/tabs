@@ -68,6 +68,13 @@ export class ChatRules {
     this.rules.set(chat, [...this.list(chat), r])
     return r
   }
+  /** The Bot was deleted: drop its rules, and every rule in its own chats. */
+  forget(agentId: string): void {
+    for (const [chat, l] of [...this.rules]) {
+      if (chat.startsWith(`${agentId}:`)) this.rules.delete(chat)
+      else this.rules.set(chat, l.filter((r) => r.botId !== agentId))
+    }
+  }
   revoke(chat: string, id: string): boolean {
     const l = this.list(chat), k = l.filter((r) => r.id !== id)
     this.rules.set(chat, k)

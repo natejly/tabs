@@ -761,11 +761,11 @@ ti('interactive: PermissionRequest asks the server; the agent decides, logs it, 
     assert.ok(notes.some((n) => /^Auto-denied: Delete ~ \(`rm -rf ~`\) — /.test(n)))
     // An always-approve-in-chat rule replaces the model on gray calls only: ask and deny rules still stand.
     const ag = x.ctx.agents.ensureMain(), chat = `${ag.id}:${ag.currentSessionId}`
-    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'python3', label: 'python3 runs' })
+    x.ctx.approvals.chatRules.add(chat, ag.id, 'claude_code.Bash', { pattern: 'swift run', label: 'swift run' })
     const before = fake.reviews.length
-    assert.equal((await dec(pr('Bash', { command: 'python3 other.py', description: 'Generate the fixtures' }))).decision.behavior, 'allow')
+    assert.equal((await dec(pr('Bash', { command: 'swift run gen', description: 'Generate the fixtures' }))).decision.behavior, 'allow')
     assert.equal(fake.reviews.length, before) // the rule answered, not the model
-    assert.ok(events(x.ctx, id, 0, 100).some((e) => e.kind === 'note' && /^Auto-approved by .+: Generate the fixtures \(`python3 other.py`\) — Always-approved in this chat: python3 runs/.test(e.text)))
+    assert.ok(events(x.ctx, id, 0, 100).some((e) => e.kind === 'note' && /^Auto-approved by .+: Generate the fixtures \(`swift run gen`\) — Always-approved in this chat: swift run/.test(e.text)))
     const rm = hookDecision(x.ctx, id, pr('Bash', { command: 'python3 x.py && git push --force' })) // risky: the rule never applies
     await waitFor(() => !!x.get(id).waiting?.approvalId)
     x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')

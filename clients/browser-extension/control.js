@@ -363,8 +363,11 @@ const isLocal = (url) => { try { const u = new URL(url); return u.protocol === '
 async function pair(panelOnly = false) {
   const { serverUrl = LOCAL } = await store('serverUrl');
   if (!isLocal(serverUrl)) throw new Error('Open options to paste a token for this server.');
+  // A random id per Chrome profile, kept in this profile's storage: two profiles pairing with one Boathouse don't replace each other.
+  let { deviceId } = await store('deviceId');
+  if (!deviceId) { deviceId = crypto.randomUUID(); await chrome.storage.local.set({ deviceId }); }
   let res;
-  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair' + (panelOnly ? '?panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
+  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair?device=' + deviceId + (panelOnly ? '&panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
   const revoked = res.status === 403 && panelOnly && (await res.json().catch(() => ({}))).error?.startsWith('Revoked');
   if (!res.ok) throw Object.assign(new Error(revoked ? 'Revoked in Boathouse Settings > Devices. Turn Your Chrome on in the extension to pair again.' : res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
   const { token, deviceToken } = await res.json();

@@ -14,7 +14,7 @@ interface Options {
   onOpen?: () => void
 }
 
-/** EventSource with ?token=, manual reconnect (so `since` is refreshed each time) and backoff. */
+/** EventSource with a one-shot ticket, manual reconnect (so `since` is refreshed each time) and backoff. */
 export function useEvents(opts: Options, deps: unknown[]): void {
   const ref = useRef(opts)
   ref.current = opts
@@ -28,7 +28,11 @@ export function useEvents(opts: Options, deps: unknown[]): void {
       try {
         const conn = await getConnection()
         if (stopped) return
-        es = new EventSource(buildEventsUrl(conn, { agentId: ref.current.agentId, since: ref.current.getSince?.(), activity: ref.current.activity }))
+        const r = await fetch(`${conn.url}/api/events/ticket`, { method: 'POST', headers: { authorization: `Bearer ${conn.token}` } })
+        if (!r.ok) throw new Error(`ticket ${r.status}`)
+        const { ticket } = (await r.json()) as { ticket: string }
+        if (stopped) return
+        es = new EventSource(buildEventsUrl(conn, ticket, { agentId: ref.current.agentId, since: ref.current.getSince?.(), activity: ref.current.activity }))
         es.onopen = () => { attempt = 0; ref.current.onOpen?.() }
         es.onerror = () => {
           es?.close()

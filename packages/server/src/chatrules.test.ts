@@ -46,3 +46,10 @@ test('ChatRules: dedupe, exact match, per-chat, revoke', () => {
   assert.equal(r.revoke('c1', a.id), true)
   assert.equal(r.list('c1').length, 0)
 })
+
+test('forget drops a deleted Bot rules in its own chats and in shared chats', () => {
+  const r = new ChatRules(), sc = { pattern: 'ls', label: 'ls' }
+  r.add('a:s1', 'a', 'box_shell', sc); r.add('crew:s', 'a', 'box_shell', sc); r.add('crew:s', 'b', 'box_shell', sc); r.add('b:s', 'b', 'box_shell', sc)
+  r.forget('a')
+  assert.deepEqual([r.list('a:s1').length, r.list('crew:s').map((x) => x.botId), r.list('b:s').length], [0, ['b'], 1])
+})

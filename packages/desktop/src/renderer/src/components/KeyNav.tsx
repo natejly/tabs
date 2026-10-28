@@ -11,12 +11,12 @@ import { Modal } from '../ui'
 const MODAL = '[aria-modal="true"]:not(.fullview), [role="menu"]'
 const canScroll = (el: Element) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)
 /** The scroller of the current view: an open full-screen viewer, else the focused tile / page (transcript and .page first). */
-function scrollTarget(): HTMLElement | null {
+function scrollTarget(turns = false): HTMLElement | null {
   const fv = document.querySelector('.fullview')
   const root = fv ?? document.querySelector('.tile.focused') ?? document.querySelector('.main')
   if (!root) return null
   const pref = fv ? [] : [...root.querySelectorAll<HTMLElement>('.transcript, .page')]
-  return [...pref, ...root.querySelectorAll<HTMLElement>('*')].find(canScroll) ?? null
+  return [...pref, ...root.querySelectorAll<HTMLElement>('*')].find(canScroll) ?? (turns ? root.querySelector<HTMLElement>('.transcript') : null) // short chat: no scroller, still flash/step messages
 }
 /** Visible J/K items: the sidebar in chat, else the page (the sidebar when the page has none). */
 function navItems(chat: boolean): HTMLElement[] {
@@ -121,7 +121,7 @@ export function KeyNav() {
     }
     const run = (a: NonNullable<ReturnType<typeof keyAction>>, e: KeyboardEvent): boolean => {
       const { view, selectedId, select, setView, setSwitcherOpen, agents } = st.current
-      const sc = a.startsWith('scroll') || a.startsWith('page') || a.startsWith('turn') ? scrollTarget() : null
+      const sc = a.startsWith('scroll') || a.startsWith('page') || a.startsWith('turn') ? scrollTarget(a.startsWith('turn')) : null
       const sec = sectionIndex(a)
       if (sec !== null) { const v = VIEWS[sec]; if (!v) return false; setView(v) }
       else if (a === 'scroll-up' || a === 'scroll-down') { if (!sc) return false; sc.scrollBy({ top: a === 'scroll-up' ? -40 : 40 }) }
@@ -136,9 +136,10 @@ export function KeyNav() {
         const ci = c ? ids.indexOf(c) : -1
         const vis = ci >= 0 && tops[ci]! + els[ci]!.offsetHeight > sc.scrollTop && tops[ci]! < sc.scrollTop + sc.clientHeight
         const i = msgStep(tops, ids, c, vis, sc.scrollTop + 16, a === 'turn-next' ? 1 : -1)
-        const el = els[i]
+        const short = sc.scrollHeight <= sc.clientHeight + 1 // nothing scrolls: the ends are the first/last message, so still flash one
+        const el = els[short ? Math.min(els.length - 1, Math.max(0, i)) : i]
         if (el) { navCur.set(sc, el.id); el.classList.remove('msg-flash'); void el.offsetWidth; el.classList.add('msg-flash'); setTimeout(() => el.classList.remove('msg-flash'), 1200) }
-        sc.scrollTo({ top: el ? tops[i]! - 16 : i < 0 ? 0 : sc.scrollHeight })
+        sc.scrollTo({ top: el ? tops[els.indexOf(el)]! - 16 : i < 0 ? 0 : sc.scrollHeight })
       }
       else if (a === 'list-next' || a === 'list-prev') {
         const l = navItems(view === 'chat')
