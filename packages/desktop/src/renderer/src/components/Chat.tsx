@@ -16,7 +16,7 @@ import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, ChatIdentity, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
 import { PluginPanels } from './PluginSurfaces'
 
@@ -345,6 +345,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const header = crew ? crewHeader?.(toggle) : agent && (tile ? (
     <header className="chat-head">
       <div className="chat-title">
+        <Avatar agent={agent} size="sm" />
         <h1 className="truncate">{agent.name}</h1>
         <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
         {agent.skipPermissions && <span className="skip-tag">Skip permissions</span>}
@@ -356,6 +357,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     </header>
   ) : (
     <>
+      <ChatIdentity agent={agent} />
       <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}{toggle}</div>
     </>
   ))
