@@ -50,5 +50,26 @@ struct BoathouseApp: App {
                     }
                 }
         }
+        .commands {
+            CommandMenu("Bots") {
+                Button("New Bot") { state.showNewBot = true }.keyboardShortcut("n")
+                ForEach(Array(state.orderedBotIds.prefix(9).enumerated()), id: \.offset) { i, id in
+                    Button(state.name(of: id)) { state.open(.chat(id)) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+                Button("Previous Bot") { step(-1) }.keyboardShortcut("[")
+                Button("Next Bot") { step(1) }.keyboardShortcut("]")
+                Button("Toggle Files") { inspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            }
+        }
+    }
+
+    @AppStorage("ipad-inspector") private var inspector = false
+
+    private func step(_ d: Int) {
+        let ids = state.orderedBotIds
+        guard !ids.isEmpty else { return }
+        let cur: String? = { if case .chat(let id)? = state.path.last { return id } else { return nil } }()
+        let i = cur.flatMap { ids.firstIndex(of: $0) }.map { ($0 + d + ids.count) % ids.count } ?? (d > 0 ? 0 : ids.count - 1)
+        state.open(.chat(ids[i]))
     }
 }
