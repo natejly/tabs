@@ -200,6 +200,8 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var grant: Bool?
     /// A "remember" card (label of its button): never offers Always allow.
     public var remember: String?
+    /// Plain-English "what and why" for the command; nil on older servers.
+    public var intent: String?
     /// What "Always approve in this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
     public var chatScope: String?
 }

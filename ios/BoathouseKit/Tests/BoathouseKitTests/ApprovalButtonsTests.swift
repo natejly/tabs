@@ -51,3 +51,18 @@ final class ApprovalButtonsTests: XCTestCase {
         XCTAssertEqual(ApprovalRules.badge(approval(.approved), status: .approved), "Approved by you")
     }
 }
+
+final class ApprovalIntentTests: XCTestCase {
+    private func decode(_ extra: String) throws -> ApprovalBody {
+        let j = #"{"approvalId":"a","surface":"host_shell","title":"Run","summary":"ls","status":"auto_approved","reason":"read-only"\#(extra)}"#
+        return try JSONDecoder().decode(ApprovalBody.self, from: Data(j.utf8))
+    }
+    func testIntentOptional() throws {
+        XCTAssertNil(try decode("").intent)
+        XCTAssertEqual(try decode(#","intent":"List files""#).intent, "List files")
+    }
+    func testAutoLineIncludesIntent() throws {
+        let a = try decode(#","intent":"List files""#)
+        XCTAssertEqual(ApprovalRules.resolvedLine(a, status: .autoApproved), "Auto-approved: List files — read-only")
+    }
+}
