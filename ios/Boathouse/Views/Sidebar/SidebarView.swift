@@ -6,7 +6,6 @@ struct SidebarView: View {
     @Environment(AppState.self) private var state
     @State private var showSettings = false
     @State private var showApps = false
-    @State private var showNewBot = false
     @State private var showNewCrew = false
     @State private var query = ""
     @FocusState private var searching: Bool
@@ -23,6 +22,7 @@ struct SidebarView: View {
     }
 
     var body: some View {
+        @Bindable var s = state
         let r = rail
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         ScrollView {
@@ -61,7 +61,7 @@ struct SidebarView: View {
         .toolbar(.hidden, for: .navigationBar)
         .refreshable { await state.refresh() }
         .sheet(isPresented: $showSettings) { AppSettingsSheet() }
-        .sheet(isPresented: $showNewBot) { NewBotSheet() }
+        .sheet(isPresented: $s.showNewBot) { NewBotSheet() }
         .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
         .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.medium]) }
     }
@@ -98,9 +98,9 @@ struct SidebarView: View {
             }.accessibilityLabel("Settings")
             Spacer()
             Menu {
-                Button { showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
+                Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
                 Button {
-                    if let main = state.agents.first(where: { $0.isMain == true }) ?? state.agents.first { state.path.append(.chat(main.id)) }
+                    if let main = state.agents.first(where: { $0.isMain == true }) ?? state.agents.first { state.open(.chat(main.id)) }
                 } label: { Label("New chat", systemImage: "square.and.pencil") }
                 Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
             } label: {
@@ -212,6 +212,7 @@ enum RowTime {
 
 /// The home-list row layout, shared by Bots and Crews.
 struct ChatRow<Avatar: View>: View {
+    @Environment(AppState.self) private var state
     let dest: NavDestination
     let name: String
     let time: Double?
@@ -220,7 +221,7 @@ struct ChatRow<Avatar: View>: View {
     var unread = false
     @ViewBuilder let avatar: Avatar
     var body: some View {
-        NavigationLink(value: dest) {
+        rowLink {
             HStack(spacing: 16) {
                 avatar
                 VStack(alignment: .leading, spacing: 4) {
@@ -240,6 +241,16 @@ struct ChatRow<Avatar: View>: View {
             .padding(.vertical, 8).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+    }
+
+    /// Split view selects into the detail pane (highlighted); the phone pushes.
+    @ViewBuilder private func rowLink<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if state.split {
+            Button { state.open(dest) } label: {
+                content().padding(.horizontal, 8).background(state.path.first == dest ? Theme.surface2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+            }
+        } else { NavigationLink(value: dest, label: content) }
     }
 }
 

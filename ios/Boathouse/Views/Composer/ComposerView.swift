@@ -53,6 +53,11 @@ struct ComposerView: View {
                         .lineLimit(1...6).focused($focused).font(.system(size: 17))
                         .padding(.leading, 16).padding(.vertical, 11)
                         .disabled(state.halted)
+                        // Hardware keyboard on iPad: Return sends, Shift+Return stays a newline (onKeyPress ignores the software keyboard).
+                        .onKeyPress(.return, phases: .down) { press in
+                            guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
+                            submit(busy ? .steer : .send); return .handled
+                        }
                     micButton
                 }
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
@@ -118,6 +123,7 @@ struct ComposerView: View {
             // Send always shows as Send. During a busy turn it steers; a stop-intent text aborts instead.
             Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", Theme.accent) }
                 .disabled(state.halted)
+                .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Send")
         } else if !isCrew {
             // Hands-free talk: no desktop icon for it, so the waveform stays an SF Symbol.
