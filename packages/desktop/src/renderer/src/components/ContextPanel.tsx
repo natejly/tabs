@@ -162,7 +162,7 @@ function ManifestTab({ panel, open }: { panel: CtxPanelResponse | null; open(i: 
             {g.items.map((i) => (
               <li key={`${i.how}:${i.kind}:${i.id}`}>
                 {targetOf(i) ? (
-                  <button className="pane-row" onClick={() => open(i)} title={`Open ${i.kind}`}>
+                  <button data-nav-item="" className="pane-row" onClick={() => open(i)} title={`Open ${i.kind}`}>
                     <span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span><span className="hint">open</span>
                   </button>
                 ) : <span className="row gap"><span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span></span>}
