@@ -513,6 +513,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 /* Headerless Bot chat: pane toggle floats top-right over the main-area drag strip; clear the strip. */
 .chat:has(.chat-float) .transcript { padding-top: var(--s-12); }
 .chat-float { position: absolute; z-index: 5; top: var(--s-2); right: var(--s-4); -webkit-app-region: no-drag; }
+.chat-id { position: absolute; z-index: 5; top: var(--s-2); left: var(--s-4); height: 32px; max-width: calc(50% - var(--s-8)); display: flex; align-items: center; gap: var(--s-2); color: var(--text); pointer-events: none; }
+.chat-id-name { min-width: 0; font-size: var(--fs-2); font-weight: 600; }
 .chat-float .btn { -webkit-app-region: no-drag; background: color-mix(in srgb, var(--surface) 88%, transparent); }
 .chat-float .btn.on { background: var(--surface-hover); color: var(--text); }
 .chat-title { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
