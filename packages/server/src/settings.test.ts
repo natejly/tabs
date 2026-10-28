@@ -80,3 +80,24 @@ test('lowModel: no key on the Bot provider falls back to a local model only when
     assert.equal(ctx.settings.modelFor({ id: 'x', model: '' } as never), 'local:phi') // the main model is untouched
   } finally { cleanup() }
 })
+
+test('a Bot follows the live default until it has its own model; turn overrides restore', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    const main = ctx.agents.list().find((a) => a.kind === 'bot')!
+    const bot = ctx.agents.update(main.id, { model: '' })
+    ctx.settings.put({ model: 'openai:gpt-6.1-sol' })
+    assert.equal(ctx.settings.modelFor(bot), 'openai:gpt-6.1-sol')
+    ctx.settings.put({ model: 'local:phi' })
+    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'local:phi')
+    const own = ctx.agents.update(main.id, { model: 'openai:gpt-6.1-sol' })
+    ctx.settings.put({ model: 'local:other' })
+    assert.equal(ctx.settings.modelFor(own), 'openai:gpt-6.1-sol')
+    const cleared = ctx.agents.update(main.id, { model: '' })
+    assert.equal(ctx.settings.modelFor(cleared), 'local:other')
+    ctx.settings.setTurnModel(main.id, 'local:turn')
+    assert.equal(ctx.settings.modelFor(cleared), 'local:turn')
+    ctx.settings.setTurnModel(main.id, null)
+    assert.equal(ctx.settings.modelFor(cleared), 'local:other')
+  } finally { cleanup() }
+})

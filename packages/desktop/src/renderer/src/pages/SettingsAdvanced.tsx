@@ -45,6 +45,17 @@ export function ModelsPage({ save }: { save: Save }) {
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} {id.slice(7)} is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
       {pick('Default model', 'Used by every Bot that has no model of its own.', 'model')}
+      {!devMode && bots.some((a) => a.model) && (
+        <Banner kind="info">
+          <div>These Bots use their own model, not the default:</div>
+          {bots.filter((a) => a.model).map((a) => (
+            <div key={a.id} className="row gap">
+              <span className="grow">{a.name} · {a.model!.replace(/^[^:]+:/, '')}</span>
+              <button className="btn sm" onClick={() => setBot(a, '')}>Use default</button>
+            </div>
+          ))}
+        </Banner>
+      )}
       <SettingRow label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
