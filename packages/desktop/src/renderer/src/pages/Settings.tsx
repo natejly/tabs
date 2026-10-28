@@ -1,12 +1,12 @@
 import {
   AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
-  autonomyPatch, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PendingApproval, type PermissionLevel, type Settings as SettingsT, type Surface,
+  ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PendingApproval, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
-import { ACCENTS } from '../lib/appearance'
+import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
@@ -180,11 +180,10 @@ export function Settings() {
   )
 }
 
-const THEMES: [SettingsT['theme'], string, 'cream'?][] = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark'], ['cream', 'Cream', 'cream']]
-
-function ThemeWin({ theme, tone, half }: { theme: 'dark' | 'light'; tone?: 'cream'; half?: boolean }) {
+/** A mini window drawn from the theme's own tokens (not data-theme), so it shows the accent that would apply. */
+function ThemeWin({ theme, accent, half }: { theme: string; accent: SettingsT['accent']; half?: boolean }) {
   return (
-    <div className={half ? 'theme-win half' : 'theme-win'} data-theme={theme} data-tone={tone}>
+    <div className={half ? 'theme-win half' : 'theme-win'} style={themeVars(themeById(theme), accent) as CSSProperties}>
       <div className="bar"><i /><i /><i /></div><div className="side" /><div className="b u" /><div className="b a" /><div className="b a2" />
     </div>
   )
@@ -192,16 +191,19 @@ function ThemeWin({ theme, tone, half }: { theme: 'dark' | 'light'; tone?: 'crea
 
 function Appearance({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
+  // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
+  const def = themeById(themeAttrs(settings.theme, window.matchMedia('(prefers-color-scheme: dark)').matches).id)
+  const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
     <Sec title="Appearance">
       <SettingRow label="Theme" block>
         <div className="theme-row" role="radiogroup" aria-label="Theme">
-          {THEMES.map(([id, label, tone]) => (
-            <button key={id} type="button" role="radio" aria-checked={settings.theme === id} className="theme-opt" onClick={() => save({ theme: id })}>
+          {([['system', 'Auto'], ...THEMES.map((t) => [t.id, t.label])] as [string, string][]).map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={settings.theme === id} className="theme-opt" onClick={() => save({ theme: id as SettingsT['theme'] })}>
               <span className="theme-thumb">
                 {id === 'system'
-                  ? <><ThemeWin theme="light" /><ThemeWin theme="dark" half /></>
-                  : <ThemeWin theme={id === 'dark' ? 'dark' : 'light'} tone={tone} />}
+                  ? <><ThemeWin theme="light" accent={settings.accent} /><ThemeWin theme="dark" accent={settings.accent} half /></>
+                  : <ThemeWin theme={id} accent={settings.accent} />}
               </span>
               {label}
             </button>
@@ -211,7 +213,7 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow label="Accent" block>
         <div className="swatches" role="radiogroup" aria-label="Accent">
           {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
-            <button key={a} type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} title={a} className="swatch" style={{ '--sw': a === 'default' ? 'var(--accent)' : ACCENTS[a as keyof typeof ACCENTS].l[0] } as CSSProperties} onClick={() => save({ accent: a })} />
+            <button key={a} type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} title={a} className="swatch" style={{ '--sw': swatch(a) } as CSSProperties} onClick={() => save({ accent: a })} />
           ))}
         </div>
       </SettingRow>

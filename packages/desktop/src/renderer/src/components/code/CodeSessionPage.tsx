@@ -1,6 +1,6 @@
-import type { Entry } from '@boathouse/protocol'
+import type { CodeWaiting, Entry } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
-import { errText } from '../../api'
+import { api, errText } from '../../api'
 import { requestPane } from '../../lib/bus'
 import { useApp } from '../../context'
 import { codeApi, codexApi, cursorApi, terminalsApi } from '../../lib/code/api'
@@ -35,6 +35,26 @@ function SessionTerm({ id, agentId, live, load }: { id: string; agentId: string;
   const send = useCallback((d: string) => { void terminalsApi.input(id, d).catch(() => {}) }, [id])
   const size = useCallback((c: number, r: number) => { void terminalsApi.resize(id, c, r).catch(() => {}) }, [id])
   return <TermView key={String(interactive)} load={load} open={interactive ? open : undefined} onData={live && interactive ? send : undefined} onResize={interactive ? size : undefined} />
+}
+
+/** The session is blocked on the owner: approve it right here, or jump to the question card in the chat. */
+function WaitingBanner({ w, agentId, onDone }: { w: CodeWaiting; agentId: string; onDone(): void }) {
+  const { openHref } = useApp()
+  const [err, setErr] = useState<string | null>(null)
+  const go = (r: 'allow-once' | 'deny' | 'always') => void api.resolveApproval(w.approvalId!, r).then(onDone).catch((e) => setErr(errText(e)))
+  return (
+    <Banner kind="warn">
+      <strong>{w.title}</strong>{w.detail ? <> <span className="hint truncate">{w.detail.split('\n')[0]}</span></> : null}
+      {err && <span className="error-text" role="alert"> {err}</span>}
+      <span className="row gap">
+        {w.approvalId ? <>
+          <button type="button" className="btn sm primary" onClick={() => go('allow-once')}>Approve</button>
+          <button type="button" className="btn sm" onClick={() => go('deny')}>Deny</button>
+          {w.canAlways && <button type="button" className="btn sm ghost" onClick={() => go('always')}>Always allow for this session</button>}
+        </> : w.entryId && <button type="button" className="btn sm primary" onClick={() => openHref(`chat/${agentId}?entry=${w.entryId}`)}>{w.kind === 'resume' ? 'Review in chat' : 'Answer in chat'}</button>}
+      </span>
+    </Banner>
+  )
 }
 
 /** Title, view toggle, and close. Close only detaches the viewer. */
@@ -128,6 +148,7 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
     <div className="code-page">
       <SessionChrome title={s.title} badge={stateLabel(s)} badgeClass={stateBadge(s.state)} view={view} onView={setView} onClose={leave} />
       {s.error && <p className="error-text" role="alert">{errText(s.error)}</p>}
+      {s.waiting && <WaitingBanner w={s.waiting} agentId={s.agentId} onDone={() => void reload()} />}
       {actErr && <p className="error-text" role="alert">{actErr}</p>}
       {view === 'terminal'
         ? <SessionTerm id={id} agentId={s.agentId} live={s.live} load={loadTerm} />

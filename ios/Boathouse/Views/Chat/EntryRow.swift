@@ -51,9 +51,11 @@ struct EntryRow: View, Equatable {
         case .document(let d):
             OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
-            OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized + (a.version.map { " · v\($0)" } ?? ""), fileId: a.type == "canvas" || a.type == "doc" ? nil : a.id) {
+            if a.type == "canvas", a.version != nil {
+                CanvasEmbedRow(id: a.id, title: a.title, version: a.version) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
+            } else { OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized + (a.version.map { " · v\($0)" } ?? ""), fileId: a.type == "canvas" || a.type == "doc" ? nil : a.id) {
                 viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
-            }
+            } }
         case .outbox(let o):
             Card { VStack(alignment: .leading, spacing: 4) {
                 Text(o.status.capitalized).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
@@ -66,7 +68,7 @@ struct EntryRow: View, Equatable {
             } else if let plan = PlanWidget.parse(type: w.type, data: w.data) {
                 PlanWidgetView(entryId: entry.entryId, plan: plan, active: w.state == nil || w.state == "active", note: w.note)
             } else if let qs = QuestionsWidget.parse(type: w.type, data: w.data) {
-                QuestionsWidgetView(entryId: entry.entryId, q: qs, active: w.state == nil || w.state == "active")
+                QuestionsWidgetView(entryId: entry.entryId, agentId: agentId, q: qs, active: w.state == nil || w.state == "active")
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
             } else if let m = WidgetCards.model(type: w.type, data: w.data, state: w.state, fallback: w.fallback) {
@@ -386,6 +388,7 @@ struct PlanWidgetView: View {
 struct QuestionsWidgetView: View {
     @Environment(AppState.self) private var state
     let entryId: String
+    let agentId: String
     let q: QuestionsWidget
     let active: Bool
     @State private var picks: [String: Set<String>] = [:]
@@ -396,6 +399,7 @@ struct QuestionsWidgetView: View {
         Card {
             VStack(alignment: .leading, spacing: 8) {
                 if !q.title.isEmpty { Text(q.title).font(.subheadline.weight(.semibold)) }
+                if let d = q.decided { Text("\(state.name(of: agentId)) answered: \(d)").font(.caption).foregroundStyle(Theme.text3) }
                 ForEach(q.questions) { item in
                     VStack(alignment: .leading, spacing: 8) {
                         if let h = item.header, !h.isEmpty { Pill(text: h) }
@@ -415,9 +419,9 @@ struct QuestionsWidgetView: View {
                 if active {
                     let answers = q.answers(picks: picks, other: other)
                     HStack {
-                        Button("Submit") { if let answers { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "answer", input: ["answers": answers]) } } } }
+                        Button(q.decided == nil ? "Submit" : "Override") { if let answers { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "answer", input: ["answers": answers]) } } } }
                             .buttonStyle(AccentButtonStyle()).disabled(busy || !state.canWrite || answers == nil).accessibilityLabel("Submit answers")
-                        Button("Dismiss") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "dismiss", input: [:]) } } }
+                        Button(q.decided == nil ? "Dismiss" : "Keep") { Task { busy = true; defer { busy = false }; await state.attempt { try await state.api?.widgetAction(entryId, action: "dismiss", input: [:]) } } }
                             .font(.caption).foregroundStyle(Theme.text3).disabled(busy || !state.canWrite)
                     }
                 }
@@ -740,3 +744,64 @@ struct BotCard: View {
         } }
     }
 }
+
+/// Canvas shown inline in chat: slim header, rounded clipped web view, bottom grip to resize (height, remembered per canvas; double-tap resets).
+/// Falls back to the old OpenRow if the html can't be fetched.
+struct CanvasEmbedRow: View {
+    @Environment(AppState.self) private var state
+    let id: String, title: String, version: Int?
+    let open: () -> Void
+    @State private var html: String?
+    @State private var failed = false
+    @State private var height: CGFloat?
+    @State private var dragStart: CGFloat?
+
+    private static let minH: CGFloat = 200, maxH: CGFloat = 1200
+    private static func key(_ id: String) -> String { "boathouse.embedSize.\(id)" }
+    private static func clamp(_ h: CGFloat, _ screen: CGFloat) -> CGFloat { min(max(minH, screen * 0.95), max(minH, h)) }
+    private var fallback: CGFloat { min(Self.maxH, max(Self.minH, (UIScreen.main.bounds.height * 0.7).rounded())) }
+    private var h: CGFloat { height ?? CGFloat(UserDefaults.standard.double(forKey: Self.key(id)).nonZero ?? fallback) }
+
+    var body: some View {
+        if failed {
+            OpenRow(icon: "panel", title: title, subtitle: "Canvas" + (version.map { " · v\($0)" } ?? ""), action: open)
+        } else {
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    BHIcon(name: "panel", size: 13).foregroundStyle(Theme.accent)
+                    Text(title).font(.caption.weight(.medium)).lineLimit(1)
+                    if let version { Text("v\(version)").font(.caption2).foregroundStyle(Theme.text3) }
+                    Spacer(minLength: 0)
+                    Button(action: open) { BHIcon(name: "panel", size: 14).frame(width: 36, height: 28) }
+                        .accessibilityLabel("Open in panel")
+                }
+                .padding(.horizontal, 8).frame(minHeight: 28)
+                Divider()
+                Group {
+                    if let html { OfflineWebView(html: html) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+                }
+                .frame(height: h)
+                Capsule().fill(Theme.text3.opacity(0.5)).frame(width: 36, height: 4)
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    .accessibilityLabel("Resize canvas").accessibilityAddTraits(.isButton)
+                    .gesture(DragGesture(minimumDistance: 2).onChanged { g in
+                        let start = dragStart ?? h
+                        dragStart = start
+                        height = Self.clamp(start + g.translation.height, UIScreen.main.bounds.height)
+                    }.onEnded { _ in
+                        dragStart = nil
+                        UserDefaults.standard.set(Double(h), forKey: Self.key(id))
+                    })
+                    .onTapGesture(count: 2) { UserDefaults.standard.removeObject(forKey: Self.key(id)); height = fallback }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
+            .task(id: version) {
+                guard let api = state.api else { return }
+                do { html = try await api.canvas(id).html } catch { failed = true }
+            }
+        }
+    }
+}
+
+private extension Double { var nonZero: Double? { self == 0 ? nil : self } }
