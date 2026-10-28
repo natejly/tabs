@@ -35,20 +35,19 @@ The chat-window permission glow was not changed or reused.
 
 - #326: with two parallel Claude Code approval cards, resolving one flips the Bot status back to working, so the waiting avatar glow clears early. Left as is because the glow is reserved for permission requests and this task must not change it. Needs an owner decision.
 - #327: some theme status colors are under 4.5:1 on `surface2`: nord bad/ok, solarized-dark bad, solarized-light ok, catppuccin-latte ok. This is a design call.
-- #317:
-  - Chat rules are not cleared on agent delete. They are in memory only and a restart clears them.
-  - Two identical parallel cards: approving one with "always" leaves the other pending.
-- #326:
-  - The post-restart resume card's Approve is only a steer, so the retried call asks again.
-  - A bot-answered question card stays overridable after the session ends.
+- #320: crew threads don't tint the owner bubble. A crew color is a CSS token name, not hex, and `bubblePair` needs hex, so the fix is not trivial. Left as is.
+
+## Fixed later (fix-left-1028)
+
+- #317: chat rules are cleared on agent delete (`ChatRules.forget` via core `onAgentDelete`). An "always" or "always-chat" approval also resolves the other pending cards it now covers.
+- #326: approving the post-restart resume card stores a one-shot grant keyed on tool+input, so the retried call is allowed. Bot-answered cards close with "Session ended" when the session stops or fails, and the server rejects an override (409).
 - #328/#322:
-  - Fixed device id means two Chrome profiles invalidate each other.
-  - The device token is sent in the `/events?token=` query string.
-  - The migrate re-adds chromectl to Bots that had removed it once.
-- #314: `callTarget` may fall back to an archived first agent. iOS was not device-tested.
-- #320: crew threads don't tint the owner bubble, because the crew id has no bot color. It stays readable, and this reads as by design.
-- #321: server-only (prompt `contextLine`). There is no per-message time in the desktop or iOS UI, so it isn't covered in e2e. The unit tests confirm the system prompt stays byte-stable.
-- Opt+Up/Down does nothing when the transcript doesn't overflow (no scroller). Minor.
+  - The extension uses a per-profile device id, and device rows and control tokens are keyed by it.
+  - `/events` takes the token from an `Authorization` header or a 30-second single-use ticket (`POST /api/events/ticket`). A legacy `?token=` is accepted for the owner token only.
+  - Re-pairing no longer re-adds chromectl to Bots that removed it.
+- #314: `callTarget` skips archived agents.
+- #321: messages in desktop and iOS show a time. This is UI only, so the prompt stays byte-stable.
+- Opt+Up/Down steps and flashes messages in a chat with no scroller.
 
 ## Verification
 

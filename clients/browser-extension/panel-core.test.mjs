@@ -74,5 +74,5 @@ test('pickerBots: main first, hidden and archived out unless open; eventsUrl enc
   const a = [{ id: 'z', kind: 'bot', name: 'Zed' }, { id: 'm', kind: 'bot', name: 'Main', isMain: true }, { id: 'h', kind: 'bot', name: 'Hid', hidden: true }, { id: 'c', kind: 'bot', name: 'Arc', archived: true }];
   assert.deepEqual(pickerBots(a, '').map((x) => x.id), ['m', 'z']);
   assert.deepEqual(pickerBots(a, 'h').map((x) => x.id), ['m', 'h', 'z']);
-  assert.equal(eventsUrl('http://localhost:1/', 't k', 'a/b', 3), 'http://localhost:1/events?agentId=a%2Fb&since=3&token=t%20k');
+  assert.equal(eventsUrl('http://localhost:1/', 't k', 'a/b', 3), 'http://localhost:1/events?agentId=a%2Fb&since=3&ticket=t%20k');
 });

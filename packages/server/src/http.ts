@@ -1,4 +1,5 @@
 import { log } from './log.js';
+import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
@@ -84,7 +85,7 @@ const sendPrompt = z.object({
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
-const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal } }>
+const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal; eventsToken?: string } }>
 
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
@@ -118,8 +119,29 @@ export function createApp(ctx: Ctx, token: string): Hono {
     pc(c).set('principal', p)
     await next()
   })
+  // EventSource can't set headers, so it trades its bearer for a 30s single-use ticket (never the token) in the URL.
+  const tickets = new Map<string, { token: string; exp: number }>()
+  app.post('/api/events/ticket', (c) => {
+    const now = Date.now()
+    for (const [k, v] of tickets) if (v.exp < now) tickets.delete(k)
+    if (tickets.size >= 1000) return c.json({ error: 'busy' }, 429)
+    const ticket = crypto.randomBytes(24).toString('hex')
+    tickets.set(ticket, { token: bearer(c)!, exp: now + 30_000 })
+    return c.json({ ticket })
+  })
+  /** The credential for /events: Authorization header, else a ticket. Legacy ?token= is honoured for the owner token only (device tokens must not sit in URLs). */
+  const eventsToken = (c: Context): string | undefined => {
+    const h = bearer(c)
+    if (h) return h
+    const tk = c.req.query('ticket')
+    if (tk) { const t = tickets.get(tk); tickets.delete(tk); return t && t.exp >= Date.now() ? t.token : undefined }
+    const legacy = c.req.query('token')
+    return legacy && authenticate(legacy)?.kind === 'owner' ? legacy : undefined
+  }
   app.use('/events', async (c, next) => {
-    const p = authenticate(bearer(c) ?? c.req.query('token')) // EventSource can't set headers, so device tokens are allowed here too
+    const presented = eventsToken(c)
+    pc(c).set('eventsToken', presented)
+    const p = authenticate(presented)
     if (!p) return deny(c)
     pc(c).set('principal', p)
     await next()
@@ -130,7 +152,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
     const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
-    const presented = bearer(c) ?? c.req.query('token')
+    const presented = pc(c).get('eventsToken')
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))

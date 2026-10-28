@@ -1907,7 +1907,7 @@ export interface CodeConfig {
   interactive?: boolean
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
-export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const

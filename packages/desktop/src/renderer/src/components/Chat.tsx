@@ -14,6 +14,7 @@ import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
 import { conversationTotals, costLabel, dedupeEventLines, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
+import { msgTime } from '../lib/msgTime'
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
@@ -395,6 +396,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const view = (
               <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : ''].filter(Boolean).join(' ') || undefined}>
                 <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
+                {isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) && <time className={`msg-time${it.entry.body.kind === 'user_message' ? ' user' : ''}`} dateTime={new Date(it.entry.createdAt).toISOString()}>{msgTime(it.entry.createdAt)}</time>}
               </div>
             )
             const out = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view

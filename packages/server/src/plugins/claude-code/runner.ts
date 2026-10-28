@@ -126,6 +126,7 @@ export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
   if (s.state !== state) {
     s.state = state
     addEvent(ctx, s.id, { kind: 'status', state })
+    if (state === 'stopped' || state === 'failed') for (const id of s.decidedCards?.splice(0) ?? []) ctx.tx.update(id, { state: 'done', note: 'Session ended' })
   }
   save(ctx, s, true)
 }

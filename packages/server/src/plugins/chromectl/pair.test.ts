@@ -163,3 +163,31 @@ test('pair?panel=1: mints only the device; the control token is not rotated and 
   assert.equal((await app.request('/api/agents', { headers: { authorization: `Bearer ${body.deviceToken}` } })).status, 200)
   assert.equal((await app.request('/api/chromectl/pair?panel=1', { method: 'POST', headers: {} }, LOCAL)).status, 403)
 })
+
+test('pair: two Chrome profiles (device ids) coexist; same id re-pair replaces only its own; bad id refused', async () => {
+  const { app, ctx } = mk()
+  const pairAs = (id: string) => app.request(`/api/chromectl/pair?device=${id}`, { method: 'POST', headers: { origin: ORIGIN } }, LOCAL)
+  const A = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa'
+  const B = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb'
+  const a1 = (await (await pairAs(A)).json()) as { token: string; deviceToken: string }
+  const b1 = (await (await pairAs(B)).json()) as { token: string; deviceToken: string }
+  assert.equal(verifyCaptureToken(ctx, a1.token), true)
+  assert.equal(verifyCaptureToken(ctx, b1.token), true)
+  for (const t of [a1.deviceToken, b1.deviceToken]) assert.equal((await app.request('/api/agents', { headers: { authorization: `Bearer ${t}` } })).status, 200)
+  const a2 = (await (await pairAs(A)).json()) as { token: string; deviceToken: string }
+  assert.equal(verifyCaptureToken(ctx, a1.token), false)
+  assert.equal(verifyCaptureToken(ctx, a2.token), true)
+  assert.equal(verifyCaptureToken(ctx, b1.token), true)
+  assert.equal((await app.request('/api/agents', { headers: { authorization: `Bearer ${b1.deviceToken}` } })).status, 200)
+  assert.equal((await pairAs('../x')).status, 400)
+})
+
+test('pair: re-pairing does not give Your Chrome back to a Bot that removed it', async () => {
+  const { ctx, pair } = mk()
+  const bot = ctx.agents.create({ name: 'Opted out' })
+  await pair() // first pairing enables for all
+  assert.ok(ctx.plugins.idsFor(ctx.agents.get(bot.id)!).includes('chromectl'))
+  ctx.agents.update(bot.id, { plugins: ['core'] })
+  await pair()
+  assert.ok(!ctx.agents.get(bot.id)!.plugins!.includes('chromectl'))
+})
