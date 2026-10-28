@@ -1,6 +1,6 @@
 # Agent boxes: each Bot gets its own computer for Claude Code and QA
 
-Status: spec, 2026-10-27, revision 2 (after a red-team pass; see §15). Branch `spec/agent-boxes` off `build` at `a8576dce`. No code in this branch.
+Status: spec, 2026-10-27, revision 3 (red-team pass in §15; box-by-default placement rule in §3A). Branch `spec/agent-boxes` off `build` at `a8576dce`. No code in this branch.
 
 Paths are relative to `packages/server/src/` unless they start with `packages/`, `docs/` or `ios/`. Line numbers are anchors read on `a8576dce`. Anything not checked against code or a live system is marked **UNVERIFIED**, and Phase 0 (§13) exists to settle those items.
 
@@ -8,7 +8,15 @@ Paths are relative to `packages/server/src/` unless they start with `packages/`,
 
 Every Bot already has a Linux box: the `computer` plugin's `sandbox` slot, backed by Docker or Apple `container`, with a desktop, Chromium, a live view, snapshots and Update/Reset. Claude Code does **not** run there. It runs on the owner's Mac, in a git worktree of a host repo, with the owner's `claude` login, host git credentials and host `gh` auth (`plugins/claude-code/runner.ts`, `git.ts`, `merge.ts`).
 
-This spec moves Claude Code sessions, and the QA they run, into the Bot's box. The parts:
+**The rule is box by default, Mac only by exception (§3A).** Shell, file writes, Claude Code, browser tests, the iOS simulator and QA run in the Bot's box by default. Three things run off the box:
+
+- The owner's real Chrome and its logins, reached through the Boathouse extension. This is the Mac exception.
+- API connectors such as Gmail and Calendar. These run on the server and need no sandbox.
+- Anything that has to touch the owner's actual files or apps. This is the Mac exception, and it runs only with approval.
+
+A box failure never falls back to the Mac silently.
+
+This spec moves Claude Code sessions, and the QA they run, into the Bot's box. It also makes the placement rule something the harness enforces, not just a prompt hint. The parts:
 
 1. **A `BoxProvider`.** This is the existing `Sandbox` interface (`slots.ts:47-87`) with two small additions, not a new parallel abstraction. Providers:
    - Apple `container`, the local default on macOS 26 (already built);
@@ -46,6 +54,7 @@ Goals:
 - **G3 Same safety contract.** Same policy rules, low-model judge, escalation and audit. Nothing becomes more permissive because it moved.
 - **G4 Survives.** A box session survives a server restart, app quit and Mac sleep. The server reattaches to it. Today the session is marked "Server restarted; Resume continues it" instead.
 - **G5 Pluggable.** A Bot moves between a local VM, a cloud VM and a Mac VM by changing one setting.
+- **G6 Box by default, Mac by exception.** Every tool has one declared place to run (§3A). Anything that runs code or writes files goes in the box unless it must touch the owner's real files, apps or Chrome. A Mac exception always goes through an approval card, or a grant the owner gave in that chat. The model cannot route around this, and nothing falls back to the Mac on its own.
 
 Non-goals:
 
@@ -77,6 +86,92 @@ Live state on the owner's Mac (2026-10-27):
 - macOS 26.6.2, 16 GB RAM, 10 cores, **6.6 GB free disk**.
 - `container` 1.6.0 at `/opt/homebrew/bin/container`, with three Apple boxes (two running at 2 GB each).
 - `limactl` and `docker` installed; `tart` is not.
+
+## 3A. Where tools run: box by default, Mac by exception
+
+### 3A.1 The rule
+
+| Place | What runs there | Why |
+|---|---|---|
+| **Box**: the Bot's VM, the default | Shell, file writes outside Boathouse's own data, Claude Code, Codex and Cursor (Phase 5), code mode, the Bot's own browser (Chromium in the box), browser and UI tests, the iOS simulator (on a Mac box), repo QA | Code and writes the Bot produces must not land on the owner's machine. |
+| **Server**: the Boathouse process, Boathouse data only | Memory, canvas, documents, routines, Library/Bot files (`~/.boathouse/bots/<id>/files`, also mounted in the box at `/home/box/files`), the transcript, notify, meetings data, and web fetch and search (HTTP only, no code execution) | This is Boathouse's own state, not the owner's files. Nothing here runs Bot-written code. |
+| **API**: remote services called from the server | Gmail, Calendar, Tasks, Drive, Docs, Sheets, remote MCP servers, model providers | A connector needs no sandbox because there is nothing local to protect. The approval for these is the surface: `writes` for edits, `outbound` for anything that reaches other people. |
+| **Mac exception**: the owner's machine and real apps | The owner's real Chrome via the extension (`chrome`), `host_*` (the owner's actual files, shell and apps), Messages (`messages_*`), and a Claude Code session or iOS build on the host only when the owner asks for it | Only these can reach the owner's logins, files and apps. Each one goes through approval (§3A.3). |
+
+Five definitions settle the edge cases:
+
+1. **"The owner's actual files"** means any path outside the data root. The Bot's Files folder and the Library are Boathouse data, so `file_*` stays on the server.
+2. **"Must touch"** means the task names the owner's machine, app, Chrome session or a path outside the data root. The owner can also say "on my Mac" (`whereOverride`, `packages/protocol/src/where/where.ts`). Whether a task is "easier on the Mac" does not count.
+3. **No box available.** If the runtime is missing, the disk floor is hit or the cap is full, box tools fail with the reason and a link to the Box panel. The Bot may *propose* the Mac exception, and that proposal goes through §3A.3 like any other. Nothing is retried on the Mac on its own.
+4. **A Mac exception never runs unattended** (routines, triggers, background workers) without a standing grant the owner made in Settings for that Bot and tool. Today's rules already make an unattended card expire after 10 min (H4) and halt the run on the first denial. Those rules stay.
+5. **A subagent never gets a Mac exception.** `host_*` is already `childExcluded`, and the same applies to `chrome`, `messages_*` and host Claude Code.
+
+### 3A.2 Per-tool table
+
+Surface defaults are the ones in `packages/protocol/src/index.ts:11-22` (balanced autonomy). "Card" means `approvals.gate` with an owner card. The **Change** column is what this spec adds; a blank cell means the tool keeps today's behaviour.
+
+| Tool (plugin) | Runs today | Runs by default | Mac exception? | Approval / escalation | Change |
+|---|---|---|---|---|---|
+| `box_shell`, `box_write_file` (computer) | Box | **Box** | no | Surface `box_shell` (auto-review): the reviewer may allow; a destructive command forces a card; vault placeholders go through the strict `vault_use` gate | |
+| `box_read_file`, `box_list_directory` | Box | **Box** | no | Ungated (read only inside the box) | |
+| `execute` (code) | Box | **Box** | no | None itself; every tool it calls goes through the full pipeline | |
+| `computer` (computer) | Box screen + Chromium | **Box** | no | Surface `computer` (needs-approval), except screenshot, wait, cursor_position, mouse_move and done; `gateWhenTainted`; login, payment and send are destructive and always get a card | |
+| `vault_fill` (vault) | Box Chromium | **Box** | no | Strict `vault_use` on `outbound`, with the site check and optional Touch ID | |
+| `deliver` (computer) | Box → Bot files | **Box → server** | no | None (it writes Boathouse data) | |
+| `claude_code_start` and its session tools | **Mac** (the server spawns `claude`) | **Box** | only if asked | Box: the hook goes to `hookDecision` (§7.3). Mac: a card on surface `host_shell`, eligible for the per-chat Mac grant, never for a subagent or unattended run | **Default flips to box (§7.1)** |
+| `claude_code_merge` | Mac (host QA + merge) | **Box QA**, then a host `git merge` with no repo code run | host QA only after a two-click confirm | The inbox Push is clicked by the owner, as today (§7.4) | **QA moves into the box** |
+| `codex_run`, `cursor_run` | Mac | Mac until Phase 5, then **Box** | yes until Phase 5 | Surface `host_shell`: always a card, or the per-chat Mac grant | Phase 5 moves them |
+| `host_shell`, `host_session_*` (mac) | Mac via the daemon | **Mac exception only** | yes | Surface `host_shell` (needs-approval). **The auto path is never allowed** (§3A.4). The first call in a chat gets the card "Use your Mac in this chat?", and the per-chat grant covers later calls. Destructive, danger-list, tainted and Ask calls get a card even with the grant. The daemon's own `localToolPermission` check stays as a second gate. | **Close the `decide` gap** |
+| `host_read_file`, `host_list_directory` | Mac via the daemon | **Mac exception only** | yes | Surface `host_read` (needs-approval). Same grant and auto rules as `host_shell` | same |
+| `host_write_file` | Mac via the daemon | **Mac exception only** | yes | Surface `host_write` (needs-approval). Same rules | same |
+| `chrome` (chromectl) | Owner's Chrome (extension) | **Mac exception** for logged-in sites; **Box** Chromium (`computer`) for everything else | yes | Surface `browser` (needs-approval). Read-only actions on allow-listed sites skip the card (`skipApproval`). Sensitive actions or unlisted sites are destructive and always get a card. "Always allow site" adds the site. | The prompt and tool description prefer `computer` unless the task needs the owner's logins |
+| `messages_threads`, `messages_read`, `messages_search`, `contacts_find` (imessage) | Mac via the daemon, **ungated** | **Mac exception** | yes | **New:** surface `host_read`, so the first read in a chat gets a card and the per-chat Mac grant covers the rest | **Reads gain approval (Q14)** |
+| `messages_send` | Mac via the daemon | **Mac exception** | yes | Surface `outbound`: a card, or "send without asking" for allow-listed recipients on untainted turns; 15 s cancellable hold | |
+| `gmail_*`, `calendar_*`, `tasks_*`, `drive_*`, `docs_*`, `sheets_*` (google) | API | **API** | no | Reads are ungated. Edits (`write:true`) use `writes` (auto-review). `gmail_send`, `calendar_rsvp`, and `calendar_create` with attendees use `outbound` (needs-approval). Connected-plugin outbound tools default to policy `ask`. | |
+| MCP tools (mcp) | Remote API | **API** | no | Policy `ask` by default; `write:true` → `writes` | |
+| `web_fetch`, `web_search` (web) | Server → internet | **Server** | no | Ungated until the turn is tainted, then `outbound`; trusted sites skip | Optional: route through the box egress proxy (Q16) |
+| `file_create`, `file_edit`, `file_move` (files) | Server, Bot files folder | **Server** (Boathouse data) | no | Ungated (Bot's own folder; versioned) | |
+| `file_delete` | Server | **Server** | no | Ungated; goes to Trash for 30 days | |
+| `file_list`, `file_read`, `file_search`, `attachment_read`, `share_page` | Server | **Server** | no | Ungated | |
+| `routine_*`, `outcome_*` | Server | **Server** | no | Surface `automation_write` (auto-review), `gateWhenTainted` for create and update | |
+| `ask_bot`, `task`, `spawn_subagent`, `run_in_background`, `message_bot` | Server | **Server** (children inherit box placement) | no | Surface `subagent` (always-allow). Children never get Mac exceptions | **Children: no Mac exceptions** |
+| memory, canvas, genui, documents, voice, meetings, notify, ctx, todo, skills, `ask_owner`, `submit_plan` | Server | **Server** | no | As today, mostly ungated (Boathouse state); notify reaches only the owner | |
+| iOS simulator / `xcodebuild` | Mac via `host_shell` (if at all) | **Mac box** (Tart, Phase 4) | only if no Mac box is available | Box: as `box_shell`. Mac: `host_shell` card, never a standing grant, and never unattended | New with Phase 4 (Q15) |
+
+### 3A.3 Escalation ladder
+
+Each step needs more owner involvement than the one before it.
+
+1. **Box, Server and API reads** run under the surface mode and autonomy level. On the box surfaces the reviewer can allow. Destructive, tainted and Ask calls always get a card.
+2. **API writes** use `writes` (auto-review).
+3. **Anything that reaches other people** uses `outbound`. This means email, Calendar invites, Messages, posting, and paying.
+   - It needs approval; the reviewer can only block or escalate.
+   - Sends to allow-listed recipients go through without asking only on untainted turns.
+4. **Mac exception, reading** (`host_read`, Messages reads, `chrome` reads on unlisted sites):
+   - Always a card the first time in a chat. Approving it grants the Mac for that chat.
+   - The grant is in memory and ends when the chat closes or the server restarts.
+5. **Mac exception, writing or running** (`host_shell`, `host_write`, `chrome` actions, host Claude Code, host QA):
+   - A card, or the per-chat grant.
+   - Destructive, danger-list and tainted calls get a card even with the grant.
+   - Host QA on a box branch always takes two clicks.
+6. **Unattended Mac exception:**
+   - Refused unless a standing per-Bot, per-tool grant was made in Settings.
+   - Even with that grant, a destructive call gets a card that expires in 10 min (H4).
+
+Every rung writes the audit row it writes today (`approval_requested`, `approval_decided`, `tool_call` with `authorizedBy`). The Mac exceptions also add `mac_exception {tool, chatId, grant:'card'|'chat'|'standing'}`.
+
+### 3A.4 Enforcement (harness, not prompt)
+
+- **`ToolDef.runsOn`** is a new generic field on `ToolDef` (`tools/types.ts`): `'box' | 'server' | 'api' | 'mac' | 'chrome'`. Each plugin declares it for its tools. `toolWhere` (`packages/protocol/src/where/where.ts:9`) reads `runsOn` from the tool list in the snapshot instead of its name regexes, so the "where" labels in the UI cannot drift from the code. A test fails if any tool lacks `runsOn`.
+- **The `decide` gap gets closed.** `gateDecision` (`toolpipeline.ts:25`) today computes `auto` without looking at the surface or at `destructive`. With `assistant.decide` on (the default), a `host_shell` call that misses the danger list runs with no card (`authorizedBy:'standing'`). Only the daemon's own default-ask permission stops it.
+  - Fix: `auto` and `plan` also require `!destructive && runsOn ∉ {'mac','chrome'}`. The loop passes `runsOn` in. This is a generic rule about where a tool runs, not a feature name in core.
+  - `chrome`'s `skipApproval` for allow-listed read-only actions and the per-chat Mac grant still apply, because they are checked before `gateDecision` (`loop.ts:1341-1381`).
+- **No silent fallback.**
+  - `box_*`/`computer` failures return the reason and never retry on the Mac.
+  - `claude_code_start` with `where:'box'` fails if the box is unavailable.
+  - Starting on the host takes its own card. The `where` argument can only narrow a Bot's configured place, never widen it.
+- **Mac exceptions are blocked for children and unattended runs.** `runsOn ∈ {'mac','chrome'}` tools are refused in children (generalising `childExcluded`). In routine, trigger and background turns they are refused unless a standing grant exists. This check happens in the loop where `initiator` is known.
+- **The prompt still explains it.** The existing text ("default to the box; the Mac only for the owner's files, apps or sessions", PR #243) stays, and the tool descriptions say where each tool runs. The harness enforces; the prompt explains (HARDENING principle).
 
 ## 4. Architecture
 
@@ -313,8 +408,13 @@ The daemon dials **out** over HTTP. A local box would need a route to the server
 
 ### 7.1 Where a session runs
 
-- `CodeConfig` (`packages/protocol/src/index.ts:~1856`) gains `where: 'host' | 'box'`. Phase 1 default is `'host'`; it is opt-in per Bot from the Bot editor's Coding section (Q3).
-- `claude_code_start` (`plugins/claude-code/tools.ts:38`) gains an optional `where` that can only *narrow*: a Bot set to `box` cannot start a session on `host`.
+- `CodeConfig` (`packages/protocol/src/index.ts:~1856`) gains `where: 'box' | 'host'`. **The default is `'box'`** (rule §3A). While Phase 1 is landing it sits behind a Dev-mode flag, and it becomes the default for every Bot once the Phase 1 exit criteria pass (§13).
+- `'host'` is a Mac exception.
+  - It is picked per session: `claude_code_start{where:'host'}`, only when the owner asked for it.
+  - It goes through a `host_shell` card, which the per-chat Mac grant can cover.
+  - It is refused for subagents and unattended runs.
+  - The per-Bot setting "Run Claude Code on this Mac" in the Bot editor's Coding section makes the host the Bot's default place. The owner sets this in Settings, the Bot cannot. Even then, every session start shows the card.
+- `claude_code_start` (`plugins/claude-code/tools.ts:38`) gains an optional `where`. On its own it can only narrow. Widening `box` → `host` requires the card above.
 - `CodeSession` (`protocol:~1884`) gains:
 
   ```ts
@@ -514,7 +614,11 @@ The plugin rule holds. The only core files touched are `slots.ts` (generic addit
 | `plugins/claude-code/merge.ts` | `qa:'box-passed'` mode; box branches never run host QA without the two-click confirm, and then with `childEnv()` in a throwaway worktree. |
 | `plugins/claude-code/git.ts` | `SHAPES`: `bundle create`, `fetch <bundle>`, `rev-parse --is-shallow-repository`, `lfs ls-files` (read-only). |
 | `plugins/recovery/reconcile.ts`, `sync.ts` | `ccAlive` box branch; `where`, `epoch` in journal data. |
-| `packages/desktop/src/renderer/src/components/code/BotCoding.tsx` | "Run Claude Code in" select (This Mac / Bot's box). |
+| `packages/desktop/src/renderer/src/components/code/BotCoding.tsx` | "Run Claude Code in" select: Bot's box (default) or This Mac (exception, every session carded). |
+| `tools/types.ts`, `packages/protocol/src/where/where.ts` | Generic `ToolDef.runsOn`; `toolWhere` derived from it, regexes removed; a guard test that every registered tool declares `runsOn`. |
+| `toolpipeline.ts` `gateDecision`, `loop.ts:1341-1381` | `auto`/`plan` exclude `destructive` and `runsOn ∈ {mac, chrome}`. Mac exceptions are refused in children and in unattended turns without a standing grant. Generic rules only. |
+| every plugin's tool defs (`mac`, `chromectl`, `imessage`, `google`, `computer`, `code`, `files`, `web`, `vault`, `claude-code`, `codex`, `cursor`, the rest) | Declare `runsOn`. `imessage` reads move to surface `host_read`. Tool descriptions state where each tool runs. |
+| `approvals.ts`, `audit` | The `mac_exception` audit kind. Standing per-Bot, per-tool Mac grants (if Q17 = yes) stored in the agent record next to `allowTools`. |
 | `packages/desktop/src/renderer/src/widgets/claude-code/index.tsx` | Box chip; "Restore box to before this session"; box QA output in the merge card. |
 | `docs/HARDENING.md` (H9), `ARCHITECTURE.md`, `docs/llm-calls.md` (#32) | Docs. |
 
@@ -657,6 +761,13 @@ New `Audit.log` kinds:
 - `plugins/computer/docker.test.ts`: the idle-stop exclusion for `boxsup`/`boxd`, the link does not count as inflight, and live CC sessions count as busy.
 - `plugins/recovery/recovery.test.ts`: the `ccAlive` box branch, where an unreachable link is unknown and not dead.
 - `runner.test.ts` keeps its bypass assertions (`:295-297`). New: box `cc.start` frames never contain bypass flags.
+- Placement (`toolpipeline.test.ts`, `where.test.ts`, `loop` tests):
+  - **P1:** every registered tool declares `runsOn`.
+  - **P2:** with `decide:true`, a non-danger `host_shell` and a destructive `box_shell` both go to `gate`, never `decide`.
+  - **P3:** a Mac-exception tool in a child turn or a routine turn without a standing grant is refused.
+  - **P4:** after a box failure, the next `host_*` call still gets a card (no grant inherited, no fallback).
+  - **P5:** `messages_read` gets a card once per chat, then the chat grant applies.
+  - **P6:** `claude_code_start{where:'host'}` from a Bot set to box shows a `host_shell` card.
 
 **Integration tests.** These need a live box, so they are opt-in with `BOATHOUSE_LIVE_BOX=1`. Each run uses its own `PORT` and `BOATHOUSE_DATA_ROOT` and a throwaway Bot id, never the owner's boxes, and they are skipped in CI.
 
@@ -674,7 +785,7 @@ New `Audit.log` kinds:
 - **B1 budget:** with `budgetUsd: 0.01`, the session stops on a 402 and `box_budget_stop` is audited.
 - **I1 idle:** after the session exits, the box stops within the idle window.
 
-**E2E:** Playwright scoped spec `packages/desktop/e2e/pr/agent-boxes.spec.ts` with a fake sandbox provider. It checks that the Bot editor select persists, that the session card shows the Box chip, that the Terminal tab streams the fake `pty.data`, and that the host-QA confirm takes two clicks.
+**E2E:** Playwright scoped spec `packages/desktop/e2e/pr/agent-boxes.spec.ts` with a fake sandbox provider. It checks that the Bot editor select defaults to the Bot's box and persists, that the "Use your Mac in this chat?" card appears for a host Claude Code start, that the session card shows the Box chip, that the Terminal tab streams the fake `pty.data`, and that the host-QA confirm takes two clicks.
 
 **Manual QA (Phase 1 exit),** on the owner's Mac with a throwaway Bot:
 
@@ -704,8 +815,15 @@ Per PR, run `pnpm typecheck && pnpm test:scoped` with the scoped spec (`docs/tes
 
 ### Phase 1: one local box per Bot runs a Claude Code session end to end (shippable)
 
-All of Phase 1 is behind the per-Bot select "Run Claude Code in: Bot's box" (default This Mac):
+Phase 1 lands behind a Dev-mode flag. Once the exit criteria pass, the flag is removed and box becomes the default for every Bot (§3A, §7.1). It includes:
 
+- placement enforcement (§3A.4):
+  - `ToolDef.runsOn` on every tool, with the snapshot driving `toolWhere`;
+  - the `gateDecision` fix (no auto for `mac`/`chrome` or destructive calls);
+  - no silent fallback;
+  - Mac exceptions blocked for children and unattended runs;
+  - Messages reads on `host_read`;
+  - the host Claude Code card;
 - image `:3` with pinned `claude`, `boxd`, `boxsup`, managed settings and the guest firewall;
 - `boxd`: link, hook relay (fails to ask), auth proxy (budget and model allowlist), event ring, seed, pty relay; `boxsup`: pty and uid drop;
 - server: `link.ts`, `limits.ts`, `boxrun.ts`, `boxrepo.ts`, the `policy.ts` env plus the `.claude/**` and realpath rules, the `runner.ts` branch, the remote-pty terminal, the recovery box branch, idle-stop fixes;
@@ -768,7 +886,7 @@ All of Phase 1 is behind the per-Bot select "Run Claude Code in: Bot's box" (def
 
 1. **Q1 Auth.** Is an Anthropic API key (works through the proxy, billed per token) acceptable for box sessions, or do you want your subscription through a `setup-token` OAuth token? The token would sit only in `boxd` memory, but it is a long-lived, account-wide credential, and Phase 0 must prove it works through the proxy.
 2. **Q2 Default provider.** Should the sandbox default flip from Docker to Apple `container` when it is installed? Existing Docker boxes stay where they are until Reset.
-3. **Q3 Default location.** When should "Bot's box" become the default for new Bots: after Phase 1, or after Phase 2 (push, UI QA)?
+3. **Q3 Default location.** *Resolved in revision 3:* the box is the default (§3A), and box becomes the default for all Bots when Phase 1 exits. What remains open: should existing Bots that have host Claude Code sessions in flight keep them on the host until they finish? The recommendation is yes, with new sessions going to the box.
 4. **Q4 Mac box host.** This Mac has 6.6 GB free and 16 GB RAM, so a Tart VM with Xcode won't fit. Options: a separate Mac mini as a box host (that needs a remote-provider variant), freeing 60+ GB here, or skipping Mac boxes.
 5. **Q5 Tart licence.** Is Tart's current licence fine for your use? The alternative is a small Swift Virtualization.framework helper, which is more work.
 6. **Q6 Sleep.** Should a running box session keep the Mac awake (opt-in), or pause with the Mac?
@@ -779,8 +897,22 @@ All of Phase 1 is behind the per-Bot select "Run Claude Code in: Bot's box" (def
 11. **Q11 Cloud provider.** Is E2B first OK, and should the app enforce a monthly cap?
 12. **Q12 Repo hooks.** Is it OK that a repo's own Claude Code hooks do not run in the box (`allowManagedHooksOnly`)? They are untrusted code, and Boathouse's policy is the gate there.
 13. **Q13 QA secrets.** Repos whose tests need `.env` values: should the values come in as vault placeholders on the QA `exec` (Phase 2), or should such repos keep using host sessions?
+14. **Q14 Messages reads.** Messages reads (`messages_read`, `messages_search`, `contacts_find`) are ungated today. Under the new rule they touch your real app, so the spec puts them on `host_read`: one card per chat, then the chat grant. Is that too many prompts for Bots you use for Messages triage? The alternative is a standing per-Bot grant set in Settings.
+15. **Q15 iOS without a Mac box.** Until a Mac box host exists (Q4), should iOS builds and simulator runs be allowed on this Mac as a carded `host_shell` exception, or should they wait for Phase 4?
+16. **Q16 Web fetch placement.** `web_fetch` and `web_search` run in the server today. They are HTTP only, so the server is fine for them. Should they go out through the box egress proxy instead, so the box allowlist and audit apply and the Bot's fetches leave from the VM?
+17. **Q17 Standing Mac grants.** Should unattended runs be able to use Mac exceptions with a per-Bot, per-tool standing grant (§3A.3 step 6), or should the Mac never be used unattended?
 
-## 15. Revision 2 changes (red-team findings)
+## 15. Revision history
+
+### Revision 3: box by default, Mac by exception
+
+- **New §3A.** It states the placement rule, gives a per-tool table (where each tool runs today, its default, whether it is a Mac exception, and how approval and escalation work), an escalation ladder, and the harness enforcement.
+- **Claude Code defaults to the box** (§7.1). Running on the host is a carded exception, and Q3 is resolved.
+- **The gap in today's `gateDecision` is closed** (§3A.4). The auto path let a non-danger `host_shell` run with no card. Placement enforcement is now in the Phase 1 scope.
+- **Messages reads gain approval.** Subagents and unattended runs get no Mac exceptions.
+- **New open questions Q14–Q17.**
+
+### Revision 2: red-team findings
 
 An independent review of revision 1 found these issues. Each one is fixed above.
 
