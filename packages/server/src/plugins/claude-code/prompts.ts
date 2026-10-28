@@ -1,6 +1,6 @@
 import type { CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { EXPIRED_REASON } from '../../approvals.js'
+import { alwaysHuman, EXPIRED_REASON } from '../../approvals.js'
 import { cap, HttpError, uid } from '../../util.js'
 import { deterministicIntent } from '../../approvals.js'
 import { redactSecrets } from '../../redact.js'
@@ -168,6 +168,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls; high = also the Bot's main model. Risky calls are never auto-approved.
   const level = ctx.settings.get().autonomy, hard = risky || rule.r === 'ask'
+    || toolName.startsWith('mcp__') || (JSON.stringify(input) ?? '').length > 1500 // MCP tools are unknown; the model only sees the first 1500 chars of the input
+    || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
   let m: ModelNote | undefined
   if (autoOn(ctx)) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))

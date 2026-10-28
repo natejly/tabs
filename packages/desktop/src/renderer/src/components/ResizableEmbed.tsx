@@ -9,8 +9,9 @@ export function ResizableEmbed({ id, className = '', autoHeight, children }: { i
   const [stored, setStored] = useState(() => (id ? loadEmbedSize(id) : null))
   const [live, setLive] = useState<EmbedSize | null>(null)
   const size = live ?? stored
-  const h = size?.h ?? autoHeight ?? defaultEmbedHeight(vh())
-  const containerW = () => root.current?.parentElement?.clientWidth
+  const h = size?.h !== undefined ? clampEmbedSize(size, vh()).h : autoHeight ?? defaultEmbedHeight(vh()) // a height saved in a taller window must fit this one
+  // The card shrink-wraps to a narrowed embed (styles.css), so its width is no container; measure the card's own parent.
+  const containerW = () => root.current?.parentElement?.parentElement?.clientWidth
   const commit = (s: EmbedSize) => { setLive(null); setStored(s); if (id) saveEmbedSize(id, s) }
   const start = useRef<{ x: number; y: number; h: number; w: number } | null>(null) // ref: survives the re-render the drag itself causes
   return (

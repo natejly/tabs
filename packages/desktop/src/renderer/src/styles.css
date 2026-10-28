@@ -1815,7 +1815,7 @@ body:has(.ov) { background: transparent; }
 /* owner bubble in the chat's Bot color; vars set inline from bubblePair (fg is AA on bg) */
 .bubble.user.tinted, .bubbles .bub-user .bubble.user.tinted { --ub-bg: var(--ub-bg-d); --ub-fg: var(--ub-fg-d); background: var(--ub-bg); color: var(--ub-fg); border-color: transparent; }
 [data-theme='light'] .bubble.user.tinted, [data-theme='light'] .bubbles .bub-user .bubble.user.tinted { --ub-bg: var(--ub-bg-l); --ub-fg: var(--ub-fg-l); }
-.bubble.user.tinted a, .bubble.user.tinted .mention, .bubble.user.tinted .steer-chip { color: inherit; text-decoration: underline; }
+.bubble.user.tinted a, .bubble.user.tinted .mention { color: inherit; text-decoration: underline; }
 .bubble.user.tinted .mention { background: color-mix(in srgb, currentColor 18%, transparent); text-decoration: none; }
 .bubbles .bub-agent .assistant { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-bubble); padding: var(--s-2) var(--s-4); line-height: var(--lh-3); width: fit-content; max-width: 100%; }
 .bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: var(--radius-sm); }

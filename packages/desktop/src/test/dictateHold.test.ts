@@ -31,6 +31,8 @@ test('dictateShortcut: toggle and cancel', () => {
   assert.equal(dictateShortcut(k({ ctrlKey: true }), false, false), 'toggle')
   assert.equal(dictateShortcut(k({ metaKey: true, shiftKey: true }), true, false), null)
   assert.equal(dictateShortcut(k({ metaKey: true, repeat: true }), true, false), null)
+  assert.equal(dictateShortcut(k({ metaKey: true, code: 'KeyH' }), true, false), 'toggle') // Dvorak: the D letter sits on another physical key
+  assert.equal(dictateShortcut(k({ metaKey: true, key: 'x' }), true, false), null)
   assert.equal(dictateShortcut(k({ key: 'Escape', code: 'Escape' }), true, true), 'cancel')
   assert.equal(dictateShortcut(k({ key: 'Escape', code: 'Escape' }), true, false), null)
 })

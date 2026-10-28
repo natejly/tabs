@@ -1374,7 +1374,7 @@ export class Loop {
               ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
               review: def.review && (() => def.review!(ctx, t, input)),
               recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
-              grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !def.vault && !gd.force,
+              grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force,
             })
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
