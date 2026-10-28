@@ -461,3 +461,19 @@ test('inbox action always-chat works on an inline-safe card', async () => {
     s.cleanup()
   }
 })
+
+test('always approve in this chat is not offered for a routine run (hidden scope, unlistable)', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  const { ctx, agent } = s
+  const t: Target = { agent, tAgentId: 'rt:r1', tSessionId: 'rt:r1', mSessionId: 'rt:r1:run' }
+  try {
+    const ctrl = new AbortController()
+    const p = ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: 'te', input: { command: 'ls' }, summary: 'ls', detail: 'ls', signal: ctrl.signal, chatRule: true, source: 'routine' })
+    await waitFor(() => ctx.approvals.pending().length === 1)
+    const id = ctx.approvals.pending()[0]!.approvalId
+    assert.throws(() => ctx.approvals.resolve(id, 'always-chat'), (x: unknown) => x instanceof HttpError && x.status === 400)
+    ctrl.abort(); await p
+  } finally {
+    s.cleanup()
+  }
+})

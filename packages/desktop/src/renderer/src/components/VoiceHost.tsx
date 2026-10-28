@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { emit, on } from '../lib/bus'
-import { createDictateHold } from '../lib/dictateHold'
+import { createDictateHold, dictateShortcut } from '../lib/dictateHold'
 import { api, transcribe, voiceEnding, voiceInfo } from '../api'
 import { useApp } from '../context'
 import { showHelp } from '../lib/helpme'
@@ -40,7 +40,7 @@ export function VoiceHost() {
     if (!id) return
     forAgent.current = id
     const mock = (window as Win).__voiceMockAudio
-    if (mock) { chunks.current = []; setPttRecording(true); return }
+    if (mock) { chunks.current = []; setPttRecording(true, id); return }
     starting.current = true
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
@@ -50,7 +50,7 @@ export function VoiceHost() {
       mr.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data) }
       mr.start()
       rec.current = mr
-      setPttRecording(true)
+      setPttRecording(true, id)
     } catch { setPttRecording(false) } finally { starting.current = false }
   }
   const finish = async (cancel = false) => {
@@ -83,7 +83,13 @@ export function VoiceHost() {
 
   useEffect(() => {
     const hold = createDictateHold({ start: () => void begin(), stop: () => void finish(), cancel: () => void finish(true) })
-    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Fn' && e.key !== 'Unidentified') hold.key() }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Fn' && e.key !== 'Unidentified') hold.key()
+      // ⌘D / Esc end a recording even after focus left the composer (which handles its own keys); else the mic stays open.
+      if (!getPttRecording() || (e.target as Element | null)?.matches?.('textarea[aria-label="Message"]')) return
+      const dk = dictateShortcut(e, /Mac/.test(navigator.platform), true)
+      if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', forAgent.current ?? agentId.current) }
+    }
     window.addEventListener('keydown', onKey, true)
     const offToggle = on('dictate-toggle', (d) => {
       if (starting.current) return

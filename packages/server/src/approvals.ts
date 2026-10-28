@@ -26,14 +26,16 @@ export const intentEnv = { refine: true, ms: 4000 }
 const base_ = (p: string) => p.split('/').filter(Boolean).pop() ?? p
 /** Cheap, model-free "what is this call doing" line for the approval card. */
 export function deterministicIntent(toolName: string, input: Record<string, unknown>): string {
-  if (typeof input.description === 'string' && input.description.trim()) return sanitizeText(input.description.trim(), 160)
+  if (typeof input.description === 'string' && input.description.trim()) return sanitizeText(`Bot says: ${input.description.trim()}`, 160) // written by the same model as the command: not authoritative
   if (typeof input.command === 'string' && input.command.trim()) return sanitizeText(commandIntent(input.command.trim()), 160)
   const f = [input.file_path, input.notebook_path, input.path].find((x) => typeof x === 'string' && x) as string | undefined
   if (f) return sanitizeText(`${/write|create/i.test(toolName) ? 'Write' : /read|view|open/i.test(toolName) ? 'Read' : 'Edit'} ${base_(f)}`, 160)
   return sanitizeText(humanizeKey(toolName.replace(/^claude_code\./, '')), 160)
 }
 function commandIntent(cmd: string): string {
-  const seg = cmd.split(/&&|;|\|\|/).map((x) => x.trim()).filter(Boolean)
+  const seg = cmd.split(/&&|;|\|\||\||\n/).map((x) => x.trim()).filter(Boolean)
+  const real = seg.filter((x) => !/^cd\s/.test(x))
+  if (real.length > 1) return `Run ${real.length} commands: ${real.map((x) => base_(x.split(/\s+/)[0] ?? '')).join(', ')}`
   const first = seg.find((x) => !/^cd\s/.test(x)) ?? seg[0] ?? cmd
   const w = first.split(/\s+/)
   const prog = base_(w[0] ?? '')
@@ -314,7 +316,7 @@ export class Approvals {
     if (mode !== 'blocked' && p.source === 'user' && ctx.agents.get(t.agent.id)?.skipPermissions) mode = 'always-allow' // attended owner turns only; `force`/`strict` below still ask
     if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
-    const scope = p.chatRule && !p.force && mode !== 'blocked' && p.strength !== 'touchid' && !p.card?.vault ? scopeFor(p.toolName, p.input, p.surface) : undefined
+    const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && mode !== 'blocked' && p.strength !== 'touchid' && !p.card?.vault ? scopeFor(p.toolName, p.input, p.surface) : undefined
     const chat = `${t.tAgentId}:${t.tSessionId}`
     const ruled = scope && this.chatRules.match(chat, t.agent.id, p.toolName, scope)
     if (ruled) {
@@ -385,7 +387,7 @@ export class Approvals {
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
       this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
-      if (!haveIntent && intentEnv.refine && !p.signal.aborted) void this.refineIntent(p.toolName, p.input, t.agent.id).then((x) => {
+      if (!haveIntent && intentEnv.refine && !p.signal.aborted && !p.card?.vault && !touchid) void this.refineIntent(p.toolName, p.auditInput ?? p.input, t.agent.id).then((x) => {
         const w = this.waiters.get(approvalId)
         if (!x || !w) return
         intent = x; w.intent = redactSecrets(x)

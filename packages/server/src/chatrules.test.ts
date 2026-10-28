@@ -24,8 +24,11 @@ test('scopeFor: low-risk calls get a prefix scope', () => {
 test('scopeFor: risky shapes are never rememberable', () => {
   for (const c of ['rm -rf x', 'git push', 'git push --force', 'git reset --hard', 'git status && rm -rf /', 'cat ~/.ssh/id_rsa', 'cat .env', 'echo $(whoami)', 'ls > out', 'curl https://x', 'npm publish', 'npx foo', "node -e 'x'", 'FOO=1 npm test', 'cat ../../etc/passwd', 'cat /etc/passwd', 'security find-generic-password', "sh -c 'ls'",
     'ls; ls', 'ls | wc', 'sleep 1 &', 'echo `id`', 'git -c core.pager=x log', 'git commit --amend', 'git branch -D x', 'git checkout .', 'git stash drop', 'git config user.name x', 'pnpm dlx x', 'pnpm --filter x test', 'git log --output=x', 'echo sk-abcdefghijklmnopqrstuvwxyz', './run.sh', 'python3 -c "x"',
-    'pnpm run', 'pnpm run deploy', 'pnpm run release', 'yarn publish:prod', 'make deploy', 'make test deploy', 'gh issue comment 1 -b x', 'gh pr list', 'find . -delete', 'truncate -s 0 x', 'sed -i s/a/b/ x', 'sed -i.bak s/a/b/ x'])
+    'pnpm run', 'pnpm run deploy', 'pnpm run release', 'yarn publish:prod', 'make deploy', 'make test deploy', 'gh issue comment 1 -b x', 'gh pr list', 'find . -delete', 'truncate -s 0 x', 'sed -i s/a/b/ x', 'sed -i.bak s/a/b/ x',
+    'node build.js', 'python3 x.py', 'perl x.pl', "awk 'BEGIN{x=1}'", 'tee out', 'cp a b', 'tar xf a.tar', 'git rm x', 'git apply p.diff', 'git worktree add x', 'bun x.ts', 'deno run x.ts'])
     assert.equal(sh(c), undefined, c)
+  assert.equal(sh('bun run test')!.pattern, 'bun run test')
+  for (const tn of ['ExitPlanMode', 'claude_code.ExitPlanMode', 'AskUserQuestion', 'claude_code.AskUserQuestion']) assert.equal(scopeFor(tn, {}, 'host_shell'), undefined, tn)
   assert.equal(scopeFor('gmail_send', { to: 'a' }, 'box_shell'), undefined)
   assert.equal(scopeFor('mcp__stripe__create_payment', {}, 'box_shell'), undefined)
   assert.equal(scopeFor('WebFetch', { url: 'https://x' }, 'outbound'), undefined)
