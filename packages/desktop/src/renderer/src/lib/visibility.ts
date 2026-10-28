@@ -39,6 +39,12 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
   return !(b.kind === 'user_message' && b.initiator !== 'user' && !b.from) // "Routine fired" prompts are noise
 }
 
+/** Drops an event line identical (text and items) to the previous visible entry's, for transcripts that already hold a repeat. Input is already filtered by visibleEntry. */
+export function dedupeEventLines(entries: Entry[]): Entry[] {
+  const same = (a: EntryBody, b: EntryBody) => a.kind === 'event_line' && b.kind === 'event_line' && a.text === b.text && (a.items ?? []).join('\n') === (b.items ?? []).join('\n')
+  return entries.filter((e, i) => i === 0 || !same(e.body, entries[i - 1]!.body))
+}
+
 export const PLAIN_ERROR = 'Something went wrong. Try again.'
 
 /** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses. Keep in step with Swift `Visibility.errorText`. */
