@@ -65,10 +65,10 @@ function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?
   )
 }
 
-function OpenChat({ target, slim }: { target?: Target; slim?: boolean }) {
-  const { select } = useApp()
+function OpenChat({ target, slim, entryId }: { target?: Target; slim?: boolean; entryId?: string }) {
+  const { select, setFocusEntry } = useApp()
   if (!target) return null
-  return <button type="button" className="btn sm ghost" onClick={() => select(target.id)}>{slim ? `Open ${target.name}'s chat` : target.kind === 'crew' ? 'Open crew' : 'Open chat'}</button>
+  return <button type="button" className="btn sm ghost" onClick={() => { select(target.id); if (entryId && target.kind === 'bot') setFocusEntry({ agentId: target.id, entryId }) }}>{slim ? `Open in ${target.name}` : target.kind === 'crew' ? 'Open crew' : 'Open chat'}</button>
 }
 
 /** "→ Planner messaged Budget": text, live status, the reply threaded under it. The main Bot's routing gets the slim one-liner. */
@@ -80,14 +80,17 @@ function MessageCard({ entry, tool }: { entry: Entry; tool: Tool }) {
   const tname = target?.name ?? (str(i.to) || 'a Bot')
   if (sender?.isMain) {
     return (
+      <>
       <div className="botcard slim" title={text}>
         <Avatar agent={asAvatar(target, agents)} size="sm" />
         <span className="botcard-title truncate">→ Asked <strong>{tname}</strong></span>
         <StatusChip s={status} />
         <span className="spacer" />
-        <OpenChat target={target} slim />
+        <OpenChat target={target} slim entryId={ex?.toEntryId} />
         <CardMenu sender={sender} target={target} ex={ex} />
       </div>
+      {ex?.replyText && ex.replyMode !== 'chat' && <div className="botcard-reply"><div className="grow pre-wrap">{plain(ex.replyText)}</div></div>}
+      </>
     )
   }
   const long = text.length > 180 || text.split('\n').length > 3

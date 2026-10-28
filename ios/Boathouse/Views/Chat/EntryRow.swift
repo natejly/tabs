@@ -180,7 +180,7 @@ struct UserBubble: View {
     var body: some View {
         let fromBot = m.from
         VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 8) {
-            if let f = fromBot { Text("From \(f.name)").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) }
+            if let f = fromBot { Text(f.delegated != nil ? "Delegated by \(f.name)" : "From \(f.name)").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) }
             QuoteButton(quote: quote, replyTo: m.replyTo, scrollTo: scrollTo)
             ForEach(Array((m.images ?? []).enumerated()), id: \.offset) { _, img in
                 InlineImage(base64: img.dataBase64)

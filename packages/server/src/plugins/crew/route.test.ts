@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ReviewRequest } from '../../claude.js'
 import { makeCtx, waitFor } from '../../testutil.js'
+import { runOwnerTool } from '../../toolpipeline.js'
 import { exchanges } from '../agents/exchange.js'
 import { routeNote, ROUTE_MIN } from './route.js'
 import { Cast } from './testcast.js'
@@ -24,13 +25,13 @@ function setup() {
   const home = ctx.agents.create({ name: 'Home Budget', instructions: 'Household bills.' })
   const t = { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }
   const note = (text: string, o: { ms?: number; signal?: AbortSignal; voice?: boolean; session?: string } = {}) =>
-    routeNote(ctx, main, { text, t: o.session ? { ...t, mSessionId: o.session } : t, signal: o.signal ?? new AbortController().signal, voice: !!o.voice, files: false }, o.ms)
+    routeNote(ctx, main, { text, messageId: 'owner1', t: o.session ? { ...t, mSessionId: o.session } : t, signal: o.signal ?? new AbortController().signal, voice: !!o.voice, files: false }, o.ms)
   const audit = (kind: string) => ctx.audit.list({ kinds: [kind], limit: 20 }).reverse().map((e) => e.data)
   return { cast, ctx, cleanup, main, budget, home, note, audit }
 }
 const run = (fn: (s: ReturnType<typeof setup>) => Promise<void>) => async () => { const s = setup(); try { await fn(s); for (const a of s.ctx.agents.list()) await s.ctx.loop.idle(a.id) } finally { s.cleanup() } }
 
-test('router: a confident pick forwards as an ask_bot (card, exchange, audit) and returns the answer to relay', run(async (s) => {
+test('router: a confident pick delegates through message_bot (card, exchange, audit) and returns the answer to relay', run(async (s) => {
   s.cast.pick = { id: s.budget.id, confidence: 0.9 }
   s.cast.say(s.budget.id, { text: 'You spent 312 on groceries.' })
   const n = await s.note('how much did I spend on groceries?')
@@ -40,8 +41,8 @@ test('router: a confident pick forwards as an ask_bot (card, exchange, audit) an
   const [x] = exchanges(s.ctx).list()
   assert.equal(x!.status, 'replied')
   assert.equal(x!.to, s.budget.id)
-  assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.entryId === x!.fromEntryId && e.body.kind === 'tool_call' && e.body.name === 'ask_bot'), true)
-  assert.ok(s.ctx.audit.list({ kinds: ['bot_ask'] }).length)
+  assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.entryId === x!.fromEntryId && e.body.kind === 'tool_call' && e.body.name === 'message_bot'), true)
+  assert.ok(s.ctx.audit.list({ kinds: ['bot_message'] }).length)
   assert.deepEqual(s.audit('main_route').map((d) => [d.decision, d.to, d.confidence]), [['route', s.budget.id, 0.9]])
   assert.equal(s.audit('main_route_result')[0]!.result, 'replied')
   assert.doesNotMatch(JSON.stringify(s.ctx.audit.list({ kinds: ['main_route'] })), /groceries/) // the message text stays out of the audit
@@ -121,27 +122,47 @@ test('router: only owner-typed main-chat turns route; agent turns, side turns, v
   assert.equal(exchanges(s.ctx).list().length, 0)
 }))
 
-test('router: the forwarded job is a child run, so the specialist has no way to ask or hand off further', run(async (s) => {
+test('router: the work lands in the specialist\'s own chat as a persisted Delegated message plus a normal turn, and the Bot is unread', run(async (s) => {
   s.cast.pick = { id: s.budget.id, confidence: 1 }
-  s.cast.say(s.budget.id, { text: 'ok' })
-  await s.note('total my invoices')
-  const req = s.cast.calls.find((c) => c.agentId === s.budget.id)!
-  const names = req.tools.map((t) => ('name' in t ? t.name : ''))
-  for (const bad of ['ask_bot', 'message_bot', 'task', 'spawn_subagent', 'run_in_background']) assert.equal(names.includes(bad), false, bad)
+  s.cast.say(s.budget.id, { text: 'Total is 42.' })
+  const n = await s.note('total my invoices')
+  assert.match(n!.text, /own chat/)
+  const es = s.ctx.tx.page(s.budget.id)
+  const um = es.find((e) => e.body.kind === 'user_message')!
+  assert.equal(um.body.kind === 'user_message' && um.body.from?.delegated?.messageId, 'owner1')
+  assert.equal(um.body.kind === 'user_message' && um.body.from?.agentId, s.main.id)
+  assert.equal(es.some((e) => e.body.kind === 'assistant_text' && e.body.text === 'Total is 42.'), true)
+  assert.equal(s.ctx.agents.get(s.budget.id)!.markedUnread, true)
+  const [x] = exchanges(s.ctx).list()
+  assert.equal(x!.status, 'replied')
+  assert.equal(x!.toEntryId, um.entryId)
 }))
 
-test('router: a specialist past the timeout fails the exchange and the main Bot answers; an owner stop cancels without a fallback', run(async (s) => {
+test('router: a model-called message_bot cannot delegate: it returns at once and waits for nothing', run(async (s) => {
+  s.cast.say(s.budget.id, { text: 'hang on', hang: true })
+  const out = await runOwnerTool(s.ctx, { t: { agent: s.main, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }, plugin: 'agents', tool: 'message_bot', input: { to: s.budget.id, text: 'hi' } })
+  assert.match(out, /^Delivered to Budget/)
+  const um = s.ctx.tx.page(s.budget.id).find((e) => e.body.kind === 'user_message')!
+  assert.equal(um.body.kind === 'user_message' && um.body.from?.delegated, undefined)
+  s.ctx.loop.interrupt(s.budget.id)
+}))
+
+test('router: past the timeout the specialist keeps working in its chat and the main Bot is told; an owner stop cancels without a fallback', run(async (s) => {
   s.cast.pick = { id: s.budget.id, confidence: 1 }
   s.cast.say(s.budget.id, { hang: true })
-  const n = await s.note('total my invoices', { ms: 20 })
-  assert.match(n!.text, /<notice>.*Budget.*did not answer \(no answer within/)
-  assert.equal(exchanges(s.ctx).list()[0]!.status, 'failed')
+  const n = await s.note('total my invoices', { ms: 300 })
+  assert.match(n!.text, /<notice>.*Budget.*still working on it in Budget's own chat/)
   assert.equal(s.audit('main_route_result')[0]!.result, 'timeout')
+  assert.notEqual(exchanges(s.ctx).list()[0]!.status, 'failed')
+  assert.notEqual(s.ctx.agents.get(s.budget.id)!.status, 'idle') // its turn was not aborted
+  s.ctx.loop.interrupt(s.budget.id)
+  await s.ctx.loop.idle(s.budget.id)
   const ac = new AbortController()
   s.cast.say(s.budget.id, { hang: true })
   const p = s.note('total my invoices again', { signal: ac.signal })
-  setTimeout(() => ac.abort(), 20)
+  setTimeout(() => ac.abort(), 300)
   assert.equal(await p, undefined)
+  s.ctx.loop.interrupt(s.budget.id)
 }))
 
 test('router: through the loop the main Bot receives the answer to relay in the message head', run(async (s) => {
@@ -152,6 +173,6 @@ test('router: through the loop the main Bot receives the answer to relay in the 
   await s.ctx.loop.idle(s.main.id)
   const main = s.cast.calls.filter((c) => c.agentId === s.main.id)
   assert.equal(main.length, 1)
-  assert.match(JSON.stringify(main[0]!.messages), /already handed to Budget[\s\S]*You spent 312/)
+  assert.match(JSON.stringify(main[0]!.messages), /done in Budget's own chat[\s\S]*You spent 312/)
   assert.equal(exchanges(s.ctx).list().length, 1)
 }))

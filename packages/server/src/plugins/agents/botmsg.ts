@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { presentMessage } from './present.js'
-import { conciergeRefusal, confirmRoute, refusal, saveExchange } from './exchange.js'
+import { conciergeRefusal, confirmRoute, exchanges, refusal, saveExchange } from './exchange.js'
 
 /** A Bot or crew by id or exact name (case-insensitive). Errors list the valid names. */
 export function resolveRecipient(ctx: Ctx, selfId: string, name: string): { id: string; name: string; crew?: Crew } {
@@ -19,6 +19,17 @@ export function resolveRecipient(ctx: Ctx, selfId: string, name: string): { id: 
   throw new Error(`message_bot failed because ${hits.length ? `"${name}" is ambiguous; pass the id` : `there is no Bot or crew "${name}"`}. Use one of: ${valid}.`)
 }
 
+/** A delegated request: wait for the Bot's reply in its own chat. Stopping the wait (Stop, timeout) leaves its turn running; a failed turn never completes the exchange, so the caller's timeout ends the wait. */
+async function waitReply(ctx: Ctx, id: string, name: string, signal: AbortSignal): Promise<string> {
+  for (;;) {
+    const x = exchanges(ctx).get(id)
+    if (x?.status === 'replied' && x.replyText) return x.replyText
+    if (x?.status === 'passed' || x?.status === 'replied') throw new Error(`${name} had nothing to say back.`)
+    if (signal.aborted) throw new Error(`stopped waiting for ${name}`)
+    await new Promise((r) => setTimeout(r, 250))
+  }
+}
+
 async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<string> {
   const { ctx, t } = c
   const to = resolveRecipient(ctx, t.agent.id, str(i.to, 'to'))
@@ -29,8 +40,9 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const replyMode = i.replyTo === 'me' || i.replyTo === 'chat' ? i.replyTo : undefined
   const replyTo = !!replyMode
   const chat = ctx.agents.get(t.tAgentId) || ctx.store<Crew>('crews').get(t.tAgentId) ? t.tAgentId : t.agent.id // a hidden routine scope replies to the Bot's own chat
+  const messageId = uid()
   const ex: BotExchange = {
-    id: uid(), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
+    id: uid(), ...(to.crew ? {} : { toEntryId: messageId }), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
     status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
   }
   const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c, to.name)
@@ -49,12 +61,14 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   saveExchange(ctx, ex)
   ctx.audit.log('bot_message', t.agent.id, { exchangeId: ex.id, to: to.id, toCrew: !!to.crew, hop, replyTo, tainted: !!c.turn.tainted, chars: text.length })
   // A colleague's request, not an owner instruction: initiator 'agent', and a tainted sender taints the receiving turn.
+  const delegate = c.trusted?.delegate as { messageId?: string } | undefined // only the router (runOwnerTool) sets it; the model cannot
   await ctx.loop.sendPrompt({
-    agentId: to.id, messageId: uid(), text, initiator: 'agent',
-    from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}) },
+    agentId: to.id, messageId, text, initiator: 'agent',
+    from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}), ...(delegate?.messageId ? { delegated: { messageId: delegate.messageId } } : {}) },
     ...(c.turn.tainted ? { inheritSources: c.turn.sources.size ? [...c.turn.sources] : ['bot-message'] } : {}),
   })
-  if (!to.crew) ctx.agents.update(to.id, { markedUnread: true }) // the rail's dot
+  if (!to.crew) { ctx.agents.update(to.id, { markedUnread: true }); ctx.agents.touch(to.id) } // the rail's dot
+  if (delegate && !to.crew) return waitReply(ctx, ex.id, to.name, c.signal)
   return `Delivered to ${to.name}.${replyMode === 'chat' ? ` ${to.name}'s reply will appear in this chat as ${to.name}'s own message; you do not need to repeat it.` : replyMode ? ` Its reply will arrive in your chat as a new message from ${to.name}.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
 }
 
