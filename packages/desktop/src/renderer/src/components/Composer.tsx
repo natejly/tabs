@@ -18,6 +18,7 @@ import { runMeetingCommand } from './meetings/command'
 import { runCodeCommand } from '../lib/code/command'
 import { showHelp } from '../lib/helpme'
 import { composerButtons, isStopIntent, trailingButton, retryPayload, surfaceError } from '../lib/chatSend'
+import { dictateShortcut } from '../lib/dictateHold'
 import { useVoiceSettings } from '../lib/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
@@ -300,6 +301,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   const hands = handsFreeButton(talk.active && talk.agentId === agentId)
   const recording = usePttRecording()
+  const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
   const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const actions = composerButtons(busy, hasContent)
@@ -317,7 +319,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </Banner>
       )}
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
-      {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>Listening</span></div>}
+      {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>{`Listening · ${mac ? '⌘D' : 'Ctrl+D'} to insert · Esc to cancel`}</span></div>}
       {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Boathouse</div>}
       {popup && (
         <ul id={listId} className="slash-pop" role="listbox" aria-label={mq ? 'Mention a Bot or crew' : 'Commands'}>
@@ -384,6 +386,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               if (files.length) { e.preventDefault(); void addFiles(files) }
             }}
             onKeyDown={(e) => {
+              const dk = voiceOn && !isCrew ? dictateShortcut(e, mac, recording) : null
+              if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
               if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !isCrew) { e.preventDefault(); cycleMode(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
