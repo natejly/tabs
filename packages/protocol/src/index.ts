@@ -827,7 +827,7 @@ export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat' | 'agent'
 /** An @mention the owner picked in the composer (a Bot or a crew). The text carries the `@name`; this is the stored chip. */
 export interface MentionChip { type: 'mention'; id: string; name: string }
 /** Where a Bot-to-Bot message came from. */
-export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat' }
+export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat'; /** Set when the main Bot routed the owner's own request here: the owner message (in the sender's chat) this one carries. */ delegated?: { messageId: string } }
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
 /** Human-readable view of what an approval will do. Plain text only; the renderer must show it as text, never HTML/markdown. */
