@@ -50,6 +50,13 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
+// Toolbar icon opens the side panel (popup.html is gone; its controls live in the panel).
+api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+// sidePanel.open needs the user gesture the command carries, so no await before it.
+api.commands.onCommand.addListener((name, tab) => {
+  if (name === 'open-side-panel' && tab) api.sidePanel.open({ windowId: tab.windowId }).catch((e) => console.error('Boathouse side panel:', e.message));
+});
+
 api.runtime.onInstalled.addListener((d) => {
   if (d.reason === 'install') api.tabs.create({ url: api.runtime.getURL('onboarding.html') }); // first run: the one Allow click (Chrome needs a gesture for all-sites access)
   for (const [id, title, contexts] of [

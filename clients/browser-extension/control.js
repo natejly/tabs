@@ -359,14 +359,17 @@ const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
 
 // One-step pairing with a Boathouse on this Mac. Done here (not in the popup) so the request carries our chrome-extension:// Origin, which the server checks.
-async function pair() {
+// panelOnly (the side panel's re-pair for an older install): mint just the chat device, leave the control token, switch and Stop state alone.
+async function pair(panelOnly = false) {
   const { serverUrl = LOCAL } = await store('serverUrl');
   if (!isLocal(serverUrl)) throw new Error('Open options to paste a token for this server.');
   let res;
-  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair', { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
+  try { res = await fetch(serverUrl.replace(/\/+$/, '') + '/api/chromectl/pair' + (panelOnly ? '?panel=1' : ''), { method: 'POST' }); } catch { throw new Error("Boathouse isn't running. Open the Boathouse app and try again."); }
   if (!res.ok) throw Object.assign(new Error(res.status === 403 ? 'This Boathouse refused to pair. Open options and paste a token.' : 'Pairing failed (' + res.status + ').'), { status: res.status });
-  const { token } = await res.json();
-  await chrome.storage.local.set({ token, controlEnabled: true, stopped: false });
+  const { token, deviceToken } = await res.json();
+  // deviceToken authenticates the side panel's chat calls (a Settings > Devices row, revocable there).
+  if (panelOnly) await chrome.storage.local.set({ deviceToken });
+  else await chrome.storage.local.set({ token, deviceToken, controlEnabled: true, stopped: false });
   return 'ok';
 }
 
@@ -389,9 +392,10 @@ function controlMessage(msg) {
       const controlEnabled = await isEnabled();
       const connected = !!ws && ws.readyState === 1;
       const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
-      return { enabled: controlEnabled, connected, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
+      return { enabled: controlEnabled, connected, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
     }
     if (msg.type === 'control:pair') return pair();
+    if (msg.type === 'control:pair-panel') return pair(true);
     if (msg.type === 'control:enable') { await chrome.storage.local.set({ controlEnabled: true }); return 'ok'; }
     if (msg.type === 'control:disable') { await disable(); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
