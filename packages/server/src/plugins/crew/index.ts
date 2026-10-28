@@ -9,6 +9,7 @@ import { conciergeBlock } from './concierge.js'
 import { crewThreads, floorOf } from './driver.js'
 import { inviteFromTurn } from './invite.js'
 import { backfillActivity, migrateCrews } from './migrate.js'
+import { routeNote } from './route.js'
 import { announce, createCrew, crews, crewsOf, state, writeLayout } from './store.js'
 
 const color = z.enum(CREW_COLORS)
@@ -33,6 +34,7 @@ const plugin: PluginManifest = {
   hidden: true,
   suggestable: false,
   ambient: true,
+  alwaysOn: true, // the main-Bot router (`notes`) runs for the main Bot whatever its plugin list
   // `sections` is the pre-crew table: read once by the migration, then empty.
   collections: ['crews', 'sections'],
   context: (ctx, agent) => {
@@ -40,6 +42,7 @@ const plugin: PluginManifest = {
     const door = conciergeBlock(ctx, agent)
     return door || blocks.length ? [...blocks, ...(door ? [door] : [])] : undefined
   },
+  notes: async (ctx, agent, m) => routeNote(ctx, agent, m),
   migrate: (ctx) => { migrateCrews(ctx); backfillActivity(ctx) },
   threads: crewThreads,
   turnDone: inviteFromTurn,
