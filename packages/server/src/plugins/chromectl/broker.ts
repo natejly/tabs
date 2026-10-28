@@ -15,7 +15,7 @@ export interface Sock {
 export class ChromeError extends Error {
   constructor(public code: 'not_connected' | 'stopped' | 'timeout' | 'failed', message: string) { super(message) }
 }
-export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to install the Boathouse extension in Chrome (Apps > Your Chrome has the steps), open its popup and turn on "Let Boathouse use Chrome".'
+export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to install the Boathouse extension in Chrome (Apps > Your Chrome has the steps), open its side panel and turn on "Let Boathouse use Chrome".'
 export const ACTIVE_MS = 15_000
 export const STOPPED = "The owner stopped Chrome control. Stop and wait; don't retry until they resume."
 export const HELLO_MS = 5_000

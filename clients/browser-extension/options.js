@@ -20,6 +20,8 @@ $('save').onclick = async () => {
     if (u.origin !== LOCAL && u.hostname !== '127.0.0.1' && !(await api.permissions.request({ origins: [u.origin + '/*'] })))
       return ($('s').textContent = 'Permission for that server was denied.');
   } catch { return ($('s').textContent = 'Enter a valid http(s) URL.'); }
+  const prev = (await api.storage.local.get('serverUrl')).serverUrl ?? LOCAL;
+  if (prev !== serverUrl) await api.storage.local.remove('deviceToken'); // the side panel's chat device belongs to the server that minted it
   await api.storage.local.set({ serverUrl, token: $('token').value.trim() });
   $('s').textContent = 'Saved.';
 };
