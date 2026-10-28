@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, BADGE_CHOICES, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@boathouse/protocol'
 import type { AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -53,7 +53,12 @@ const agentPatch = z.object({
   planMode: z.boolean(),
   skipPermissions: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
-  avatar: z.object({ glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }) }),
+  // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
+  avatar: z.object({
+    glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }),
+    shape: z.enum(AVATAR_SHAPES).optional(), expression: z.enum(AVATAR_EXPRESSIONS).optional(), blush: z.boolean().optional(), outfit: z.enum(AVATAR_OUTFITS).optional(), prop: z.enum(AVATAR_PROPS).optional(), badge: z.enum(AVATAR_BADGES).optional(), background: z.enum(AVATAR_BACKGROUNDS).optional(),
+    archetype: z.string().max(24).optional(), photo: z.unknown().optional(),
+  }).transform((a) => cleanAvatar(a)!),
   avatarBy: z.enum(['auto', 'owner']),
   avatarFrom: z.string().max(2000),
   proactivity: z.object({
