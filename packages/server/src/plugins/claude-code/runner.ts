@@ -349,7 +349,7 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 }
 
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
-function spawn(ctx: Ctx, s: Rec, first: string): void {
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   const c = config(ctx)
   budgetGate(ctx, s, s.model ?? c.model)
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
@@ -360,14 +360,14 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
   const text = beginTurn(s, first)
   s.stderrTail = ''
   const model = s.model ?? c.model
-  const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model) : undefined // apiKey would put the key in the process list
+  const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
     input.push(userMsg(text))
     const options: Options = {
-      cwd: s.cwd, ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
+      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
       permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
@@ -466,7 +466,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
  * event to a jsonl file we tail: SessionStart = ready, Stop = turn end (idle), Notification = waiting in the terminal. Steering types into the pty.
  * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
  */
-function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined): Live | undefined {
+function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined, addDirs?: string[]): Live | undefined {
   const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
   const settings = path.join(jobs, `claude-${s.id}.settings.json`)
   const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
@@ -480,7 +480,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.writeFileSync(hooksFile, '')
     fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PreToolUse' ? preCmd : cmd }] }]])) }))
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -660,12 +660,16 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   shut(l)
 }
 
-export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean): Promise<CodeNeedsConfirm | undefined> {
+/** The attached pty's pid, for crash recovery's liveness check. */
+export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
+
+/** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
+export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running')
   const ask = admit(ctx, confirm, s.agentId)
   if (ask) return ask
-  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt))
+  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)
 }
 
 /** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */

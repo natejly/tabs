@@ -541,6 +541,11 @@ export const api = {
     rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })),
   meetingClassifier: () => (isMock() ? Promise.resolve({ active: true, message: 'Local classifier: active' }) : req<{ active: boolean; message: string }>('GET', '/api/meetings/classifier')),
   meetingClassify: (id: string, text: string) => req<{ question: boolean }>('POST', `/api/meetings/${id}/classify`, { text }),
+  recovery: () => req<import('./lib/recovery').RecoveryState>('GET', '/api/recovery'),
+  recoveryResume: (id: string) => req<unknown>('POST', `/api/recovery/${encodeURIComponent(id)}/resume`),
+  recoveryDismiss: (id: string) => req<unknown>('POST', `/api/recovery/${encodeURIComponent(id)}/dismiss`),
+  recoveryResumeAll: () => req<{ results: import('./lib/recovery').ResumeResult[] }>('POST', '/api/recovery/resume-all'),
+  recoverySettings: (b: { autoResume: 'ask' | 'auto' }) => req<unknown>('PUT', '/api/recovery/settings', b),
   meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
 }
 
