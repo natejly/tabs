@@ -1823,7 +1823,16 @@ body:has(.ov) { background: transparent; }
 .ov-ask input { flex: 1; min-width: 0; }
 .ov-ask select { width: auto; max-width: 130px; }
 .ov-foot { padding: 0 var(--s-3) var(--s-2); flex: none; }
-.canvas-card-frame { width: 100%; height: 320px; border: 0; border-radius: var(--radius-md); background: #fff; }
+/* inline canvas card + resizable embed (shared with .md-embed) */
+.canvas-card { display: block; width: 100%; max-width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface); }
+.canvas-card:has(> .resizable-embed[style*="width"]), .md-embed:has(> .resizable-embed[style*="width"]) { width: fit-content; max-width: 100%; } /* shrink-wrap only once the user narrowed it */
+.canvas-card-head { display: flex; align-items: center; gap: var(--s-2); padding: 4px 8px; min-height: 28px; font-size: var(--fs-1); color: var(--text-2); border-bottom: 1px solid var(--border); min-width: 0; }
+.resizable-embed { position: relative; max-width: 100%; min-width: 0; }
+.resizable-embed-body iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 0; background: #fff; }
+.resizable-embed.dragging iframe { pointer-events: none; }
+.embed-resize { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none; z-index: 1; }
+.embed-resize::after { content: ''; position: absolute; right: 5px; bottom: 5px; width: 9px; height: 9px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); border-radius: 0 0 2px 0; opacity: 0.6; }
+.embed-resize:hover::after, .embed-resize:focus-visible::after { opacity: 1; }
 
 /* message bubbles (Settings > Message bubbles; .transcript.bubbles only, so the full-width layout is untouched when off) */
 .bubbles .bub { display: flex; flex-direction: column; position: relative; }
@@ -2057,7 +2066,8 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 
 /* html canvases embedded in markdown */
 .md-embed { display: block; position: relative; margin: 0 0 var(--s-3); }
-.md-embed iframe { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; }
+.md-embed .resizable-embed { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.md-embed > iframe { display: block; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-md); background: #fff; } /* static export frame */
 .md-embed-open { position: absolute; top: var(--s-2); right: var(--s-2); }
 
 /* uiux-review: shared */
