@@ -122,13 +122,17 @@ export function stampHistoryCache<T extends { content: unknown }>(messages: T[])
   return copy
 }
 
-/** Volatile context lives in the (persisted) user message, after the cached prefix. */
-export function contextLine(timezone: string, now = new Date()): string {
-  let local: string
+/** Compact clock `[Tue Oct 27 2026 11:31 PM ET]` for the head of a persisted user message (never the system prompt, so history stays byte-stable). `since` (ms of the last exchange) adds a gap note past 1h. */
+export function contextLine(timezone: string, now = new Date(), since?: number): string {
+  let stamp: string
   try {
-    local = now.toLocaleString('en-US', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short' })
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: timezone, weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'shortGeneric' }).formatToParts(now).map((x) => [x.type, x.value]))
+    stamp = `${p.weekday} ${p.month} ${p.day} ${p.year} ${p.hour}:${p.minute} ${p.dayPeriod} ${p.timeZoneName}`
   } catch {
-    local = now.toISOString()
+    stamp = now.toISOString()
   }
-  return `<context>Current time: ${local} (${timezone}); UTC ${now.toISOString()}</context>`
+  const gap = since === undefined ? 0 : now.getTime() - since
+  const hours = Math.floor(gap / 3_600_000)
+  const note = gap <= 3_600_000 ? '' : hours < 48 ? ` (resumed after ${hours} hour${hours === 1 ? '' : 's'})` : ` (resumed after ${Math.floor(hours / 24)} days)`
+  return `[${stamp}]${note}`
 }
