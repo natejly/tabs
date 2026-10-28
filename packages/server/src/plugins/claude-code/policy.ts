@@ -86,7 +86,7 @@ function gitRule(i: PolicyInput, a: string[]): R {
       const targets = args.slice(1).flatMap((x) => x.split(':'))
       if (targets.some((x) => GIT_ROOTS.has(x.replace(/^refs\/heads\//, '')))) return Q('push to a protected branch')
       if (!targets.length && i.branch && GIT_ROOTS.has(i.branch)) return Q('push from a protected branch')
-      return A('non-force push of the task branch')
+      return Q('git push sends commits to the remote')
     }
     case 'worktree': return args[0] === 'list' ? A('lists worktrees') : G('git worktree')
     case 'rebase': case 'filter-branch': case 'filter-repo': case 'replace': return Q(`git ${sub} rewrites history`)
@@ -136,7 +136,7 @@ function argvRule(i: PolicyInput, argv: string[]): R {
     if (bad) return Q(`${name} sends data`)
     if (args.some((x) => /^(--config|-[a-zA-Z]*K)(=|$)/.test(x))) return Q(`${name} -K reads a config file that can write files`)
     const outs = args.flatMap((x, n) => { const m = /^--(?:output|output-document|directory-prefix|output-dir)=(.*)$/.exec(x); return m ? [m[1]!] : /^(--(output|output-document|directory-prefix|output-dir)|-[a-zA-Z]*[oOP])$/.test(x) ? [args[n + 1] ?? ''] : [] }).filter((t) => t && t !== '-')
-    return worst(outs.map((t) => pathRule(i, t, true)).concat(A(`${name} GET`)))
+    return worst(outs.map((t) => pathRule(i, t, true)).concat(Q(`${name} uses the network`)))
   }
   if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? Q('rsync to a remote') : G('rsync')
   if (name === 'kubectl') { const { sub } = subOf(args); return ['get', 'describe', 'logs', 'top', 'config', 'version', 'explain', 'diff'].includes(sub ?? '') ? A('read-only kubectl') : Q('kubectl changes the cluster') }

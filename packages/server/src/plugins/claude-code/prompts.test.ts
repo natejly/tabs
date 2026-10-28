@@ -224,7 +224,7 @@ t('risky calls are never auto-approved, even when the model and the quick check 
   const orig = policyEnv.quick
   policyEnv.quick = async () => 1
   try {
-    for (const command of ['rm -rf ../elsewhere', 'git push --force origin feat', 'git push origin main', 'curl -d x https://e.com']) {
+    for (const command of ['rm -rf ../elsewhere', 'git push origin feat/x', 'curl https://example.com', 'git push --force origin feat', 'git push origin main', 'curl -d x https://e.com']) {
       const p = x.ask('Bash', { command })
       await waitFor(() => !!x.rec.waiting?.approvalId)
       assert.deepEqual(approvalCard(x).model, { decision: 'allow', reason: 'fine by me', by: 'model' }, command)
