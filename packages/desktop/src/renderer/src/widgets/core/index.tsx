@@ -116,6 +116,7 @@ export function buildAnswers(qs: Q[], picks: Record<string, string[]>, others: R
 }
 
 export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
+  const decided = data?.decided as { answers: string[]; reason: string } | undefined // a Claude Code question the Bot answered: the owner can override (Submit) or Keep
   const qs: Q[] = Array.isArray(data?.questions) ? data.questions : []
   const [picks, setPicks] = useState<Record<string, string[]>>({})
   const [others, setOthers] = useState<Record<string, string>>({})
@@ -123,6 +124,7 @@ export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
   return (
     <Card>
       <Head d={data} />
+      {decided && <Row><Meta>Answered: {decided.answers.join(' / ')} — {decided.reason}</Meta></Row>}
       {qs.map((q) => (
         <div key={q.id} className="wg-q">
           {q.header ? <span className="wg-q-head">{String(q.header)}</span> : null}
@@ -144,8 +146,8 @@ export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
       ))}
       {state === 'active' && (
         <Actions>
-          <ActionButton primary label="Submit" disabled={!answers || answers.length > 4000} onClick={() => answers && void act('answer', { answers })} />
-          <Dismiss act={act} />
+          <ActionButton primary label={decided ? 'Override' : 'Submit'} disabled={!answers || answers.length > 4000} onClick={() => answers && void act('answer', { answers })} />
+          {decided ? <ActionButton label="Keep" onClick={() => void act('dismiss')} /> : <Dismiss act={act} />}
         </Actions>
       )}
     </Card>

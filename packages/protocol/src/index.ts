@@ -945,6 +945,8 @@ export type EntryBody =
       toolName?: string
       /** Input fields the owner changed before approving. */
       edited?: string[]
+      /** The Bot's own model recommendation (Claude Code approvals): shown as one muted line. */
+      model?: { decision: 'allow' | 'ask'; reason: string; by: string }
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }

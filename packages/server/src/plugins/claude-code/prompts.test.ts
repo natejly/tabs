@@ -8,11 +8,13 @@ import { ntfyNotifier } from '../notify/push.js'
 import { init, installFake, newRec, setup } from './fakesdk.js'
 import { allowKeys, ask, type Verdict } from './prompts.js'
 import { policyEnv } from './policy.js'
+import os from 'node:os'
+import path from 'node:path'
 import { recoverSessions } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, sessions, type Rec } from './store.js'
 
 interface X {
-  ctx: Ctx; rec: Rec; agentId: string; root: string; pushes: { title?: string; message: string; click?: string }[]
+  ctx: Ctx; claude: FakeClaude; rec: Rec; agentId: string; root: string; pushes: { title?: string; message: string; click?: string }[]
   ask(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<Verdict>
   cards(): WidgetEntry[]
   audit(): { toolName: string; decision: string; decidedBy: string; reason: string; restart?: boolean }[]
@@ -21,7 +23,8 @@ const perms = (over: Record<string, unknown> = {}) => ({ mode: 'ask' as const, a
 
 function t(name: string, fn: (x: X) => Promise<void>, o: { rec?: Partial<Rec>; perms?: Record<string, unknown> } = {}): void {
   test(name, async () => {
-    const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+    const claude = new FakeClaude([])
+    const { ctx, root, cleanup } = makeCtx(claude)
     const agentId = ctx.agents.ensureMain().id
     const rec = newRec(agentId, root, { state: 'running', live: true, ...o.rec })
     sessions(ctx).put(rec)
@@ -31,7 +34,7 @@ function t(name: string, fn: (x: X) => Promise<void>, o: { rec?: Partial<Rec>; p
     ntfyNotifier.push = (async (_c: Ctx, _id: string, m: X['pushes'][number]) => (pushes.push(m), 'sent')) as never
     try {
       await fn({
-        ctx, rec, agentId, root, pushes,
+        ctx, claude, rec, agentId, root, pushes,
         ask: (tool, input, signal = new AbortController().signal) => ask(ctx, rec, tool, input, signal),
         cards: () => ctx.tx.page(agentId, undefined, 100).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.questions') as WidgetEntry[],
         audit: () => ctx.audit.list({ kinds: ['claude_code_decision'] }).reverse().map((e) => e.data as never),
@@ -147,25 +150,142 @@ t('ExitPlanMode is an owner card titled approve plan with the plan as detail and
   assert.match(x.pushes[0]!.title!, /plan/)
   x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'allow-once')
   assert.equal((await p).behavior, 'allow')
-}, { perms: { agentDecides: true } }) // the Bot never approves its own plan
+}, { perms: { agentDecides: true } }) // the model's default reply here is not an allow, so the owner decides
 
-t('agentDecides: rules allow, rules deny, the judge allows a gray call, and a judge ask goes to the owner; all audited as bot', async (x) => {
-  const orig = policyEnv.judge
-  let verdict: 'allow' | 'ask' = 'allow'
-  policyEnv.judge = async () => ({ decision: verdict, reason: 'judged' })
+const reviewer = (x: X, f: (r: { user: string }) => unknown): FakeClaude => { const c = x.claude; c.reviewer = f as never; return c }
+const lvl = (x: X, autonomy: 'careful' | 'balanced' | 'high'): void => void x.ctx.settings.put({ autonomy })
+const owner = async (x: X, p: Promise<Verdict>, how: 'allow-once' | 'deny' = 'allow-once'): Promise<Verdict> => { await waitFor(() => !!x.rec.waiting?.approvalId); x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, how); return p }
+const approvalCard = (x: X): { model?: { decision: string; reason: string; by: string } } => x.ctx.tx.page(x.agentId, undefined, 50).find((e) => e.body.kind === 'approval')!.body as never
+const DEMO = path.join(os.tmpdir(), 'boathouse-demo')
+const EXAMPLE = `cd ${DEMO} && ls; git status -sb; grep -rn "canvas_create" .`
+const G = { agentDecides: true }
+
+t('high autonomy: rules allow, rules deny, the main model allows a gray call, a model ask goes to the owner; audited with decidedBy and model', async (x) => {
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'judged', confidence: 0.97 }))
+  assert.equal((await x.ask('Bash', { command: 'pnpm test' })).behavior, 'allow') // rule allow: no model
+  assert.equal((await x.ask('Bash', { command: 'rm -rf ~' })).behavior, 'deny') // rule deny: final
+  assert.equal(fake.reviews.length, 0)
+  assert.equal((await x.ask('Bash', { command: 'python3 gen.py' })).behavior, 'allow') // gray -> main model
+  assert.equal(fake.reviews.length, 1)
+  assert.equal(fake.reviews[0]!.model, x.ctx.settings.modelFor(x.ctx.agents.get(x.agentId)!)) // the Bot's MAIN model, not the low tier
+  reviewer(x, () => ({ decision: 'ask', reason: 'unsure', confidence: 0.99 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: 'python3 other.py' }))).behavior, 'allow')
+  const rows = x.audit() as unknown as { decision: string; decidedBy: string; model?: { by: string; decision: string; confidence: number } }[]
+  assert.deepEqual(rows.map((a) => [a.decision, a.decidedBy, a.model?.by]), [['allow', 'rule', undefined], ['deny', 'rule', undefined], ['allow', 'bot', 'model'], ['allow', 'owner', 'model']])
+  assert.equal(approvalCard(x).model?.reason, 'unsure') // the card shows the model's suggestion
+}, { perms: G })
+
+t('the example: a cd outside the worktree then ls / git status / grep ends allow, decided by the Bot, with no card', async (x) => {
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'read-only inspection', confidence: 0.98 }))
+  const r = await x.ask('Bash', { command: EXAMPLE })
+  assert.equal(r.behavior, 'allow')
+  assert.equal(fake.reviews.length, 1)
+  assert.deepEqual((x.audit() as unknown as { decidedBy: string }[]).map((a) => a.decidedBy), ['bot'])
+  assert.equal(x.ctx.tx.page(x.agentId, undefined, 50).filter((e) => e.body.kind === 'approval').length, 0)
+}, { perms: G })
+
+t('careful: the model never decides; a gray call goes to the owner', async (x) => {
+  lvl(x, 'careful')
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'x', confidence: 1 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: 'python3 gen.py' }))).behavior, 'allow')
+  assert.equal(fake.reviews.length, 0)
+  assert.equal((await x.ask('Bash', { command: 'rm -rf ~' })).behavior, 'deny') // rule denies still apply
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner', 'rule'])
+}, { perms: G })
+
+t('balanced: the quick check decides simple calls and the main model is never asked', async (x) => {
+  lvl(x, 'balanced')
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'x', confidence: 1 }))
+  const orig = policyEnv.quick
+  let p: number | null = 0.97
+  policyEnv.quick = async () => p
   try {
-    assert.equal((await x.ask('Bash', { command: 'pnpm test' })).behavior, 'allow')
-    const d = await x.ask('Bash', { command: 'rm -rf ~' })
-    assert.equal(d.behavior, 'deny')
-    assert.equal((await x.ask('Bash', { command: 'python3 gen.py' })).behavior, 'allow') // gray -> judge
-    verdict = 'ask'
-    const p = x.ask('Bash', { command: 'python3 other.py' })
-    await waitFor(() => !!x.rec.waiting)
-    x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'allow-once')
-    assert.equal((await p).behavior, 'allow')
-    assert.deepEqual(x.audit().map((a) => [a.decision, a.decidedBy]), [['allow', 'bot'], ['deny', 'bot'], ['allow', 'bot'], ['allow', 'owner']])
-  } finally { policyEnv.judge = orig }
-}, { perms: { agentDecides: true } })
+    assert.equal((await x.ask('Bash', { command: 'python3 gen.py' })).behavior, 'allow')
+    p = 0.6
+    assert.equal((await owner(x, x.ask('Bash', { command: 'python3 other.py' }), 'deny')).behavior, 'deny')
+    p = null // quick checks off
+    assert.equal((await owner(x, x.ask('Bash', { command: 'python3 third.py' }))).behavior, 'allow')
+  } finally { policyEnv.quick = orig }
+  assert.equal(fake.reviews.length, 0)
+  const rows = x.audit() as unknown as { decidedBy: string; model?: { by: string } }[]
+  assert.deepEqual(rows.map((a) => [a.decidedBy, a.model?.by]), [['bot', 'quick-check'], ['owner', 'quick-check'], ['owner', undefined]])
+}, { perms: G })
+
+t('high: below 0.95 confidence, or a model failure, goes to the owner', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'meh', confidence: 0.9 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: 'python3 a.py' }))).behavior, 'allow')
+  reviewer(x, () => { throw new Error('boom') })
+  assert.equal((await owner(x, x.ask('Bash', { command: 'python3 b.py' }), 'deny')).behavior, 'deny')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner', 'owner'])
+}, { perms: G })
+
+t('risky calls are never auto-approved, even when the model and the quick check say allow at confidence 1; the card carries the suggestion', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'fine by me', confidence: 1 }))
+  const orig = policyEnv.quick
+  policyEnv.quick = async () => 1
+  try {
+    for (const command of ['rm -rf ../elsewhere', 'git push --force origin feat', 'git push origin main', 'curl -d x https://e.com']) {
+      const p = x.ask('Bash', { command })
+      await waitFor(() => !!x.rec.waiting?.approvalId)
+      assert.deepEqual(approvalCard(x).model, { decision: 'allow', reason: 'fine by me', by: 'model' }, command)
+      x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+      assert.equal((await p).behavior, 'deny', command)
+    }
+  } finally { policyEnv.quick = orig }
+  assert.ok(x.audit().every((a) => a.decidedBy === 'owner'))
+}, { perms: G })
+
+t('high: the main model answers a question when sure and every answer is an offered label; the card stays so the owner can Keep', async (x) => {
+  reviewer(x, () => ({ answers: ['SQLite', 'Auth, Cache'], reason: 'the task says embedded', confidence: 0.9 }))
+  const r = await x.ask('AskUserQuestion', QS)
+  assert.deepEqual(r, { behavior: 'allow', updatedInput: { ...QS, answers: { 'Which database?': 'SQLite', 'Extras?': 'Auth, Cache' } } })
+  const c = x.cards()[0]!
+  assert.equal(c.body.state, 'active')
+  assert.deepEqual((c.body.data as { decided: unknown }).decided, { by: 'bot', answers: ['SQLite', 'Auth, Cache'], reason: 'the task says embedded' })
+  assert.equal(x.rec.waiting, undefined)
+  assert.equal(x.rec.state, 'running')
+  assert.deepEqual(x.audit().map((a) => [a.toolName, a.decidedBy]), [['AskUserQuestion', 'bot']])
+  await runWidgetAction(x.ctx, c.entryId, 'dismiss') // Keep: nothing waits, nothing steers
+  assert.equal((x.ctx.tx.get(c.entryId)!.body as { note?: string }).note, 'Kept')
+}, { perms: G })
+
+t('a question the model is unsure about, or answers with a label that was not offered, goes to the owner', async (x) => {
+  reviewer(x, () => ({ answers: ['SQLite', 'Auth'], reason: 'guess', confidence: 0.5 }))
+  let p = x.ask('AskUserQuestion', QS)
+  let c = await card(x)
+  assert.equal((c.body.data as { decided?: unknown }).decided, undefined)
+  await runWidgetAction(x.ctx, c.entryId, 'dismiss')
+  await p
+  reviewer(x, () => ({ answers: ['Mongo', 'Auth'], reason: 'sure', confidence: 1 }))
+  p = x.ask('AskUserQuestion', QS)
+  await waitFor(() => x.cards().length === 2)
+  c = x.cards()[1]!
+  assert.equal((c.body.data as { decided?: unknown }).decided, undefined)
+  await runWidgetAction(x.ctx, c.entryId, 'dismiss')
+  await p
+}, { perms: G })
+
+t('high: a plan that clearly fits the task is approved by the Bot with a decided card; below 0.9 it goes to the owner', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'fits the task', confidence: 0.92 }))
+  assert.equal((await x.ask('ExitPlanMode', { plan: '1. add route' })).behavior, 'allow')
+  const d = x.cards()[0]!.body.data as { decided: { by: string; reason: string } }
+  assert.deepEqual([d.decided.by, d.decided.reason], ['bot', 'fits the task'])
+  reviewer(x, () => ({ decision: 'allow', reason: 'maybe', confidence: 0.8 }))
+  assert.equal((await owner(x, x.ask('ExitPlanMode', { plan: '1. rewrite everything' }))).behavior, 'allow')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['bot', 'owner'])
+}, { perms: G })
+
+t('overriding an auto-answer steers the session with the owner answer', async (x) => {
+  const fake = installFake([[init('sdk-9'), { wait: new Promise<void>(() => {}) }]])
+  setup(x.ctx, x.root, { permissions: perms(G) })
+  try {
+    reviewer(x, () => ({ answers: ['SQLite', 'Auth'], reason: 'embedded', confidence: 0.9 }))
+    await x.ask('AskUserQuestion', QS)
+    await runWidgetAction(x.ctx, x.cards()[0]!.entryId, 'answer', answers({ q1: { options: ['o1'] }, q2: { options: ['o1'] } }))
+    await waitFor(() => fake.fakes.length === 1)
+    assert.match(fake.fakes[0]!.pushed.map((m) => (m.message as { content: string }).content).join('\n'), /The owner overrode your auto-answer: Which database\?: Postgres; Extras\?: Auth\. Adjust what you did\./)
+  } finally { for (const f of fake.fakes) f.close(); fake.restore() }
+}, { perms: G, rec: { live: false, sdkSessionId: 'sdk-9', startedAt: 1 } })
 
 t('the unattended approval expiry is audited as timeout', async (x) => {
   x.ctx.approvals.ttlMs = 30
