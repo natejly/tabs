@@ -200,6 +200,8 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var grant: Bool?
     /// A "remember" card (label of its button): never offers Always allow.
     public var remember: String?
+    /// Plain-English "what and why" for the command; nil on older servers.
+    public var intent: String?
 }
 
 public struct RoutineEventBody: Codable, Equatable, Hashable, Sendable { public var routineId: String; public var name: String; public var event: String }

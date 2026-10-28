@@ -923,6 +923,8 @@ export type EntryBody =
       surface: Surface
       title: string
       summary: string
+      /** Plain-English what/why of the call (e.g. "List files in the repo to find the settings code"), shown above the raw command. */
+      intent?: string
       detail: string
       presentation?: Presentation
       status: ApprovalStatus
@@ -1032,7 +1034,7 @@ export interface InterruptRequest { agentId: string; /** Stop only the turn answ
 export interface InterruptResponse { hadActiveRun: boolean }
 export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; createdAt: number; href: string; inline: boolean }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean }
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 

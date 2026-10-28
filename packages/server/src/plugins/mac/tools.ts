@@ -37,6 +37,7 @@ export const hostTools: ToolDef[] = [
       "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer (box_shell). Returns combined stdout/stderr and the exit code.",
     properties: {
       command: S('Shell command'),
+      description: S("Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"),
       cwd: S('Working directory on the owner computer'),
       timeoutSec: { type: 'number', description: 'Timeout in seconds (default 120)' },
     },
