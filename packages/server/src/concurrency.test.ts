@@ -142,7 +142,7 @@ test('burst: a correction folds into the running turn: it steers, no extra turn 
     assert.deepEqual([...claude.seen.keys()], ['a']) // only the original turn ever ran
     assert.match(userText(claude.calls.filter((c) => idOf(c) === 'a').at(-1)!), /actually make it 3pm/)
     const rs = replies(ctx, main.id)
-    assert.ok(rs.some((r) => r.replyTo === 'c' && r.text === 'Got it. Folding that in.')) // the interrupt is answered at once
+    assert.ok(!rs.some((r) => r.replyTo === 'c')) // no canned auto-ack
     assert.equal(rs.at(-1)!.text, 'Set for 3pm')
     assert.equal(rs.at(-1)!.replyTo, 'a')
   })

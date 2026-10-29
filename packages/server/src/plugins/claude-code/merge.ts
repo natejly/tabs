@@ -6,6 +6,7 @@ import type { CodeMergeJob } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import { notifyFailure } from '../../errors.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { branchOf, diffFiles, git, isClean } from './git.js'
@@ -35,7 +36,15 @@ export const env = {
 
 // ---- worker: one promise chain per ctx, so jobs run strictly one at a time in creation order ----
 const chains = new WeakMap<Ctx, Promise<void>>()
-const kick = (ctx: Ctx): void => void chains.set(ctx, (chains.get(ctx) ?? Promise.resolve()).then(() => runNext(ctx)).catch(() => {}))
+const kick = (ctx: Ctx): void => void chains.set(ctx, (chains.get(ctx) ?? Promise.resolve()).then(() => runNext(ctx)).catch((e) => {
+  // runNext itself threw (store/IO), outside runJob's try: never leave a job stuck "running".
+  const msg = scrub(ctx, errMsg(e))
+  for (const j of merges(ctx).list().filter((x) => x.state === 'running')) {
+    try { update(ctx, j, { state: 'failed', error: `Merge worker error: ${msg}`.slice(0, 300) }) } catch { /* store down */ }
+    const s = recOf(ctx, j.sessionId)
+    notifyFailure(ctx, { id: `merge-worker:${j.id}`, agentId: s?.agentId, title: 'Merge job failed', summary: `The merge queue hit an error and stopped "${s?.title ?? 'a session'}". Queue it again.`, source: 'claude-code', scope: 'merge', err: e })
+  }
+}))
 /** Resolves when every job queued so far has finished. */
 export const idle = async (ctx: Ctx): Promise<void> => {
   for (let c = chains.get(ctx); c; ) {

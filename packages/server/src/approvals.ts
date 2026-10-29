@@ -174,6 +174,8 @@ interface ApprovalRec {
 export const TOUCHID_TTL_MS = 120_000
 interface Waiter {
   agentId: string
+  /** The model session of the turn that asked (`t.mSessionId`): a steer declines only its own turn's cards, never a worker's (`sub:`), a routine's or a hook's. */
+  session: string
   /** The Bot whose approval modes apply (differs from `agentId` in a shared thread). */
   botId: string
   surface: Surface
@@ -240,7 +242,7 @@ export class Approvals {
   private coll: Coll<ApprovalRec>
   private waiters = new Map<string, Waiter>()
   /** Owner chat messages sent into a running turn that the model has not seen yet, per transcript (steering). */
-  private steers = new Map<string, { id: string; text: string }[]>()
+  private steers = new Map<string, { id: string; text: string; session?: string }[]>()
   /** Messages already delivered inside a decline note: the loop must not repeat them as a message. */
   private told = new Set<string>()
   /** Chats (by session) where the owner allowed their Mac: in memory, so a restart asks again. */
@@ -386,7 +388,7 @@ export class Approvals {
         resolve({ r, why, edited, always })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (!haveIntent && intentEnv.refine && !p.signal.aborted && !p.card?.vault && !touchid) void this.refineIntent(p.toolName, p.auditInput ?? p.input, t.agent.id).then((x) => {
         const w = this.waiters.get(approvalId)
         if (!x || !w) return
@@ -395,7 +397,7 @@ export class Approvals {
         publish()
       })
       if (p.signal.aborted) onAbort()
-      else if (this.steers.has(t.tAgentId)) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId), 'user') // the owner already replied
+      else if (this.steersFor(t.tAgentId, t.mSessionId).length) this.finish(approvalId, 'skipped', this.steerNote(t.tAgentId, t.mSessionId), 'user') // the owner already replied to THIS turn
       else p.signal.addEventListener('abort', onAbort, { once: true })
     })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'working')
@@ -454,27 +456,34 @@ export class Approvals {
   /** Is this approval still waiting on the owner? */
   isPending = (approvalId: string): boolean => this.waiters.has(approvalId)
 
+  private steersFor(agentId: string, session?: string): { id: string; text: string; session?: string }[] {
+    return (this.steers.get(agentId) ?? []).filter((m) => !session || !m.session || m.session === session)
+  }
   /**
-   * The owner typed in chat while this transcript's turn was running. Every card it is waiting on is skipped (declined, never approved);
-   * the note tells the model what the owner said. Remembered so a card requested a moment later is skipped too. Returns how many it skipped.
+   * The owner typed in chat while this turn (`session` = its model session) was running. Every card THAT turn is waiting on is skipped (declined, never approved);
+   * the note tells the model what the owner said and marks the message told. Cards of other sessions of the same Bot (background workers, routines, hooks) keep waiting.
+   * Remembered so a card the turn requests a moment later is skipped too. Returns how many it skipped.
    */
-  steer(agentId: string, m: { id: string; text: string }): number {
-    this.steers.set(agentId, [...(this.steers.get(agentId) ?? []), m])
-    const ids = [...this.waiters].filter(([, w]) => w.agentId === agentId).map(([id]) => id)
+  steer(agentId: string, m: { id: string; text: string }, session?: string): number {
+    this.steers.set(agentId, [...(this.steers.get(agentId) ?? []), { ...m, session }])
+    const ids = [...this.waiters].filter(([, w]) => w.agentId === agentId && (!session || w.session === session)).map(([id]) => id)
     if (!ids.length) return 0
-    const note = this.steerNote(agentId)
+    const note = this.steerNote(agentId, session)
     return ids.filter((id) => this.finish(id, 'skipped', note, 'user')).length
   }
-  /** The messages are delivered to the model (or dropped): later cards wait for the owner again. */
-  clearSteers(agentId: string): void {
-    this.steers.delete(agentId)
+  /** The messages are delivered to the model (or dropped): later cards wait for the owner again. With `session`, only that turn's. */
+  clearSteers(agentId: string, session?: string): void {
+    if (!session) return void this.steers.delete(agentId)
+    const keep = (this.steers.get(agentId) ?? []).filter((m) => m.session && m.session !== session)
+    if (keep.length) this.steers.set(agentId, keep)
+    else this.steers.delete(agentId)
   }
   /** Was this message already shown to the model inside a decline note? (Consumes the mark.) */
   wasTold(messageId: string): boolean {
     return this.told.delete(messageId)
   }
-  private steerNote(agentId: string): string {
-    const ms = this.steers.get(agentId) ?? []
+  private steerNote(agentId: string, session?: string): string {
+    const ms = this.steersFor(agentId, session)
     ms.forEach((m) => this.told.add(m.id))
     return `The owner didn't approve this. Instead they said: ${ms.map((m) => m.text).join('\n\n')}`
   }
