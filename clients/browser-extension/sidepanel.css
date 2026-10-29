@@ -94,7 +94,7 @@ dialog a{color:var(--text);text-decoration:underline}
 #thread{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px;display:flex;flex-direction:column;gap:8px}
 .empty{margin:auto;text-align:center;color:var(--text-3);max-width:240px}
 .msg{min-width:0;max-width:calc(100% - 36px);padding:8px 16px;border-radius:20px;overflow-wrap:anywhere;font-size:16px;line-height:22px}
-.msg.user{align-self:flex-end;background:var(--bub-bg,var(--user-bubble));color:var(--bub-fg,var(--text))}
+.msg.user{white-space:pre-wrap;align-self:flex-end;background:var(--bub-bg,var(--user-bubble));color:var(--bub-fg,var(--text))}
 .msg.agent{align-self:flex-start;background:var(--surface-2);border:1px solid var(--border);color:var(--text)}
 .msg.plain{white-space:pre-wrap}
 /* Markdown inside agent bubbles */

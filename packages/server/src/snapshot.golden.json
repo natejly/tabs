@@ -213,6 +213,10 @@
               "type": "string",
               "description": "Bash command to run (executed with bash -lc)"
             },
+            "description": {
+              "type": "string",
+              "description": "Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"
+            },
             "timeoutSec": {
               "type": "number",
               "description": "Timeout in seconds (default 120)"
@@ -823,6 +827,10 @@
             "command": {
               "type": "string",
               "description": "Bash command to run (executed with bash -lc)"
+            },
+            "description": {
+              "type": "string",
+              "description": "Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"
             },
             "timeoutSec": {
               "type": "number",
