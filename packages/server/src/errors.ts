@@ -2,6 +2,7 @@ import { log } from './log.js';
 import fs from 'node:fs'
 import path from 'node:path'
 import { redactSecrets, redactValue } from './redact.js'
+import type { Ctx } from './ctx.js'
 
 /** Plug a service in later (`setErrorReporter`). The default does nothing. */
 export interface ErrorReporter {
@@ -94,4 +95,16 @@ export function installProcessHandlers(): () => void {
     process.off('uncaughtException', onUncaughtException)
     process.off('unhandledRejection', onUnhandledRejection)
   }
+}
+
+/** A background wake / boot sweep failed: record it (redacted) and tell the owner in plain words. Stable id per (agent, what), so repeats replace. Never throws. */
+export function notifyFailure(ctx: Ctx, o: { id: string; agentId?: string; title: string; summary: string; source: string; err: unknown; scope?: string }): void {
+  recordError(o.err, { source: o.source, scope: o.scope ?? 'wake', ...(o.agentId ? { botId: o.agentId } : {}) })
+  try { ctx.inbox.publish({ id: o.id, pluginId: 'core', agentId: o.agentId ?? '', kind: 'info', title: o.title, summary: o.summary, href: o.agentId ? `chat/${o.agentId}` : 'inbox', actionable: false }) } catch { /* inbox down: the error is already recorded */ }
+}
+
+/** The bot could not be told a background job / worker finished. */
+export function wakeFailed(ctx: Ctx, agentId: string, what: string, e: unknown): void {
+  const bot = ctx.agents?.get(agentId)?.name
+  notifyFailure(ctx, { id: `wake-failed:${agentId}:${what}`.slice(0, 200), agentId, title: 'Background job result not delivered', summary: `${what} finished but ${bot ?? 'the Bot'} couldn't be told. Ask it for the result.`, source: 'wake', err: e })
 }

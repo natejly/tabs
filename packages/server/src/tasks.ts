@@ -1,3 +1,4 @@
+import { wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ChildProcess } from 'node:child_process'
@@ -26,6 +27,8 @@ export class Tasks {
   private coll: Coll<Task>
   private ctrls = new Map<string, AbortController>()
   private tails = new Map<string, string>()
+  /** Untrusted sources a finished worker had read, until its wake goes out. */
+  private taint = new Map<string, string[]>()
   private timer: NodeJS.Timeout
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Task>(ctx.db, 'tasks')
@@ -94,9 +97,10 @@ export class Tasks {
   }
 
   /** `notify` false: the caller already has the result (foreground task); no follow-up turn. */
-  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true): void {
+  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true, sources?: string[]): void {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return
+    if (sources?.length) this.taint.set(id, sources)
     this.close(task, status, task.exitCode ?? null, result, notify)
   }
 
@@ -221,7 +225,9 @@ export class Tasks {
   private send(task: Task, text: string): void {
     const sub = task.kind === 'subagent'
     const why = `${sub ? 'Subagent' : 'Background job'} "${task.title}" ${task.status === 'running' ? 'stalled' : task.status === 'done' ? 'finished' : 'failed'}`
-    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(sub ? { hidden: true, plain: true } : {}) }).catch(() => {})
+    const inheritSources = this.taint.get(task.id)
+    this.taint.delete(task.id)
+    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
   }
 
   private async probeBox(t: Task): Promise<ReturnType<typeof parseBoxProbe>> {

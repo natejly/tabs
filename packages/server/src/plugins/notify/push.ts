@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
+import { recordError } from '../../errors.js'
 import { stripNoReply } from '@boathouse/protocol'
 
 export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured'
@@ -81,6 +82,7 @@ export async function push(ctx: Ctx, agentId: string, m: { title?: string; messa
     ctx.audit.log('notify_sent', agentId, { urgent: !!m.urgent, chars: m.message.length }) // never the topic or the text
     return 'sent'
   } catch (e) {
+    recordError(e, { source: 'notify', scope: 'push', botId: agentId })
     ctx.audit.log('notify_failed', agentId, { error: e instanceof Error ? e.name : 'error' })
     return 'failed'
   }

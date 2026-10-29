@@ -1,7 +1,7 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -22,7 +22,7 @@ class AuthError extends Error {}
 async function call(method, path, body) {
   const res = await fetch(S.server.replace(/\/+$/, '') + path, { method, headers: { Authorization: 'Bearer ' + S.deviceToken, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (res.status === 401) throw new AuthError('unauthorized');
-  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))).error) || 'Server said ' + res.status);
+  if (!res.ok) throw new Error(shortError(((await res.json().catch(() => ({}))).error) || 'Server said ' + res.status));
   return res.json();
 }
 const ctl = (msg) => api.runtime.sendMessage(msg).then((r) => { if (!r.ok) throw new Error(r.message); return r.message; });
@@ -50,7 +50,7 @@ async function ensurePaired() {
     S.deviceToken = (await api.storage.local.get('deviceToken')).deviceToken || '';
     return !!S.deviceToken;
   } catch (e) {
-    banner(e.message, { bad: true, action: ['Retry', start] });
+    banner(shortError(e.message), { bad: true, action: ['Retry', start] });
     return false;
   }
 }
@@ -158,7 +158,7 @@ function fail(e) {
     // Revoked in Settings > Devices (or the server was reset): mint a new chat device and carry on.
     S.deviceToken = '';
     api.storage.local.remove('deviceToken').then(() => (S.retry++ < 2 ? start() : banner('Boathouse refused this Chrome. Re-pair from Settings > Devices, then reopen the panel.', { bad: true, action: ['Retry', () => { S.retry = 0; start(); }] })));
-  } else banner(isLocal(S.server) ? "Can't reach Boathouse. Is the app running?" : e.message, { bad: true, action: ['Retry', start] });
+  } else banner(isLocal(S.server) ? "Can't reach Boathouse. Is the app running?" : shortError(e.message), { bad: true, action: ['Retry', start] });
 }
 
 async function connectEvents() {
@@ -250,7 +250,7 @@ function approvalEl(r) {
     className: a.primary ? 'primary' : '', textContent: a.label, title: a.hint || '',
     onclick: async () => {
       btns.forEach((b) => (b.disabled = true));
-      try { await call('POST', `/api/approvals/${encodeURIComponent(r.approvalId)}/resolve`, { resolution: a.resolution }); } catch (e) { err.textContent = e.message; btns.forEach((b) => (b.disabled = false)); }
+      try { await call('POST', `/api/approvals/${encodeURIComponent(r.approvalId)}/resolve`, { resolution: a.resolution }); } catch (e) { err.textContent = shortError(e.message); btns.forEach((b) => (b.disabled = false)); }
     },
   }));
   const hint = r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
@@ -325,7 +325,7 @@ $('on').onchange = async () => {
     }
   } catch (e) {
     $('on').checked = !want;
-    say(e.message);
+    say(shortError(e.message));
     if (e.message === OPTIONS_HINT) $('msg').append(' ', h('a', { href: '#', textContent: 'Open options', onclick: () => api.runtime.openOptionsPage() }));
   }
   setTimeout(drawChrome, 400);

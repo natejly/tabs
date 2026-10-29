@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
 import { describeApiError, errorDetails, isTransient, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
 import { createOpenAI } from './providers/openai.js'
-import { ProviderError } from './providers/wire.js'
+import { ProviderError, failure } from './providers/wire.js'
+import { HttpError } from './util.js'
 
 const msg = { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } as any
 const guards = () => ({
@@ -86,4 +87,20 @@ test('describeApiError', () => {
   assert.deepEqual(describeApiError(new ProviderError('OpenAI', 400, 'bad')), { message: 'Model error (400): bad', code: 'api_error' })
   assert.deepEqual(describeApiError(new ProviderError('OpenAI', 429, 'x')), { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' })
   assert.ok(!/network/.test(describeApiError(new ProviderError('OpenAI', undefined, 'The stream ended')).message))
+})
+
+test('describeApiError keeps transcript text short and safe (E1-E3)', async () => {
+  const mk = (status: number, type: string, message: string) => new Anthropic.APIError(status, { type: 'error', error: { type, message }, request_id: 'req_x' }, `${status} {"type":"error"}`, new Headers())
+  assert.equal(describeApiError(mk(400, 'invalid_request_error', 'messages.0: bad')).message, 'The model provider rejected the request')
+  assert.equal(describeApiError(mk(400, 'invalid_request_error', 'Your credit balance is too low')).message, 'The Claude account has a billing problem')
+  assert.equal(describeApiError(mk(403, 'permission_error', 'nope')).message, 'The Claude API key is not allowed to do that')
+  assert.equal(describeApiError(mk(404, 'not_found_error', 'model: x')).message, 'The model provider could not find that model or resource')
+  const u = describeApiError(mk(418, 'weird_error', `see ${process.env.HOME}/secret sk-ant-${'a'.repeat(40)} ${'z'.repeat(400)}`))
+  assert.ok(u.message.length < 260 && !u.message.includes(process.env.HOME!) && !u.message.includes('sk-ant-aaaa') && !u.message.includes('req_x'), u.message)
+  assert.equal(u.code, 'api_error')
+  assert.equal(describeApiError(new ProviderError('OpenAI', 502, '<html>bad gateway</html>')).message.includes('<'), false)
+  assert.deepEqual(describeApiError(new Error('SQLITE_ERROR /Users/me/x.db')), { message: 'Something went wrong; try again', code: 'internal' })
+  assert.deepEqual(describeApiError(new HttpError(404, 'No such file')), { message: 'No such file', code: 'internal' })
+  const res = new Response('<html>' + 'x'.repeat(500), { status: 502 })
+  assert.equal((await failure('OpenAI', res)).message, '')
 })

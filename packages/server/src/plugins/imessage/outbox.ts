@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../errors.js'
 import { log } from '../../log.js';
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
@@ -86,7 +87,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
 export function startOutbox(ctx: Ctx): () => void {
   const t = setInterval(() => void sweep(ctx).catch((e) => log.error('imessage', '[imessage] outbox sweep failed:', { extra: errMsg(e) })), TICK_MS)
   t.unref()
-  void sweep(ctx).catch(() => {}) // boot: anything long overdue becomes "Not sent"
+  void sweep(ctx).catch((e) => notifyFailure(ctx, { id: `imessage:boot-sweep`, title: "Couldn't check unsent messages", summary: 'Scheduled sends may be stuck. Open Outbox and retry.', source: 'imessage', scope: 'outbox', err: e })) // boot: anything long overdue becomes "Not sent"
   return () => clearInterval(t)
 }
 

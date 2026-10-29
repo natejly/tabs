@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../errors.js'
 import { log } from '../../log.js';
 import type { InboxPublish } from '@boathouse/protocol'
 import type { Hono } from 'hono'
@@ -164,7 +165,7 @@ export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
 export function startOutbox(ctx: Ctx): () => void {
   const t = setInterval(() => void sweep(ctx).catch((e) => log.error('google', '[google] outbox sweep failed:', { extra: errMsg(e) })), TICK_MS)
   t.unref()
-  void sweep(ctx).catch(() => {}) // boot: anything long overdue becomes "Not sent"
+  void sweep(ctx).catch((e) => notifyFailure(ctx, { id: `google:boot-sweep`, title: "Couldn't check unsent messages", summary: 'Scheduled sends may be stuck. Open Outbox and retry.', source: 'google', scope: 'outbox', err: e })) // boot: anything long overdue becomes "Not sent"
   return () => clearInterval(t)
 }
 

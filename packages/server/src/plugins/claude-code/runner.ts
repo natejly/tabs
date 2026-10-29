@@ -1,3 +1,4 @@
+import { wakeFailed } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
 import path from 'node:path'
@@ -252,7 +253,7 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
 export function report(ctx: Ctx, s: Rec, what: string): void {
   try {
     const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${(s.lastText ?? '(none)').slice(0, 600)}. Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
-    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true })).catch(() => {})
+    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
   } catch { /* no loop (tests) */ }
 }
 
@@ -565,7 +566,7 @@ export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; parent?: Rec['parent'] }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent'] }): Promise<Rec | CodeNeedsConfirm> {
   const ask = admit(ctx, o.confirm, o.agentId)
   if (ask) return ask
   const repo = repoOf(ctx, o.repoId)
@@ -593,7 +594,7 @@ export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; 
   }
   const rec: Rec = {
     id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
-    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(),
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true } : {}),
   }
   await startSession(ctx, rec)
   return sessions(ctx).get(rec.id) ?? rec
