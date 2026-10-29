@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approvalActions, approvalsByBot, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pickerBots, tabRows, toRows } from './panel-core.js';
+import { approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pickerBots, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -83,4 +83,15 @@ test('agentMark: own emoji kept, legacy robot default and empty are unset', asyn
   assert.equal(agentMark({ emoji: '🤖' }), '');
   assert.equal(agentMark({ emoji: '' }), '');
   assert.equal(agentMark(undefined), '');
+});
+
+test('bubbleTone: every Blade color gets AA text in both themes; non-hex is null', () => {
+  for (const hex of ['#2BB3A3', '#F07B6B', '#9B8CF2', '#7FB685', '#5DA9E9', '#F2C14E', '#E58FB5', '#F39A4B']) {
+    for (const dark of [false, true]) {
+      const t = bubbleTone(hex, dark);
+      assert.ok(t && contrast(t.bg, t.fg) >= 4.5, `${hex} dark=${dark}`);
+    }
+  }
+  assert.equal(bubbleTone('teal', true), null);
+  assert.equal(bubbleTone(undefined, false), null);
 });
