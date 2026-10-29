@@ -5,12 +5,23 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isMainUrl } from './mainWindow'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark' }
 const here = dirname(fileURLToPath(import.meta.url))
 const desktopDir = join(here, '..')
 const serverDir = join(here, '../../server')
+
+/** The main window, not the Quick panel: wait until a window with a loaded, non-quick URL exists. */
+async function mainWindow(app: ElectronApplication): Promise<Page> {
+  for (let i = 0; i < 120; i++) {
+    const w = app.windows().find((p) => p.url() !== '' && p.url() !== 'about:blank' && isMainUrl(p.url()))
+    if (w) return w
+    await new Promise((r) => setTimeout(r, 250))
+  }
+  throw new Error('main window did not open')
+}
 
 /** A free port in the allowed 47000-48999 range. */
 async function freePort(): Promise<number> {
@@ -78,9 +89,9 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
           BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
         },
       })
-      await app.firstWindow()
+      await mainWindow(app)
       await app.evaluate(({ BrowserWindow, app: electronApp }, [w, h, quiet]) => {
-        const win = BrowserWindow.getAllWindows()[0]!
+        const win = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!
         win.setMinimumSize(300, 300)
         win.setContentSize(w!, h!)
         if (quiet) {
@@ -97,7 +108,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   }, { scope: 'worker', timeout: 120_000 }],
 
   page: async ({ env, theme }, use, testInfo) => {
-    const page = await env.app.firstWindow()
+    const page = await mainWindow(env.app)
     const errors: string[] = []
     // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault.
     const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(m.location().url.endsWith('/api/voice') && m.text().includes('404'))) errors.push(m.text()) }

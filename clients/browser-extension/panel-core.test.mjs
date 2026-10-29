@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
+import { accentFgOn, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -148,4 +149,25 @@ test('bubbleTone: every Blade color gets AA text in both themes; non-hex is null
 test('shortError shows short plain text only', () => {
   assert.equal(shortError('Approval already resolved'), 'Approval already resolved');
   for (const bad of ['{"error":"x"}', 'a\nb', 'x'.repeat(100), '', undefined]) assert.equal(shortError(bad), "Couldn't do that. Try again.");
+});
+
+test('retryDelay: exponential, capped at 30s', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(retryDelay), [1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+});
+
+test('retrying: keeps going after network errors, stops on success, auth error, or bot switch', async () => {
+  const run = async (errs, live = () => true) => {
+    const q = [], log = [];
+    let i = 0;
+    retrying({ probe: () => (errs[i++] ? Promise.reject(errs[i - 1]) : Promise.resolve()), live, onOk: () => log.push('ok'), onErr: (e) => log.push(e), isAuth: (e) => e === 'auth', next: () => 1, wait: (f) => q.push(f) });
+    while (q.length) { q.shift()(); await new Promise((r) => setImmediate(r)); }
+    return log;
+  };
+  assert.deepEqual(await run(['net', 'net', 0]), ['net', 'net', 'ok']);
+  assert.deepEqual(await run(['auth', 0]), ['auth']);
+  assert.deepEqual(await run(['net'], () => false), []);
+});
+
+test('sidepanel.css: owner bubbles keep line breaks', () => {
+  assert.match(readFileSync(new URL('./sidepanel.css', import.meta.url), 'utf8'), /\.msg\.user\{[^}]*white-space:pre-wrap/);
 });
