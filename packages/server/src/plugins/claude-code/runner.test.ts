@@ -73,6 +73,15 @@ test('report sends a hidden queued prompt from the agent and never throws', () =
   report({ loop: { sendPrompt: () => Promise.reject(new Error('x')) } } as unknown as Ctx, s, 'failed: boom')
 })
 
+test('report of a tainted session keeps the parent turn tainted', () => {
+  const sent: Record<string, unknown>[] = []
+  const ctx = { loop: { sendPrompt: async (r: Record<string, unknown>) => void sent.push(r) } } as unknown as Ctx
+  report(ctx, newRec('a1', '/w', {}), 'finished its turn')
+  report(ctx, newRec('a1', '/w', { tainted: true }), 'finished its turn')
+  assert.equal(sent[0]!.inheritSources, undefined)
+  assert.deepEqual(sent[1]!.inheritSources, ['claude-code'])
+})
+
 const idle = (x: H, id: string) => waitFor(() => x.get(id).state === 'idle')
 
 t('start posts a card, follows the script, collects files and cost', (root) => [[

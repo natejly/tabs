@@ -1,4 +1,7 @@
+import { homedir } from 'node:os'
 import { log } from './log.js';
+import { redactSecrets } from './redact.js'
+import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
@@ -387,6 +390,25 @@ export function isTransient(e: unknown): boolean {
 
 const LOST = (e: unknown): string => { const c = causes(e)[0]; return `Lost connection to the model provider${c?.message ? ` (${c.message})` : ''}; try again` }
 
+/** One short, single-line, secret- and path-free snippet of a provider message for the transcript; '' when it looks like a blob. */
+export function safeProviderText(raw: unknown): string {
+  if (typeof raw !== 'string') return ''
+  let t = raw.trim()
+  if (/^[<{[]/.test(t)) return ''
+  const home = homedir()
+  if (home.length > 1) t = t.split(home).join('~')
+  t = redactSecrets(t).replace(/\s+/g, ' ')
+  return t.length > 200 ? `${t.slice(0, 199)}…` : t
+}
+const ANTHROPIC_BODY: Record<string, string> = {
+  invalid_request_error: 'The model provider rejected the request',
+  authentication_error: 'The Claude API key was rejected',
+  permission_error: 'The Claude API key is not allowed to do that',
+  not_found_error: 'The model provider could not find that model or resource',
+  request_too_large: 'The request was too large for the model provider',
+  billing_error: 'The Claude account has a billing problem',
+}
+
 /** Human-readable message for the transcript `error` entry. */
 export function describeApiError(e: unknown): { message: string; code?: string } {
   if (e instanceof Anthropic.APIConnectionTimeoutError) return { message: "The model didn't start responding in time", code: 'timeout' }
@@ -395,18 +417,25 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 529 || e.status === 503 || bodyType(e) === 'overloaded_error') return { message: 'Model provider is overloaded', code: 'overloaded' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 401) return { message: 'The Claude API key was rejected', code: 'auth' }
-    return { message: e.status ? `Model error (${e.status}): ${e.message}` : `Anthropic error: ${e.message}${bodyType(e) ? ` (${bodyType(e)})` : ''}`, code: 'api_error' }
+    const bt = bodyType(e)
+    if (/credit balance|billing/i.test(String((e as any).error?.error?.message ?? ''))) return { message: ANTHROPIC_BODY.billing_error!, code: 'api_error' }
+    const known = bt ? ANTHROPIC_BODY[bt] : e.status === 413 ? ANTHROPIC_BODY.request_too_large : undefined
+    if (known) return { message: known, code: 'api_error' }
+    const m = safeProviderText((e as any).error?.error?.message ?? (e as any).error?.message)
+    return { message: `${e.status ? `Model error (${e.status})` : 'Anthropic error'}${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
   if (e instanceof PlanStop) return { message: e.message, code: e.code }
   if (e instanceof ProviderError) {
     if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
-    if (e.status === undefined) return { message: `${e.provider} error: ${e.message}${e.code ? ` (${e.code})` : ''}`, code: 'api_error' }
-    return { message: `Model error (${e.status}): ${e.message}`, code: 'api_error' }
+    const m = safeProviderText(e.message)
+    if (e.status === undefined) return { message: `${e.provider} error${m ? `: ${m}` : ''}${e.code ? ` (${safeProviderText(e.code)})` : ''}`, code: 'api_error' }
+    return { message: `Model error (${e.status})${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
   if (isNodeNet(e)) return { message: LOST(e), code: 'network' }
-  return { message: e instanceof Error ? e.message : String(e) }
+  if (e instanceof HttpError) return { message: safeProviderText(e.message) || 'Something went wrong; try again', code: 'internal' }
+  return { message: 'Something went wrong; try again', code: 'internal' } // raw text stays in the log (loop.ts turn failed)
 }
 
 /** A 400 that blames an image block in the history (too large, bad dimensions, undecodable). */

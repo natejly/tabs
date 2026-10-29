@@ -298,3 +298,18 @@ t('merge state set on a live session lands on the shared record and survives a r
     mem.level = origLevel
   }
 })
+
+t('a merge worker error outside the job marks it failed and tells the owner', async (x) => {
+  const s = x.session('boom')
+  const realLog = x.ctx.audit.log.bind(x.ctx.audit)
+  let thrown = false
+  x.ctx.audit.log = ((a: string, ag: string | undefined, d?: Record<string, unknown>) => {
+    if (!thrown && a === 'code_merge' && d?.state === 'running') { thrown = true; throw new Error('store down') }
+    return realLog(a, ag, d)
+  }) as typeof x.ctx.audit.log
+  const j = enqueue(x.ctx, s.id, 'qa')
+  await idle(x.ctx)
+  assert.equal(merges(x.ctx).get(j.id)!.state, 'failed')
+  assert.match(merges(x.ctx).get(j.id)!.error ?? '', /Merge worker error/)
+  assert.ok(x.ctx.inbox.get(`merge-worker:${j.id}`))
+})

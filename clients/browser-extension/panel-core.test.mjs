@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, statusLabel, tabRows, toRows } from './panel-core.js';
+import { accentFgOn, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -143,4 +143,9 @@ test('bubbleTone: every Blade color gets AA text in both themes; non-hex is null
   }
   assert.equal(bubbleTone('teal', true), null);
   assert.equal(bubbleTone(undefined, false), null);
+});
+
+test('shortError shows short plain text only', () => {
+  assert.equal(shortError('Approval already resolved'), 'Approval already resolved');
+  for (const bad of ['{"error":"x"}', 'a\nb', 'x'.repeat(100), '', undefined]) assert.equal(shortError(bad), "Couldn't do that. Try again.");
 });
