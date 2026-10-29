@@ -135,7 +135,7 @@ export async function postJson(provider: string, f: typeof fetch, url: string, k
 }
 export async function failure(provider: string, res: Response): Promise<ProviderError> {
   const t = await res.text().catch(() => '')
-  let msg = t.slice(0, 300)
+  let msg = /^\s*[<{[]/.test(t) ? '' : t.slice(0, 300) // HTML/JSON blobs never reach the transcript
   let code: unknown
   let rs: unknown
   let ra: unknown

@@ -1,3 +1,4 @@
+import { wakeFailed } from '../../errors.js'
 import { eventLine, quoted } from '../../eventline.js'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
@@ -26,7 +27,7 @@ function sinkFor(ctx: Ctx, agentId: string, taskId: string, handle: string, titl
       ctx.tasks.finish(taskId, ok ? 'done' : 'failed', summary, false)
       const verb = ok ? 'finished' : 'failed'
       const text = `[Codex run "${title}" ${verb}]\n${summary}\n\nReply to the owner with the files and the run output above. Your message ends the turn. A follow-up is another codex_run with resume set to the session id above. Do not paste into a terminal, and do not claim a check the output does not show.`
-      void ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'task', why: `Codex run "${title}" ${verb}`, hidden: true, plain: true }).catch(() => {})
+      void ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'task', why: `Codex run "${title}" ${verb}`, inheritSources: ['codex'], hidden: true, plain: true }).catch((e) => wakeFailed(ctx, agentId, `Codex run "${title}"`, e))
     },
   }
 }

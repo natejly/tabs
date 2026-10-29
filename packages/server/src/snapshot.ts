@@ -23,6 +23,28 @@ export function childToolNames(ctx: Ctx, agent: Agent, granted?: string[]): stri
   return [...buildSnapshot(ctx, agent, { child: true, only }).owner.keys()]
 }
 
+/** Tool names in `names` that no tool of `agent` carries (a child's set when `child`). */
+export function unknownTools(ctx: Ctx, agent: Agent, names: string[], child: boolean): string[] {
+  const have = buildSnapshot(ctx, agent, { child, only: names, all: true }).owner
+  return names.filter((n) => !have.has(n))
+}
+
+export const isWildcardTool = (t: string): boolean => ['*', 'all'].includes(t.trim().toLowerCase())
+
+/** A worker's `tools` allowlist, checked: `["*"]`/`"all"` = the default set (undefined), `terminal` expanded, `task` dropped, unknown or empty-after-resolve = Error the model sees. */
+export function resolveChildTools(ctx: Ctx, agent: Agent, names: string[] | undefined): string[] | undefined {
+  if (names === undefined) return undefined
+  if (!names.length) return []
+  if (names.some(isWildcardTool)) return undefined
+  const out = names.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t])).filter((t) => t !== 'task')
+  const bad = unknownTools(ctx, agent, out.filter((t) => !TERMINAL.has(t)), true) // shell tools are a known group even when a gate hides them here
+  if (bad.length || !out.length) {
+    const avail = [...new Set([...buildSnapshot(ctx, agent, { child: true, all: true }).owner.keys(), 'terminal'])].sort()
+    throw new Error(`Unknown tool(s): ${bad.join(', ') || names.join(', ')}. Available: ${avail.slice(0, 60).join(', ')}${avail.length > 60 ? ', …' : ''}. Use ["*"] for all default tools.`)
+  }
+  return out
+}
+
 /** L1: the tool list of a session, computed once per turn boundary and reused byte-for-byte for every request until the plugin set changes. */
 export interface Snapshot {
   /** Client tools in request order (for dispatch). */

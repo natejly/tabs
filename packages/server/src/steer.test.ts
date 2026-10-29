@@ -66,8 +66,9 @@ test('steer: owner message declines a pending card and the SAME turn continues w
     const tool = bs.find((b) => b.kind === 'tool_call')!
     assert.ok(tool.kind === 'tool_call' && tool.status === 'cancelled' && tool.output === NOTE('do B instead'))
     // transcript order: owner message, tool card, approval, steer message, reply
-    assert.deepEqual(bs.map((b) => b.kind), ['user_message', 'tool_call', 'approval', 'user_message', 'assistant_text', 'assistant_text'])
-    assert.equal(bs[4].kind === 'assistant_text' && bs[4].text, 'Got it. Folding that in.')
+    assert.deepEqual(bs.map((b) => b.kind), ['user_message', 'tool_call', 'approval', 'user_message', 'assistant_text'])
+    assert.ok(bs[4].kind === 'assistant_text' && bs[4].text === 'ok, B')
+    assert.ok(!bs.some((b) => 'text' in b && b.text === 'Got it. Folding that in.'))
     const steered = bs[3]
     assert.ok(steered.kind === 'user_message' && steered.text === 'do B instead' && !steered.steering) // chip gone once picked up
   } finally {
@@ -142,7 +143,7 @@ test('steer: a card requested after the steer arrived (race window) is declined 
   }
 })
 
-test('steer: vault-strict and Touch ID approvals (and subagent sessions) are declined, never approved', async () => {
+test('steer: vault-strict and Touch ID approvals (of the steered session) are declined, never approved', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const agent = ctx.agents.ensureMain()
@@ -150,7 +151,7 @@ test('steer: vault-strict and Touch ID approvals (and subagent sessions) are dec
     const e = ctx.tx.add(agent.id, child.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'vault_use', input: {}, status: 'running', startedAt: 0 })
     const p = ctx.approvals.gate({ t: child, surface: 'outbound', toolName: 'vault_use', toolUseId: 'tu', toolEntryId: e.entryId, input: {}, summary: 's', detail: 'd', signal: new AbortController().signal, strict: true, strength: 'touchid', verify: () => true, source: 'user' })
     await waitFor(() => pendingApprovals(ctx, agent.id).length === 1)
-    assert.equal(ctx.approvals.steer(agent.id, { id: 'm1', text: 'later' }), 1)
+    assert.equal(ctx.approvals.steer(agent.id, { id: 'm1', text: 'later' }, child.mSessionId), 1)
     assert.deepEqual(await p, { ok: false, reason: NOTE('later'), steered: true })
     const card = bodies(ctx, agent.id).find((b) => b.kind === 'approval')!
     assert.ok(card.kind === 'approval' && card.status === 'skipped' && card.strength === 'touchid')
@@ -497,4 +498,93 @@ test('steer: a message from another Bot never steers; it queues behind the turn 
     const card = bodies(ctx, main.id).find((b) => b.kind === 'approval')!
     assert.equal(card.kind === 'approval' && card.status, 'denied') // denied by the owner's action, never 'skipped' by a Bot message
   } finally { cleanup() }
+})
+
+const mkGate = (ctx: Ctx, t: Target, signal: AbortSignal = new AbortController().signal, tu = 'tu') => {
+  const e = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: tu, name: 'host_shell', input: {}, status: 'running', startedAt: 0 })
+  return ctx.approvals.gate({ t, surface: 'host_shell', toolName: 'host_shell', toolUseId: tu, toolEntryId: e.entryId, input: {}, summary: 's', detail: 'd', signal })
+}
+
+test('steer: declines the main turn\'s card but not a background worker\'s; the steer text still reaches the main turn', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const main: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+    const worker: Target = { ...main, mSessionId: 'sub:w1' }
+    const pm = mkGate(ctx, main, undefined, 'a')
+    const pw = mkGate(ctx, worker, undefined, 'b')
+    await waitFor(() => pendingApprovals(ctx, agent.id).length === 2)
+    assert.equal(ctx.approvals.steer(agent.id, { id: 'm1', text: 'change course' }, main.mSessionId), 1)
+    assert.deepEqual(await pm, { ok: false, reason: NOTE('change course'), steered: true })
+    assert.equal(pendingApprovals(ctx, agent.id).length, 1) // the worker's card still waits
+    assert.equal(ctx.approvals.wasTold('m1'), true)
+    // a card the worker raises after the steer also waits
+    mkGate(ctx, worker, undefined, 'c')
+    await waitFor(() => pendingApprovals(ctx, agent.id).length === 2)
+    void pw
+  } finally {
+    cleanup()
+  }
+})
+
+test('steer: with only a worker card pending the message is not marked told (main turn gets the text)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const worker: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: 'sub:w1' }
+    mkGate(ctx, worker)
+    await waitFor(() => pendingApprovals(ctx, agent.id).length === 1)
+    assert.equal(ctx.approvals.steer(agent.id, { id: 'm1', text: 'hey' }, agent.currentSessionId), 0)
+    assert.equal(ctx.approvals.wasTold('m1'), false)
+    assert.equal(pendingApprovals(ctx, agent.id).length, 1)
+  } finally {
+    cleanup()
+  }
+})
+
+test('interrupt: stops running background workers, codex runs and isolated routine runs, and ends their parked cards', async () => {
+  const { claude, release } = slowClaude([[text('done')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agent = ctx.agents.ensureMain()
+    const other = ctx.agents.create({ name: 'Other' })
+    const w = ctx.tasks.start(agent.id, 'subagent', 'work', undefined, { sessionId: agent.currentSessionId })
+    const cx = ctx.tasks.start(agent.id, 'cli', 'codex', undefined, { handle: 'codex:x' })
+    const sh = ctx.tasks.start(agent.id, 'cli', 'shell', undefined, {})
+    const ow = ctx.tasks.start(other.id, 'subagent', 'theirs', undefined, {})
+    const worker: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: `sub:${w.task.id}` }
+    const pw = mkGate(ctx, worker, w.signal)
+    await waitFor(() => pendingApprovals(ctx, agent.id).length === 1)
+    const routine = ctx.loop.runIsolated({ agent: ctx.agents.get(agent.id)!, text: 'go', wrapAs: 'r', why: 'r', routine: { id: 'r1', runId: 'x1' } }).catch(() => 'aborted')
+    await waitFor(() => claude.calls.length === 0 && (ctx.loop as unknown as { isolated: Map<unknown, string> }).isolated.size === 1)
+    assert.equal(ctx.loop.interrupt(agent.id), true)
+    release()
+    assert.equal(ctx.tasks.get(w.task.id)!.status, 'cancelled')
+    assert.equal(ctx.tasks.get(cx.task.id)!.status, 'cancelled')
+    assert.equal(cx.signal.aborted, true)
+    assert.equal(ctx.tasks.get(sh.task.id)!.status, 'running') // shell jobs are not workers
+    assert.equal(ctx.tasks.get(ow.task.id)!.status, 'running') // another Bot's worker
+    assert.deepEqual(await pw, { ok: false, reason: 'Cancelled' })
+    await routine
+    assert.equal((ctx.loop as unknown as { isolated: Map<unknown, string> }).isolated.size, 0)
+  } finally {
+    cleanup()
+  }
+})
+
+test('deleting a Bot cancels its workers and codex runs', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.agents.ensureMain()
+    const bot = ctx.agents.create({ name: 'Doomed' })
+    const w = ctx.tasks.start(bot.id, 'subagent', 'work', undefined, {})
+    const cx = ctx.tasks.start(bot.id, 'cli', 'codex', undefined, { handle: 'codex:y' })
+    const res = await createApp(ctx, 'tok').request(`/api/agents/${bot.id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
+    assert.equal(res.status, 200)
+    assert.equal(w.signal.aborted, true)
+    assert.equal(cx.signal.aborted, true)
+    assert.equal(ctx.tasks.get(w.task.id)!.status, 'cancelled')
+  } finally {
+    cleanup()
+  }
 })

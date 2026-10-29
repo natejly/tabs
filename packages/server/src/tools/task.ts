@@ -5,7 +5,7 @@ import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } 
 import { contextLine } from '../prompt.js'
 import { errMsg } from '../util.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
-import { TERMINAL_TOOLS } from '../snapshot.js'
+import { resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
@@ -56,6 +56,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     }
     persona = hits[0]
   }
+  const tools = resolveChildTools(ctx, persona, i.tools) // validated against the Bot that runs it; before any task exists
   const asked = persona.id !== t.agent.id
   if (asked) {
     // The owner's pause and mute controls, the kill switch and the front-door rule cover a private ask as well as a posted message.
@@ -82,18 +83,24 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     ctx.audit.log('bot_ask', t.agent.id, { to: persona.id, exchangeId: task.id })
   }
   const done = (status: 'replied' | 'failed', text: string) => { if (asked) patchExchange(ctx, task.id, { status, repliedAt: Date.now(), replyText: text.slice(0, 4000) }) }
-  const allow = i.tools === undefined ? '' : i.tools.length ? `\n\nYou may use only these tools: ${[...new Set(i.tools)].join(', ')}.` : '\n\nYou have no tools. Answer from the instructions alone.'
+  const allow = tools === undefined ? '' : tools.length ? `\n\nYou may use only these tools: ${[...new Set(tools)].join(', ')}.` : '\n\nYou have no tools. Answer from the instructions alone.'
   const message = workerId
     ? `Follow-up on the same job from the instance you work for. Continue from what you already did and reply with the final result only.${allow}\n\n${i.prompt}`
     : `You are a subagent working for another instance of yourself. Complete the job below on your own, then reply with the final result only (no questions; make reasonable assumptions).${allow}\n\nJob: ${i.description}\n\n${i.prompt}`
   // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
   const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
+  const taint = new Set<string>()
   const run = (sig: AbortSignal, model?: string, n = 1) => {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
-    const p = (chains.get(id) ?? Promise.resolve()).then(() => {
+    const p = (chains.get(id) ?? Promise.resolve()).then(async () => {
       ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
       ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
-      return ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(i.tools !== undefined ? { tools: i.tools } : {}) })
+      try {
+        return await ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(tools !== undefined ? { tools } : {}) })
+      } finally {
+        // P5: what the child read taints whoever receives its result, and the per-session record must not leak.
+        for (const s of ctx.loop.takeSources(sid)) taint.add(s)
+      }
     })
     chains.set(id, p.catch(() => {}))
     return p
@@ -117,14 +124,15 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
   if (i.background) {
     (i.route ? routed(signal, i.route) : run(signal))
-      .then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)')))
-      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e))))
+      .then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
+      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), true, [...taint])))
     const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
     const sg = AbortSignal.any([c.signal, signal])
     const text = await run(sg)
+    if (taint.size) { c.turn.tainted = true; for (const s of taint) c.turn.sources.add(s) }
     if (sg.aborted) throw new Error('it was stopped before the answer came') // an aborted run resolves with whatever it had; that is not a reply
     done('replied', text)
     finishTrace('done')
@@ -166,7 +174,7 @@ export const taskTools: ToolDef[] = [
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
-      tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit for the default non-shell set; [] for no tools. task cannot be granted.' },
+      tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit or ["*"] for all default tools (no shell); [] for no tools. Unknown names are an error. task cannot be granted.' },
     },
     required: ['description', 'prompt'],
     surface: 'subagent',
