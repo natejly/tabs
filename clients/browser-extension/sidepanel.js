@@ -1,7 +1,7 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { agentMark, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeAll, mergeEntry, pickerBots, tabRows, toRows, uuid } from './panel-core.js';
+import { agentMark, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeAll, mergeEntry, pickerBots, STALL_MS, tabRows, toRows, uuid } from './panel-core.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const $ = (id) => document.getElementById(id);
@@ -95,22 +95,29 @@ function fail(e) {
 async function connectEvents() {
   S.es?.close();
   clearTimeout(S.esTimer);
+  clearTimeout(S.esWatch);
   const botId = S.botId;
   let ticket; // EventSource can't send headers: trade the token for a 30s single-use ticket so the token never sits in a URL
   try { ticket = (await call('POST', '/api/events/ticket')).ticket; } catch (e) { if (e instanceof AuthError) throw e; ticket = ''; }
   if (botId !== S.botId) return;
   const es = (S.es = new EventSource(eventsUrl(S.server, ticket, botId, maxUpdatedSeq(S.entries))));
-  es.onopen = () => { S.retry = 0; };
+  const reconnect = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
+    es.close();
+    clearTimeout(S.esWatch);
+    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
+  };
+  // A socket that went dead across sleep never fires onerror; the server pings every 15s, so silence for 3 pings means reconnect.
+  const arm = () => { clearTimeout(S.esWatch); S.esWatch = setTimeout(reconnect, STALL_MS); };
+  es.onopen = () => { S.retry = 0; arm(); };
+  es.addEventListener('ping', arm);
   es.addEventListener('entry', (ev) => {
+    arm();
     if (botId !== S.botId) return;
     try { S.entries = mergeEntry(S.entries, JSON.parse(ev.data)); } catch { return; }
     drawThread();
     pollApprovals();
   });
-  es.onerror = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
-    es.close();
-    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
-  };
+  es.onerror = reconnect;
 }
 
 const rendered = new Map(); // row id -> [signature, element]
