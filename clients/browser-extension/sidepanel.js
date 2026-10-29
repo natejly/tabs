@@ -1,6 +1,7 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
-import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, parseMarkdown, pendingCounts, pickerBots, resolveTheme, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { parseMarkdown } from './markdown.js';
+import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -8,6 +9,8 @@ const $ = (id) => document.getElementById(id);
 const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
 const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter((k) => k != null)); return el; }; // textContent only: model text is never HTML
+const ATTRS = new Set(['href', 'target', 'rel', 'class']); // the only attributes markdown.js may set
+const toDom = (nodes) => nodes.map((n) => { if (typeof n === 'string') return document.createTextNode(n); const [tag, attrs, ...kids] = n, el = document.createElement(tag); for (const k in attrs) if (ATTRS.has(k)) el.setAttribute(k, attrs[k]); el.append(...toDom(kids)); return el; });
 const wide = matchMedia('(min-width: 760px)');
 const dark = matchMedia('(prefers-color-scheme: dark)');
 
@@ -161,22 +164,29 @@ function fail(e) {
 async function connectEvents() {
   S.es?.close();
   clearTimeout(S.esTimer);
+  clearTimeout(S.esWatch);
   const botId = S.botId;
   let ticket; // EventSource can't send headers: trade the token for a 30s single-use ticket so the token never sits in a URL
   try { ticket = (await call('POST', '/api/events/ticket')).ticket; } catch (e) { if (e instanceof AuthError) throw e; ticket = ''; }
   if (botId !== S.botId) return;
   const es = (S.es = new EventSource(eventsUrl(S.server, ticket, botId, maxUpdatedSeq(S.entries))));
-  es.onopen = () => { S.retry = 0; };
+  const reconnect = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
+    es.close();
+    clearTimeout(S.esWatch);
+    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
+  };
+  // A socket that went dead across sleep never fires onerror; the server pings every 15s, so silence for 3 pings means reconnect.
+  const arm = () => { clearTimeout(S.esWatch); S.esWatch = setTimeout(reconnect, STALL_MS); };
+  es.onopen = () => { S.retry = 0; arm(); };
+  es.addEventListener('ping', arm);
   es.addEventListener('entry', (ev) => {
+    arm();
     if (botId !== S.botId) return;
     try { S.entries = mergeEntry(S.entries, JSON.parse(ev.data)); } catch { return; }
     drawThread();
     pollApprovals();
   });
-  es.onerror = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
-    es.close();
-    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
-  };
+  es.onerror = reconnect;
 }
 
 const rendered = new Map(); // row id -> [signature, element]
@@ -208,43 +218,19 @@ function drawThread(reset = false) {
   if (near || reset) el.scrollTop = el.scrollHeight;
 }
 
-// ---- Markdown: parser output -> DOM nodes. Text goes in as text nodes, tags come only from this whitelist, so model text can never become markup. ----
-const MD_TAGS = new Set(['p', 'ul', 'ol', 'li', 'blockquote', 'strong', 'em']);
-function mdNode(n) {
-  if (n.tag === undefined) return document.createTextNode(n.text);
-  const kids = () => (n.kids || []).map(mdNode);
-  if (n.tag === 'br' || n.tag === 'hr') return document.createElement(n.tag);
-  if (n.tag === 'code') return h('code', { textContent: n.text });
-  if (n.tag === 'pre') return h('pre', {}, h('code', { textContent: n.text }));
-  if (n.tag === 'a') return h('a', { href: n.href, target: '_blank', rel: 'noopener noreferrer' }, ...kids());
-  if (/^h[1-6]$/.test(n.tag)) return h('div', { className: 'md-h', role: 'heading', ariaLevel: String(Math.min(6, +n.tag[1] + 2)) }, ...kids());
-  if (!MD_TAGS.has(n.tag)) return document.createTextNode('');
-  const el = h(n.tag, {}, ...kids());
-  if (n.start) el.start = n.start;
-  return el;
-}
-
-/** A message bubble: Markdown (or verbatim text when the body is plain). While streaming, the pulsing dot sits at the end of the last line. */
-function bubble(r, cls) {
-  const el = h('div', { className: `msg ${cls}${r.streaming ? ' streaming' : ''}` });
-  if (r.plain) { el.classList.add('plain'); el.textContent = r.text; }
-  else el.append(h('div', { className: 'md' }, ...parseMarkdown(r.text).map(mdNode)));
-  if (r.streaming) {
-    let t = el.firstElementChild || el;
-    while (t.lastElementChild && !['PRE', 'BR', 'HR'].includes(t.lastElementChild.tagName)) t = t.lastElementChild;
-    t.classList.add('tail');
-  }
-  return el;
-}
-
 function rowEl(r, tone) {
   switch (r.type) {
     case 'user': {
-      const el = bubble(r, 'user');
+      const el = h('div', { className: `msg user${r.plain ? ' plain' : ''}`, textContent: r.text });
       if (tone) { el.style.setProperty('--bub-bg', tone.bg); el.style.setProperty('--bub-fg', tone.fg); }
       return el;
     }
-    case 'agent': return bubble(r, 'agent');
+    case 'agent': {
+      const el = h('div', { className: `msg agent md${r.streaming ? ' streaming' : ''}` });
+      if (r.plain) { el.classList.add('plain'); el.textContent = r.text; }
+      else el.append(...toDom(parseMarkdown(r.text)));
+      return el;
+    }
     case 'status': return h('div', { className: 'note', textContent: r.text });
     case 'tool': return h('div', { className: 'note', textContent: (r.running ? '… ' : '') + r.text });
     case 'error': return h('div', { className: 'note error', role: 'alert', textContent: r.text });

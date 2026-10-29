@@ -14,7 +14,8 @@
     "box:build": "docker build -t boathouse-box-display:2 docker/box-display",
     "eval:ctxindex": "tsx src/eval/ctxindex.ts",
     "eval:replay": "tsx src/eval/replay-cli.ts",
-    "eval:rag": "tsx src/eval/rag.ts"
+    "eval:rag": "tsx src/eval/rag.ts",
+    "eval:browser": "BOATHOUSE_EVAL_BROWSER=1 tsx --test src/eval/browser.eval.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.307",
