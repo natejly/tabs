@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { THEMES, themeById } from '@boathouse/protocol'
+import { ACCENTS, THEMES, themeById } from '@boathouse/protocol'
 import { appearanceVars, themeAttrs, themeVars } from '../renderer/src/lib/appearance'
 
 const dark = themeById('dark'), light = themeById('light')
@@ -25,13 +25,13 @@ test('look settings map to css vars', () => {
 })
 
 test('a chosen accent uses the variant for the theme base, with a readable fg', () => {
-  assert.equal(themeVars(light, 'blue')['--accent'], '#0a63d6')
-  assert.equal(themeVars(dark, 'blue')['--accent'], '#62a8ff')
-  assert.equal(themeVars(themeById('nord'), 'pink')['--accent'], '#ff7ab8')
-  assert.equal(themeVars(themeById('catppuccin-latte'), 'pink')['--accent'], '#c42a76')
+  assert.equal(themeVars(light, 'blue')['--accent'], ACCENTS.blue.l[0])
+  assert.equal(themeVars(dark, 'blue')['--accent'], ACCENTS.blue.d[0])
+  assert.equal(themeVars(themeById('nord'), 'pink')['--accent'], ACCENTS.pink.d[0])
+  assert.equal(themeVars(themeById('catppuccin-latte'), 'pink')['--accent'], ACCENTS.pink.l[0])
   assert.equal(themeVars(dark, 'blue')['--accent-fg'], '#0b0d18')
   assert.equal(themeVars(light, 'blue')['--accent-fg'], '#ffffff')
-  assert.match(themeVars(dark, 'blue')['--accent-soft'], /#62a8ff 14%/)
+  assert.match(themeVars(dark, 'blue')['--accent-soft'], new RegExp(`${ACCENTS.blue.d[0]} 14%`))
   assert.equal(themeVars(light, 'default')['--accent'], light.t.accent)
 })
 

@@ -63,7 +63,7 @@ struct EntryRow: View, Equatable {
         case .eventLine(let e): EventLineRow(line: e)
         case .error(let e):
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
-                .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(0.14), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(Theme.statusTint), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         case .document(let d):
             OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
