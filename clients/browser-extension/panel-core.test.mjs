@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pickerBots, tabRows, toRows } from './panel-core.js';
+import { ACCENTS, THEMES } from './themes.js';
+import { accentFgOn, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -77,12 +78,60 @@ test('pickerBots: main first, hidden and archived out unless open; eventsUrl enc
   assert.equal(eventsUrl('http://localhost:1/', 't k', 'a/b', 3), 'http://localhost:1/events?agentId=a%2Fb&since=3&ticket=t%20k');
 });
 
-test('agentMark: own emoji kept, legacy robot default and empty are unset', async () => {
-  const { agentMark } = await import('./panel-core.js');
-  assert.equal(agentMark({ emoji: '🦊' }), '🦊');
-  assert.equal(agentMark({ emoji: '🤖' }), '');
-  assert.equal(agentMark({ emoji: '' }), '');
-  assert.equal(agentMark(undefined), '');
+test('pendingCounts and statusLabel: per-Bot badge counts, one-word presence', () => {
+  assert.deepEqual(pendingCounts([{ botId: 'a' }, { agentId: 'a' }, { botId: 'b' }, {}]), { a: 2, b: 1 });
+  assert.deepEqual(['idle', 'thinking', 'working', 'waiting'].map((status) => statusLabel({ status })), ['', 'Thinking', 'Working', 'Needs your OK']);
+});
+
+test('toRows: plain flag and approval tone reach the rows', () => {
+  const rows = toRows([e('1', 1, 1, { kind: 'assistant_text', text: '**x**', plain: true }), e('2', 2, 2, { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', status: 'denied' })]);
+  assert.equal(rows[0].plain, true);
+  assert.equal(rows[1].tone, 'bad');
+});
+
+// ---- theme + contrast ----
+test('resolveTheme: system follows the OS, unknown ids fall back, swatches use the theme base, warn stays the theme warn', () => {
+  assert.equal(resolveTheme({ theme: 'system' }, true).id, 'dark');
+  assert.equal(resolveTheme({}, false).id, 'light');
+  assert.equal(resolveTheme({ theme: 'nope', accent: 'nope' }, true).id, 'dark');
+  assert.equal(resolveTheme({ theme: 'nord' }, false).id, 'nord');
+  const cream = resolveTheme({ theme: 'cream', accent: 'blue' }, true);
+  assert.equal(cream.accent, ACCENTS.blue.l);
+  assert.equal(resolveTheme({ theme: 'nord', accent: 'blue' }, false).accent, ACCENTS.blue.d);
+  assert.equal(resolveTheme({ theme: 'nord' }, false).accent, THEMES.find((t) => t.id === 'nord').t.accent);
+  assert.equal(resolveTheme({ theme: 'nord', accent: 'red' }, false).vars['--warn'], THEMES.find((t) => t.id === 'nord').t.warn);
+  assert.equal(resolveTheme({ accent: '__proto__' }, true).accent, THEMES[0].t.accent);
+  assert.equal(accentFgOn('#ffffff', false), '#0b0d18');
+  assert.equal(accentFgOn('#000000', true), '#ffffff');
+});
+
+test('contrast: every theme x accent keeps text, status and accent pairs at 4.5:1', () => {
+  const bad = [];
+  const chk = (label, fg, bg) => { const c = contrast(fg, bg); if (c < 4.5) bad.push(`${label}: ${fg} on ${bg} = ${c.toFixed(2)}`); };
+  const mixHex = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(b.slice(i, i + 2), 16) + (parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) * t).toString(16).padStart(2, '0')).join('');
+  for (const th of THEMES) {
+    for (const accent of ['default', ...Object.keys(ACCENTS)]) {
+      const { vars: v } = resolveTheme({ theme: th.id, accent }, false);
+      const L = `${th.id}/${accent}`;
+      for (const bg of ['--bg', '--surface', '--surface-2']) {
+        for (const fg of ['--text', '--text-2', '--text-3', '--info', '--ok', '--bad']) chk(`${L} ${fg}`, v[fg], v[bg]);
+      }
+      chk(`${L} accent-fg`, v['--accent-fg'], v['--accent']);
+      chk(`${L} text on fallback owner bubble`, v['--text'], v['--user-bubble']);
+      chk(`${L} text on pending card`, v['--text-2'], mixHex(v['--warn'], v['--surface'], 0.14 * 0.55)); // the amber tint is faint; this is a worst-case approximation
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('contrast: owner bubble text is AA on the toned Bot color in both bases, for palette and arbitrary colors', () => {
+  const colors = ['#2BB3A3', '#F07B6B', '#9B8CF2', '#7FB685', '#5DA9E9', '#F2C14E', '#E58FB5', '#F39A4B', '#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff'];
+  for (let i = 0; i < 200; i++) colors.push('#' + ((i * 2654435761) >>> 8).toString(16).padStart(6, '0').slice(-6));
+  for (const c of colors) for (const dark of [true, false]) {
+    const t = bubbleTone(c, dark);
+    assert.ok(contrast(t.fg, t.bg) >= 4.5, `${c} ${dark}: ${t.bg} / ${t.fg}`);
+  }
+  for (const c of ['', '#fff', 'red', '#12345', '#1234567', undefined, null, '#gggggg', 'url(x)']) assert.equal(bubbleTone(c, true), null);
 });
 
 test('bubbleTone: every Blade color gets AA text in both themes; non-hex is null', () => {
