@@ -299,6 +299,8 @@ export class Approvals {
     verify?: (nonce: string, proof: string) => boolean
     /** Extra fields for the approval card (set by the plugin that asked). */
     card?: Record<string, unknown>
+    /** The inputs are secrets: no chat rule, no model-refined intent. */
+    secret?: boolean
     /** Builds the editable preview, only when the owner is actually asked. A failure just means no preview. */
     review?: () => Promise<Review | undefined>
     recheck?: (input: Record<string, unknown>, proposed: Record<string, unknown>) => Promise<Record<string, unknown>>
@@ -318,7 +320,7 @@ export class Approvals {
     if (mode !== 'blocked' && p.source === 'user' && ctx.agents.get(t.agent.id)?.skipPermissions) mode = 'always-allow' // attended owner turns only; `force`/`strict` below still ask
     if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
-    const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && mode !== 'blocked' && p.strength !== 'touchid' && !p.card?.vault ? scopeFor(p.toolName, p.input, p.surface) : undefined
+    const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && mode !== 'blocked' && p.strength !== 'touchid' && !p.secret ? scopeFor(p.toolName, p.input, p.surface) : undefined
     const chat = `${t.tAgentId}:${t.tSessionId}`
     const ruled = scope && this.chatRules.match(chat, t.agent.id, p.toolName, scope)
     if (ruled) {
@@ -333,6 +335,7 @@ export class Approvals {
       d = decide(p.surface, mode, rr)
     }
     const haveIntent = !!(p.intent?.trim() || reviewIntent || (typeof p.input.description === 'string' && p.input.description.trim()))
+    let explicit = haveIntent
     let intent = p.intent?.trim() ? sanitizeText(p.intent.trim(), 160) : reviewIntent || deterministicIntent(p.toolName, p.input)
     const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
@@ -369,7 +372,7 @@ export class Approvals {
     const approvalId = addEntry('pending', { ...(expiresAt ? { expiresAt } : {}), ...(unattended ? { unattended: true } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
     p.onAsk?.(approvalId)
     const publish = () => ctx.inbox.publish({
-      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: (intent || p.presentation?.summary || p.summary).slice(0, 300), actionable: true, // the same human wording as the card
+      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: ((explicit ? intent : '') || p.presentation?.summary || intent || p.summary).slice(0, 300), actionable: true, // the same human wording as the card
       href: `chat/${t.tAgentId}?entry=${this.coll.get(approvalId)!.entryId}`,
       ...(inlineOk({ surface: p.surface, forced: p.force || p.strict, strength: p.strength })
         ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }, ...(scope ? [{ id: 'always-chat', label: 'Always approve in chat' }] : [])] }
@@ -389,10 +392,10 @@ export class Approvals {
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
       this.waiters.set(approvalId, { agentId: t.tAgentId, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || p.strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
-      if (!haveIntent && intentEnv.refine && !p.signal.aborted && !p.card?.vault && !touchid) void this.refineIntent(p.toolName, p.auditInput ?? p.input, t.agent.id).then((x) => {
+      if (!haveIntent && intentEnv.refine && !p.signal.aborted && !p.secret && !touchid) void this.refineIntent(p.toolName, p.auditInput ?? p.input, t.agent.id).then((x) => {
         const w = this.waiters.get(approvalId)
         if (!x || !w) return
-        intent = x; w.intent = redactSecrets(x)
+        intent = x; explicit = true; w.intent = redactSecrets(x)
         ctx.tx.update(w.entryId, { intent: w.intent })
         publish()
       })

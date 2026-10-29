@@ -93,7 +93,7 @@ const send = async (page: Page, text: string) => {
 /** The fake model echoes the owner's text (after a context prefix), so the text shows up twice once the turn is done. */
 const echoed = async (page: Page, text: string) => {
   await expect.poll(() => page.locator('.transcript').innerText().then((t) => t.split(text).length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
-  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
 }
 
 /** Drag the sidebar's right edge by dx px. */
@@ -180,7 +180,7 @@ test('journey 3: chat send, double text, correction, reaction, reply, question c
     await expect(page.locator('.transcript')).toContainText('double two', { timeout: 20_000 })
     await expect(page.locator('.transcript')).toContainText('I meant three')
     await expect(page.locator('.composer')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 30_000 })
     await shot('double-text')
     // reaction + reply
     const reply = page.locator('.transcript').getByText('Mock reply:').first()
@@ -425,7 +425,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     await panel.getByRole('radio', { name: 'Summary' }).click() // Terminal is the default view; the read-only transcript is Summary
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await expect(panel.locator('textarea')).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
     await shot('coding-panel')

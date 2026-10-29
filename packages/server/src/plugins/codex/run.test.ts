@@ -156,6 +156,12 @@ test('childEnv keeps the plain environment and drops API keys and tokens', () =>
   assert.deepEqual(e, { PATH: '/bin', HOME: '/h' })
 })
 
+test('childEnv keeps a git config set whole, or drops all of it when a value is a credential', () => {
+  const ok = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.quotePath', GIT_CONFIG_VALUE_0: 'false', PATH: '/bin' }
+  assert.deepEqual(childEnv(ok), ok)
+  assert.deepEqual(childEnv({ GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.quotePath', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'http.extraheader', GIT_CONFIG_VALUE_1: 'AUTHORIZATION: basic abc', PATH: '/bin' }), { PATH: '/bin' })
+})
+
 test('turn.completed usage is summed: cached input is split out', () => {
   let p: Parsed = { files: [], lines: [] }
   for (const l of ['{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":5}}', '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}']) p = ingest(p, l)

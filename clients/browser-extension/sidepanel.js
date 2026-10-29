@@ -1,7 +1,7 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -173,7 +173,8 @@ async function connectEvents() {
   const reconnect = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
     es.close();
     clearTimeout(S.esWatch);
-    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
+    clearTimeout(S.esTimer);
+    retrying({ probe: () => call('GET', '/api/agents'), live: () => botId === S.botId, onOk: () => { banner(''); connectEvents().catch(fail); }, onErr: fail, isAuth: (e) => e instanceof AuthError, next: () => retryDelay(S.retry++), wait: (f, ms) => (S.esTimer = setTimeout(f, ms)) });
   };
   // A socket that went dead across sleep never fires onerror; the server pings every 15s, so silence for 3 pings means reconnect.
   const arm = () => { clearTimeout(S.esWatch); S.esWatch = setTimeout(reconnect, STALL_MS); };
