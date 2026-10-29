@@ -23,7 +23,6 @@ struct SettingsPagesView: View {
 struct GeneralSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var notify = false
-    @State private var budget: [String: JSONValue] = [:]
     @State private var loaded = false
     @State private var error: String?
 
@@ -40,9 +39,7 @@ struct GeneralSettingsView: View {
         .task { await load() }
         .onChange(of: notify) { _, v in
             guard loaded else { return }
-            budget["ntfy"] = .bool(v)
-            let b = budget
-            Task { await state.attempt { _ = try await state.api?.patchSettings(["budget": .object(b)]) } }
+            Task { await state.attempt { _ = try await state.api?.patchSettings(["budget": .object(["ntfy": .bool(v)])]) } } // only the changed key: the server merges budget
         }
     }
 
@@ -50,8 +47,7 @@ struct GeneralSettingsView: View {
         do {
             guard let s = try await state.api?.settings() else { error = "Not connected."; return }
             error = nil
-            if case .object(let b)? = s["budget"] { budget = b }
-            notify = budget["ntfy"]?.boolValue ?? false
+            notify = s["budget"]?["ntfy"]?.boolValue ?? false
             loaded = true
         } catch { self.error = error.localizedDescription }
     }
