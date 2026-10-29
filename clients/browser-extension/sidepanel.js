@@ -1,12 +1,15 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
-import { agentMark, approvalsByBot, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeAll, mergeEntry, pickerBots, tabRows, toRows, uuid } from './panel-core.js';
+import { parseMarkdown } from './markdown.js';
+import { agentMark, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeAll, mergeEntry, pickerBots, STALL_MS, tabRows, toRows, uuid } from './panel-core.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const $ = (id) => document.getElementById(id);
 const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
 const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter((k) => k != null)); return el; }; // textContent only: model text is never HTML
+const ATTRS = new Set(['href', 'target', 'rel', 'class']); // the only attributes markdown.js may set
+const toDom = (nodes) => nodes.map((n) => { if (typeof n === 'string') return document.createTextNode(n); const [tag, attrs, ...kids] = n, el = document.createElement(tag); for (const k in attrs) if (ATTRS.has(k)) el.setAttribute(k, attrs[k]); el.append(...toDom(kids)); return el; });
 
 const S = { server: LOCAL, deviceToken: '', agents: [], botId: '', entries: [], es: null, retry: 0, pending: [], sheet: false, st: null };
 
@@ -92,22 +95,29 @@ function fail(e) {
 async function connectEvents() {
   S.es?.close();
   clearTimeout(S.esTimer);
+  clearTimeout(S.esWatch);
   const botId = S.botId;
   let ticket; // EventSource can't send headers: trade the token for a 30s single-use ticket so the token never sits in a URL
   try { ticket = (await call('POST', '/api/events/ticket')).ticket; } catch (e) { if (e instanceof AuthError) throw e; ticket = ''; }
   if (botId !== S.botId) return;
   const es = (S.es = new EventSource(eventsUrl(S.server, ticket, botId, maxUpdatedSeq(S.entries))));
-  es.onopen = () => { S.retry = 0; };
+  const reconnect = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
+    es.close();
+    clearTimeout(S.esWatch);
+    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
+  };
+  // A socket that went dead across sleep never fires onerror; the server pings every 15s, so silence for 3 pings means reconnect.
+  const arm = () => { clearTimeout(S.esWatch); S.esWatch = setTimeout(reconnect, STALL_MS); };
+  es.onopen = () => { S.retry = 0; arm(); };
+  es.addEventListener('ping', arm);
   es.addEventListener('entry', (ev) => {
+    arm();
     if (botId !== S.botId) return;
     try { S.entries = mergeEntry(S.entries, JSON.parse(ev.data)); } catch { return; }
     drawThread();
     pollApprovals();
   });
-  es.onerror = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
-    es.close();
-    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
-  };
+  es.onerror = reconnect;
 }
 
 const rendered = new Map(); // row id -> [signature, element]
@@ -140,10 +150,17 @@ function drawThread(reset = false) {
   if (near || reset) el.scrollTop = el.scrollHeight;
 }
 
+// User bubbles take the open Bot's color (same toning as desktop/iOS); drawThread(true) on a Bot switch rebuilds them.
+function tint(el) {
+  const c = S.agents.find((a) => a.id === S.botId)?.color, [l, d] = [bubbleTone(c, false), bubbleTone(c, true)];
+  if (l && d) { el.classList.add('tinted'); for (const [k, v] of [['bg-l', l.bg], ['fg-l', l.fg], ['bg-d', d.bg], ['fg-d', d.fg]]) el.style.setProperty('--ub-' + k, v); }
+  return el;
+}
+
 function rowEl(r) {
   switch (r.type) {
-    case 'user': return h('div', { className: 'msg user', textContent: r.text });
-    case 'agent': return h('div', { className: 'msg agent' + (r.streaming ? ' streaming' : ''), textContent: r.text }); // ponytail: plain text, no Markdown; the app renders the rich version
+    case 'user': return tint(h('div', { className: 'msg user', textContent: r.text }));
+    case 'agent': return h('div', { className: 'msg agent md' + (r.streaming ? ' streaming' : '') }, ...toDom(parseMarkdown(r.text)));
     case 'status': return h('div', { className: 'note', textContent: r.text });
     case 'tool': return h('div', { className: 'note', textContent: (r.running ? '… ' : '') + r.text });
     case 'error': return h('div', { className: 'note error', role: 'alert', textContent: r.text });
