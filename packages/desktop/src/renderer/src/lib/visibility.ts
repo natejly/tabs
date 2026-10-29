@@ -1,4 +1,4 @@
-import { noReplyHoldback, stripNoReply, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
+import { noReplyHoldback, stripInjected, stripNoReply, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 
@@ -20,7 +20,7 @@ export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(typ
 
 /** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
 /** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
-export const replyText = (b: { text: string; streaming?: boolean }): string => (b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
+export const replyText = (b: { text: string; streaming?: boolean }): string => stripInjected(b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
 
 export function visibleEntry(e: Entry, dev: boolean): boolean {
   const b = e.body

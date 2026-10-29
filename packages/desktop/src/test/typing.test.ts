@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { typingBots, statusBots } from '../renderer/src/lib/typing'
+import { typingBots, statusBots, statusPaused } from '../renderer/src/lib/typing'
 
 const text = (agentId: string, t: string, streaming = true, authorAgentId?: string) => ({ agentId, authorAgentId, sessionId: 's', body: { kind: 'assistant_text', streaming, text: t } })
 
@@ -45,4 +45,11 @@ test('senderRuns: name on the first bubble of a run, avatar on the last, none fo
     { sender: null, first: false, last: false },
     { sender: 'b', first: true, last: true },
   ])
+})
+
+test('statusPaused: only a pending approval pauses the shimmer', () => {
+  const ap = (status: string) => ({ agentId: 'a', body: { kind: 'approval', status } })
+  assert.equal(statusPaused([ap('pending')]), true)
+  assert.equal(statusPaused([ap('approved'), text('a', 'x')]), false)
+  assert.equal(statusPaused([]), false)
 })

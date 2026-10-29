@@ -13,20 +13,34 @@ test('every theme has every token as a hex and a unique id', () => {
   assert.equal(themeById('nope').id, 'dark')
 })
 
+/** Alpha-composite fg over an opaque hex bg (what color-mix(..., transparent) / SwiftUI .opacity render). */
+const over = (fg: string, bg: string, a: number): string => '#' + [1, 3, 5].map((i) => Math.round(parseInt(fg.slice(i, i + 2), 16) * a + parseInt(bg.slice(i, i + 2), 16) * (1 - a)).toString(16).padStart(2, '0')).join('')
+/** Desktop *-soft mix (appearance.ts themeVars): 14% dark, 10% light, accent-soft 11% light. iOS banners: IOS_TINT in Theme.swift (RootView, ComposerView, EntryRow). */
+const SOFT = { dark: 0.14, light: 0.1 }, ACCENT_SOFT = { dark: 0.14, light: 0.11 }, IOS_TINT = 0.08
+const SURFACES = ['bg', 'surface', 'surface2', 'surfaceHover'] as const
+const STATUS = ['ok', 'warn', 'bad', 'info'] as const
+
 test('themes meet WCAG AA', () => {
-  for (const { id, t } of THEMES) {
-    for (const k of ['text', 'text2', 'text3'] as const) for (const b of ['bg', 'surface', 'surface2'] as const) atLeast(`${id} ${k}/${b}`, t[k], t[b], 4.5)
-    atLeast(`${id} accent`, t.accent, t.bg, 3)
+  for (const { id, base, t } of THEMES) {
+    for (const k of ['text', 'text2', 'text3', 'accent', ...STATUS] as const) for (const b of SURFACES) atLeast(`${id} ${k}/${b}`, t[k], t[b], 4.5)
     atLeast(`${id} accentFg`, t.accentFg, t.accent, 4.5)
-    for (const k of ['ok', 'warn', 'bad', 'info'] as const) atLeast(`${id} ${k}`, t[k], t.bg, 4.5)
-    for (const k of ['synKeyword', 'synString', 'synComment', 'synNumber'] as const) atLeast(`${id} ${k}`, t[k], t.codeBg, 4.5)
+    atLeast(`${id} accentFg/hover`, t.accentFg, t.accentHover, 4.5)
+    // Status text on its own tint: desktop badges (over bg and surface) and the iOS banners.
+    for (const k of STATUS) for (const b of ['bg', 'surface'] as const) {
+      atLeast(`${id} ${k} badge/${b}`, t[k], over(t[k], t[b], SOFT[base]), 4.5)
+      atLeast(`${id} ${k} ios tint/${b}`, t[k], over(t[k], t[b], IOS_TINT), 4.5)
+    }
+    for (const b of ['bg', 'surface'] as const) atLeast(`${id} accent badge/${b}`, t.accent, over(t.accent, t[b], ACCENT_SOFT[base]), 4.5)
+    // Inline code sits on codeBg (falls back to surface2); fenced code on codeBg.
+    for (const k of ['synKeyword', 'synString', 'synComment', 'synNumber'] as const) for (const b of ['codeBg', 'surface', 'surface2', 'surfaceHover'] as const) atLeast(`${id} ${k}/${b}`, t[k], t[b], 4.5)
   }
 })
 
 test('every accent swatch works on every theme of its base', () => {
   for (const { id, base, t } of THEMES) for (const [n, a] of Object.entries(ACCENTS)) {
     const c = a[base === 'dark' ? 'd' : 'l'][0]
-    atLeast(`${id} ${n}`, c, t.bg, 3)
+    // Swatches render as text/links (accent badge, link color), so full AA, not the 3:1 non-text bar. A picked swatch becomes --accent, which renders on hovered/selected rows too.
+    for (const b of SURFACES) atLeast(`${id} ${n}/${b}`, c, t[b], 4.5)
     assert.ok(Math.max(contrast('#ffffff', c), contrast('#0b0d18', c)) >= 4.5, `${id} ${n} has no readable fg`)
   }
 })

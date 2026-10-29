@@ -1,4 +1,4 @@
-import type { Agent, ApprovalResolution, EntryBody } from '@boathouse/protocol'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, chatScopeHint, grantHint, type Agent, type ApprovalResolution, type EntryBody } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
@@ -13,7 +13,7 @@ type Approval = Extract<EntryBody, { kind: 'approval' }>
 
 function badgeText(a: Approval, status: Approval['status']): string {
   switch (status) {
-    case 'pending': return 'Waiting for you'
+    case 'pending': return APPROVAL_WAITING
     case 'approved': return a.decidedBy === 'user' || !a.decidedBy ? 'Approved by you' : 'Approved'
     case 'denied': return a.decidedBy === 'user' ? 'Denied by you' : 'Denied'
     case 'auto_approved': return 'Auto-approved'
@@ -130,7 +130,8 @@ function ApprovalShot({ agentId, detail }: { agentId: string; detail: string }) 
 export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId }: { approval: Approval; dev: boolean; agents?: Agent[]; reviews?: Record<string, FC<ReviewProps>>; /** The Bot whose screen a computer-use approval shows. */ agentId?: string }) {
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
-  const title = pres?.title || approval.title
+  const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
+  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName }, botName)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -218,7 +219,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           {approval.detail && <pre className="approval-detail">{approval.detail}</pre>}
         </>
       )}
-      {approval.model && <div className="approval-sub">{agents?.find((a) => a.id === agentId)?.name ?? 'Boathouse'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
+      {approval.model && <div className="approval-sub">{agents?.find((a) => a.id === agentId)?.name ?? 'Your Bot'} suggests: {approval.model.decision === 'allow' ? 'Approve' : 'Ask you'} — {approval.model.reason}</div>}
       {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
       {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
@@ -240,12 +241,12 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
                 <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={remember}>{remember}</button>
               )}
               {canAlways && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={`Always allow ${approval.toolName ?? 'this tool'} for this Bot`}>
-                  Always allow
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={grantHint(approval, botName)}>
+                  {APPROVAL_ALWAYS_LABEL}
                 </button>
               )}
               {approval.chatScope && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={`Approve now and auto-approve ${approval.chatScope} in this chat`}>Always approve in this chat</button>
+                <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
               )}
             </>
           )}
@@ -254,7 +255,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           )}
         </div>
       )}
-      {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">Remembers {approval.chatScope} for this chat only</div>}
+      {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">{chatScopeHint(approval)}</div>}
       {rule && (
         <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>
       )}

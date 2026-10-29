@@ -108,8 +108,17 @@ test('intent shows above the raw command and leads the auto-review line', async 
 
 test('Always approve in this chat: button and hint only for a pending card with chatScope', () => {
   const h = html(mk(P, { chatScope: 'Bash: git status*' }))
-  assert.ok(h.includes('Always approve in this chat') && h.includes('Remembers Bash: git status* for this chat only') && h.includes('auto-approve Bash: git status* in this chat'))
-  assert.ok(!html(mk(P)).includes('Always approve in this chat'))
+  assert.ok(h.includes('Allow in this chat') && h.includes('Remembers `git status*` commands for this chat only') && !h.includes('Always approve in this chat'))
+  assert.ok(!html(mk(P)).includes('Allow in this chat'))
   const done = html(mk(P, { chatScope: 'Bash: git status*', status: 'approved' }))
-  assert.ok(!done.includes('Always approve in this chat') && !done.includes('Remembers'))
+  assert.ok(!done.includes('Allow in this chat') && !done.includes('Remembers'))
+})
+
+test('title follows the tool, names the chat\'s Bot; no raw tool ids; Always labels are distinct', () => {
+  const g = mk(undefined, { surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', grant: true, chatScope: 'box_write_file' })
+  const h = html(g, false, { agents: [{ id: 'b1', name: 'Wren' }], agentId: 'b1' })
+  assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
+  assert.ok(h.includes('Always allow (all chats)') && h.includes('Allow in this chat') && h.includes('Remembers writing files for this chat only'))
+  assert.ok(!h.includes('box_write_file'))
+  assert.ok(h.includes('Waiting for you'))
 })
