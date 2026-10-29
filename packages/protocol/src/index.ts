@@ -389,7 +389,7 @@ export interface Agent {
   ambition?: AmbitionLevel
   /** Plan mode: the Bot explores read-only, asks, then submits a plan for approval. Cleared by Build or a new chat. */
   planMode?: boolean
-  /** Who drives the owner's Chrome: absent = the Bot's own model (`chrome` tool); 'openai-decisions' = the `browse` tool runs an OpenAI Responses tool loop. */
+  /** Who drives the owner's Chrome: absent/'default' = OpenAI Decisions (`browse`) when an OpenAI key is set, else the Bot's own model; 'openai-decisions' = always Decisions; 'model' = always the Bot's own model via `chrome`. */
   browserAgent?: BrowserAgent
   /** OpenAI model ('openai:<id>') the `browse` loop falls back to when the Decisions model is not available to the key. Missing = the OpenAI default. */
   browserFallbackModel?: string
@@ -445,7 +445,7 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
   activeHours: { start: '09:00', end: '21:00' },
   digestTime: '08:30',
 }
-export const BROWSER_AGENTS = ['default', 'openai-decisions'] as const
+export const BROWSER_AGENTS = ['default', 'openai-decisions', 'model'] as const
 export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
