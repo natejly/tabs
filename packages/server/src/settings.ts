@@ -233,7 +233,9 @@ export class SettingsStore {
       else Object.assign(next, { assistant: { ...next.assistant, ...d.assistant }, autoReview: { ...next.autoReview, ...d.autoReview }, approvalModes: d.approvalModes, autonomyOverride: false })
     }
     kvSet(this.db, 'settings', JSON.stringify(next))
-    return this.get()
+    const out = this.get()
+    this.onChange?.(out)
+    return out
   }
 
   /** The Bot's override, else the global model ('' = use default). */
@@ -241,6 +243,8 @@ export class SettingsStore {
     return this.turnModels.get(agent.id) ?? (agent.model ? normModel(agent.model) : this.globalModel())
   }
 
+  /** Every write of the blob (put, setHalted) lands here; ctx publishes it as the `settings` SSE event. */
+  onChange?: (s: Settings) => void
   /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
   keyed?: (p: ProviderId) => boolean
   /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
@@ -275,6 +279,7 @@ export class SettingsStore {
   /** H7 kill switch flag; deliberately not settable through put(). */
   setHalted(halted: boolean): void {
     kvSet(this.db, 'settings', JSON.stringify({ ...this.get(), halted }))
+    this.onChange?.(this.get())
   }
 
   /** Per-Bot override, then global setting. */

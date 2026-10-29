@@ -410,7 +410,7 @@ final class AppState {
 
     /// An SSE event decoded off the main actor (the pump task), so the main actor only applies it.
     private enum Frame: Sendable {
-        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), inbox, canvas(CanvasPush)
+        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), inbox, canvas(CanvasPush), settings(JSONValue)
 
         init?(_ e: SSEEvent) {
             let d = Data(e.data.utf8), dec = JSONDecoder()
@@ -423,6 +423,7 @@ final class AppState {
             case "voice": guard let v = try? dec.decode(VoiceSummary.self, from: d) else { return nil }; self = .voice(v)
             case "inbox": self = .inbox
             case "canvas": guard let v = try? dec.decode(CanvasPush.self, from: d) else { return nil }; self = .canvas(v)
+            case "settings": guard let v = try? dec.decode(JSONValue.self, from: d) else { return nil }; self = .settings(v)
             default: return nil
             }
         }
@@ -490,6 +491,9 @@ final class AppState {
         case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
         case .inbox:
             Task { if let l = try? await api?.inbox() { applyInbox(l) } }
+        case .settings(let s):
+            halted = s["halted"]?.boolValue ?? false
+            Appearance.apply(server: s) // theme/accent changed on the Mac or in the extension
         }
     }
 
