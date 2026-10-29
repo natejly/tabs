@@ -2,7 +2,7 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
-import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, type PaneTab } from '../lib/commands'
+import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -164,6 +164,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           if (t) void submit({ text: t, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false })
           else setToast('Plan mode on')
         },
+        skip: async () => { if (isCrew) return setToast('Skip permissions works in a Bot chat'); await setMode('skip') },
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
@@ -388,7 +389,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             onKeyDown={(e) => {
               const dk = voiceOn && !isCrew ? dictateShortcut(e, mac, recording) : null
               if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
-              if (e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !isCrew) { e.preventDefault(); cycleMode(); return }
+              if (isModeCycleKey(e, mac) && !isCrew) { e.preventDefault(); cycleMode(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
@@ -400,7 +401,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {mode !== 'normal' && <span className="mode-label" role="status">{MODE_LABEL[mode]}</span>}
+          {mode !== 'normal' && <span className="mode-label" role="status" title={`${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} switches Normal and Plan`}>{MODE_LABEL[mode]}</span>}
           {devMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />

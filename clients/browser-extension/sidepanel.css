@@ -11,7 +11,7 @@ button,select,textarea{font:inherit;color:inherit}
 button{border:1px solid var(--border-strong);background:var(--surface-2);border-radius:8px;padding:6px 12px;cursor:pointer}
 button:hover{background:var(--surface-hover)}
 button:disabled{opacity:.5;cursor:default}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+:focus-visible{outline:2px solid var(--text-2);outline-offset:2px}
 .muted{color:var(--text-3)}
 svg{display:block}
 
@@ -126,7 +126,7 @@ dialog a{color:var(--text);text-decoration:underline}
 
 /* ---- permission card (iOS ApprovalCardView) ---- */
 .approval{border-left:2px solid var(--border-strong);padding:12px;background:var(--surface);border-radius:8px;display:flex;flex-direction:column;gap:8px}
-.approval.pending{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn-soft) 55%,var(--surface));box-shadow:0 0 0 1px color-mix(in srgb,var(--warn) 60%,transparent)}
+.approval.pending{border-left-color:var(--warn);background:color-mix(in srgb,var(--warn-soft) 55%,var(--surface))}
 .approval .head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
 .approval .title{font-weight:600;font-size:15px;overflow-wrap:anywhere}
 .approval .state{flex:none;font-size:12px;font-weight:500;color:var(--text-2)}
@@ -135,8 +135,14 @@ dialog a{color:var(--text);text-decoration:underline}
 .approval .summary{font-size:13px;line-height:18px;color:var(--text-2);overflow-wrap:anywhere}
 .approval pre{margin:0;padding:6px 8px;background:var(--bg);border-radius:6px;font:12px/16px ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto}
 .approval .actions{display:flex;flex-wrap:wrap;gap:8px}
-.approval .actions button{border-radius:999px;padding:8px 16px;font-size:14px;line-height:18px;font-weight:600;background:none}
+.approval .actions button{border-radius:6px;padding:8px 16px;font-size:14px;line-height:18px;font-weight:600;background:var(--surface-2)}
 .approval .actions button.primary{background:var(--accent);color:var(--accent-fg);border-color:transparent}
+.approval .fields{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;line-height:18px}
+.approval .fields dt{color:var(--text-2)}
+.approval .fields dd{margin:0;overflow-wrap:anywhere}
+.card-row{align-self:stretch;display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px;line-height:18px}
+.card-title{overflow-wrap:anywhere}
+.card-row a{flex:none;color:var(--text);text-decoration:underline}
 .approval .hint{font-size:12px;line-height:16px;color:var(--text-2)}
 details.approval.done{background:none;border-left-color:var(--border);padding:2px 12px;gap:0}
 details.approval.done>summary{cursor:pointer;color:var(--text-3);font-size:13px;line-height:18px;list-style:none;padding:2px 0}
@@ -149,7 +155,7 @@ details.approval.done .body{display:flex;flex-direction:column;gap:6px;margin-to
 /* ---- composer (iOS ComposerView) ---- */
 footer{flex:none;display:flex;gap:8px;padding:6px 12px calc(6px + env(safe-area-inset-bottom));align-items:flex-end}
 .field{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border-strong);border-radius:22px;padding:0 16px}
-.field:focus-within{border-color:var(--accent)}
+.field:focus-within{border-color:var(--text-2)}
 .field textarea{display:block;width:100%;resize:none;max-height:132px;background:none;border:0;outline:0;padding:10px 0;font-size:16px;line-height:22px}
 .field textarea::placeholder{color:var(--text-3);opacity:1}
 .round{flex:none;width:44px;height:44px;padding:0;border-radius:50%;display:grid;place-items:center}

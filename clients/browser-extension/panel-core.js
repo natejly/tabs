@@ -1,5 +1,12 @@
 // Pure logic for sidepanel.js (no DOM, no chrome.*), so node:test can run it. Entries are full snapshots: SSE and the transcript send the whole body each time.
 import { ACCENTS, THEMES } from './themes.js';
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, APPROVAL_WAITING, approvalTitle, chatScopeHint, grantHint, stripInjected, toolLabel } from './display.js';
+
+export { APPROVAL_WAITING };
+/** Opens the desktop app on whatever it showed. */
+export const OPEN_APP_URL = 'boathouse://open';
+/** Deep link to one Bot's chat; a missing or odd id falls back to plain open. */
+export const chatUrl = (id) => (typeof id === 'string' && /^[\w-]{1,64}$/.test(id) ? `boathouse://chat/${id}` : OPEN_APP_URL);
 
 /** Insert or replace by entryId; a stale snapshot (older updatedSeq) never overwrites a newer one. Sorted by seq. */
 export function mergeEntry(list, e) {
@@ -22,14 +29,14 @@ const short = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim();
 export const agentMark = (a) => { const e = String(a?.emoji ?? '').trim(); return e === '🤖' ? '' : e; };
 
 /** Sensitive cards (Touch ID, vault) can only be approved in the Boathouse app; the panel offers Deny and says so. */
-export function approvalActions(b) {
+export function approvalActions(b, bot = '') {
   if (b.status !== 'pending') return [];
   const sensitive = b.strength === 'touchid' || !!b.vault;
   if (sensitive) return [{ resolution: 'deny', label: 'Deny' }];
   const out = [{ resolution: 'allow-once', label: 'Approve', primary: true }, { resolution: 'deny', label: 'Deny' }];
   if (b.remember) out.push({ resolution: 'always', label: b.remember });
-  else if (b.grant) out.push({ resolution: 'always', label: 'Always allow' });
-  if (b.chatScope) out.push({ resolution: 'always-chat', label: 'Always approve in this chat', hint: `Remembers ${b.chatScope} for this chat only` });
+  else if (b.grant) out.push({ resolution: 'always', label: APPROVAL_ALWAYS_LABEL, hint: grantHint(b, bot) });
+  if (b.chatScope) out.push({ resolution: 'always-chat', label: APPROVAL_CHAT_LABEL, hint: chatScopeHint(b) });
   return out;
 }
 
@@ -37,27 +44,42 @@ const TONE = { approved: 'ok', auto_approved: 'ok', denied: 'bad', auto_blocked:
 const RESOLVED = { approved: 'Approved', auto_approved: 'Approved automatically', denied: 'Denied', auto_blocked: 'Blocked', expired: 'Expired', skipped: 'Skipped' };
 
 /** Transcript entries -> rows the panel draws. Thinking, tool noise and unknown kinds collapse or drop. */
-export function toRows(entries) {
+export function toRows(entries, bot = '') {
   const rows = [];
   for (const e of entries) {
     const b = e.body;
     switch (b.kind) {
       case 'user_message':
-        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: b.text || (b.images?.length || b.attachments?.length ? '(attachment)' : '') });
+        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: stripInjected(b.text || '') || (b.images?.length || b.attachments?.length ? '(attachment)' : '') });
         break;
       case 'assistant_text':
         if (b.held) break; // held proactive messages aren't shown until released
-        rows.push({ id: e.entryId, type: 'agent', text: b.text, plain: !!b.plain, streaming: !!b.streaming, tag: b.tag });
+        rows.push({ id: e.entryId, type: 'agent', text: stripInjected(b.text), plain: !!b.plain, streaming: !!b.streaming, tag: b.tag });
         break;
       case 'thinking':
         if (b.streaming) rows.push({ id: e.entryId, type: 'status', text: 'Thinking…' });
         break;
       case 'tool_call':
         if (b.via) break; // ran inside another Bot's card
-        rows.push({ id: e.entryId, type: 'tool', text: toolLine(b), running: b.status === 'running' });
+        rows.push({ id: e.entryId, type: 'tool', text: short(toolLabel(b.name, b.input) + (b.input?.action ? ' · ' + b.input.action : ''), 80), running: b.status === 'running' });
         break;
-      case 'approval':
-        rows.push({ id: e.entryId, type: 'approval', approvalId: b.approvalId, title: b.presentation?.title || b.title, intent: b.intent, summary: short(b.presentation?.summary || b.summary, 400), detail: short(b.detail, 600), pending: b.status === 'pending', result: RESOLVED[b.status], tone: TONE[b.status] || '', actions: approvalActions(b), expiresAt: b.expiresAt });
+      case 'approval': {
+        const intent = short(b.intent, 400);
+        const sum = short(b.presentation?.summary || b.summary, 400);
+        const fields = (b.presentation?.fields || []).slice(0, 6).map((f) => ({ label: short(f.label, 40), value: short(f.value, 300) }));
+        const detail = short(b.detail, 600);
+        rows.push({
+          id: e.entryId, type: 'approval', approvalId: b.approvalId, title: approvalTitle({ title: b.presentation?.title || b.title, toolName: b.toolName }, bot),
+          intent, summary: sum && sum !== intent ? sum : '', fields, detail: !fields.length && detail && detail !== sum && detail !== intent ? detail : '',
+          pending: b.status === 'pending', result: RESOLVED[b.status], tone: TONE[b.status] || '', actions: approvalActions(b, bot), expiresAt: b.expiresAt,
+        });
+        break;
+      }
+      case 'widget':
+        if (b.type !== 'claude-code.session') rows.push({ id: e.entryId, type: 'card', title: short(b.fallback, 90) || 'Card' });
+        break;
+      case 'artifact': case 'document':
+        rows.push({ id: e.entryId, type: 'card', title: short(b.title, 90) || 'Document' });
         break;
       case 'error':
         rows.push({ id: e.entryId, type: 'error', text: b.message || b.text || 'Something went wrong.' });
@@ -65,12 +87,6 @@ export function toRows(entries) {
     }
   }
   return rows;
-}
-
-function toolLine(b) {
-  const input = b.input && typeof b.input === 'object' ? b.input : {};
-  const what = input.action || input.url || input.command || input.query || '';
-  return short(`${b.name}${what ? ' · ' + what : ''}`, 80);
 }
 
 /** A reply is being written (or a tool is running) for this chat. */

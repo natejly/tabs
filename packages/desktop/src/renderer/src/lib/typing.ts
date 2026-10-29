@@ -33,3 +33,6 @@ export function statusBots(active: string[], entries: TypingEntry[], sessionId?:
   const m = textStateMap(entries, sessionId)
   return [...new Set(active)].filter((id) => { const s = m.get(id); return s === undefined || s === 'empty' })
 }
+
+/** The shimmer status line pauses while an approval card waits: the card is the thing to look at. */
+export const statusPaused = (entries: TypingEntry[]): boolean => entries.some((e) => e.body.kind === 'approval' && (e.body as { status?: string }).status === 'pending')

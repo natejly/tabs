@@ -53,7 +53,7 @@ test.describe('approval card', () => {
       await expect(intent).toContainText(/\S/)
       await expect(raw).toContainText('qa1028.txt')
       expect((await intent.boundingBox())!.y).toBeLessThan((await raw.boundingBox())!.y)
-      await expect(card.getByRole('button', { name: 'Always approve in this chat' })).toBeVisible()
+      await expect(card.getByRole('button', { name: 'Allow in this chat' })).toBeVisible()
       await expect(card.locator('.approval-hint')).toBeVisible()
       await card.getByRole('button', { name: /^Deny/ }).click()
       await expect(card).toHaveCount(0)
@@ -62,7 +62,7 @@ test.describe('approval card', () => {
         await send(page, m)
         await expect(card).toBeVisible({ timeout: 20_000 })
         await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
-        await expect(card.getByRole('button', { name: 'Always approve in this chat' })).toHaveCount(0)
+        await expect(card.getByRole('button', { name: 'Allow in this chat' })).toHaveCount(0)
         await expect(card.locator('.approval-hint')).toHaveCount(0)
         await card.getByRole('button', { name: /^Deny/ }).click()
         await expect(card).toHaveCount(0)
@@ -70,7 +70,7 @@ test.describe('approval card', () => {
     } finally { restore() }
   })
 
-  test('Always approve in this chat adds a chip, skips the repeat, and the chip revokes it', async ({ page, env }) => {
+  test('Allow in this chat adds a chip, skips the repeat, and the chip revokes it', async ({ page, env }) => {
     const restore = script(env.fakeScript, { safe: { match: 'qa1028 chip write', tool: 'box_write_file', input: { path: 'qa1028.txt', content: 'hello' } } })
     try {
       await askEverything(env)
@@ -78,7 +78,7 @@ test.describe('approval card', () => {
       await send(page, 'qa1028 chip write')
       const card = page.locator('.approval.pending')
       await expect(card).toBeVisible({ timeout: 20_000 })
-      await card.getByRole('button', { name: 'Always approve in this chat' }).click()
+      await card.getByRole('button', { name: 'Allow in this chat' }).click()
       const chip = page.locator('.chat-rules .chip')
       await expect(chip).toHaveCount(1)
       const done = page.locator('.assistant .md', { hasText: 'Done.' })

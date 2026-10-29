@@ -36,7 +36,7 @@ export function ReactionPills({ entry, reactions }: { entry: Entry; reactions?: 
     <div className="reaction-pills">
       {reactions.map((r) => r.by === 'owner'
         ? <button key={r.emoji + r.by} type="button" className="reaction-pill mine" aria-label={`Remove your ${r.emoji} reaction`} disabled={pending} onClick={() => remove(r.emoji)}>{r.emoji}</button>
-        : <span key={r.emoji + r.by} className="reaction-pill bot" title="Reacted by the Bot">{r.emoji}<span aria-hidden="true" className="reaction-mark">🤖</span><span className="sr-only">from the Bot</span></span>)}
+        : <span key={r.emoji + r.by} className="reaction-pill bot" title="Reacted by the Bot">{r.emoji}<span className="sr-only">from the Bot</span></span>)}
     </div>
   )
 }

@@ -98,7 +98,7 @@ struct ConnectionBannerView: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
             .foregroundStyle(Theme.warn)
-            .background(Theme.warn.opacity(0.14))
+            .background(Theme.warn.opacity(Theme.statusTint))
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 0.5) }
         }
     }
