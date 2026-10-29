@@ -187,6 +187,10 @@ async function connectEvents() {
     drawThread();
     pollApprovals();
   });
+  es.addEventListener('settings', (ev) => { // live theme/accent while a thread is open; the 5 s refresh still covers the list screen (no stream there)
+    arm();
+    try { const st = JSON.parse(ev.data); S.settings = { theme: st.theme, accent: st.accent }; applyTheme(); } catch { /* ignore */ }
+  });
   es.onerror = reconnect;
 }
 

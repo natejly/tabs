@@ -102,6 +102,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.plugins = new Plugins(ctx)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
   settings.keyed = (p) => !!resolveKey(ctx, p)
+  settings.onChange = (s) => ctx.hub.publish('settings', s)
   ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults }, Object.fromEntries(Object.entries(SLOT_DYNAMIC).filter(([k]) => !o.slotDefaults?.[k as SlotId])))
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)
   ctx.outputs = new Outputs(cfg.dataRoot)
