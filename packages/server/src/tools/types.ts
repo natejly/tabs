@@ -26,6 +26,8 @@ export interface TurnState {
   seen?: string
   /** Length of the Bot-to-Bot chain that started this turn (0 = not started by another Bot). */
   chain?: number
+  /** When converse() built this turn. */
+  startedAt?: number
   /** L5: the one plan card of this turn. */
   planEntryId?: string
   /** Task contents already announced as completed this turn (no repeat "Completed" lines after a reopen). */

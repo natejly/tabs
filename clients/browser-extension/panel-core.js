@@ -18,6 +18,9 @@ export const maxUpdatedSeq = (list) => list.reduce((m, e) => Math.max(m, e.updat
 
 const short = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
+/** A bot's own emoji, or '' when unset. The old '🤖' default (stored on existing installs) counts as unset. */
+export const agentMark = (a) => { const e = String(a?.emoji ?? '').trim(); return e === '🤖' ? '' : e; };
+
 /** Sensitive cards (Touch ID, vault) can only be approved in the Boathouse app; the panel offers Deny and says so. */
 export function approvalActions(b) {
   if (b.status !== 'pending') return [];
@@ -108,6 +111,9 @@ export function pickerBots(agents, openId) {
     .sort((a, b) => (b.isMain ? 1 : 0) - (a.isMain ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
+// Silence this long on /events means a dead socket (server pings every 15s; keep in step with SSE_STALL_MS in protocol).
+export const STALL_MS = 45_000;
+
 export const eventsUrl = (server, ticket, agentId, since) =>
   `${server.replace(/\/+$/, '')}/events?agentId=${encodeURIComponent(agentId)}&since=${since || 0}&ticket=${encodeURIComponent(ticket)}`;
 
@@ -184,114 +190,4 @@ export function resolveTheme(settings, systemDark) {
       '--user-bubble': mixHex(accent, t.surface, 0.22), // iOS Theme.userBubble: no valid Bot color
     },
   };
-}
-
-// ---- Markdown -> node tree (no HTML anywhere: the DOM builder uses textContent only) ----
-/** http, https and mailto only; anything else (javascript:, data:, relative) is not a link. */
-export function safeUrl(u) {
-  try { const x = new URL(String(u)); return ['http:', 'https:', 'mailto:'].includes(x.protocol) ? x.href : ''; } catch { return ''; }
-}
-const WORD = /[\p{L}\p{N}]/u;
-const LINK = /\[((?:[^\[\]\\]|\\.)*)\]\(\s*<?([^\s)>]*)>?(?:\s+"[^"]*")?\s*\)/y;
-const AUTO = /https?:\/\/[^\s<>"']+/y;
-
-/** Inline Markdown -> nodes: {text}, {tag:'strong'|'em'|'a'|'code'|'br', ...}. Unterminated markers stay literal (streaming-safe). */
-export function parseInline(s) {
-  const out = [];
-  let buf = '';
-  const flush = () => { if (buf) { out.push({ text: buf }); buf = ''; } };
-  let i = 0;
-  while (i < s.length) {
-    const c = s[i];
-    const prev = s[i - 1] ?? '';
-    if (c === '\\' && i + 1 < s.length && /[\\`*_{}[\]()#+\-.!>~|<]/.test(s[i + 1])) { buf += s[i + 1]; i += 2; continue; }
-    if (c === '\n') { flush(); out.push({ tag: 'br' }); i++; continue; }
-    if (c === '`') {
-      const run = /^`+/.exec(s.slice(i))[0];
-      const end = s.indexOf(run, i + run.length);
-      if (end > i + run.length) { flush(); out.push({ tag: 'code', text: s.slice(i + run.length, end).replace(/^ (.+) $/, '$1') }); i = end + run.length; continue; }
-      buf += run; i += run.length; continue;
-    }
-    if (c === '*' || c === '_') {
-      const d = s[i + 1] === c ? c + c : c;
-      const end = s.indexOf(d, i + d.length);
-      const inner = end > 0 ? s.slice(i + d.length, end) : '';
-      const edge = c === '_' ? !(WORD.test(prev) || WORD.test(s[end + d.length] ?? '')) : true; // snake_case stays text
-      if (inner && !/^\s|\s$/.test(inner) && edge && !(d.length === 1 && s[end + 1] === c)) { flush(); out.push({ tag: d.length === 2 ? 'strong' : 'em', kids: parseInline(inner) }); i = end + d.length; continue; }
-      buf += c; i++; continue;
-    }
-    if (c === '[') {
-      LINK.lastIndex = i;
-      const m = LINK.exec(s);
-      if (m) {
-        const href = safeUrl(m[2]);
-        if (href) { flush(); out.push({ tag: 'a', href, kids: parseInline(m[1]) }); } else buf += m[0];
-        i += m[0].length; continue;
-      }
-    }
-    if (c === 'h' && !WORD.test(prev)) {
-      AUTO.lastIndex = i;
-      const m = AUTO.exec(s);
-      if (m) {
-        const url = m[0].replace(/[.,;:!?)\]]+$/, '');
-        const href = safeUrl(url);
-        if (href) { flush(); out.push({ tag: 'a', href, kids: [{ text: url }] }); i += url.length; continue; }
-      }
-    }
-    buf += c; i++;
-  }
-  flush();
-  return out;
-}
-
-const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$/;
-const HEAD = /^ {0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
-const HR = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
-const QUOTE = /^ {0,3}>\s?/;
-const ITEM = /^( *)([-*+]|\d{1,9}[.)])\s+(.*)$/;
-const starts = (l) => FENCE.test(l) || HEAD.test(l) || HR.test(l) || QUOTE.test(l) || ITEM.test(l);
-
-/** Block Markdown -> nodes: p, h1-h6, ul/ol(li), blockquote, pre, hr. A single newline inside a paragraph is a line break (chat style). */
-export function parseMarkdown(src) {
-  const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n');
-  const out = [];
-  for (let i = 0; i < lines.length;) {
-    const l = lines[i];
-    let m;
-    if (!l.trim()) { i++; continue; }
-    if ((m = FENCE.exec(l))) {
-      const body = [];
-      i++;
-      while (i < lines.length && !new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}\\s*$`).test(lines[i])) body.push(lines[i++]);
-      i++; // closing fence (an unterminated one, as while streaming, runs to the end)
-      out.push({ tag: 'pre', text: body.join('\n'), lang: m[2] });
-    } else if ((m = HEAD.exec(l))) { out.push({ tag: 'h' + m[1].length, kids: parseInline(m[2]) }); i++; }
-    else if (HR.test(l)) { out.push({ tag: 'hr' }); i++; }
-    else if (QUOTE.test(l)) {
-      const q = [];
-      while (i < lines.length && QUOTE.test(lines[i])) q.push(lines[i++].replace(QUOTE, ''));
-      out.push({ tag: 'blockquote', kids: parseMarkdown(q.join('\n')) });
-    } else if ((m = ITEM.exec(l))) {
-      const base = m[1].length, ordered = /\d/.test(m[2]);
-      const list = { tag: ordered ? 'ol' : 'ul', kids: [] };
-      if (ordered && parseInt(m[2], 10) !== 1) list.start = parseInt(m[2], 10);
-      while (i < lines.length && (m = ITEM.exec(lines[i])) && m[1].length < base + 2 && /\d/.test(m[2]) === ordered) {
-        const body = [m[3]], off = m[1].length + m[2].length + 1; // text column of this item
-        i++;
-        const ind = (x) => /^ */.exec(x)[0].length;
-        // continuation: indented lines, lazy text lines, and blank lines only when an indented line follows
-        while (i < lines.length && (lines[i].trim() ? ind(lines[i]) >= off || !starts(lines[i]) : lines[i + 1]?.trim() && ind(lines[i + 1]) >= off)) { body.push(lines[i].slice(Math.min(off, ind(lines[i])))); i++; }
-        const kids = parseMarkdown(body.join('\n'));
-        list.kids.push({ tag: 'li', kids: kids[0]?.tag === 'p' ? [...kids[0].kids, ...kids.slice(1)] : kids });
-        if (!lines[i]?.trim() && ITEM.test(lines[i + 1] ?? '')) i++; // loose list: one blank between items
-      }
-      out.push(list);
-    } else {
-      const p = [l];
-      i++;
-      while (i < lines.length && lines[i].trim() && !starts(lines[i])) p.push(lines[i++]);
-      out.push({ tag: 'p', kids: parseInline(p.join('\n')) });
-    }
-  }
-  return out;
 }

@@ -7,14 +7,15 @@ import { brokerFor, chromeUpgrades } from './broker.js'
 import { mcpRoute } from './mcp.js'
 import { pairRoutes } from './pair.js'
 import { getSites, setSites } from './policy.js'
+import { browseTool } from './decisions-browser.js'
 import { chromeTool } from './tool.js'
 
 const chromectl: PluginManifest = {
   id: 'chromectl', name: 'Your Chrome', icon: 'globe', version: '1.0.0',
   description: "Let a Bot act in your own Chrome (a \"Boathouse\" tab group) via the Boathouse extension",
-  defaultEnabled: true, tools: [chromeTool], hot: [], outbound: [], collections: ['chromectl'],
+  defaultEnabled: true, tools: [chromeTool, browseTool], hot: [], outbound: [], collections: ['chromectl'],
   // Page content is untrusted. No gateWhenTainted: the site allowlist is the gate, so reading never makes every click ask.
-  untrusted: ['chrome'],
+  untrusted: ['chrome', 'browse'],
   guide: "The chrome tool acts in the owner's own signed-in Chrome. Pick it only when the task needs their logins or open pages; otherwise use the computer tool.",
   upgrades: chromeUpgrades,
   // Once: existing Bots have an explicit plugin list, so defaultEnabled never reaches them. A later per-Bot disable sticks.
