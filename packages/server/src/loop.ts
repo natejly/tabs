@@ -29,7 +29,7 @@ import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, toolWhere, whereOverride } from '@boathouse/protocol'
-import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
+import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -368,8 +368,7 @@ export class Loop {
     if (q.steer) {
       // Cards the turn is waiting on are declined (never approved) with what the owner said; other plugins close theirs through `onSteer`.
       ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text })
-      this.onSteer(agent, active!.turnAt)
-      ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: STEER_ACK, streaming: false, replyTo: q.messageId })
+      this.onSteer(agent, active!.turnAt, q)
       return { dispatched: true, mode: 'steered' }
     }
     if (active) return { dispatched: true, mode: 'queued' }
@@ -379,9 +378,9 @@ export class Loop {
     return { dispatched: true, mode: 'started' }
   }
 
-  private onSteer(agent: Agent, since: number): void {
+  private onSteer(agent: Agent, since: number, q?: { messageId: string; text: string }): void {
     for (const m of this.ctx.plugins.list()) {
-      try { m.onSteer?.(this.ctx, { agentId: agent.id, sessionId: agent.currentSessionId, since }) } catch (e) { log.error('plugin', `[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
+      try { m.onSteer?.(this.ctx, { agentId: agent.id, sessionId: agent.currentSessionId, since, messageId: q?.messageId, text: q?.text }) } catch (e) { log.error('plugin', `[plugin ${m.id}] onSteer failed: ${errMsg(e)}`) }
     }
   }
 
@@ -448,7 +447,7 @@ export class Loop {
         if (side) side.steers.push(x)
         else res = await this.place(agent, x, [])
       }
-      if (side) { this.onSteer(agent, side.startedAt); res = { dispatched: true, mode: 'steered' } }
+      if (side) { this.onSteer(agent, side.startedAt, qs.at(-1)); res = { dispatched: true, mode: 'steered' } } // the newest message stands for the burst
     }
     if (v.verdict !== 'steer' && spare) {
       const images = qs.flatMap((x) => x.images ?? [])
