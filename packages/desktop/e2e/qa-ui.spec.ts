@@ -84,7 +84,7 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
     await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default (live CLI); the read-only transcript is the Summary view
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0) // session controls (the dock's Stop) stay out of the read-only view
     await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
     await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)
@@ -132,7 +132,7 @@ test('simple mode shows the working mark and each bubble arrives complete, one a
   expect(grew(second, prior), 'each bubble is complete').toEqual([])
   expect(second.every((s) => !s.texts.some((t) => t.includes(b)) || s.texts.some((t) => t.includes(a))), 'the second bubble waits until the first is there').toBe(true)
   await expect(page.locator('.md.streaming')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
 })
 
 test('replies have no thumbs bar', async ({ page }) => {
@@ -189,7 +189,7 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   // Pin the reply to the long answer: a reaction can start a hidden turn whose short reply would otherwise become `.last()`.
   const reply = page.locator('.assistant.msg').filter({ hasText: 'Save this reply to the library' }).first()
   await expect(reply).toContainText('Mock reply:', { timeout: 20_000 })
-  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
   await reply.hover()
   const bar = reply.locator('.reaction-bar')
   await expect(bar).toBeVisible()

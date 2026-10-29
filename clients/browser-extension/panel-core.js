@@ -113,6 +113,12 @@ export function pickerBots(agents, openId) {
 
 // Silence this long on /events means a dead socket (server pings every 15s; keep in step with SSE_STALL_MS in protocol).
 export const STALL_MS = 45_000;
+export const retryDelay = (n) => Math.min(1000 * 2 ** n, 30000);
+// Probe after a backoff delay; on a network error report it and try again (auth errors go to onErr only, so they can't loop).
+export function retrying({ probe, live, onOk, onErr, isAuth, next, wait = setTimeout }) {
+  const go = () => wait(() => live() && probe().then(onOk, (e) => { onErr(e); if (!isAuth(e)) go(); }), next());
+  go();
+}
 
 export const eventsUrl = (server, ticket, agentId, since) =>
   `${server.replace(/\/+$/, '')}/events?agentId=${encodeURIComponent(agentId)}&since=${since || 0}&ticket=${encodeURIComponent(ticket)}`;
