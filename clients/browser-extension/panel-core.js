@@ -1,4 +1,5 @@
 // Pure logic for sidepanel.js (no DOM, no chrome.*), so node:test can run it. Entries are full snapshots: SSE and the transcript send the whole body each time.
+import { ACCENTS, THEMES } from './themes.js';
 
 /** Insert or replace by entryId; a stale snapshot (older updatedSeq) never overwrites a newer one. Sorted by seq. */
 export function mergeEntry(list, e) {
@@ -32,6 +33,7 @@ export function approvalActions(b) {
   return out;
 }
 
+const TONE = { approved: 'ok', auto_approved: 'ok', denied: 'bad', auto_blocked: 'bad' };
 const RESOLVED = { approved: 'Approved', auto_approved: 'Approved automatically', denied: 'Denied', auto_blocked: 'Blocked', expired: 'Expired', skipped: 'Skipped' };
 
 /** Transcript entries -> rows the panel draws. Thinking, tool noise and unknown kinds collapse or drop. */
@@ -41,11 +43,11 @@ export function toRows(entries) {
     const b = e.body;
     switch (b.kind) {
       case 'user_message':
-        rows.push({ id: e.entryId, type: 'user', text: b.text || (b.images?.length || b.attachments?.length ? '(attachment)' : '') });
+        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: b.text || (b.images?.length || b.attachments?.length ? '(attachment)' : '') });
         break;
       case 'assistant_text':
         if (b.held) break; // held proactive messages aren't shown until released
-        rows.push({ id: e.entryId, type: 'agent', text: b.text, streaming: !!b.streaming, tag: b.tag });
+        rows.push({ id: e.entryId, type: 'agent', text: b.text, plain: !!b.plain, streaming: !!b.streaming, tag: b.tag });
         break;
       case 'thinking':
         if (b.streaming) rows.push({ id: e.entryId, type: 'status', text: 'Thinking…' });
@@ -55,7 +57,7 @@ export function toRows(entries) {
         rows.push({ id: e.entryId, type: 'tool', text: toolLine(b), running: b.status === 'running' });
         break;
       case 'approval':
-        rows.push({ id: e.entryId, type: 'approval', approvalId: b.approvalId, title: b.presentation?.title || b.title, intent: b.intent, summary: short(b.presentation?.summary || b.summary, 400), detail: short(b.detail, 600), pending: b.status === 'pending', result: RESOLVED[b.status], actions: approvalActions(b), expiresAt: b.expiresAt });
+        rows.push({ id: e.entryId, type: 'approval', approvalId: b.approvalId, title: b.presentation?.title || b.title, intent: b.intent, summary: short(b.presentation?.summary || b.summary, 400), detail: short(b.detail, 600), pending: b.status === 'pending', result: RESOLVED[b.status], tone: TONE[b.status] || '', actions: approvalActions(b), expiresAt: b.expiresAt });
         break;
       case 'error':
         rows.push({ id: e.entryId, type: 'error', text: b.message || b.text || 'Something went wrong.' });
@@ -117,22 +119,31 @@ export const eventsUrl = (server, ticket, agentId, since) =>
 
 export const uuid = () => (globalThis.crypto?.randomUUID?.() ?? `m${Date.now()}${Math.random().toString(16).slice(2)}`);
 
-// ---- Bot-colored user bubble: port of packages/protocol/src/botid.ts (oklab/contrast/fromLab/bubbleTone), math unchanged ----
-export function oklab(hex) {
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) return null;
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+/** Pending approvals per Bot id (every Bot, for the list's badge). */
+export const pendingCounts = (pending) => pending.reduce((m, a) => { const id = a.botId || a.agentId; return id ? { ...m, [id]: (m[id] || 0) + 1 } : m; }, {});
+
+const STATUS = { thinking: 'Thinking', working: 'Working', waiting: 'Needs your OK' };
+/** One-word presence line for a Bot ('' when idle). */
+export const statusLabel = (a) => STATUS[a?.status] ?? '';
+
+// ---- color (ports of protocol botid.ts and iOS AgentBubble / ThemeSync; parity-tested against the TS original) ----
+const isHex = (h) => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h);
+export const validHex = (h) => (isHex(h) ? h.toLowerCase() : '');
+const toLin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const chans = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const lumOf = (h) => { const [r, g, b] = chans(h).map((v) => toLin(v / 255)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+/** WCAG contrast ratio of two #rrggbb colors (1 if either is unparseable). */
+export function contrast(a, b) {
+  if (!isHex(a) || !isHex(b)) return 1;
+  const [x, y] = [lumOf(a), lumOf(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+function oklab(hex) {
+  const [r, g, b] = chans(hex).map((v) => toLin(v / 255));
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
-}
-const toLin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => toLin(parseInt(hex.slice(i, i + 2), 16) / 255)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-/** WCAG contrast ratio (1-21) of two #rrggbb colors; 1 if either is unparseable. */
-export function contrast(a, b) {
-  if (!oklab(a) || !oklab(b)) return 1;
-  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
-  return (x + 0.05) / (y + 0.05);
 }
 function fromLab(L, a, b) {
   for (let k = 1; ; k -= 0.02) {
@@ -142,12 +153,41 @@ function fromLab(L, a, b) {
     return '#' + c.map((v) => Math.max(0, Math.min(255, Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.max(v, 0) ** (1 / 2.4) - 0.055)))).toString(16).padStart(2, '0')).join('');
   }
 }
-/** User-bubble fill from a Bot color, toned for a light or dark theme, plus AA text on it. null if unparseable. */
+/** The owner's bubble fill from a Bot color, toned for a light or dark theme, plus AA text on it. null if the color is not #rrggbb. */
 export function bubbleTone(hex, dark) {
+  if (!isHex(hex)) return null;
   const lab = oklab(hex);
-  if (!lab) return null;
   const [lo, hi, ch] = dark ? [0.42, 0.62, 0.9] : [0.55, 0.8, 1];
   const bg = fromLab(Math.min(hi, Math.max(lo, lab[0])), lab[1] * ch, lab[2] * ch);
   const fg = contrast(bg, '#ffffff') >= 4.5 ? '#ffffff' : contrast(bg, '#14161a') >= 4.5 ? '#14161a' : '#000000';
   return { bg, fg };
+}
+
+const hexOf = (rgb) => '#' + rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+/** a over b at weight t for a (iOS Theme.mix). */
+const mixHex = (a, b, t) => { const x = chans(a), y = chans(b); return hexOf(x.map((v, i) => y[i] + (v - y[i]) * t)); };
+const rgba = (h, a) => `rgba(${chans(h).join(',')},${a})`;
+/** Readable text on an accent: the theme's preferred fg, else the other (ThemeSync.accentFg). */
+export function accentFgOn(accent, preferDark) {
+  const [ink, white] = ['#0b0d18', '#ffffff'];
+  const pref = preferDark ? ink : white;
+  return contrast(pref, accent) >= 4.5 ? pref : preferDark ? white : ink;
+}
+
+/** The server's theme/accent settings -> CSS custom properties, as iOS Appearance does: 'system' (or unknown) follows the OS between light and dark; accent 'default' is the theme's own, else the swatch for its base. */
+export function resolveTheme(settings, systemDark) {
+  const th = THEMES.find((t) => t.id === settings?.theme) ?? THEMES.find((t) => t.id === (systemDark ? 'dark' : 'light'));
+  const sw = Object.hasOwn(ACCENTS, settings?.accent) ? ACCENTS[settings.accent] : null;
+  const t = th.t;
+  const accent = sw ? (th.dark ? sw.d : sw.l) : t.accent;
+  const accentFg = sw ? accentFgOn(accent, th.dark) : t.accentFg;
+  return {
+    id: th.id, dark: th.dark, accent, accentFg,
+    vars: {
+      '--bg': t.bg, '--surface': t.surface, '--surface-2': t.surface2, '--surface-hover': t.surfaceHover, '--border': t.border, '--border-strong': t.borderStrong,
+      '--text': t.text, '--text-2': t.text2, '--text-3': t.text3, '--accent': accent, '--accent-fg': accentFg, '--accent-soft': rgba(accent, th.dark ? 0.14 : 0.11),
+      '--ok': t.ok, '--warn': t.warn, '--warn-soft': rgba(t.warn, th.dark ? 0.14 : 0.11), '--bad': t.bad, '--info': t.info, '--code-bg': t.codeBg,
+      '--user-bubble': mixHex(accent, t.surface, 0.22), // iOS Theme.userBubble: no valid Bot color
+    },
+  };
 }
