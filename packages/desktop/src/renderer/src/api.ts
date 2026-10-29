@@ -1,6 +1,7 @@
 import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import type { ChromeStatus } from './lib/chromeStatus'
 import type {
-  Agent, AgentInput, AppRow, ApprovalResolution, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { OnboardingStatus, OnboardingStep, ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
@@ -219,6 +220,8 @@ export const api = {
   /** Add a job to an existing Bot's instructions. */
   /** Regenerate a Bot's avatar parts (server asks a cheap model; falls back to rules). */
   regenAvatar: (id: string) => req<Agent>('POST', `/api/botid/avatar/${id}`),
+  /** Dress a Bot from an archetype preset (omit `archetype` to use the detected one). */
+  applyArchetype: (id: string, archetype?: string) => req<Agent>('POST', `/api/botid/avatar/${id}?mode=archetype${archetype ? `&archetype=${encodeURIComponent(archetype)}` : ''}`),
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
@@ -241,6 +244,8 @@ export const api = {
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, edits?: Record<string, unknown>) =>
     req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
+  chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
+  revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
   prewarm: (agentId: string): void => {
     const now = Date.now()
@@ -477,7 +482,7 @@ export const api = {
   saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
-  localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
+  localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
   setProviderKey: (id: ProviderId, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
   removeProvider: (id: ProviderId) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
@@ -485,6 +490,7 @@ export const api = {
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),
   revokeDevice: (id: string) => req<void>('DELETE', `/api/devices/${id}`),
+  chromeControlStatus: () => req<ChromeStatus>('GET', '/api/chromectl/status'),
   // Browser & Mac capture (plugin capture)
   captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),
   captureToken: () => req<{ token: string }>('POST', '/api/capture/token'),
@@ -541,6 +547,11 @@ export const api = {
     rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })),
   meetingClassifier: () => (isMock() ? Promise.resolve({ active: true, message: 'Local classifier: active' }) : req<{ active: boolean; message: string }>('GET', '/api/meetings/classifier')),
   meetingClassify: (id: string, text: string) => req<{ question: boolean }>('POST', `/api/meetings/${id}/classify`, { text }),
+  recovery: () => req<import('./lib/recovery').RecoveryState>('GET', '/api/recovery'),
+  recoveryResume: (id: string) => req<unknown>('POST', `/api/recovery/${encodeURIComponent(id)}/resume`),
+  recoveryDismiss: (id: string) => req<unknown>('POST', `/api/recovery/${encodeURIComponent(id)}/dismiss`),
+  recoveryResumeAll: () => req<{ results: import('./lib/recovery').ResumeResult[] }>('POST', '/api/recovery/resume-all'),
+  recoverySettings: (b: { autoResume: 'ask' | 'auto' }) => req<unknown>('PUT', '/api/recovery/settings', b),
   meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
 }
 

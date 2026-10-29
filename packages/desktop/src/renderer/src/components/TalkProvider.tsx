@@ -4,6 +4,7 @@ import { api, getConnection, speakResponse, transcribe, voiceInfo, voiceLive, vo
 import { on } from '../lib/bus'
 import { micHint } from '../lib/micHint'
 import { cleanForSpeech, pickEngine } from '../lib/speech'
+import { cloudWithLocalFallback } from '../lib/talk/cloudSpeech'
 import { closeAudioClock, createAudioClock, playLocalSpeech, playSpeakStream, setSpeakGain, stopAudioClock } from '../lib/speaker'
 import { dictationEngine } from '../lib/voiceRoute'
 import { createBargeIn } from '../lib/talk/bargein'
@@ -109,13 +110,18 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
   let ready: EarlySpeak | null = null
   const early = createEarlyTurn((text, signal, onDelta) => voiceTurn(agentId, text, onDelta, signal, cutOff !== null, settings.voiceModel))
   const sttPick = dictationEngine(settings.stt, !!info?.transcriber.openaiReady, !!info?.local.ready)
+  const sayLocal = async (text: string, signal: AbortSignal) => { if (!(await playLocalSpeech(text, { signal, clock }))) await window.desktop!.voice.say(text) }
+  // A failed cloud voice (502, 429, offline) speaks locally for the rest of the call.
+  const cloudSay = cloudWithLocalFallback(
+    (text, signal, s: Awaited<ReturnType<typeof readSettings>>) => playSpeakStream(text, s.openaiVoice, signal, { wpm: s.speechWpm, clock, pending: loadAudio(text, s.openaiVoice, s.speechWpm, signal) }),
+    sayLocal)
   const pipeline = createPipelineEngine({
     say: async (text, signal) => {
       if (!outputOn) return
       const s = await readSettings()
       // Local speech plays in this page too, so echo cancellation can subtract it; `say` on the speakers is the fallback.
-      if (pickEngine(s, !!info?.transcriber.openaiReady) === 'local') { if (!(await playLocalSpeech(text, { signal, clock }))) await window.desktop!.voice.say(text) }
-      else await playSpeakStream(text, s.openaiVoice, signal, { wpm: s.speechWpm, clock, pending: loadAudio(text, s.openaiVoice, s.speechWpm, signal) })
+      if (pickEngine(s, !!info?.transcriber.openaiReady) === 'local') await sayLocal(text, signal)
+      else await cloudSay(text, signal, s)
     },
     stop: () => { if (clock) stopAudioClock(clock); void window.desktop!.voice.stopSaying() },
   })

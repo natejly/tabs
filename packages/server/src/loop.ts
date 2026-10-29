@@ -477,7 +477,7 @@ export class Loop {
     if (!model) return { verdict: 'steer', target: newest }
     try {
       const prompt = `Requests in progress:\n${i.live.map((l) => `[${l.messageId}] ${l.text.slice(0, 300)}`).join('\n')}\n\nNew message: ${i.text.slice(0, 600)}`
-      const msg = await this.ctx.claude.stream({ model, system: [{ type: 'text', text: TRIAGE_SYSTEM }], messages: [{ role: 'user', content: prompt }], tools: [], effort: 'low', signal: AbortSignal.timeout(TRIAGE_MS), agentId: i.agentId, source: 'user' }, { start() {}, delta() {} })
+      const msg = await this.ctx.claude.stream({ model, system: [{ type: 'text', text: TRIAGE_SYSTEM }], messages: [{ role: 'user', content: prompt }], tools: [], effort: 'low', signal: AbortSignal.timeout(TRIAGE_MS), agentId: i.agentId, source: 'triage' }, { start() {}, delta() {} })
       const j = JSON.parse(msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('').match(/\{[\s\S]*\}/)?.[0] ?? '') as { verdict?: string; target?: string; long?: boolean }
       const verdict = j.verdict === 'steer' || j.verdict === 'parallel' || j.verdict === 'both' ? j.verdict : undefined
       const target = i.live.find((l) => l.messageId === j.target)?.messageId
@@ -620,7 +620,7 @@ export class Loop {
       this.unsteer(q)
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
       const att = await this.attachmentContent(t, q.attachments)
-      out.push(...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text })
+      out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text })
     }
     return out
   }
@@ -735,20 +735,41 @@ export class Loop {
       if (this.runs.has(agent.id)) continue
       const queue = (JSON.parse(kvGet(ctx.db, `queue:${agent.id}`) ?? '[]') as Queued[]).filter((q) => q.initiator !== 'heartbeat')
       queue.forEach((q) => this.unsteer(q)) // a steer pending at the restart runs as a normal queued message
-      const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator; step?: string } | null
-      const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
-      const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
-      const cp = loadCheckpoint(ctx.db, agent.id)
-      const planned = !!(cp && cp.sessionId === agent.currentSessionId && nextStep(cp.todos))
-      if (!queue.length && !unanswered && !planned) continue
+      const left = this.interruptedOf(agent)
+      // A plugin may hold the interrupted turn for the owner (resumeHeld runs it later); queued messages still restore.
+      const held = !!left && ctx.plugins.list().some((p) => { try { return p.holdResume?.(ctx, agent, left) === true } catch { return false } })
+      if (!queue.length && (!left || held)) continue
       const run = new Run()
       run.queue = queue
-      if (unanswered && f) run.resume = { source: f.source }
-      else if (planned && cp) run.resume = { source: cp.source }
+      if (left && !held) run.resume = { source: left.source }
       this.runs.set(agent.id, run)
-      ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: unanswered })
+      ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
       run.done = this.drain(agent.id, run)
     }
+  }
+
+  /** What a restart left unfinished for a Bot: an unanswered turn, or a checkpoint plan with a next step. */
+  private interruptedOf(agent: Agent): { source: Initiator; kind: 'turn' | 'plan' } | undefined {
+    const { ctx } = this
+    const f = JSON.parse(kvGet(ctx.db, `inflight:${agent.id}`) || 'null') as { session: string; source: Initiator; step?: string } | null
+    const last = agent.kind === 'bot' && f?.session === agent.currentSessionId ? ctx.msgs.last(agent.currentSessionId) : undefined
+    const unanswered = !!last && (last.role === 'user' || (Array.isArray(last.content) && last.content.some((b) => b.type === 'tool_use')))
+    if (unanswered && f) return { source: f.source, kind: 'turn' }
+    const cp = loadCheckpoint(ctx.db, agent.id)
+    return cp && cp.sessionId === agent.currentSessionId && nextStep(cp.todos) ? { source: cp.source, kind: 'plan' } : undefined
+  }
+
+  /** Runs the turn a `holdResume` plugin held at boot. False when the Bot is busy or has nothing left to resume. */
+  resumeHeld(agentId: string): boolean {
+    const agent = this.ctx.agents.get(agentId)
+    const left = agent && !this.runs.has(agentId) ? this.interruptedOf(agent) : undefined
+    if (!left) return false
+    const run = new Run()
+    run.resume = { source: left.source }
+    this.runs.set(agentId, run)
+    this.ctx.audit.log('resume', agentId, { queued: 0, inflight: left.kind === 'turn', held: 'released' })
+    run.done = this.drain(agentId, run)
+    return true
   }
 
   private async drain(agentId: string, run: Run): Promise<void> {
@@ -859,7 +880,7 @@ export class Loop {
         // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
           ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
-            try { return await p.notes?.(ctx, t.agent, { text: m.text }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
+            try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.heard !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length) }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
           }))
           : Promise.resolve([])
         hint = m.text
@@ -877,7 +898,7 @@ export class Loop {
         for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) }
         if (recalled) noteItems.push(...recalled.items)
         const head: Content = [
-          { type: 'text', text: contextLine(ctx.settings.timezone()) },
+          { type: 'text', text: contextLine(ctx.settings.timezone(), new Date(), loadMemo(ctx.db, t.mSessionId)?.updatedAt) },
           ...(recalled ? [{ type: 'text' as const, text: recalled.text }] : []),
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
@@ -1353,7 +1374,7 @@ export class Loop {
               ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
               review: def.review && (() => def.review!(ctx, t, input)),
               recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
-              grant: grantable && !def.rememberLabel?.(input),
+              grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force,
             })
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy

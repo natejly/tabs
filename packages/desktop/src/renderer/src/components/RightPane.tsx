@@ -192,7 +192,7 @@ function CrewDetails({ crew, onView, fo }: { crew: Crew; onView(item: PanelItem)
           <ul className="list compact">
             {members.map((a) => (
               <li key={a.id} className="item-col">
-                <button className="pane-row" onClick={() => select(a.id)}>
+                <button data-nav-item="" className="pane-row" onClick={() => select(a.id)}>
                   <Avatar agent={a} size="sm" />
                   <span className="grow truncate item-title">{a.name}</span>
                   <span className="hint truncate">{roleLine(a.instructions)}</span>
@@ -324,7 +324,7 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
         {rows.map((r) => (
           <li key={`${r.type}:${r.id}`} className="item-col">
             <FileMenu f={{ type: 'canvas', id: r.id, name: r.title, version: r.version, agentId: agent.id }} onChanged={load}>
-              <button className="pane-row" onClick={() => onView(r)}>
+              <button data-nav-item="" className="pane-row" onClick={() => onView(r)}>
                 <FileThumb title={r.title} type="canvas" id={r.id} version={r.version} />
                 <span className="grow truncate item-title" title={r.title}>{r.title}</span>
                 <span className="hint">{formatRelative(r.updatedAt, now)}</span>

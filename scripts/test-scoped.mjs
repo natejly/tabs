@@ -45,10 +45,10 @@ for (const f of changed) {
 
 const scriptTests = []
 for (const f of changed) {
-  if (!f.startsWith('scripts/') || f.includes('..')) continue
-  if (/\.test\.ts$/.test(f) && existsSync(f)) { if (!scriptTests.includes(f)) scriptTests.push(f); continue }
+  if (!/^(scripts|clients)\//.test(f) || f.includes('..')) continue // clients/: the browser extension's plain-JS modules, tested as *.test.mjs
+  if (/\.test\.(ts|mjs)$/.test(f) && existsSync(f)) { if (!scriptTests.includes(f)) scriptTests.push(f); continue }
   const stem = basename(f).replace(/\.[^.]+$/, '')
-  const t = join('scripts', `${stem}.test.ts`)
+  const t = join(dirname(f), `${stem}.test.${f.startsWith('clients/') ? 'mjs' : 'ts'}`)
   if (existsSync(t) && !scriptTests.includes(t)) scriptTests.push(t)
 }
 

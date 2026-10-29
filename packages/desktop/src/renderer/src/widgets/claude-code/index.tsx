@@ -2,6 +2,7 @@ import type { CodeCardData } from '@boathouse/protocol'
 import type { FC } from 'react'
 import { useApp } from '../../context'
 import { stateLabel, usd } from '../../lib/code/text'
+import { Questions } from '../core'
 import { Actions, Card, Chip, Meta, Row, type WidgetProps } from '../kit'
 
 const SHOWN = 5
@@ -46,4 +47,4 @@ const PickRepoCard: FC<WidgetProps> = ({ data, state, act }) => {
 }
 ;(PickRepoCard as FC<WidgetProps> & { alwaysEnabled?: boolean }).alwaysEnabled = true
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.session': CodingCard, 'claude-code.pick_repo': PickRepoCard }
+export const renderers: Record<string, FC<WidgetProps>> = { 'claude-code.session': CodingCard, 'claude-code.pick_repo': PickRepoCard, 'claude-code.questions': Questions } // a Claude Code question or post-restart approval: the core questions card

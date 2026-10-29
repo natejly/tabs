@@ -20,7 +20,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
     for (let attempt = 0; !lifecycle.isQuitting; ) {
       try {
         const connectedAt = Date.now()
-        const res = await fetch(`${serverUrl()}/events?token=${encodeURIComponent(serverToken())}`)
+        const res = await fetch(`${serverUrl()}/events`, { headers: { authorization: `Bearer ${serverToken()}` } })
         if (!res.ok || !res.body) throw new Error(`events ${res.status}`)
         attempt = 0
         try { // seed bot names for notification titles

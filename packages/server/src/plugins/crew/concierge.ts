@@ -4,7 +4,7 @@ import { roleOf } from './floor.js'
 import { crews } from './store.js'
 
 /** What a Bot can do, in a few words: its enabled plugins that do something for the owner. */
-const capabilities = (ctx: Ctx, a: Agent): string =>
+export const capabilities = (ctx: Ctx, a: Agent): string =>
   ctx.plugins.activeFor(a).filter((p) => p.id !== 'core' && !p.hidden && p.suggestable !== false && p.tools.length).map((p) => p.name).slice(0, 6).join(', ')
 
 /**

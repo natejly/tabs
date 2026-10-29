@@ -12,12 +12,15 @@ import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../lib/screen'
 import { surfaceError } from '../lib/chatSend'
-import { conversationTotals, costLabel, tokenParts, visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, tokenParts, visibleEntry } from '../lib/visibility'
+import { isNavMessage } from '../lib/keynav'
+import { msgTime } from '../lib/msgTime'
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
 import { startersFor } from '../lib/starters'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
+import { Avatar, Banner, ChatIdentity, CrewAvatar, EmptyState, MarkOnWater, PageFallback, SkeletonList, Tip } from '../ui'
 import { Composer } from './Composer'
+import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 
 import { EntryView } from './entries/EntryView'
@@ -36,6 +39,7 @@ import { ScreenThumb } from './ScreenCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import type { PaneTab } from '../lib/commands'
+import { TileControls } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey } from '../lib/inEditor'
 
@@ -273,7 +277,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     return () => clearTimeout(t)
   }, [tail, loaded])
 
-  const feed = useMemo(() => dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode))), [entries, devMode])
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode)))), [entries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
@@ -344,16 +348,19 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const header = crew ? crewHeader?.(toggle) : agent && (tile ? (
     <header className="chat-head">
       <div className="chat-title">
+        <Avatar agent={agent} size="sm" />
         <h1 className="truncate">{agent.name}</h1>
         <span className={`dot ${agent.status}`} role="img" aria-label={agentStatusLabel(agent.status)} />
         {agent.skipPermissions && <span className="skip-tag">Skip permissions</span>}
       </div>
       <span className="spacer" />
       <Tip label="Pop out"><button className="btn ghost icon" aria-label={`Pop out ${name}`} onClick={tile.popOut}><Icon name="popout" /></button></Tip>
+      <TileControls label={name} onMinimize={tile.minimize} onClose={tile.close} />
       {toggle}
     </header>
   ) : (
     <>
+      <ChatIdentity agent={agent} />
       <div className="chat-float">{agent?.skipPermissions && <span className="skip-tag">Skip permissions</span>}{toggle}</div>
     </>
   ))
@@ -387,8 +394,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
             const view = (
-              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : ''].filter(Boolean).join(' ') || undefined}>
+              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : ''].filter(Boolean).join(' ') || undefined}>
                 <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
+                {isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) && <time className={`msg-time${it.entry.body.kind === 'user_message' ? ' user' : ''}`} dateTime={new Date(it.entry.createdAt).toISOString()}>{msgTime(it.entry.createdAt)}</time>}
               </div>
             )
             const out = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
@@ -435,6 +443,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           <button className="btn sm ghost" onClick={() => setConfirming(false)}>Cancel</button>
         </div>
       )}
+      <ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} />
       <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
         onNewChat={() => (hasMessages ? setConfirming(true) : startFresh())}
         onPane={(tab) => { right({ t: 'openPane', req: { tab } }); dispatch({ t: 'close' }) }} />

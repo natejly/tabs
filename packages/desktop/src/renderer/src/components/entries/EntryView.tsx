@@ -1,4 +1,6 @@
+import { bubblePair } from '@boathouse/protocol'
 import type { Entry, ManifestItem, PayReason, TurnStats } from '@boathouse/protocol'
+import type { CSSProperties } from 'react'
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
@@ -151,8 +153,9 @@ function TurnFooter({ t }: { t: TurnStats }) {
 
 /** An incoming Bot-to-Bot message: from another Bot, not the owner. */
 function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message' }> & { from: NonNullable<Extract<Entry['body'], { kind: 'user_message' }>['from']> } }) {
-  const { agents, select } = useApp()
+  const { agents, select, setFocusEntry } = useApp()
   const sender = agents.find((a) => a.id === b.from.agentId)
+  const del = b.from.delegated
   return (
     <div className="row-incoming">
       <div className="bubble incoming">
@@ -163,6 +166,8 @@ function IncomingBubble({ b }: { b: Extract<Entry['body'], { kind: 'user_message
             {sender ? <button type="button" className="link-btn" onClick={() => select(sender.id)}>{b.from.name}</button> : <strong>{b.from.name}</strong>}
           </span>
           {b.from.hop > 1 && <span className="badge">hop {b.from.hop}</span>}
+          {del && <span className="badge">Delegated by {b.from.name}</span>}
+          {del && sender && <button type="button" className="link-btn" onClick={() => { select(sender.id); setFocusEntry({ agentId: sender.id, entryId: del.messageId }) }}>View original</button>}
         </div>
         <div className="pre-wrap"><MentionText text={plain(b.text)} /></div>
       </div>
@@ -212,11 +217,14 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           </div>
         )
       }
+      const botColor = agents.find((a) => a.id === entry.agentId)?.color
+      const [bl, bd] = botColor ? bubblePair(botColor) : [null, null]
+      const tint = bl && bd ? ({ '--ub-bg-l': bl.bg, '--ub-fg-l': bl.fg, '--ub-bg-d': bd.bg, '--ub-fg-d': bd.fg } as CSSProperties) : undefined
       return (
         <div className="row-user">
           <div className="msg msg-user">
           <QuoteLine replyTo={b.replyTo} />
-          <div className="bubble user">
+          <div className={tint ? 'bubble user tinted' : 'bubble user'} style={tint}>
             {b.images && b.images.length > 0 && (
               <div className="thumbs">
                 {b.images.map((im, i) => (

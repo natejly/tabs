@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boathouse</title>
+<link rel="stylesheet" href="sidepanel.css">
+<header>
+  <span id="avatar" class="avatar" aria-hidden="true"></span>
+  <select id="bot" aria-label="Bot"></select>
+  <button id="chromeBtn" class="pill" aria-expanded="false" aria-controls="sheet" title="Chrome: what Boathouse is doing in your browser"><span id="dot" class="dot"></span><span id="chromeLabel">Chrome</span></button>
+</header>
+<div id="banner" role="alert" hidden></div>
+<section id="sheet" hidden>
+  <label class="switch">Let Boathouse use Chrome <input type="checkbox" role="switch" id="on"></label>
+  <div id="msg" class="muted" role="alert"></div>
+  <div id="cc" hidden>
+    <div class="row"><button id="stop"></button></div>
+    <h2>Boathouse tabs</h2>
+    <ul id="tabs" class="tabs"></ul>
+    <label class="check"><input type="checkbox" id="allow"> Allow <span id="host"></span> without asking</label>
+    <h2>Allowed sites</h2>
+    <div id="sites"></div>
+  </div>
+  <h2>Send to Boathouse</h2>
+  <div class="row"><button id="page">Send page</button><button id="selection">Send selection</button></div>
+  <textarea id="note" aria-label="Note" rows="2" placeholder="Optional note"></textarea>
+  <div id="s" class="muted" role="status" aria-live="polite"></div>
+  <a href="#" id="opts">Options</a>
+</section>
+<main id="thread" aria-live="polite"><div id="empty" class="empty" hidden></div></main>
+<div id="others" class="others" hidden></div>
+<footer>
+  <textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea>
+  <button id="send" class="primary" aria-label="Send">Send</button>
+  <button id="halt" aria-label="Stop the reply" hidden>Stop</button>
+</footer>
+<script type="module" src="sidepanel.js"></script>

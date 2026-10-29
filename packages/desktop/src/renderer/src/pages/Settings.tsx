@@ -1,12 +1,12 @@
 import {
   AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
-  autonomyPatch, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PendingApproval, type PermissionLevel, type Settings as SettingsT, type Surface,
+  ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PendingApproval, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
 import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
-import { ACCENTS } from '../lib/appearance'
+import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
 import { Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
@@ -33,6 +33,7 @@ import { Usage } from './Usage'
 import { PhoneAccess } from '../components/onboarding/PhoneAccess'
 import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
+import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { ComputerSettings } from './SettingsComputer'
 import { RecentErrors } from './RecentErrors'
 import { SetupChecklist } from '../components/SetupChecklist'
@@ -74,6 +75,7 @@ function Placed({ title, place }: { title: string; place: string }) {
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
   const { settings, patchSettings, reloadSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
+  const interrupted = pending(useRecovery().items).length
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
@@ -105,6 +107,7 @@ export function Settings() {
       <button key={p.id} role="tab" aria-label={p.label} aria-selected={p.id === cur} tabIndex={p.id === cur ? 0 : -1} onClick={() => setPage(p.id)}>
         <Icon name={p.icon} size={15} />
         <span className="grow">{p.label}</span>
+        {p.id === 'routines' && interrupted > 0 && <span className="badge warn" role="img" aria-label={`${interrupted} interrupted`}>{interrupted}</span>}
         {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
       </button>
     )
@@ -177,11 +180,10 @@ export function Settings() {
   )
 }
 
-const THEMES: [SettingsT['theme'], string, 'cream'?][] = [['system', 'Auto'], ['light', 'Light'], ['dark', 'Dark'], ['cream', 'Cream', 'cream']]
-
-function ThemeWin({ theme, tone, half }: { theme: 'dark' | 'light'; tone?: 'cream'; half?: boolean }) {
+/** A mini window drawn from the theme's own tokens (not data-theme), so it shows the accent that would apply. */
+function ThemeWin({ theme, accent, half }: { theme: string; accent: SettingsT['accent']; half?: boolean }) {
   return (
-    <div className={half ? 'theme-win half' : 'theme-win'} data-theme={theme} data-tone={tone}>
+    <div className={half ? 'theme-win half' : 'theme-win'} style={themeVars(themeById(theme), accent) as CSSProperties}>
       <div className="bar"><i /><i /><i /></div><div className="side" /><div className="b u" /><div className="b a" /><div className="b a2" />
     </div>
   )
@@ -189,16 +191,19 @@ function ThemeWin({ theme, tone, half }: { theme: 'dark' | 'light'; tone?: 'crea
 
 function Appearance({ save }: { save: Save }) {
   const { settings, devMode } = useApp()
+  // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
+  const def = themeById(themeAttrs(settings.theme, window.matchMedia('(prefers-color-scheme: dark)').matches).id)
+  const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
     <Sec title="Appearance">
       <SettingRow label="Theme" block>
         <div className="theme-row" role="radiogroup" aria-label="Theme">
-          {THEMES.map(([id, label, tone]) => (
-            <button key={id} type="button" role="radio" aria-checked={settings.theme === id} className="theme-opt" onClick={() => save({ theme: id })}>
+          {([['system', 'Auto'], ...THEMES.map((t) => [t.id, t.label])] as [string, string][]).map(([id, label]) => (
+            <button key={id} type="button" role="radio" aria-checked={settings.theme === id} className="theme-opt" onClick={() => save({ theme: id as SettingsT['theme'] })}>
               <span className="theme-thumb">
                 {id === 'system'
-                  ? <><ThemeWin theme="light" /><ThemeWin theme="dark" half /></>
-                  : <ThemeWin theme={id === 'dark' ? 'dark' : 'light'} tone={tone} />}
+                  ? <><ThemeWin theme="light" accent={settings.accent} /><ThemeWin theme="dark" accent={settings.accent} half /></>
+                  : <ThemeWin theme={id} accent={settings.accent} />}
               </span>
               {label}
             </button>
@@ -208,7 +213,7 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow label="Accent" block>
         <div className="swatches" role="radiogroup" aria-label="Accent">
           {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
-            <button key={a} type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} title={a} className="swatch" style={{ '--sw': a === 'default' ? 'var(--accent)' : ACCENTS[a as keyof typeof ACCENTS].l[0] } as CSSProperties} onClick={() => save({ accent: a })} />
+            <button key={a} type="button" role="radio" aria-checked={(settings.accent ?? 'default') === a} aria-label={a} title={a} className="swatch" style={{ '--sw': swatch(a) } as CSSProperties} onClick={() => save({ accent: a })} />
           ))}
         </div>
       </SettingRow>
@@ -582,6 +587,7 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
         <SettingRow label="Messages allowed recipients" desc="People the Bot may text without asking.">{link('Open Messages', () => goto('apps', 'imessage'))}</SettingRow>
         <SettingRow label="Google accounts" desc="What each account may do, from read-only to sending.">{link('Open Google', () => goto('apps', 'google'))}</SettingRow>
       </Sec>
+      <Sec title="Interrupted work"><ResumeSetting /></Sec>
       <Sec title="Activity">
         <SettingRow label="Automated actions" desc="What the Bot did on its own, with Undo.">{link('View activity', () => { openAutomatedNext(); goto('activity') })}</SettingRow>
       </Sec>
@@ -799,5 +805,24 @@ function RuleList({ title, rules, onChange }: { title: string; rules: string[]; 
         {problem && <span className="error-text" role="alert">{problem}</span>}
       </div>
     </div>
+  )
+}
+
+/** What to do with work a crash, quit or sleep cut off. */
+function ResumeSetting() {
+  const { autoResume } = useRecovery()
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <SettingRow label="Resume interrupted work on launch" desc="Automatic resumption still respects each Bot's autonomy level.">
+      {(id) => (
+        <>
+          <select id={id} aria-label="Resume interrupted work on launch" value={autoResume} onChange={(e) => { setErr(null); setAutoResume(e.target.value as AutoResume).catch((x) => setErr(errText(x))) }}>
+            <option value="ask">Ask me</option>
+            <option value="auto">Automatically</option>
+          </select>
+          {err && <span className="error-text"> {err}</span>}
+        </>
+      )}
+    </SettingRow>
   )
 }

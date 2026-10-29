@@ -228,3 +228,27 @@ test('adopt: a PDF dropped into the folder is read like an upload (text, pages, 
   await sleep(300)
   assert.equal(files(ctx).byPath(ref(a), 'junk.pdf')!.kind, 'other')
 }))
+
+test('delete: an adopted PDF (has a blobId) leaves the folder too, so reconcile does not re-adopt it; restore brings it back once', { timeout: 60_000 }, () => withCtx(async ({ ctx, a, dir }) => {
+  const d = diskFiles(ctx)
+  d.adopted = (r, ch) => { for (const c of ch) if (c.type === 'created') void extractAdopted(ctx, r, c.id) }
+  d.ensure(ref(a))
+  const p = path.join(dir, 'drop.pdf')
+  fs.writeFileSync(p, hello())
+  d.reconcile(ref(a))
+  const id = files(ctx).byPath(ref(a), 'drop.pdf')!.id
+  await until(() => !!files(ctx).get(id)?.blobId, 20_000)
+  assert.equal(d.del(id), true)
+  assert.equal(fs.existsSync(p), false, 'file is gone from the folder')
+  assert.ok(fs.existsSync(path.join(dir, '.trash', id, 'data')), 'file is in the trash')
+  d.reconcile(ref(a))
+  await sleep(300)
+  assert.equal(files(ctx).meta(a).filter((x) => x.path === 'drop.pdf').length, 0, 'not re-adopted')
+  assert.equal(files(ctx).meta(a).length, 0)
+  const back = d.restore(ref(a), id)
+  assert.equal(back.id, id)
+  assert.ok(fs.existsSync(p))
+  d.reconcile(ref(a))
+  await sleep(300)
+  assert.equal(files(ctx).meta(a).length, 1, 'a later pass adds nothing')
+}))

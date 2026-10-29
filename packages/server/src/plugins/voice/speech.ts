@@ -17,7 +17,7 @@ export const OPENAI_VOICES = ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable'
 /** Longest wait for response headers before the one retry. */
 const HEADERS_MS = 4000
 
-export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch; headersMs?: number }): Speech {
+export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch; headersMs?: number; onSpoken?(chars: number): void }): Speech {
   return {
     async synthesize(text, opt) {
       const input = toSpeakable(text)
@@ -41,6 +41,7 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
       }
       if (!res.ok) throw upstreamError(res.status, res.status === 429 && (await isQuota(res)))
       if (!res.body) throw upstreamError(502)
+      o.onSpoken?.(input.length)
       return { stream: res.body, mime: 'audio/wav' }
     },
   }
@@ -48,7 +49,11 @@ export function openAiSpeech(o: { key(): string | undefined; fetch: typeof fetch
 
 /** slot seam: replace body with the speech slot once the spec adds one */
 export const speechFor = (ctx: Ctx, deps: Deps = {}): Speech =>
-  openAiSpeech({ key: () => getOpenAiKey(ctx), fetch: deps.fetch ?? ((u, i) => globalThis.fetch(u, i)) })
+  openAiSpeech({
+    key: () => getOpenAiKey(ctx), fetch: deps.fetch ?? ((u, i) => globalThis.fetch(u, i)),
+    // The API sends no usage for speech: ~4 chars per text token; the price row blends in the audio out.
+    onSpoken: (chars) => { try { ctx.usage?.record({ source: 'tts', model: 'openai:gpt-4o-mini-tts', tokens: { input: Math.ceil(chars / 4), output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* ledger never fails speech */ } },
+  })
 
 /** Opens the TLS connection TTS will use: a cheap authenticated request, dropped at the headers. Fire and forget. */
 export function warmSpeech(key: string, f: typeof fetch): void {

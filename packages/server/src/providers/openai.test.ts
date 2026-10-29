@@ -152,3 +152,13 @@ test('listModels filters non-chat models', async () => {
   const f = (async () => new Response(JSON.stringify({ data: [{ id: 'gpt-5' }, { id: 'text-embedding-3-large' }, { id: 'whisper-1' }, { id: 'gpt-5-mini' }, { id: 'dall-e-3' }] }))) as unknown as typeof fetch
   assert.deepEqual((await listOpenAI('k', f)).map((m) => m.id), ['openai:gpt-5', 'openai:gpt-5-mini'])
 })
+
+test('plan path: a 429 is one request (no retries) before the key fallback; the key path still retries', async () => {
+  const auth: string[] = []
+  const f = (async (_u: string, init: any) => { auth.push(init.headers.authorization); return new Response('{"error":{"message":"usage limit"}}', { status: 429 }) }) as unknown as typeof fetch
+  const plan = { planOnly: () => false, serves: async () => true, token: async () => ({ token: 'plan-tok' }), allowFallback: () => true, apiKey: () => 'sk-key', note: () => {}, needsSignIn: () => {} }
+  const c = createOpenAI({ key: () => 'sk-key', fetch: f, plan: () => plan as never })
+  await assert.rejects(c.stream(req(), { start() {}, delta() {} }))
+  assert.equal(auth.filter((a) => a === 'Bearer plan-tok').length, 1)
+  assert.ok(auth.filter((a) => a === 'Bearer sk-key').length > 1) // API key keeps the 429 retries
+})

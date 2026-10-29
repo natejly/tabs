@@ -12,6 +12,7 @@ import { Tip } from '../ui'
 /**
  * Split-screen chats. Shortcuts (Mod = ⌘ on Mac, Ctrl elsewhere), active only while tiles show:
  *   Mod+Alt+Arrow  focus the neighbouring tile
+ *   Mod+Left/Right (and plain Left/Right off text) step between regions, tiles included: see KeyNav / lib/regions
  *   Mod+Alt+1..9   focus tile n (reading order of the open grid)
  *   Mod+Alt+X      close the focused tile (Mod+Alt+W is "close all windows" on macOS)
  *   Esc            leave split screen (ignored when a dialog or menu already handled it)
@@ -38,7 +39,7 @@ const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, pop
   agent: Agent; focused: boolean; drop: boolean; rect?: { x: number; y: number; w: number; h: number }
   select(id: string): void; close(bot: string): void; popOut(bot: string): void; minimize(bot: string): void
 }) {
-  const info = useMemo(() => ({ focused, close: () => close(agent.id), popOut: () => popOut(agent.id) }), [focused, close, popOut, agent.id])
+  const info = useMemo(() => ({ focused, close: () => close(agent.id), minimize: () => minimize(agent.id), popOut: () => popOut(agent.id) }), [focused, close, minimize, popOut, agent.id])
   const focus = () => { if (!focused) select(agent.id) }
   const place = rect ? { left: rect.x, top: rect.y, width: rect.w, height: rect.h } : undefined
   return (
@@ -46,10 +47,6 @@ const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, pop
       ref={(el) => { if (el) el.style.setProperty('view-transition-name', vt(agent.id)) }}
       style={place} onPointerDownCapture={focus} onFocusCapture={focus}>
       <ScopedBot agent={agent}><TileCtx.Provider value={info}><Chat /></TileCtx.Provider></ScopedBot>
-      <Tip label="Minimize">
-        <button type="button" className="tile-min" aria-label={`Minimize ${agent.name}`} onClick={() => minimize(agent.id)}><Icon name="minus" size={12} /></button>
-      </Tip>
-      <TileClose label={agent.name} onClose={() => close(agent.id)} />
     </div>
   )
 })
@@ -107,7 +104,8 @@ export function Tiles({ layout, onLayout, dropBot }: { layout: TileNode; onLayou
         exit()
         return
       }
-      if (!(MAC ? e.metaKey : e.ctrlKey) || !e.altKey || e.shiftKey) return
+      if (!(MAC ? e.metaKey : e.ctrlKey) || e.shiftKey) return
+      if (!e.altKey) return
       const dir = ARROWS[e.code]
       const n = /^Digit([1-9])$/.exec(e.code)
       const shown = openRef.current

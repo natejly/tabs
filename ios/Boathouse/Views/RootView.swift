@@ -3,16 +3,51 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var columns = NavigationSplitViewVisibility.all
+    @AppStorage("ipad-inspector") private var inspector = false
+    /// Split only on iPad: Pro Max/Plus iPhones are regular width in landscape.
+    private var split: Bool { UIDevice.current.userInterfaceIdiom == .pad && sizeClass == .regular }
+    private var files: String? { if case .chat(let id)? = state.path.first { return id } else { return nil } }
 
     var body: some View {
         @Bindable var s = state
         ZStack {
             Theme.bg.ignoresSafeArea()
-            NavigationStack(path: $s.path) {
-                SidebarView()
-                    .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+            Group {
+                // Regular width = iPad full screen / wide Stage Manager window; Slide Over and iPhone keep the plain stack.
+                if split {
+                    // safeAreaInset doesn't reach NavigationSplitView's columns, so stack the banner above it.
+                    VStack(spacing: 0) {
+                    ConnectionBannerView()
+                    NavigationSplitView(columnVisibility: $columns) {
+                        SidebarView().navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
+                    } detail: {
+                        NavigationStack(path: $s.path) {
+                            VStack(spacing: 12) {
+                                BHIcon(name: "user", size: 44).foregroundStyle(Theme.text3)
+                                Text("Pick a Bot").font(.title3.weight(.medium)).foregroundStyle(Theme.text2)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+                            .toolbar(.hidden, for: .navigationBar)
+                            .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+                        }
+                        // Files for the open Bot chat; on the stack (not ChatView) so the pane survives chat switches.
+                        .inspector(isPresented: Binding(get: { files != nil && inspector }, set: { inspector = $0 })) {
+                            Group { if let files { FilesView(agentId: files) } }.inspectorColumnWidth(min: 280, ideal: 340, max: 420)
+                        }
+                    }
+                    }
+                } else {
+                    NavigationStack(path: $s.path) {
+                        SidebarView()
+                            .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+                    }
+                    .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
+                }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
+            .onAppear { state.split = split }
+            .onChange(of: split) { _, v in state.split = v }
             .sheet(item: $s.screen) { route in ScreenView(agentId: route.id) }
             .sheet(item: $s.terminals) { route in
                 if let source = terminalSource(route.id) {
@@ -25,7 +60,7 @@ struct RootView: View {
                     TalkView(agentId: t.id).id(t.id)
                         .padding(.top, 4)
                         .environment(state)
-                        .preferredColorScheme(Appearance.Mode(rawValue: UserDefaults.standard.string(forKey: Appearance.themeKey) ?? "")?.scheme)
+                        .preferredColorScheme(Appearance.scheme(Appearance.theme))
                 }
             }
             .frame(width: 0, height: 0)

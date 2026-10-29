@@ -51,6 +51,11 @@ export function Avatar({ agent, size = 'sm' }: {
   return agent.isMain ? <span style={{ display: 'inline-grid', color: 'var(--accent)' }}><BoathouseMark size={px} status={agent.status} talking={talking} /></span> : <Pebble agent={agent} status={agent.status ?? 'idle'} size={px} talking={talking} />
 }
 
+/** Floating top-left Bot identity (avatar + name) so the active Bot is obvious; draggable, no handlers. */
+export function ChatIdentity({ agent }: { agent: Parameters<typeof Avatar>[0]['agent'] }) {
+  return <div className="chat-id" data-testid="chat-identity" role="group" aria-label={agent.name} title={agent.name}><Avatar agent={agent} size={24} /><span className="chat-id-name truncate">{agent.name}</span></div>
+}
+
 /** iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon. */
 export function CrewAvatar({ members, size = 32 }: { members: Parameters<typeof Avatar>[0]['agent'][]; size?: number }) {
   const n = Math.min(members.length, 9), cols = n > 4 ? 3 : 2, pad = size * 0.14, gap = size * 0.06, cell = (size - 2 * pad - (cols - 1) * gap) / cols

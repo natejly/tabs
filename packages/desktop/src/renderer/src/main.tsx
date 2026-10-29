@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { prepaint } from './lib/appearance'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import './styles.css'
 import './motion.css'
@@ -18,6 +19,7 @@ const QuickEntry = lazy(() => import('./components/QuickEntry').then((m) => ({ d
 const Overlay = lazy(() => import('./components/overlay/Overlay').then((m) => ({ default: m.Overlay })))
 
 installErrorReporting()
+prepaint()
 if (window.desktop?.environment.platform === 'darwin') document.documentElement.classList.add('darwin')
 
 /** `#rowers` / `#calendar` swap in dev galleries (reached only by the dev screenshot hook); `#mock-imessage-*` shows the iMessage UI from fixtures. */

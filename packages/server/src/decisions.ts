@@ -1,15 +1,18 @@
 import type { Ctx } from './ctx.js'
-import { runtimeFor } from './plugins/local/index.js'
+import { quickRuntime } from './plugins/local/index.js'
 import { completionRows, isQuickLocal } from './plugins/local/runtime.js'
 export { localQuickReady } from './plugins/local/runtime.js'
 import { payFor, PlanStop } from './plugins/chatgpt/pay.js'
 import { planFor, postNote, readFlag } from './plugins/chatgpt/session.js'
 import { resolveKey } from './providers/keys.js'
+import { OPENAI_CHEAP, providerOf, splitModel } from './providers/models.js'
 import { readResponse } from './providers/openai.js'
 import { postJson } from './providers/wire.js'
+import { PLAN_POLICY } from './util.js'
 import type { BillingSource, PayReason } from '@boathouse/protocol'
 
-export const DECISIONS_MODEL = 'gpt-6-luna'
+/** Default id of the OpenAI model quick checks use (the OpenAI low tier). */
+export const DECISIONS_MODEL = splitModel(OPENAI_CHEAP).id
 export const QUICK_SURE = 0.95
 
 /** 'openai:gpt-5-nano' is the legacy stored id of the same Responses path. */
@@ -17,11 +20,23 @@ const isResponsesLuna = (id: string) => id === 'openai:gpt-6-luna' || id === 'op
 
 export const hasOpenAIKey = (ctx: Ctx): boolean => !!resolveKey(ctx, 'openai')
 
-export function quickModelAvailable(ctx: Ctx, id = ctx.settings.get().quickChecks.model): boolean {
-  if (id === 'decisions:gpt-6-luna' || isResponsesLuna(id)) return hasOpenAIKey(ctx) || readFlag(ctx).status === 'connected'
-  if (isQuickLocal(id)) return !!runtimeFor(ctx, 'logprobs')?.logprobs
-  return false
+/** The OpenAI model for Decisions/Responses quick checks: the owner's reviewerModel when it is an OpenAI one, else the OpenAI low tier (gpt-6-luna). */
+export const quickOpenAiModel = (ctx: Ctx): string => splitModel(providerOf(ctx.settings.get().reviewerModel) === 'openai' ? ctx.settings.get().reviewerModel : OPENAI_CHEAP).id
+
+/** Local quick model used when an OpenAI one is chosen but there is no key and no ChatGPT plan. */
+export const QUICK_LOCAL_FALLBACK = 'local:qwen3-1.7b'
+const isOpenAiQuick = (id: string) => id === 'decisions:gpt-6-luna' || isResponsesLuna(id)
+const localRuntimeFor = (ctx: Ctx, id: string) => quickRuntime(ctx, isQuickLocal(id) ? id : QUICK_LOCAL_FALLBACK, !isQuickLocal(id))
+
+/**
+ * Who answers quick checks for model `id`: 'decisions' / 'responses' (OpenAI key or ChatGPT plan), 'local' (a chosen local model, or the
+ * no-key fallback to local:qwen3-1.7b when its GGUF is already downloaded), or null (nobody can).
+ */
+export function quickCheckEngine(ctx: Ctx, id = ctx.settings.get().quickChecks.model): 'decisions' | 'responses' | 'local' | null {
+  if (isOpenAiQuick(id) && (hasOpenAIKey(ctx) || readFlag(ctx).status === 'connected')) return id === 'decisions:gpt-6-luna' ? 'decisions' : 'responses'
+  return (isOpenAiQuick(id) || isQuickLocal(id)) && localRuntimeFor(ctx, id)?.logprobs ? 'local' : null
 }
+export const quickModelAvailable = (ctx: Ctx, id = ctx.settings.get().quickChecks.model): boolean => quickCheckEngine(ctx, id) !== null
 
 /** The helper runs only when the owner left it on and the chosen model can answer. */
 export const quickChecksActive = (ctx: Ctx): boolean => ctx.settings.get().quickChecks.enabled && quickModelAvailable(ctx)
@@ -49,17 +64,22 @@ async function decisionsCall(ctx: Ctx, input: string, questions: Question[], o: 
   if (plan?.planOnly() && (await plan.token(false)).token) throw new Error('ChatGPT plan only is on')
   const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 3000), ...(o.signal ? [o.signal] : [])])
   const body = {
-    model: DECISIONS_MODEL, input,
+    model: quickOpenAiModel(ctx), input,
     questions: questions.map((q) => (q.options ? { type: 'choice', name: q.name, instructions: q.instructions, options: q.options } : { type: 'predicate', name: q.name, instructions: q.instructions })),
   }
   const res = await postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/decisions', key, body, signal)
   const j = (await res.json()) as { answers?: RawA[]; usage?: UsageLike }
-  meter(ctx, `openai:${DECISIONS_MODEL}`, j.usage, input.length + JSON.stringify(body.questions).length, o, 'api_key')
+  meter(ctx, `openai:${body.model}`, j.usage, input.length + JSON.stringify(body.questions).length, o, 'api_key')
   return j.answers ?? []
 }
 
-/** One input-only OpenAI Decisions call. name -> probability, or null when the model refused that question. When Decisions can't be used (plan only, no key, HTTP failure, timeout) and the caller didn't abort, each question is asked on Responses gpt-6-luna instead; throws the Decisions error if that fails too. */
+/** name -> yes-probability, or null when the model refused that question. Makes no call (all null) when quick checks are off or nobody can answer. One input-only OpenAI Decisions call; when Decisions can't be used (plan only, no key, HTTP failure, timeout) and the caller didn't abort, each question is asked on Responses instead (throws the Decisions error if that fails too). A Responses or local choice skips Decisions. */
 export async function decide(ctx: Ctx, input: string, questions: Question[], o: Opts = {}): Promise<Record<string, number | null>> {
+  if (!quickChecksActive(ctx)) return Object.fromEntries(questions.map((q) => [q.name, null]))
+  if (quickCheckEngine(ctx) !== 'decisions') {
+    const rs = await Promise.all(questions.map((q) => choiceOn(ctx, q.instructions, ['yes', 'no'], input, o)))
+    return Object.fromEntries(questions.map((q, i) => [q.name, asYes(rs[i]!)]))
+  }
   let answers: RawA[]
   try { answers = await decisionsCall(ctx, input, questions, o) } catch (e) {
     if (o.signal?.aborted) throw e
@@ -74,9 +94,8 @@ export async function decide(ctx: Ctx, input: string, questions: Question[], o: 
   }))
 }
 
-export async function predicate(ctx: Ctx, input: string, instructions: string, o?: Opts): Promise<number | null> {
-  return (await decide(ctx, input, [{ name: 'q', instructions }], o)).q
-}
+/** Yes-probability of one question, or null (same gate and engine as triage; never throws). */
+export const predicate = (ctx: Ctx, input: string, instructions: string, o?: Opts): Promise<number | null> => triage(ctx, instructions, input, o)
 
 const normTok = (t: string) => t.trim().toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
 
@@ -115,24 +134,25 @@ function responseRows(j: { output?: RespItem[] }): { token: string; logprob: num
 const clamp = (n: number) => Math.min(1, Math.max(0, n))
 
 /**
- * Quick check on Responses gpt-6-luna (plan token first via payFor, then the API key). Throws.
+ * Quick check on Responses, model from quickOpenAiModel (plan token first via payFor, then the API key). Throws.
  * Probability: (a) true token probability when logprob rows come back, else (b) the model's self-reported JSON confidence
  * (less calibrated, same QUICK_SURE bar), else (c) null. Retries once without logprobs on HTTP 400.
  */
 async function responsesAnswer(ctx: Ctx, prompt: string, labels: string[], o: Opts): Promise<{ option: string; probability: number } | null> {
+  const model = quickOpenAiModel(ctx)
   const { value: j, billing, reason } = await payFor({
-    modelId: 'gpt-6-luna', images: false, agentId: o.agentId, plan: planFor(ctx), apiKey: () => resolveKey(ctx, 'openai')?.key, noKey: 'No OpenAI key',
-    run: async (token) => {
+    modelId: model, images: false, agentId: o.agentId, plan: planFor(ctx), apiKey: () => resolveKey(ctx, 'openai')?.key, noKey: 'No OpenAI key',
+    run: async (token, viaPlan) => {
       const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? 5000), ...(o.signal ? [o.signal] : [])])
       const body = {
-        model: 'gpt-6-luna', input: [{ role: 'user', content: [{ type: 'input_text', text: prompt }] }], store: false, stream: true, max_output_tokens: 200,
+        model, input: [{ role: 'user', content: [{ type: 'input_text', text: prompt }] }], store: false, stream: true, max_output_tokens: 200,
         include: ['message.output_text.logprobs'], top_logprobs: 5,
         text: { format: { type: 'json_schema', name: 'answer', strict: true, schema: {
           type: 'object', additionalProperties: false, required: ['answer', 'confidence'],
           properties: { answer: { type: 'string', enum: labels }, confidence: { type: 'number' } },
         } } },
       }
-      const send = (b: object) => postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/responses', token, b, signal)
+      const send = (b: object) => postJson('OpenAI', o.fetch ?? globalThis.fetch, 'https://api.openai.com/v1/responses', token, b, signal, viaPlan ? PLAN_POLICY : undefined)
       let res: Response
       try { res = await send(body) } catch (e) {
         if ((e as { status?: number }).status !== 400) throw e
@@ -142,7 +162,7 @@ async function responsesAnswer(ctx: Ctx, prompt: string, labels: string[], o: Op
       return (await readResponse(res)) as { usage?: UsageLike; output?: RespItem[] }
     },
   })
-  meter(ctx, 'openai:gpt-6-luna', j.usage, prompt.length, o, billing, reason)
+  meter(ctx, `openai:${model}`, j.usage, prompt.length, o, billing, reason)
   const hit = bestLabel(responseRows(j), labels)
   if (hit) return hit
   const text = (j.output ?? []).flatMap((i) => i.content ?? []).map((c) => c.text ?? '').join('')
@@ -175,13 +195,16 @@ function asYes(r: { option: string; probability: number } | null): number | null
 }
 
 async function choiceOn(ctx: Ctx, question: string, options: string[], input: string, o: Opts): Promise<{ option: string; probability: number } | null> {
-  const model = ctx.settings.get().quickChecks.model
-  if (isResponsesLuna(model)) return responsesChoice(ctx, options.length === 2 && options[0] === 'yes' ? yesNo(question, input, true) : choosePrompt(question, options, input, true), options, o)
-  if (isQuickLocal(model)) {
-    const rt = runtimeFor(ctx, 'logprobs')
+  const chosen = ctx.settings.get().quickChecks.model
+  const engine = quickCheckEngine(ctx, chosen)
+  if (!engine) return null
+  if (engine === 'responses') return responsesChoice(ctx, options.length === 2 && options[0] === 'yes' ? yesNo(question, input, true) : choosePrompt(question, options, input, true), options, o)
+  if (engine === 'local') {
+    const rt = localRuntimeFor(ctx, chosen)
     if (!rt?.logprobs) return null
     const prompt = options[0] === 'yes' ? yesNo(question, input) : choosePrompt(question, options, input)
-    return bestLabel(await rt.logprobs({ model, prompt, n: Math.max(options.length, 5), signal: o.signal }), options)
+    const signal = o.timeoutMs ? AbortSignal.any([AbortSignal.timeout(o.timeoutMs), ...(o.signal ? [o.signal] : [])]) : o.signal
+    return bestLabel(await rt.logprobs({ model: isQuickLocal(chosen) ? chosen : QUICK_LOCAL_FALLBACK, prompt, n: Math.max(options.length, 5), signal }), options)
   }
   let answers: RawA[]
   try { answers = await decisionsCall(ctx, input, [{ name: 'q', instructions: question, ...(options[0] === 'yes' ? {} : { options }) }], o) } catch (e) {

@@ -5,6 +5,12 @@ import { getOpenAiKey } from './key.js'
 
 export interface Deps { fetch?: typeof fetch }
 
+/** Ledger row for one transcription. The API's own token usage when it sends one, else ~40 audio tokens/s at ~4 kB/s of compressed audio. Local whisper is billing 'local'. */
+export function recordStt(ctx: Ctx, model: string, bytes: number, u?: { input_tokens?: unknown; output_tokens?: unknown }, source = 'stt'): void {
+  const n = (v: unknown, d: number) => (typeof v === 'number' && v >= 0 ? v : d)
+  try { ctx.usage?.record({ source, model, tokens: { input: n(u?.input_tokens, Math.round(bytes / 100)), output: n(u?.output_tokens, 0), cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails a transcript */ }
+}
+
 const URL = 'https://api.openai.com/v1/audio/transcriptions'
 const EXT: Record<string, string> = { 'audio/webm': 'webm', 'audio/mp4': 'mp4', 'audio/ogg': 'ogg', 'audio/wav': 'wav' }
 /** File transcription model (also the live call's fallback when the realtime session fails). */
@@ -21,7 +27,7 @@ export const resetTranscriberFallback = (): void => { fallback = false }
 
 const modelProblem = async (res: Response): Promise<boolean> => { try { return /model/i.test(await res.clone().text()) } catch { return false } }
 
-export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof fetch }): Transcriber {
+export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof fetch; onUsage?(model: string, bytes: number, usage: { input_tokens?: unknown; output_tokens?: unknown } | undefined): void }): Transcriber {
   const call = async (key: string, model: string, a: { bytes: Buffer; mime: string }, x: { prompt?: string; language?: string }) => {
     const mime = a.mime.split(';')[0]!.trim().toLowerCase()
     const form = new FormData()
@@ -36,7 +42,8 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
   const post = async (key: string, model: string, audio: { bytes: Buffer; mime: string }, opt: { prompt?: string; language?: string }) => {
     const res = await call(key, model, audio, opt)
     if (!res.ok) throw upstreamError(res.status, res.status === 429 && (await isQuota(res)))
-    const j = (await res.json().catch(() => ({}))) as { text?: unknown }
+    const j = (await res.json().catch(() => ({}))) as { text?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown } }
+    o.onUsage?.(model, audio.bytes.length, j.usage)
     return { text: typeof j.text === 'string' ? j.text.trim() : '' }
   }
   return {
@@ -59,7 +66,8 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
         res = await call(key, model, audio, opt)
       }
       if (!res.ok) throw upstreamError(res.status, res.status === 429 && (await isQuota(res)))
-      const j = (await res.json().catch(() => ({}))) as { text?: unknown }
+      const j = (await res.json().catch(() => ({}))) as { text?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown } }
+      o.onUsage?.(model, audio.bytes.length, j.usage)
       return { text: typeof j.text === 'string' ? j.text.trim() : '' }
     },
   }
@@ -67,4 +75,4 @@ export function openAiTranscriber(o: { key(): string | undefined; fetch: typeof 
 
 /** The `transcriber:openai` provision's implementation (the key is read per call, so a key added later works without a restart). */
 export const openAiFor = (ctx: Ctx, deps: Deps = {}): Transcriber =>
-  openAiTranscriber({ key: () => getOpenAiKey(ctx), fetch: deps.fetch ?? ((u, i) => globalThis.fetch(u, i)) })
+  openAiTranscriber({ key: () => getOpenAiKey(ctx), fetch: deps.fetch ?? ((u, i) => globalThis.fetch(u, i)), onUsage: (m, bytes, u) => recordStt(ctx, `openai:${m}`, bytes, u) })

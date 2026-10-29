@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { decisionWidget, errorView, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
+import { decisionWidget, dedupeEventLines, errorView, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
@@ -45,6 +45,7 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)
   assert.equal(decisionWidget('claude-code.pick_repo'), true)
+  assert.equal(decisionWidget('claude-code.questions'), true)
   assert.equal(decisionWidget('claude-code.session'), false)
   assert.equal(decisionWidget('computer.handoff'), true)
   const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })
@@ -181,4 +182,10 @@ test('errText is raw in Dev mode and plain otherwise', () => {
     store.set('boathouse.dev', '1')
     assert.equal(errText(err), 'Model error (500): boom')
   } finally { g.localStorage = prev; console.error = log }
+})
+
+test('dedupeEventLines drops back-to-back identical event lines only', () => {
+  const line = (text: string, n: number, items?: string[]) => e({ kind: 'event_line', text, items }, n)
+  const out = dedupeEventLines([line('Completed 3 tasks', 1, ['a']), line('Completed 3 tasks', 2, ['a']), line('Completed 3 tasks', 3, ['b']), e({ kind: 'assistant_text', text: 'hi', streaming: false }, 4), line('Completed 3 tasks', 5, ['b'])])
+  assert.deepEqual(out.map((x) => x.entryId), ['e1', 'e3', 'e4', 'e5'])
 })

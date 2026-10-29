@@ -1,6 +1,7 @@
 import { app, dialog, Notification, ipcMain, nativeTheme, safeStorage, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
+import { extensionFolder } from './extensionFolder'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { normalizeServerUrl } from './remote'
@@ -18,7 +19,7 @@ import { pathToFileURL } from 'node:url'
 import { parseExport } from './exportdoc'
 import { CANVAS_CSP, tsxShell, withRtcStub } from './canvas'
 import { createDelivered } from './deliver'
-import { isWidgetUrl } from '@boathouse/protocol'
+import { isWidgetUrl, themeById, THEMES } from '@boathouse/protocol'
 import { privacyPaneUrl } from './privacy'
 import { filesState, micState, notifState } from './permsProbe'
 import { homedir } from 'node:os'
@@ -28,7 +29,7 @@ import type { Overlay } from './overlay'
 import type { QuickEntry } from './quick-entry'
 
 // The quick-entry window shares the renderer bundle but may only call these.
-const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain'])
+const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain', 'quick:resize'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
@@ -81,8 +82,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     setLocalToolPermission(p)
   })
   handle('desktop:setTheme', (t) => {
-    if (t !== 'dark' && t !== 'light' && t !== 'system' && t !== 'cream') throw new Error('Invalid theme')
-    nativeTheme.themeSource = t === 'cream' ? 'light' : t
+    if (t !== 'system' && !THEMES.some((x) => x.id === t)) throw new Error('Invalid theme')
+    nativeTheme.themeSource = t === 'system' ? 'system' : themeById(t).base // native chrome follows the theme's light/dark base
   })
   // Touch ID (macOS) or a confirm dialog elsewhere; the device key is sealed with safeStorage and enrolled with the local server once.
   const keyFile = () => dataFile('touchid.key')
@@ -194,6 +195,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
+  handle('desktop:showExtensionFolder', () => { const dir = extensionFolder(); shell.showItemInFolder(path.join(dir, 'manifest.json')); return dir })
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {
     if (!isWidgetUrl(url) || !openExternalSafe(url)) throw new Error('Unsupported URL')
@@ -210,6 +212,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
 
   handle('plugins:refresh', () => deps.syncPlugins())
   handle('quick:hide', () => deps.quick.hide())
+  handle('quick:resize', (h) => deps.quick.resize(h))
   handle('quick:openMain', (agentId) => {
     if (typeof agentId !== 'string' || !agentId) throw new Error('Invalid Bot')
     deps.quick.hide()

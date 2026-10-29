@@ -1,5 +1,6 @@
 // Shared types/constants. Encodes docs/SPEC.md sections 1-3. No runtime deps.
 import type { BadgeId, BladePattern } from './botid.js'
+import type { AccentId, ThemeId } from './themes.js'
 import type { AvatarSpec } from './avatar.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
@@ -89,10 +90,10 @@ export interface Settings {
   voiceAckMs: number
   /** '' = follow the system zone; an IANA name = fixed choice. Read through resolveTimezone(). */
   timezone: string
-  theme: 'dark' | 'light' | 'system' | 'cream'
+  theme: 'system' | ThemeId
   fontFamily: 'system' | 'inter' | 'serif' | 'mono'
   density: 'compact' | 'default' | 'comfortable'
-  accent: 'default' | 'blue' | 'purple' | 'pink' | 'red' | 'orange' | 'green' | 'graphite'
+  accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide'
   /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
@@ -296,7 +297,8 @@ export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
 /** The budget feature a usage `source` counts toward. */
 export function featureOf(source: string): BudgetFeature {
   switch (source) {
-    case 'user': return 'chat'
+    case 'user': case 'voice': case 'triage': case 'stt': case 'tts': case 'realtime': return 'chat' // voice/triage were 'user' before they got their own ledger source: keep their budget feature
+    case 'codex': case 'cursor': return 'claude-code'
     case 'routine': return 'routines'
     case 'task': return 'tasks'
     case 'heartbeat': return 'heartbeat'
@@ -358,7 +360,7 @@ export const DEFAULT_SETTINGS: Settings = {
   activity: { enabled: true, model: '' },
   assistant: DEFAULT_ASSISTANT,
   quickChecks: DEFAULT_QUICK_CHECKS,
-  planFallback: false,
+  planFallback: true,
   planOnly: false,
   rerank: false,
 }
@@ -826,7 +828,7 @@ export type Initiator = 'user' | 'routine' | 'task' | 'heartbeat' | 'agent'
 /** An @mention the owner picked in the composer (a Bot or a crew). The text carries the `@name`; this is the stored chip. */
 export interface MentionChip { type: 'mention'; id: string; name: string }
 /** Where a Bot-to-Bot message came from. */
-export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat' }
+export interface BotFrom { agentId: string; name: string; /** Chain length so far (the first message is 1). */ hop: number; /** Ties the message, its reply and the sender's card together. */ exchangeId: string; /** The sender wants the reply back: 'me' as a message that wakes it, 'chat' as the replier's own bubble in the sender's chat. */ replyTo?: 'me' | 'chat'; /** Set when the main Bot routed the owner's own request here: the owner message (in the sender's chat) this one carries. */ delegated?: { messageId: string } }
 export interface ImageInput { mediaType: string; dataBase64: string }
 export type ToolStatus = 'pending_approval' | 'running' | 'done' | 'error' | 'denied' | 'cancelled'
 /** Human-readable view of what an approval will do. Plain text only; the renderer must show it as text, never HTML/markdown. */
@@ -922,6 +924,8 @@ export type EntryBody =
       surface: Surface
       title: string
       summary: string
+      /** Plain-English what/why of the call (e.g. "List files in the repo to find the settings code"), shown above the raw command. */
+      intent?: string
       detail: string
       presentation?: Presentation
       status: ApprovalStatus
@@ -938,12 +942,16 @@ export type EntryBody =
       review?: { type: string; data: unknown }
       /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
       remember?: string
+      /** What "Always approve in this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
+      chatScope?: string
       /** "Always allow" on this card grants the tool to the Bot (`Agent.allowTools`). */
       grant?: boolean
       /** The tool a `grant` card would allow. */
       toolName?: string
       /** Input fields the owner changed before approving. */
       edited?: string[]
+      /** The Bot's own model recommendation (Claude Code approvals): shown as one muted line. */
+      model?: { decision: 'allow' | 'ask'; reason: string; by: string }
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
   | { kind: 'routine_report'; routineId: string; name: string; text: string; done?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean }
@@ -1029,9 +1037,11 @@ export interface SendPromptRequest { agentId: string; messageId: string; text: s
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
-export type ApprovalResolution = 'allow-once' | 'deny' | 'always'
+export type ApprovalResolution = 'allow-once' | 'deny' | 'always' | 'always-chat'
+/** `GET /api/agents/:id/chat-rules`: something the owner chose to always approve in this chat (`DELETE .../:ruleId` revokes it). In memory on the server. */
+export interface ChatRule { id: string; botId: string; toolName: string; pattern?: string; label: string; createdAt: number }
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; createdAt: number; href: string; inline: boolean }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean }
 export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 
@@ -1195,6 +1205,19 @@ export interface InboxList { items: InboxItem[]; unread: number }
 // ---- SSE channels (1.3) ----
 /** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
 export interface ToolInputEvent { type: 'tool_input'; agentId: string; sessionId: string; toolUseId: string; name: string; input: string; done?: true }
+/** One interrupted (or since handled) piece of orchestration the owner can pick back up after a crash, quit or sleep. */
+export interface RecoveryItem {
+  id: string
+  kind: 'claude-code' | 'turn' | 'worker' | 'task' | 'routine'
+  title: string
+  agentId?: string
+  agentName?: string
+  chatId?: string
+  /** e.g. branch · worktree */
+  detail?: string
+  interruptedAt: number
+  status: 'interrupted' | 'running' | 'resumed' | 'dismissed' | 'finished'
+}
 export interface SseChannelMap {
   entry: Entry
   agent: Agent
@@ -1214,9 +1237,11 @@ export interface SseChannelMap {
   toolinput: ToolInputEvent
   /** A finished voice handoff: the short line the call should read out. Not a chat entry. */
   voice: { type: 'summary'; agentId: string; text: string }
+  /** The crash-recovery list changed: refetch GET /api/recovery. */
+  recovery: { changedAt: number }
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery']
 export const SSE_HEARTBEAT_MS = 15_000
 
 // ---- 2. Bridge frames ----
@@ -1472,6 +1497,8 @@ export interface DesktopApi {
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
+  /** Show the Boathouse browser extension's folder in Finder (a stable copy when packaged). Returns its path. Desktop only. */
+  showExtensionFolder(): Promise<string>
   /** Open a file with the operating system's default app. Desktop only. */
   /** Opens the macOS privacy pane for the iMessage permissions. The renderer names the pane, never a URL. */
   openPrivacyPane(pane: ImsgPane): Promise<void>
@@ -1526,7 +1553,7 @@ export interface DesktopApi {
     appleSttClose?(): Promise<void>
     onAppleStt?(cb: (e: AppleSttEvent) => void): () => void
     listVoices(): Promise<{ name: string; lang: string }[]>
-    quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void> }
+    quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void>; resize(height: number): Promise<void> }
     /** fn key, or the fallback shortcut when fn cannot be captured. */
     onPtt?(cb: (phase: 'down' | 'up') => void): () => void
     pttMode?(): Promise<'fn' | 'shortcut'>
@@ -1788,7 +1815,9 @@ export function isWidgetUrl(raw: unknown): raw is string {
 }
 
 export * from './botid.js'
+export * from './themes.js'
 export * from './avatar.js'
+export * from './archetypes.js'
 export * from './noreply/noReply.js'
 export * from './where/where.js'
 
@@ -1877,6 +1906,8 @@ export interface CodeConfig {
   /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
 }
+/** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
+export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
@@ -1904,7 +1935,7 @@ export interface CodeSession {
   turns: number
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
   lastText?: string
-  waiting?: { approvalId: string; title: string }
+  waiting?: CodeWaiting
   error?: string
   createdAt: number
   startedAt?: number
@@ -1956,7 +1987,7 @@ export interface CodeCardData {
   turns: number
   startedAt: number
   endedAt?: number
-  waiting?: { approvalId: string; title: string }
+  waiting?: CodeWaiting
   merge?: { jobId: string; state: CodeMergeJob['state'] }
 }
 export interface CodeDiffFile { path: string; status: 'A' | 'M' | 'D' | '?'; binary?: boolean; patch?: string; error?: string }

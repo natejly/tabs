@@ -4,6 +4,7 @@ import type { PlanSource } from '../plugins/chatgpt/pay.js'
 import { payFor } from '../plugins/chatgpt/pay.js'
 import type { Tokens } from '../usage.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
+import { PLAN_POLICY } from '../util.js'
 import { failure, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
@@ -87,7 +88,7 @@ const textOnly = (req: TurnRequest): TurnRequest => ({ ...req, messages: req.mes
 export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string; plan?: () => PlanSource | undefined }): ClaudeClient {
   const f = o.fetch ?? fetch
   const base = o.base ?? BASE
-  const authed = async (req: TurnRequest | ReviewRequest, run: (token: string, viaPlan: boolean) => Promise<Response>): Promise<Response> => {
+  const authed = async <T>(req: TurnRequest | ReviewRequest, run: (token: string, viaPlan: boolean) => Promise<T>): Promise<T> => {
     const modelId = splitModel(req.model).id
     const paid = await payFor({
       modelId, images: 'messages' in req && hasImages(req), agentId: req.agentId, plan: o.plan?.(), apiKey: () => o.key(), noKey: NO_OPENAI_KEY, run,
@@ -98,15 +99,13 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
   return {
     async stream(req, h) {
       const modelId = splitModel(req.model).id
-      const res = await authed(req, (token, viaPlan) => postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal))
-      return fromResponse(await readResponse(res, h))
+      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, viaPlan ? PLAN_POLICY : undefined), h)))
     },
     async review(req: ReviewRequest) {
-      const res = await authed(req, (token) => postJson('OpenAI', f, `${base}/responses`, token, {
+      const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
         model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
-      }))
-      const m = fromResponse(await readResponse(res))
+      }, undefined, viaPlan ? PLAN_POLICY : undefined))))
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')
       if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')

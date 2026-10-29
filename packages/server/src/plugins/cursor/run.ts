@@ -28,6 +28,8 @@ export interface Parsed {
   lines: string[]
   ok?: boolean
   error?: string
+  /** From a `result` event's `usage`, when cursor-agent sends one (unverified; Anthropic-style keys). */
+  usage?: { input: number; cached: number; output: number }
 }
 
 const empty = (): Parsed => ({ files: [], lines: [] })
@@ -69,7 +71,12 @@ export function ingest(state: Parsed, line: string): Parsed {
     ok = j.subtype !== 'error' && j.is_error !== true
     if (!ok) error = bit || 'cursor-agent reported an error'
   }
-  return { sessionId, files: files.slice(0, 50), lines, ok, error }
+  let usage = state.usage
+  if (j.type === 'result' && j.usage && typeof j.usage === 'object') {
+    const u = j.usage as Record<string, unknown>, n = (v: unknown) => (typeof v === 'number' && v > 0 ? v : 0)
+    usage = { input: n(u.input_tokens ?? u.inputTokens), cached: n(u.cache_read_input_tokens ?? u.cacheReadTokens), output: n(u.output_tokens ?? u.outputTokens) }
+  }
+  return { sessionId, files: files.slice(0, 50), lines, ok, error, ...(usage ? { usage } : {}) }
 }
 
 /** What the main agent may repeat: git status and the run's own lines. */
@@ -284,6 +291,8 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
     if (settled) return
     settled = true
     if (buf.trim()) take(buf)
+    // Cursor bills its own subscription ($0 here). No usage in the output (interactive, or none sent) = a zero-token row, so the run still counts.
+    try { ctx.usage?.record({ agentId: job.agentId, source: 'cursor', model: `cursor:${job.model}`, billing: 'subscription', tokens: { input: parsed.usage?.input ?? 0, output: parsed.usage?.output ?? 0, cacheRead: parsed.usage?.cached ?? 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails a run */ }
     livesOf(ctx).delete(job.agentId)
     const done = (files: string[]) => {
       const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${err.trim()}` : '')

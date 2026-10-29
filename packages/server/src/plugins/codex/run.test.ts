@@ -155,3 +155,9 @@ test('childEnv keeps the plain environment and drops API keys and tokens', () =>
   const e = childEnv({ OPENAI_API_KEY: 'x', ANTHROPIC_API_KEY: 'y', FIREWORKS_API_KEY: 'z', GH_TOKEN: 't', CLAUDECODE: '1', PATH: '/bin', HOME: '/h' })
   assert.deepEqual(e, { PATH: '/bin', HOME: '/h' })
 })
+
+test('turn.completed usage is summed: cached input is split out', () => {
+  let p: Parsed = { files: [], lines: [] }
+  for (const l of ['{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":5}}', '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}']) p = ingest(p, l)
+  assert.deepEqual(p.usage, { input: 50, cached: 60, output: 6 })
+})

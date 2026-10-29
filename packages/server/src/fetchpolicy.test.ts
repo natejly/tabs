@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { sse } from './providers/wire.js'
-import { fetchWithPolicy } from './util.js'
+import { fetchWithPolicy, PLAN_POLICY } from './util.js'
 
 const seq = (...rs: (Response | Error)[]) => { let n = 0; const f = (async () => { const r = rs[n++]; if (r instanceof Error) throw r; return r })
   return Object.assign(f as unknown as typeof fetch, { calls: () => n }) }
@@ -39,4 +39,15 @@ test('sse throws when the stream goes idle', async () => {
   const seen: string[] = []
   await assert.rejects((async () => { for await (const e of sse(res, 50)) seen.push(e.data) })(), /stalled/)
   assert.deepEqual(seen, ['a'])
+})
+
+test('PLAN_POLICY surfaces a 429 at once but still retries 5xx', async () => {
+  let n = 0
+  const limited = (async () => { n++; return new Response('', { status: 429 }) }) as typeof fetch
+  assert.equal((await fetchWithPolicy(limited, 'u', {}, PLAN_POLICY)).status, 429)
+  assert.equal(n, 1)
+  let m = 0
+  const flaky = (async () => new Response('', { status: ++m < 2 ? 503 : 200 })) as typeof fetch
+  assert.equal((await fetchWithPolicy(flaky, 'u', {}, PLAN_POLICY)).status, 200)
+  assert.equal(m, 2)
 })

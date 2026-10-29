@@ -10,7 +10,7 @@
   "types": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/*/*.test.ts"
+    "test": "tsx --test src/*.test.ts src/*/*.test.ts"
   },
   "devDependencies": {
     "@openuidev/lang-core": "1.0.1",

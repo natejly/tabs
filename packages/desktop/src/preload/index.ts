@@ -32,6 +32,7 @@ const api: DesktopApi = {
   canvasPage: (js) => ipcRenderer.invoke('desktop:canvasPage', js),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
+  showExtensionFolder: () => ipcRenderer.invoke('desktop:showExtensionFolder'),
   perms: { status: () => ipcRenderer.invoke('perms:status'), ask: (k) => ipcRenderer.invoke('perms:ask', k) },
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
@@ -104,6 +105,7 @@ const api: DesktopApi = {
     onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
     quickEntry: {
       hide: () => ipcRenderer.invoke('quick:hide'),
+      resize: (h) => ipcRenderer.invoke('quick:resize', h),
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
     },
   },

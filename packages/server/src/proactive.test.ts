@@ -329,6 +329,8 @@ test('P6: after a restart the in-flight turn resumes without re-running finished
     ctx.tx.add(main.id, s, { kind: 'user_message', text: 'queued one', initiator: 'user' }, undefined, 'q1')
     kvSet(ctx.db, `queue:${main.id}`, JSON.stringify([{ messageId: 'q1', text: 'queued one', initiator: 'user', at: 1 }]))
 
+    ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' }) // default 'ask' holds the turn
+
     ctx.loop.resume() // a fresh Loop after the "restart"
     await ctx.loop.idle(main.id)
 
@@ -341,6 +343,7 @@ test('P6: after a restart the in-flight turn resumes without re-running finished
     assert.match(JSON.stringify(claude.calls[1].messages.at(-1)), /queued one/)
     assert.equal(kvGet(ctx.db, `queue:${main.id}`), '[]')
     assert.equal(kvGet(ctx.db, `inflight:${main.id}`), '')
+    ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' }) // default 'ask' holds the turn
     ctx.loop.resume() // nothing left to resume
     assert.equal(ctx.loop.hasActiveRun(main.id), false)
   })
@@ -356,6 +359,7 @@ test('P6: an interrupted or failed turn is not resumed after a restart', async (
     await waitFor(() => claude.calls.length === 1)
     ctx.loop.interrupt(main.id)
     await ctx.loop.idle(main.id)
+    ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' }) // default 'ask' holds the turn
     ctx.loop.resume()
     assert.equal(ctx.loop.hasActiveRun(main.id), false)
   } finally {

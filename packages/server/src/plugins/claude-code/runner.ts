@@ -12,6 +12,8 @@ import { addWorktree, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
+import type { CodeWaiting } from '@boathouse/protocol'
+import { restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { addEvent, config, env as clock, events, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { claudeArgs } from './interactive.js'
@@ -120,11 +122,15 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
   }, SYNC_MS).unref())
 }
 export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text })
+/** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
+export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
 export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
+  if (state === 'running' && pendingAsks.get(s)?.length) state = 'waiting'
   if (s.state !== state) {
     s.state = state
     addEvent(ctx, s.id, { kind: 'status', state })
+    if (state === 'stopped' || state === 'failed') for (const id of s.decidedCards?.splice(0) ?? []) ctx.tx.update(id, { state: 'done', note: 'Session ended' })
   }
   save(ctx, s, true)
 }
@@ -290,7 +296,7 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
 
 /** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
 function denyWaiting(ctx: Ctx, s: Rec): void {
-  if (s.waiting) ctx.approvals.resolve(s.waiting.approvalId, 'deny')
+  if (s.waiting?.approvalId) ctx.approvals.resolve(s.waiting.approvalId, 'deny')
   delete s.waiting
 }
 
@@ -349,25 +355,25 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 }
 
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
-function spawn(ctx: Ctx, s: Rec, first: string): void {
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   const c = config(ctx)
   budgetGate(ctx, s, s.model ?? c.model)
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   let sdkEnv: Record<string, string | undefined>
-  try { sdkEnv = buildEnv(ctx, c.auth) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const text = beginTurn(s, first)
   s.stderrTail = ''
   const model = s.model ?? c.model
-  const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model) : undefined // apiKey would put the key in the process list
+  const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
     input.push(userMsg(text))
     const options: Options = {
-      cwd: s.cwd, ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
+      cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
       permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
@@ -401,7 +407,7 @@ function spawn(ctx: Ctx, s: Rec, first: string): void {
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
 export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150 }
-const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
 // eslint-disable-next-line no-control-regex
 /** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
 const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').replace(/\x1b[_P][^\x1b]*(?:\x1b\\|$)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '').replace(/[ \t]+/g, ' ')
@@ -435,6 +441,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
   } else if (ev === 'Notification') {
     if (h.notification_type !== 'permission_prompt') return
+    if (s.waiting) { s.step = 'Waiting for your approval'; return save(ctx, s, true) } // a Boathouse card already asked (PermissionRequest hook)
     s.step = 'Needs your approval in the terminal'
     setState(ctx, s, 'waiting')
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
@@ -462,25 +469,26 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
 
 /**
  * Default (auth 'cli', unless interactive is false): the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
- * Tradeoffs, all deliberate: the CLI gates its own tools in the terminal (no canUseTool, no approval card). Claude Code hooks (--settings) append each
+ * Tradeoffs, all deliberate: the CLI prompts in its terminal unless the PermissionRequest hook answers (prompts.ask -> approval or question card). Claude Code hooks (--settings) append each
  * event to a jsonl file we tail: SessionStart = ready, Stop = turn end (idle), Notification = waiting in the terminal. Steering types into the pty.
  * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
  */
-function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined): Live | undefined {
+function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined, addDirs?: string[]): Live | undefined {
   const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
   const settings = path.join(jobs, `claude-${s.id}.settings.json`)
   const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
   const q = (x: string): string => `'${x.replace(/'/g, `'\\''`)}'`
   const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
-  // PreToolUse also asks the server for a verdict and prints Claude's hook JSON. No answer (curl fails, 204) = the TUI's normal prompt.
+  // PreToolUse and PermissionRequest (fires only when the TUI would prompt) ask the server and prints Claude's hook JSON, waiting for the owner up to a day.
+  // No answer (curl fails, 204, server gone) = exit 0 with no output = the TUI's own prompt.
   const secret = newHookSecret(s.id)
-  const preCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 25 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
+  const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
   try {
     fs.mkdirSync(jobs, { recursive: true })
     fs.writeFileSync(hooksFile, '')
-    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PreToolUse' ? preCmd : cmd }] }]])) }))
+    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }))
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -660,12 +668,16 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   shut(l)
 }
 
-export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean): Promise<CodeNeedsConfirm | undefined> {
+/** The attached pty's pid, for crash recovery's liveness check. */
+export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
+
+/** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
+export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running')
   const ask = admit(ctx, confirm, s.agentId)
   if (ask) return ask
-  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt))
+  spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)
 }
 
 /** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
@@ -688,7 +700,7 @@ export function recoverSessions(ctx: Ctx): void {
     if (!s.live) continue
     s.live = false
     if (s.state === 'running' || s.state === 'waiting' || s.state === 'idle') s.state = 'idle'
-    delete s.waiting
+    restoreWaiting(ctx, s)
     delete s.step
     note(ctx, s, 'Server restarted; Resume continues it')
     save(ctx, s, true)
