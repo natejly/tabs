@@ -1,4 +1,4 @@
-import { SSE_CHANNELS } from '@boathouse/protocol'
+import { SSE_CHANNELS, SSE_PING, SSE_STALL_MS } from '@boathouse/protocol'
 import { useEffect, useRef } from 'react'
 import { getConnection } from './api'
 import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/sse'
@@ -21,6 +21,7 @@ export function useEvents(opts: Options, deps: unknown[]): void {
   useEffect(() => {
     let es: EventSource | null = null
     let timer: ReturnType<typeof setTimeout> | undefined
+    let watchdog: ReturnType<typeof setTimeout> | undefined
     let attempt = 0
     let stopped = false
 
@@ -33,13 +34,22 @@ export function useEvents(opts: Options, deps: unknown[]): void {
         const { ticket } = (await r.json()) as { ticket: string }
         if (stopped) return
         es = new EventSource(buildEventsUrl(conn, ticket, { agentId: ref.current.agentId, since: ref.current.getSince?.(), activity: ref.current.activity }))
-        es.onopen = () => { attempt = 0; ref.current.onOpen?.() }
+        // After Mac sleep a socket can look open yet never deliver again, with no `onerror`. Any frame (the server pings every 15 s) rearms this.
+        const mine = es
+        const arm = () => {
+          clearTimeout(watchdog)
+          watchdog = setTimeout(() => { mine.close(); retry() }, SSE_STALL_MS)
+        }
+        es.onopen = () => { attempt = 0; arm(); ref.current.onOpen?.() }
         es.onerror = () => {
+          clearTimeout(watchdog)
           es?.close()
           retry()
         }
+        es.addEventListener(SSE_PING, arm)
         for (const channel of SSE_CHANNELS) {
           es.addEventListener(channel, (ev) => {
+            arm()
             const m = decodeFrame(channel, (ev as MessageEvent<string>).data)
             if (m) ref.current.onMessage(m)
           })
@@ -56,6 +66,7 @@ export function useEvents(opts: Options, deps: unknown[]): void {
     return () => {
       stopped = true
       clearTimeout(timer)
+      clearTimeout(watchdog)
       es?.close()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

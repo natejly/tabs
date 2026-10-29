@@ -109,6 +109,9 @@ export function pickerBots(agents, openId) {
     .sort((a, b) => (b.isMain ? 1 : 0) - (a.isMain ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
+// Silence this long on /events means a dead socket (server pings every 15s; keep in step with SSE_STALL_MS in protocol).
+export const STALL_MS = 45_000;
+
 export const eventsUrl = (server, ticket, agentId, since) =>
   `${server.replace(/\/+$/, '')}/events?agentId=${encodeURIComponent(agentId)}&since=${since || 0}&ticket=${encodeURIComponent(ticket)}`;
 
