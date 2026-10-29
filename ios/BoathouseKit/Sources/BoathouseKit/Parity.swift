@@ -317,16 +317,6 @@ public enum AutonomyModel {
     public static func nearestAck(_ ms: Int) -> Int { voiceAckChoices.min { abs($0.ms - ms) < abs($1.ms - ms) }!.ms }
 }
 
-public enum SettingsModel {
-    /// The server wants the whole Settings object back on PUT; merge the changed keys into what GET returned.
-    public static func merged(_ current: JSONValue, _ changes: [String: JSONValue]) -> JSONValue {
-        var o: [String: JSONValue] = [:]
-        if case .object(let c) = current { o = c }
-        for (k, v) in changes { o[k] = v }
-        return .object(o)
-    }
-}
-
 public enum Fmt {
     public static func usd(_ v: Double) -> String { v < 0.01 && v > 0 ? "<$0.01" : String(format: "$%.2f", v) }
     public static func relative(ms: Double, now: Date = Date()) -> String {
@@ -360,8 +350,8 @@ extension BoathouseAPI {
         let enc = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let _: Empty = try await call("PUT", "/api/plugins/\(enc)/enabled", body: ["enabled": enabled])
     }
-    /// GET the whole Settings, merge `changes`, PUT it back (what the desktop's patchSettings does).
+    /// PUT only the changed keys (the server merges them, nested records one level deep); a whole-object PUT would revert writes made meanwhile elsewhere.
     public func patchSettings(_ changes: [String: JSONValue]) async throws -> JSONValue {
-        try await call("PUT", "/api/settings", body: SettingsModel.merged(try await settings(), changes))
+        try await call("PUT", "/api/settings", body: changes)
     }
 }
