@@ -1,6 +1,7 @@
 import type { AppRow } from '@boathouse/protocol'
 import type { ComponentType } from 'react'
 import { BackupView } from './BackupView'
+import { ChromeView } from './ChromeView'
 import { CodeAppView } from './CodeAppView'
 import { GoogleAccounts } from './GoogleAccounts'
 import { BriefingsView } from './BriefingsView'
@@ -18,6 +19,7 @@ export const appViews: Record<string, ComponentType<{ plugin: AppRow; onChanged(
   meetings: MeetingsView,
   backup: BackupView,
   briefings: BriefingsView,
+  chromectl: ChromeView,
 }
 
 /** Views that also render when the app is not ready (e.g. no account signed in yet, so the owner can add one). */

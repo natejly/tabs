@@ -15,7 +15,8 @@ export interface Sock {
 export class ChromeError extends Error {
   constructor(public code: 'not_connected' | 'stopped' | 'timeout' | 'failed', message: string) { super(message) }
 }
-export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to load the Boathouse extension in Chrome, turn on "Enable Chrome control" in its options and paste the server URL and capture token (clients/browser-extension/README.md).'
+export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to install the Boathouse extension in Chrome (Apps > Your Chrome has the steps), open its side panel and turn on "Let Boathouse use Chrome".'
+export const ACTIVE_MS = 15_000
 export const STOPPED = "The owner stopped Chrome control. Stop and wait; don't retry until they resume."
 export const HELLO_MS = 5_000
 
@@ -26,8 +27,11 @@ export class Broker {
   private sock?: Sock
   private pending = new Map<string, Pending>()
   stopped = false
+  lastCommandAt = 0
   constructor(private ctx: Ctx, private helloMs = HELLO_MS) {}
   get connected(): boolean { return !!this.sock }
+  /** A command went out recently: Boathouse is using Chrome right now. */
+  get active(): boolean { return !!this.sock && !this.stopped && Date.now() - this.lastCommandAt < ACTIVE_MS }
 
   /** Take over a freshly opened socket: it must say hello with the capture token first. */
   attach(ws: Sock): void {
@@ -84,6 +88,7 @@ export class Broker {
     if (!this.sock) return Promise.reject(new ChromeError('not_connected', NOT_CONNECTED))
     if (this.stopped) return Promise.reject(new ChromeError('stopped', STOPPED))
     const id = uid()
+    this.lastCommandAt = Date.now()
     return new Promise<T>((resolve, reject) => {
       const done = () => { clearTimeout(timer); o.signal?.removeEventListener('abort', onAbort); this.pending.delete(id) }
       const onAbort = () => { done(); reject(new ChromeError('failed', 'Cancelled')) }

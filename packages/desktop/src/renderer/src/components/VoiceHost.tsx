@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { emit } from '../lib/bus'
-import { createDictateHold } from '../lib/dictateHold'
+import { emit, on } from '../lib/bus'
+import { createDictateHold, dictateShortcut } from '../lib/dictateHold'
 import { api, transcribe, voiceEnding, voiceInfo } from '../api'
 import { useApp } from '../context'
 import { showHelp } from '../lib/helpme'
@@ -11,7 +11,7 @@ import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { getPanel, patchPanel, pushLine } from '../lib/talk/panel'
 import { LocalFallbackBanner } from './LocalFallbacks'
 import { clipToWav } from '../lib/talk/wav'
-import { dictationEngine, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, spokenVoice, takeTurn } from '../lib/voiceRoute'
+import { dictationEngine, getPttRecording, markTurn, setPttRecording, setWakeArmed, shouldPlayTts, spokenVoice, takeTurn } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
 
 type Win = Window & { __voice?: { down(): void; up(): void }; __voiceMockAudio?: boolean }
@@ -32,12 +32,16 @@ export function VoiceHost() {
   const settingsRef = useRef(settings)
   settingsRef.current = settings
 
-  const begin = async () => {
+  const starting = useRef(false)
+  const forAgent = useRef<string | null>(null)
+  const begin = async (override?: string) => {
     if (talkOn.current || rec.current || getPanel().muted) return
-    const id = agentId.current
+    const id = override ?? agentId.current
     if (!id) return
+    forAgent.current = id
     const mock = (window as Win).__voiceMockAudio
-    if (mock) { chunks.current = []; setPttRecording(true); return }
+    if (mock) { chunks.current = []; setPttRecording(true, id); return }
+    starting.current = true
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
       const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/mp4'
@@ -46,11 +50,12 @@ export function VoiceHost() {
       mr.ondataavailable = (e) => { if (e.data.size) chunks.current.push(e.data) }
       mr.start()
       rec.current = mr
-      setPttRecording(true)
-    } catch { setPttRecording(false) }
+      setPttRecording(true, id)
+    } catch { setPttRecording(false) } finally { starting.current = false }
   }
   const finish = async (cancel = false) => {
-    const id = agentId.current
+    const id = forAgent.current ?? agentId.current
+    forAgent.current = null
     setPttRecording(false)
     const mr = rec.current
     rec.current = null
@@ -78,8 +83,19 @@ export function VoiceHost() {
 
   useEffect(() => {
     const hold = createDictateHold({ start: () => void begin(), stop: () => void finish(), cancel: () => void finish(true) })
-    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Fn' && e.key !== 'Unidentified') hold.key() }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Fn' && e.key !== 'Unidentified') hold.key()
+      // ⌘D / Esc end a recording even after focus left the composer (which handles its own keys); else the mic stays open.
+      if (!getPttRecording() || (e.target as Element | null)?.matches?.('textarea[aria-label="Message"]')) return
+      const dk = dictateShortcut(e, /Mac/.test(navigator.platform), true)
+      if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', forAgent.current ?? agentId.current) }
+    }
     window.addEventListener('keydown', onKey, true)
+    const offToggle = on('dictate-toggle', (d) => {
+      if (starting.current) return
+      if (rec.current || getPttRecording()) void finish(); else void begin(d as string)
+    })
+    const offCancel = on('dictate-cancel', () => void finish(true))
     const offPtt = vd().onPtt?.((phase) => { if (phase === 'down') hold.down(); else hold.up() })
     const offWake = vd().onWake?.(() => {
       const id = agentId.current
@@ -90,7 +106,7 @@ export function VoiceHost() {
     const offState = vd().onWakeState?.((s) => setWakeArmed(s.armed))
     const w = window as Win
     w.__voice = { down: () => void begin(), up: () => void finish() }
-    return () => { window.removeEventListener('keydown', onKey, true); offPtt?.(); offWake?.(); offState?.(); delete w.__voice; rec.current?.stream.getTracks().forEach((t) => t.stop()); setPttRecording(false) }
+    return () => { window.removeEventListener('keydown', onKey, true); offToggle(); offCancel(); offPtt?.(); offWake?.(); offState?.(); delete w.__voice; rec.current?.stream.getTracks().forEach((t) => t.stop()); setPttRecording(false) }
   }, [talk])
 
   useEvents({

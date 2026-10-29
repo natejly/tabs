@@ -10,7 +10,7 @@ import { prepareStaged, serial } from '../files/attach.js'
 import { createFile, freePath, uploadFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 
-interface Row { id: 'capture'; tokenHash?: string; createdAt?: number; targetAgentId?: string }
+interface Row { id: 'capture'; tokenHash?: string; createdAt?: number; targetAgentId?: string; extTokenHash?: string; extPairedAt?: number; extTokens?: Record<string, string> }
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest()
 const row = (ctx: Ctx): Row => ctx.store<Row>('capture').get('capture') ?? { id: 'capture' }
@@ -20,11 +20,27 @@ const BODY_MAX = 2 * 1024 * 1024
 const TEXT_MAX = 1024 * 1024
 const KINDS = ['page', 'selection', 'link', 'text', 'file'] as const
 
-/** Does `token` match the paired capture token? (The Chrome-control socket reuses it.) */
+/** Does `token` match the paired capture token or the browser extension's own token? (The Chrome-control socket reuses them.) */
 export function verifyCaptureToken(ctx: Ctx, token: unknown): boolean {
-  const want = row(ctx).tokenHash
-  return typeof token === 'string' && !!want && crypto.timingSafeEqual(sha(token), Buffer.from(want, 'hex'))
+  if (typeof token !== 'string') return false
+  const given = sha(token)
+  const r = row(ctx)
+  return [r.tokenHash, r.extTokenHash, ...Object.values(r.extTokens ?? {})].reduce((ok, want) => (!!want && crypto.timingSafeEqual(given, Buffer.from(want, 'hex'))) || ok, false)
 }
+
+/** Mint the extension's token. Separate from the Mac capture token so pairing never breaks Quick Actions; re-pairing replaces only this one. */
+export function pairExtensionToken(ctx: Ctx, deviceId?: string): string {
+  const token = crypto.randomBytes(32).toString('hex')
+  const hash = sha(token).toString('hex')
+  const r = row(ctx)
+  // Per Chrome profile (deviceId) so two profiles keep separate tokens; no id = the legacy single slot.
+  save(ctx, deviceId ? { ...r, extTokens: { ...r.extTokens, [deviceId]: hash }, extPairedAt: Date.now() } : { ...r, extTokenHash: hash, extPairedAt: Date.now() })
+  return token
+}
+export const extensionPaired = (ctx: Ctx): boolean => !!row(ctx).extTokenHash || Object.keys(row(ctx).extTokens ?? {}).length > 0
+
+/** Shared per-IP limiter for the token-gated public routes. */
+export { allow as rateAllow }
 
 /** The saved Bot if it still exists, else the main Bot. */
 const target = (ctx: Ctx) => ctx.agents.get(row(ctx).targetAgentId ?? '') ?? ctx.agents.list().find((a) => a.isMain) ?? ctx.agents.list()[0]
@@ -113,7 +129,8 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ token })
   })
   app.delete('/api/capture/token', (c) => {
-    const { tokenHash: _h, createdAt: _c, ...rest } = row(ctx)
+    // Revoke means every credential: the extension's token goes too (it re-pairs by itself).
+    const { tokenHash: _h, createdAt: _c, extTokenHash: _e, extPairedAt: _p, extTokens: _t, ...rest } = row(ctx)
     save(ctx, rest)
     ctx.audit.log('capture_token_revoked', undefined, {})
     return c.json({ ok: true })

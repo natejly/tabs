@@ -2,6 +2,7 @@ import { eventLine, quoted } from '../eventline.js'
 import { scheduleCheckin } from '../feel.js'
 import { presentAsk, presentTask } from '../plugins/agents/present.js'
 import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } from '../plugins/agents/exchange.js'
+import { contextLine } from '../prompt.js'
 import { errMsg } from '../util.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
 import { TERMINAL_TOOLS } from '../snapshot.js'
@@ -91,7 +92,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(() => {
       ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
-      ctx.msgs.append(sid, { role: 'user', content: message })
+      ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
       return ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(i.tools !== undefined ? { tools: i.tools } : {}) })
     })
     chains.set(id, p.catch(() => {}))
@@ -122,7 +123,9 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
-    const text = await run(AbortSignal.any([c.signal, signal]))
+    const sg = AbortSignal.any([c.signal, signal])
+    const text = await run(sg)
+    if (sg.aborted) throw new Error('it was stopped before the answer came') // an aborted run resolves with whatever it had; that is not a reply
     done('replied', text)
     finishTrace('done')
     ctx.tasks.finish(task.id, 'done', text || '(no output)', false)

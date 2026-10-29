@@ -27,3 +27,17 @@ test('canvas presentations: create, edit diff, unknown id, bad op', async () => 
     assert.ok(bad.fields![0]!.value.startsWith('c1'))
   } finally { m.cleanup() }
 })
+
+test('canvas_edit with no ops is a clear no-op: unchanged version, points at canvas_read', async () => {
+  const m = makeCtx(new FakeClaude([]))
+  try {
+    const { ctx } = m
+    const agent = ctx.agents.ensureMain()
+    const cv = canvases(ctx).put({ id: 'c2', agentId: agent.id, title: 'T', version: 3, html: '<p>a</p>', createdAt: 1, updatedAt: 1 })
+    const out = await tool('canvas_edit').run({ id: cv.id, baseVersion: 3, ops: [] }, { ctx, t: { agent, tAgentId: agent.id, tSessionId: 's' }, turn: { sources: new Set() } } as never)
+    assert.match(String(out), /No ops given: canvas c2 is unchanged \(version 3\).*canvas_read/)
+    assert.equal(canvases(ctx).get('c2')!.version, 3)
+    const pr = await tool('canvas_edit').present!(ctx, { id: cv.id, baseVersion: 3, ops: [] }, { agent })
+    assert.match(pr.fields![0]!.value, /no ops/)
+  } finally { m.cleanup() }
+})

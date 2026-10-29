@@ -129,6 +129,10 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func updateAgent(_ id: String, _ patch: AgentPatch) async throws -> Agent { try await call("PATCH", "/api/agents/\(id)", body: patch) }
     /// POST /api/botid/avatar/:id: regenerates the auto avatar and returns the Agent.
     public func regenerateAvatar(_ id: String) async throws -> Agent { try await call("POST", "/api/botid/avatar/\(id)") }
+    /// POST /api/botid/avatar/:id?mode=archetype[&archetype=id]: dresses the Bot from an archetype preset (omit `archetype` for the detected one).
+    public func applyArchetype(_ id: String, _ archetype: String? = nil) async throws -> Agent {
+        try await call("POST", "/api/botid/avatar/\(id)?mode=archetype" + (archetype.map { "&archetype=\($0)" } ?? ""))
+    }
     /// DELETE /api/agents/:id (400 for the main Bot).
     public func deleteAgent(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(id)") }
     /// POST /api/agents/:id/archive {archived}.
@@ -196,6 +200,9 @@ public final class BoathouseAPI: @unchecked Sendable {
     }
     /// GET /api/approvals: everything still waiting on the owner.
     public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }
+    /// GET /api/agents/:id/chat-rules: standing approvals for the chat the owner is looking at.
+    public func chatRules(agentId: String) async throws -> [ChatRule] { try await call("GET", "/api/agents/\(agentId)/chat-rules") }
+    public func revokeChatRule(agentId: String, id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(agentId)/chat-rules/\(id)") }
     public func denyAllApprovals() async throws { let _: JSONValue = try await call("POST", "/api/approvals/deny-all") }
     public func makeRule(approvalId: String) async throws -> JSONValue { try await call("POST", "/api/approvals/\(approvalId)/rule") }
     public func acceptSuggestion(_ id: String) async throws -> JSONValue { try await call("POST", "/api/suggestions/\(id)/accept") }

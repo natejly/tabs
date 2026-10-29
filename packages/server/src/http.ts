@@ -1,11 +1,12 @@
 import { log } from './log.js';
+import crypto from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, BADGE_CHOICES, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SURFACES } from '@boathouse/protocol'
 import type { AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
@@ -53,7 +54,12 @@ const agentPatch = z.object({
   planMode: z.boolean(),
   skipPermissions: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
-  avatar: z.object({ glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }) }),
+  // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
+  avatar: z.object({
+    glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }),
+    shape: z.enum(AVATAR_SHAPES).optional(), expression: z.enum(AVATAR_EXPRESSIONS).optional(), blush: z.boolean().optional(), outfit: z.enum(AVATAR_OUTFITS).optional(), prop: z.enum(AVATAR_PROPS).optional(), badge: z.enum(AVATAR_BADGES).optional(), background: z.enum(AVATAR_BACKGROUNDS).optional(),
+    archetype: z.string().max(24).optional(), photo: z.unknown().optional(),
+  }).transform((a) => cleanAvatar(a)!),
   avatarBy: z.enum(['auto', 'owner']),
   avatarFrom: z.string().max(2000),
   proactivity: z.object({
@@ -79,7 +85,7 @@ const sendPrompt = z.object({
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
-const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal } }>
+const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal; eventsToken?: string } }>
 
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
@@ -113,8 +119,29 @@ export function createApp(ctx: Ctx, token: string): Hono {
     pc(c).set('principal', p)
     await next()
   })
+  // EventSource can't set headers, so it trades its bearer for a 30s single-use ticket (never the token) in the URL.
+  const tickets = new Map<string, { token: string; exp: number }>()
+  app.post('/api/events/ticket', (c) => {
+    const now = Date.now()
+    for (const [k, v] of tickets) if (v.exp < now) tickets.delete(k)
+    if (tickets.size >= 1000) return c.json({ error: 'busy' }, 429)
+    const ticket = crypto.randomBytes(24).toString('hex')
+    tickets.set(ticket, { token: bearer(c)!, exp: now + 30_000 })
+    return c.json({ ticket })
+  })
+  /** The credential for /events: Authorization header, else a ticket. Legacy ?token= is honoured for the owner token only (device tokens must not sit in URLs). */
+  const eventsToken = (c: Context): string | undefined => {
+    const h = bearer(c)
+    if (h) return h
+    const tk = c.req.query('ticket')
+    if (tk) { const t = tickets.get(tk); tickets.delete(tk); return t && t.exp >= Date.now() ? t.token : undefined }
+    const legacy = c.req.query('token')
+    return legacy && authenticate(legacy)?.kind === 'owner' ? legacy : undefined
+  }
   app.use('/events', async (c, next) => {
-    const p = authenticate(bearer(c) ?? c.req.query('token')) // EventSource can't set headers, so device tokens are allowed here too
+    const presented = eventsToken(c)
+    pc(c).set('eventsToken', presented)
+    const p = authenticate(presented)
     if (!p) return deny(c)
     pc(c).set('principal', p)
     await next()
@@ -125,7 +152,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const agentId = c.req.query('agentId') || undefined
     const since = Number(c.req.query('since')) || 0
     const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
-    const presented = bearer(c) ?? c.req.query('token')
+    const presented = pc(c).get('eventsToken')
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
@@ -275,8 +302,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
   app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
+    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
     if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits))) throw new HttpError(404, 'No pending approval with that id')
+    return c.json({ ok: true })
+  })
+
+  app.get('/api/agents/:id/chat-rules', (c) => c.json(ctx.approvals.chatRulesFor(c.req.param('id'))))
+  app.delete('/api/agents/:id/chat-rules/:ruleId', (c) => {
+    if (!ctx.approvals.revokeChatRule(c.req.param('id'), c.req.param('ruleId'))) throw new HttpError(404, 'No such rule')
     return c.json({ ok: true })
   })
 

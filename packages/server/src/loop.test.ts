@@ -44,8 +44,8 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     assert.equal(result.type, 'tool_result')
     assert.equal(result.tool_use_id, 'tu_1')
     // volatile date context rides in the (persisted) user message, not the system prompt
-    assert.match(JSON.stringify(second[0].content), /<context>Current time/)
-    assert.doesNotMatch(JSON.stringify(claude.calls[0].system), /Current time/)
+    assert.match(JSON.stringify(second[0].content), /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M/)
+    assert.doesNotMatch(JSON.stringify(claude.calls[0].system), /\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M/)
     assert.equal(claude.calls[0].model, 'anthropic:claude-sonnet-5-5') // Bot model '' -> settings.model
     // tools prefix is stable across rounds (prompt caching)
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
@@ -91,6 +91,23 @@ test('loop: gated box_shell is auto-reviewed, executed, and denied calls come ba
     assert.equal(denied.kind === 'tool_call' && denied.status, 'denied')
     const lastResult = JSON.stringify(claude.calls[3].messages.at(-1))
     assert.match(lastResult, /is_error/)
+  } finally {
+    cleanup()
+  }
+})
+
+test('loop: a box_shell card offers always-approve-in-chat despite the tool def carrying vault', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'git status' })], [text('done')]], () => ({ verdict: 'ask', reason: 'unsure' }))
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'status?')
+    const appr = () => ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'approval')
+    await waitFor(() => !!appr())
+    const a = appr()!
+    assert.ok(a.kind === 'approval' && a.chatScope === 'box_shell: git status*')
+    ctx.approvals.resolve((a as { approvalId: string }).approvalId, 'always-chat')
+    await ctx.loop.idle(main.id)
   } finally {
     cleanup()
   }

@@ -44,6 +44,10 @@ struct ComposerView: View {
             if let tint = modeTint {
                 HStack { Text(agent?.planMode == true ? "Plan" : "Skip permissions").font(.caption.weight(.medium)).foregroundStyle(tint); Spacer() }.padding(.horizontal, 16)
             }
+            if voice.recording {
+                HStack(spacing: 6) { BHIcon(name: "mic", size: 14); Text("Listening · ⌘D to insert · Esc to cancel").font(.caption); Spacer() }
+                    .foregroundStyle(Theme.bad).padding(.horizontal, 16).accessibilityElement(children: .ignore).accessibilityLabel("Recording")
+            }
             if !images.isEmpty || !files.isEmpty { chips }
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
             HStack(alignment: .bottom, spacing: 8) {
@@ -53,6 +57,11 @@ struct ComposerView: View {
                         .lineLimit(1...6).focused($focused).font(.system(size: 17))
                         .padding(.leading, 16).padding(.vertical, 11)
                         .disabled(state.halted)
+                        // Hardware keyboard on iPad: Return sends, Shift+Return stays a newline (onKeyPress ignores the software keyboard).
+                        .onKeyPress(.return, phases: .down) { press in
+                            guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
+                            submit(busy ? .steer : .send); return .handled
+                        }
                     micButton
                 }
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
@@ -62,6 +71,7 @@ struct ComposerView: View {
             .padding(.horizontal, 12)
         }
         .padding(.vertical, 6)
+        .background { dictateKeys }
         .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
         #if DEBUG
         .task {
@@ -93,6 +103,18 @@ struct ComposerView: View {
         .disabled(state.halted)
     }
 
+    /// Hidden hardware-keyboard shortcuts: ⌘D toggles dictation, Esc cancels it.
+    private var dictateKeys: some View {
+        ZStack {
+            Button("Dictate") {
+                if voice.recording { Task { await finishTalk() } }
+                else { voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }
+            }.keyboardShortcut("d", modifiers: .command).disabled(state.halted)
+            if voice.recording { Button("Cancel dictation") { _ = voice.endHold() }.keyboardShortcut(.escape, modifiers: []) }
+        }
+        .frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
+    }
+
     private var micButton: some View {
         BHIcon(name: "mic", size: 20)
             .foregroundStyle(voice.recording ? Theme.bad : Theme.text3)
@@ -118,6 +140,7 @@ struct ComposerView: View {
             // Send always shows as Send. During a busy turn it steers; a stop-intent text aborts instead.
             Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", Theme.accent) }
                 .disabled(state.halted)
+                .keyboardShortcut(.return, modifiers: .command)
                 .accessibilityLabel("Send")
         } else if !isCrew {
             // Hands-free talk: no desktop icon for it, so the waveform stays an SF Symbol.

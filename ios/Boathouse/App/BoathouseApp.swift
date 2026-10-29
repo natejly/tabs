@@ -1,23 +1,32 @@
+import BoathouseKit
 import SwiftUI
 
 @main
 struct BoathouseApp: App {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(Appearance.themeKey) private var themeRaw = Appearance.Mode.auto.rawValue
+    @AppStorage(Appearance.themeKey) private var themeRaw = ThemeSync.auto
 
     init() {
         UIScrollView.appearance().showsVerticalScrollIndicator = false
         UIScrollView.appearance().showsHorizontalScrollIndicator = false
     }
 
+    @ViewBuilder private var root: some View {
+        #if DEBUG
+        if CommandLine.arguments.contains("-avatarGallery") { AvatarGallery() } else { RootView() }
+        #else
+        RootView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            root
                 .scrollIndicators(.hidden)
                 .environment(state)
                 .tint(Theme.accent)
-                .preferredColorScheme(Appearance.Mode(rawValue: themeRaw)?.scheme)
+                .preferredColorScheme(Appearance.scheme(themeRaw))
                 .onOpenURL { state.handle($0) }
                 .task {
                     state.launch()
@@ -46,9 +55,31 @@ struct BoathouseApp: App {
                     case .background:
                         state.background()
                         if state.lockEnabled && state.phase == .ready { state.locked = true; state.talk = nil }
+                        state.dropPendingTalk()
                     default: break
                     }
                 }
         }
+        .commands {
+            CommandMenu("Bots") {
+                Button("New Bot") { state.showNewBot = true }.keyboardShortcut("n")
+                ForEach(Array(state.orderedBotIds.prefix(9).enumerated()), id: \.offset) { i, id in
+                    Button(state.name(of: id)) { state.open(.chat(id)) }.keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
+                }
+                Button("Previous Bot") { step(-1) }.keyboardShortcut("[")
+                Button("Next Bot") { step(1) }.keyboardShortcut("]")
+                Button("Toggle Files") { inspector.toggle() }.keyboardShortcut("i", modifiers: [.command, .option])
+            }
+        }
+    }
+
+    @AppStorage("ipad-inspector") private var inspector = false
+
+    private func step(_ d: Int) {
+        let ids = state.orderedBotIds
+        guard !ids.isEmpty else { return }
+        let cur: String? = { if case .chat(let id)? = state.path.last { return id } else { return nil } }()
+        let i = cur.flatMap { ids.firstIndex(of: $0) }.map { ($0 + d + ids.count) % ids.count } ?? (d > 0 ? 0 : ids.count - 1)
+        state.open(.chat(ids[i]))
     }
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { AUTO_REVIEW_LIMITS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
-import type { Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
+import { ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import type { AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
 import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
 import { normDomains } from './trusted.js'
@@ -25,10 +25,10 @@ const patchSchema = z
     effort: z.enum(['low', 'medium', 'high']),
     voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['dark', 'light', 'system', 'cream']),
+    theme: z.enum(['system', ...THEME_IDS]),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
-    accent: z.enum(['default', 'blue', 'purple', 'pink', 'red', 'orange', 'green', 'graphite']),
+    accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide']),
     messageBubbles: z.enum(['auto', 'on', 'off']),
@@ -177,7 +177,7 @@ export class SettingsStore {
       activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
       quickChecks: quickOf(s.quickChecks),
-      planFallback: s.planFallback === true,
+      planFallback: s.planFallback !== false,
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
     }
@@ -243,18 +243,21 @@ export class SettingsStore {
 
   /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
   keyed?: (p: ProviderId) => boolean
+  /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
+  lowFallback?: (p: ProviderId) => string | undefined
   /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
   private globalModel(): string {
     const m = this.get().model
     return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
   }
 
-  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider. A local Bot stays on its own model. */
+  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
   lowModel(agent?: Agent): string {
     const r = this.get().reviewerModel
     if (r !== REVIEWER_MODEL) return r
     const m = agent ? this.modelFor(agent) : this.globalModel()
-    return providerOf(m) === 'local' ? m : tierModel(providerOf(m), 'low')
+    const p = providerOf(m)
+    return p === 'local' ? m : this.lowFallback?.(p) ?? tierModel(p, 'low')
   }
 
   /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */

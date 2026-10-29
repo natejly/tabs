@@ -194,7 +194,11 @@ export async function speak(text: string, s: VoiceSettings): Promise<void> {
     const hasKey = !!(await voiceInfo().catch(() => null))?.openaiVoices.length
     if (my !== token) return
     if (pickEngine(s, !!hasKey) === 'openai') {
-      await playSpeakStream(text, s.openaiVoice, undefined, { wpm: s.speechWpm })
+      try { await playSpeakStream(text, s.openaiVoice, undefined, { wpm: s.speechWpm }) } catch {
+        // cloud voice failed (502, 429, offline): say this one locally
+        if (my !== token) return
+        if (!(await playLocalSpeech(text))) await vd().say(text)
+      }
       if (my !== token) return
     } else if (!(await playLocalSpeech(text))) await vd().say(text)
   } catch { /* speech is best-effort */ } finally {

@@ -51,7 +51,7 @@ export function conciergeRefusal(c: ToolCtx, to: string): string | undefined {
   if (!c.t.agent.isMain) return undefined
   if (c.turn.source === 'agent') return 'the main Bot does not route work that another Bot sent it. Answer it yourself or tell the owner.'
   // Concierge Off: no automatic routing. Only the owner's own words ("ask Budget ...") in this message allow it.
-  if (c.ctx.settings.get().crew.concierge === 'off' && !(c.turn.source === 'user' && ownerAsked(c.ctx.tx.lastUserText(c.t.tAgentId), to)))
+  if (c.ctx.settings.get().crew.concierge === 'off' && !c.trusted?.mention && !(c.turn.source === 'user' && ownerAsked(c.ctx.tx.lastUserText(c.t.tAgentId), to)))
     return 'Concierge routing is off, so the main Bot does not hand requests to other Bots on its own. Answer it yourself, or tell the owner they can ask for a specific Bot by name (for example "ask Budget").'
   return undefined
 }
@@ -64,7 +64,7 @@ const ownerAsked = (text: string, to: string): boolean =>
  * (it always asks, whatever the surface mode). Throws when declined. Other settings, and every other Bot, pass straight through.
  */
 export async function confirmRoute(c: ToolCtx, toolName: string, who: string, detail: string): Promise<void> {
-  if (!c.t.agent.isMain || c.ctx.settings.get().crew.concierge !== 'suggest') return
+  if (!c.t.agent.isMain || c.ctx.settings.get().crew.concierge !== 'suggest' || c.trusted?.mention) return // an @mention is the owner's own request
   const g = await c.ctx.approvals.gate({
     t: c.t, surface: 'subagent', toolName, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { to: who }, summary: `Route this to ${who}`, detail,
     signal: c.signal, source: c.source, strict: true, title: `Ask ${who}?`,

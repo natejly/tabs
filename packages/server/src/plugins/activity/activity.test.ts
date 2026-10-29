@@ -81,7 +81,7 @@ test('/events?activity=1 counts as a viewer and is the only stream that gets act
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const app = createApp(ctx, 'tok')
   const open = async (q: string) => {
-    const res = await app.request(`/events?token=tok${q}`)
+    const res = await app.request(`/events?x=1${q}`, { headers: { authorization: 'Bearer tok' } })
     const reader = res.body!.getReader()
     return { reader, close: () => reader.cancel() }
   }

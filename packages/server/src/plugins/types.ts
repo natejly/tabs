@@ -136,8 +136,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   search?(ctx: Ctx, q: string): SearchHit[] | Promise<SearchHit[]>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
-  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns in a Bot's own chat. Must be fast; never throws (errors are logged). */
-  notes?(ctx: Ctx, agent: Agent, m: { text: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
+  /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). Errors are logged. */
+  notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
@@ -184,6 +184,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   start?(ctx: Ctx): () => void
   /** Called at the end of recover(), after the main Bot exists. */
   booted?(ctx: Ctx): void
+  /** Boot resume (P6): true holds this Bot's interrupted turn or plan continuation (queued messages still restore); `ctx.loop.resumeHeld(agent.id)` runs it later. Errors count as no hold. */
+  holdResume?(ctx: Ctx, agent: Agent, info: { source: Initiator; kind: 'turn' | 'plan' }): boolean
 }
 
 export interface TurnDone {

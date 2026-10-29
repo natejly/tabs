@@ -18,6 +18,7 @@ struct ChatView: View {
     @State private var settling = false
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
+    @AppStorage("ipad-inspector") private var inspector = false
     @State private var confirmStop = false
     @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
@@ -84,7 +85,7 @@ struct ChatView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.15), value: atBottom)
-                .safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { VStack(spacing: 0) { ChatRulesChips(agentId: id); ComposerView(agentId: id, isCrew: isCrew, reply: $reply, voice: voice) } }
             }
         }
         .background(Theme.bg)
@@ -218,7 +219,7 @@ struct ChatView: View {
     private func circle(_ icon: String, rotate: Double = 0) -> some View {
         BHIcon(name: icon, size: 22).rotationEffect(.degrees(rotate)).foregroundStyle(Theme.text)
             .frame(width: 44, height: 44).background(Theme.surface2, in: Circle())
-            .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1))
+            .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1)).hoverEffect()
     }
 
     private func modeButton(_ title: String, plan: Bool, skip: Bool) -> some View {
@@ -236,10 +237,16 @@ struct ChatView: View {
 
     private var topBar: some View {
         HStack {
-            Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
-            Spacer(minLength: 8)
-            header
-            Spacer(minLength: 8)
+            if state.split {
+                header // top-left like the Mac app; the sidebar is the way back
+                Spacer(minLength: 8)
+                if !isCrew { Button { inspector.toggle() } label: { circle("folder") }.accessibilityLabel("Toggle files") }
+            } else {
+                Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
+                Spacer(minLength: 8)
+                header
+                Spacer(minLength: 8)
+            }
             Menu {
                 if !isCrew {
                     modeButton("Normal", plan: false, skip: false)
@@ -407,4 +414,38 @@ struct StatusShimmer: View {
         }
         .accessibilityElement().accessibilityLabel(text).accessibilityIdentifier("statusShimmer")
     }
+}
+
+/// "Auto-approving:" chips for this chat's standing approvals; hidden when empty. Tap a chip to revoke.
+struct ChatRulesChips: View {
+    @Environment(AppState.self) private var state
+    let agentId: String
+    @State private var rules: [ChatRule] = []
+
+    private var approvedCount: Int {
+        (state.entries[agentId] ?? []).filter { if case .approval(let a) = $0.body { return a.status == .approved }; return false }.count
+    }
+
+    var body: some View {
+        Group {
+            if !rules.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Text("Auto-approving:").font(.caption).foregroundStyle(Theme.text3)
+                        ForEach(rules) { r in
+                            Button { Task { try? await state.api?.revokeChatRule(agentId: agentId, id: r.id); await refetch() } } label: {
+                                Text("\(r.label) \u{2715}").font(.caption).lineLimit(1).padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(Theme.surface2, in: Capsule())
+                            }
+                            .buttonStyle(.plain).foregroundStyle(Theme.text2)
+                            .accessibilityLabel("Stop auto-approving \(r.label)")
+                        }
+                    }.padding(.horizontal, 16).padding(.vertical, 6)
+                }
+            }
+        }
+        .task(id: "\(agentId)-\(approvedCount)") { await refetch() }
+    }
+
+    private func refetch() async { rules = (try? await state.api?.chatRules(agentId: agentId)) ?? [] }
 }

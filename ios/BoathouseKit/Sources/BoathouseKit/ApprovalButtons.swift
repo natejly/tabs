@@ -1,6 +1,6 @@
 import Foundation
 
-public enum ApprovalButton: Equatable, Sendable { case approve, deny, alwaysAllow, makeRule }
+public enum ApprovalButton: Equatable, Sendable { case approve, deny, alwaysAllow, alwaysChat, makeRule }
 
 public struct ApprovalUI: Equatable, Sendable {
     public var buttons: [ApprovalButton]
@@ -22,6 +22,7 @@ public enum ApprovalRules {
             if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
             if canAlways(a) { b.append(.alwaysAllow) }
+            if a.chatScope != nil { b.append(.alwaysChat) }
             if a.unattended == true { b.append(.makeRule) } // the desktop offers a rule only on unattended cards
             return ApprovalUI(buttons: b, note: nil, status: status)
         case .expired:
@@ -63,6 +64,9 @@ public enum ApprovalRules {
         var when = ""
         if let items = a.presentation?.items, items.count == 1, items[0].icon == "calendar", let s = items[0].secondary { when = " · " + s; target = "\u{201C}" + (items[0].primary.isEmpty ? target : items[0].primary) + "\u{201D}" }
         let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target + when : label
+        if status == .autoApproved || status == .autoBlocked, let i = a.intent, !i.isEmpty {
+            return badge(a, status: status) + ": " + i + (a.reason.map { $0.isEmpty ? "" : " — " + $0 } ?? "")
+        }
         switch status {
         case .approved, .autoApproved: return "✓ " + ok
         case .denied, .autoBlocked: return "✕ Declined " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())

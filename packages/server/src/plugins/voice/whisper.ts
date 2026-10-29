@@ -10,6 +10,7 @@ import { downloadFile } from '../../download.js'
 import type { Provision, Transcriber } from '../../slots.js'
 import { LlamaServer } from '../retrieval/llama.js'
 import { VoiceError } from './errors.js'
+import { recordStt } from './transcriber.js'
 
 /** Mirrors protocol's `LocalWhisperStatus` (slice C adds it there). */
 export interface LocalWhisperStatus {
@@ -192,7 +193,14 @@ export function whisperTranscriber(ctx: Ctx, deps: WhisperDeps = {}): Transcribe
       throw e instanceof VoiceError ? e : new VoiceError(502, 'provider', 'Local dictation failed. Try again.')
     } finally { for (const f of made) fs.rmSync(f, { force: true }) }
   }
-  return { partial: (a, o = {}) => run(a, o.language, true), transcribe: (a, o = {}) => run(a, o.language, !!o.fast, o.prompt) }
+  return {
+    partial: (a, o = {}) => run(a, o.language, true), // partials are not ledger rows: only the final transcript is
+    transcribe: async (a, o = {}) => {
+      const r = await run(a, o.language, !!o.fast, o.prompt)
+      recordStt(ctx, `local:whisper-${chosenModel(ctx)}`, a.bytes.length)
+      return r
+    },
+  }
 }
 
 export const localProvision = (deps: WhisperDeps): Provision<'transcriber'> => ({

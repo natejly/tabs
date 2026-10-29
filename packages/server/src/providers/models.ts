@@ -57,11 +57,17 @@ const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)
 const money = (n: number) => `$${n}`
 const priceHint = (m: OpenAiModel) => `${money(m.in)} / ${money(m.out)} per 1M`
 
+/** Non-chat OpenAI calls. Embeddings: per input token. Audio rows are estimates (the ledger has no seconds/chars column): transcribe ~ $0.006/min as tokens; tts `in` is per estimated text token, blended with the audio out (~$0.015/min). */
+const AUX: Record<string, Price> = {
+  'text-embedding-3-small': O(0.02, 0), 'text-embedding-3-large': O(0.13, 0),
+  'gpt-transcribe': O(2.5, 10), 'gpt-live-transcribe': O(2.5, 10), 'gpt-4o-transcribe': O(2.5, 10),
+  'gpt-4o-mini-tts': O(66, 0),
+}
 /** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks has no table: always unpriced. */
 export function priceOf(model: string): Price | undefined {
   const { provider, id } = splitModel(model)
   if (provider === 'anthropic') return /opus/i.test(id) ? A(4, 20) : /haiku/i.test(id) ? A(0.1, 0.5) : A(2, 10)
-  if (provider === 'openai') { const m = openAiModel(id); return m && O(m.in, m.out) }
+  if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out) : AUX[id] }
   return undefined
 }
 

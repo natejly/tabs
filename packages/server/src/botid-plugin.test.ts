@@ -204,12 +204,19 @@ test('a chosen color is kept; only the pattern is auto-picked', () => {
 const GOOD = { glyph: 'chart', hat: 'none', eyewear: 'round', accessory: 'none', colors: { accent: 'blue' } }
 const avOf = (m: ReturnType<typeof mk>, id: string) => m.ctx.agents.get(id)!
 const mkOwner = (m: ReturnType<typeof mk>) => m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning.' })
+/** A Bot no archetype matches, so it is the one kind the model refines. */
+const mkPlain = (m: ReturnType<typeof mk>, name = 'Zed') => m.ctx.agents.create({ name, instructions: 'Be pleasant.' })
+const parts = (a?: { glyph: string; hat: string; eyewear: string; accessory: string; colors: unknown }) => a && { glyph: a.glyph, hat: a.hat, eyewear: a.eyewear, accessory: a.accessory, colors: a.colors }
+const FULL = { glyph: 'star', hat: 'crown', eyewear: 'goggles', accessory: 'bowtie', colors: { accent: 'gold' }, shape: 'bean', expression: 'wink', blush: false, outfit: 'apron', prop: 'palette', badge: 'heart', background: 'halo', archetype: 'designer' }
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 
-test('avatar: new Bot gets a fallback avatar; main Bot gets none', () => {
+test('avatar: new Bot gets its archetype look; main Bot gets none', () => {
   const m = mk()
   const a = m.ctx.agents.create({ name: 'Recruiting', instructions: 'Screen candidates.' })
   const g = avOf(m, a.id)
   assert.equal(g.avatar?.glyph, 'briefcase')
+  assert.equal(g.avatar?.archetype, 'recruiter')
+  assert.equal(g.avatar?.prop, 'clipboard')
   assert.equal(g.avatarBy, 'auto')
   assert.ok(g.avatarFrom)
   assert.equal(m.ctx.agents.ensureMain().avatar, undefined)
@@ -217,30 +224,63 @@ test('avatar: new Bot gets a fallback avatar; main Bot gets none', () => {
   m.cleanup()
 })
 
-test('avatar: model reply applied after idle; invalid reply keeps the fallback', async () => {
+test('avatar: a matched archetype skips the model; the generalist gets a model reply, an invalid reply keeps the fallback', async () => {
   let reply: unknown = GOOD
   const m = mk((r) => (/avatar/.test(r.system) ? reply : { role: 'Role' }))
-  const a = mkOwner(m)
+  const mail = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning.' })
+  const a = mkPlain(m)
   await identityIdle(m.ctx)
-  assert.deepEqual(avOf(m, a.id).avatar, GOOD)
-  assert.match(m.claude.reviews.find((r) => /avatar/.test(r.system))!.user, /inbox/)
+  assert.equal(avOf(m, mail.id).avatar?.archetype, 'inbox')
+  assert.equal(m.claude.reviews.filter((r) => /avatar/.test(r.system)).length, 1, 'only the generalist asked')
+  assert.deepEqual(parts(avOf(m, a.id).avatar), GOOD)
+  assert.equal(avOf(m, a.id).avatar?.archetype, 'generalist')
+  assert.equal(avOf(m, a.id).avatar?.shape, 'pebble')
   reply = { glyph: 'nonsense' }
-  const b = m.ctx.agents.create({ name: 'Other', instructions: 'Water the plants.' })
+  const b = mkPlain(m, 'Other')
   const before = avOf(m, b.id).avatar
   await identityIdle(m.ctx)
   assert.deepEqual(avOf(m, b.id).avatar, before)
   m.cleanup()
 })
 
-test('avatar: owner avatar is never overwritten', async () => {
+test('avatar: an owner spec with every new field round-trips unchanged and is never overwritten', async () => {
   const m = mk((r) => (/avatar/.test(r.system) ? GOOD : { role: 'Role' }))
-  const a = mkOwner(m)
+  const a = mkPlain(m)
   await identityIdle(m.ctx)
-  const mine = { glyph: 'star', hat: 'crown', eyewear: 'none', accessory: 'none', colors: { accent: 'gold' } }
-  m.ctx.agents.update(a.id, { avatar: mine as never, avatarBy: 'owner' })
+  const put = await m.app.request(`/api/agents/${a.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ avatar: { ...FULL, photo: PNG }, avatarBy: 'owner' }) })
+  assert.equal(put.status, 200)
+  assert.deepEqual(avOf(m, a.id).avatar, { ...FULL, photo: PNG })
+  assert.deepEqual((await (await m.app.request('/api/agents', { headers: H })).json() as any[]).find((x) => x.id === a.id).avatar, { ...FULL, photo: PNG }, 'persisted and listed')
   m.ctx.agents.update(a.id, { instructions: 'Totally different: manage the garden watering schedule and compost.' })
   await identityIdle(m.ctx)
-  assert.deepEqual(avOf(m, a.id).avatar, mine)
+  assert.deepEqual(avOf(m, a.id).avatar, { ...FULL, photo: PNG })
+  assert.equal(avOf(m, a.id).avatarBy, 'owner')
+  m.cleanup()
+})
+
+test('avatar: a bad photo is dropped at the boundary, the rest of the spec still saves', async () => {
+  const m = mk()
+  const a = mkPlain(m)
+  for (const photo of ['https://evil.example/x.png', 'data:image/svg+xml;base64,PHN2Zy8+', `data:image/png;base64,${'A'.repeat(300_001)}`]) {
+    const r = await m.app.request(`/api/agents/${a.id}`, { method: 'PATCH', headers: H, body: JSON.stringify({ avatar: { ...FULL, photo }, avatarBy: 'owner' }) })
+    assert.equal(r.status, 200)
+    assert.equal(avOf(m, a.id).avatar?.photo, undefined)
+    assert.equal(avOf(m, a.id).avatar?.prop, 'palette')
+  }
+  m.cleanup()
+})
+
+test('avatar: apply archetype route is deterministic; an explicit pick is the owner\'s; unknown ids and the main Bot are rejected', async () => {
+  const m = mk()
+  const a = m.ctx.agents.create({ name: 'Mailer', instructions: 'Triage my inbox every morning.' })
+  m.ctx.agents.update(a.id, { avatar: { ...FULL, photo: PNG } as never, avatarBy: 'owner' })
+  let r = await (await m.post(`/api/botid/avatar/${a.id}?mode=archetype`, {})).json() as any
+  assert.equal(r.avatar.archetype, 'inbox'); assert.equal(r.avatarBy, 'auto'); assert.equal(r.avatar.prop, 'envelope'); assert.equal(r.avatar.photo, PNG, 'photo kept')
+  r = await (await m.post(`/api/botid/avatar/${a.id}?mode=archetype&archetype=chef`, {})).json() as any
+  assert.equal(r.avatar.archetype, 'chef'); assert.equal(r.avatar.hat, 'chef'); assert.equal(r.avatarBy, 'owner')
+  assert.equal((await m.post(`/api/botid/avatar/${a.id}?mode=archetype&archetype=nope`, {})).status, 400)
+  assert.equal((await m.post(`/api/botid/avatar/${m.ctx.agents.ensureMain().id}?mode=archetype`, {})).status, 400)
+  assert.equal(m.claude.reviews.filter((x) => /avatar/.test(x.system)).length, 0, 'no model call')
   m.cleanup()
 })
 
@@ -250,7 +290,7 @@ test('avatar: regenerate route uses the model, falls back on error, rejects the 
   const a = mkOwner(m)
   m.ctx.agents.update(a.id, { avatar: { ...GOOD, glyph: 'star' } as never, avatarBy: 'owner' })
   let r = await (await m.post(`/api/botid/avatar/${a.id}`, {})).json() as any
-  assert.deepEqual(r.avatar, GOOD); assert.equal(r.avatarBy, 'auto')
+  assert.deepEqual(parts(r.avatar), GOOD); assert.equal(r.avatarBy, 'auto')
   fail = true
   r = await (await m.post(`/api/botid/avatar/${a.id}`, {})).json() as any
   assert.equal(r.avatar.glyph, 'envelope')
@@ -259,13 +299,16 @@ test('avatar: regenerate route uses the model, falls back on error, rejects the 
   m.cleanup()
 })
 
-test('avatar: boot backfill refines more than 4 Bots; PATCH rejects an invalid part', async () => {
+test('avatar: legacy auto avatars are upgraded at boot; backfill refines more than 4 generalists; PATCH rejects an invalid part', async () => {
   const m = mk((r) => (/avatar/.test(r.system) ? GOOD : { role: 'Role' }))
   m.ctx.plugins.stop()
   const ids = Array.from({ length: 7 }, (_, i) => m.ctx.agents.create({ name: `Bot ${i}`, instructions: `Job number ${i}.` }).id)
+  const old = m.ctx.agents.create({ name: 'Old Mailer', instructions: 'Triage my inbox.' })
+  m.ctx.agents.update(old.id, { avatar: GOOD as never, avatarBy: 'auto', avatarFrom: 'x|' })
   migrateIdentity(m.ctx)
   await identityIdle(m.ctx)
-  for (const id of ids) assert.deepEqual(avOf(m, id).avatar, GOOD)
+  for (const id of ids) assert.deepEqual(parts(avOf(m, id).avatar), GOOD)
+  assert.equal(avOf(m, old.id).avatar?.archetype, 'inbox')
   const bad = await m.app.request(`/api/agents/${ids[0]}`, { method: 'PATCH', headers: H, body: JSON.stringify({ avatar: { ...GOOD, hat: 'sombrero' }, avatarBy: 'owner' }) })
   assert.equal(bad.status, 400)
   const ok = await m.app.request(`/api/agents/${ids[0]}`, { method: 'PATCH', headers: H, body: JSON.stringify({ avatar: { ...GOOD, hat: 'crown' }, avatarBy: 'owner' }) })

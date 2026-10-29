@@ -153,6 +153,7 @@ test('plan: an interrupted run resumes at the first unfinished step', async () =
     ctx.loop.interrupt(main.id)
     await ctx.loop.idle(main.id)
     assert.equal(ctx.loop.hasActiveRun(main.id), false)
+    ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' }) // default 'ask' holds the turn
     ctx.loop.resume()
     await ctx.loop.idle(main.id)
     const last = JSON.stringify(claude.calls.at(-1)!.messages)
@@ -180,6 +181,7 @@ test('plan: a restart resumes the in-flight turn without repeating a finished st
       effects: [],
     })
     kvSet(ctx.db, `inflight:${main.id}`, JSON.stringify({ session: s, source: 'user', step: 'b' }))
+    ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' }) // default 'ask' holds the turn
     ctx.loop.resume()
     await ctx.loop.idle(main.id)
     assert.deepEqual(box.commands, [])

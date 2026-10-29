@@ -122,6 +122,25 @@ test('todo_write dedupes by content: re-sent tasks with new ids are not "Added",
   }
 })
 
+test('todo_write: complete-all, reopen one, complete-all in one turn announces "Completed 3 tasks" once', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const turn = { quiet: false, tainted: false, sources: new Set(), source: 'user' }
+    const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn, source: 'user', isChild: false, signal: new AbortController().signal } as unknown as ToolCtx
+    const plan = planTools[0]!
+    const mk = (st: string[]) => ({ todos: st.map((status, i) => ({ id: `s${i + 1}`, content: `Step ${i + 1}`, status })) })
+    await plan.run(mk(['pending', 'pending', 'pending']), c)
+    await plan.run(mk(['completed', 'completed', 'completed']), c)
+    await plan.run(mk(['in_progress', 'completed', 'completed']), c)
+    await plan.run(mk(['completed', 'completed', 'completed']), c)
+    const texts = ctx.tx.page(agent.id).flatMap((e) => (e.body.kind === 'event_line' ? [e.body.text] : []))
+    assert.equal(texts.filter((t) => t.startsWith('Completed')).length, 1)
+  } finally {
+    cleanup()
+  }
+})
+
 test('a saved memory is an event line on the tool card close, never an assistant message', async () => {
   const claude = new FakeClaude([
     [toolUse('n1', 'memory_note', { text: 'allergic to peanuts' })],
