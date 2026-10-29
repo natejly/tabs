@@ -5,7 +5,6 @@ import type { Ctx } from './ctx.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
-export const STEER_ACK = 'Got it. Folding that in.'
 export const DONE_NUDGE = 'You said this is done. Verify it (the tests, the merge, or the commit) before you say done. If you cannot, say the true state in one sentence: waiting on X, or failed because Y. Do not invent a result.'
 export const CORRECTION_PREFIX = 'Correction: '
 export const CONFIRMED_PREFIX = 'Confirmed: '
