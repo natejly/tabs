@@ -1,5 +1,5 @@
 // All network access lives here. Token is in chrome.storage.local.
-importScripts('control.js');
+importScripts('control-state.js', 'control.js');
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const SOURCE = /Safari/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) ? 'safari' : 'chrome';
 
