@@ -4,6 +4,7 @@ import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { clock, net, post, push, resetPushLimits } from './plugins/notify/push.js'
 import { open } from './secrets.js'
+import { recentErrors } from './errors.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 import { buildSnapshot } from './snapshot.js'
 import type { ToolCtx } from './tools/types.js'
@@ -70,6 +71,7 @@ test('push: url, headers, priority, 5 s timeout, no retry; failure result; 20 pe
     assert.equal(calls.length, n + 1) // no retry
     reply = () => { throw new Error('network') }
     assert.equal(await push(t.ctx, t.main.id, { message: 'x' }), 'failed')
+    assert.ok(recentErrors().some((r) => r.source === 'notify' && /network/.test(r.msg))) // logged, not just an audit name
     reply = () => new Response('ok')
     for (let i = 0; i < 40; i++) await push(t.ctx, t.main.id, { message: 'x' })
     assert.equal(await push(t.ctx, t.main.id, { message: 'x' }), 'limited')

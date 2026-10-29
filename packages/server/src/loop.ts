@@ -27,6 +27,7 @@ import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible
 import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
+import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, toolWhere, whereOverride } from '@boathouse/protocol'
 import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo, STEER_ACK } from './feel.js'
@@ -292,7 +293,7 @@ export class Loop {
   /** L1: tool list per Claude session; rebuilt only at a turn boundary and only when it would differ. */
   private snapshots = new Map<string, { key: string; snap: Snapshot }>()
   /** Aborted by the kill switch: isolated routine runs are not queued runs. */
-  private isolated = new Set<AbortController>()
+  private isolated = new Map<AbortController, string>()
   private aux = new Map<string, Set<AbortController>>()
   /** Untrusted sources a finished turn had read, by model session, until a caller takes them (see `takeSources`). */
   private turnSources = new Map<string, string[]>()
@@ -367,7 +368,7 @@ export class Loop {
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
     if (q.steer) {
       // Cards the turn is waiting on are declined (never approved) with what the owner said; other plugins close theirs through `onSteer`.
-      ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text })
+      ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text }, agent.currentSessionId) // the main turn's own cards only; a worker's, routine's or hook's keep waiting
       this.onSteer(agent, active!.turnAt)
       ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: STEER_ACK, streaming: false, replyTo: q.messageId })
       return { dispatched: true, mode: 'steered' }
@@ -445,7 +446,7 @@ export class Loop {
       for (const x of qs) {
         x.steer = true
         ctx.tx.update(x.messageId, { steering: true })
-        if (side) side.steers.push(x)
+        if (side) { side.steers.push(x); ctx.approvals.steer(agent.id, { id: x.messageId, text: x.text }, side.sid) } // decline the side turn's own cards
         else res = await this.place(agent, x, [])
       }
       if (side) { this.onSteer(agent, side.startedAt); res = { dispatched: true, mode: 'steered' } }
@@ -509,7 +510,7 @@ export class Loop {
       let final = ''
       try {
         seed.forEach((m) => ctx.msgs.append(side.sid, m))
-        final = await this.runTurn(t, { ...q, parallel }, side.ac.signal, 'user', { steer: () => this.steerContent(t, side.steers.splice(0)) })
+        final = await this.runTurn(t, { ...q, parallel }, side.ac.signal, 'user', { steer: () => { ctx.approvals.clearSteers(agent.id, side.sid); return this.steerContent(t, side.steers.splice(0)) } })
         if (!side.ac.signal.aborted) this.afterTurn(agent, q, final, this.takeSources(side.sid))
       } finally {
         const user = ctx.msgs.load(side.sid)[seed.length]
@@ -610,7 +611,7 @@ export class Loop {
     if (!mine.length) return undefined
     run.queue = run.queue.filter((q) => !q.steer)
     this.save(t.tAgentId, run)
-    this.ctx.approvals.clearSteers(t.tAgentId)
+    this.ctx.approvals.clearSteers(t.tAgentId, t.mSessionId)
     return this.steerContent(t, mine)
   }
   private async steerContent(t: Target, mine: Queued[]): Promise<Content | undefined> {
@@ -629,6 +630,8 @@ export class Loop {
   interrupt(agentId: string, messageId?: string): boolean {
     const driver = this.ctx.plugins.threadDriver(agentId)
     if (driver) return driver.threads!.interrupt(this.ctx, agentId)
+    let workers = 0
+    if (!messageId) workers = this.stopWorkers(agentId)
     const sides = [...(this.sides.get(agentId) ?? [])]
     if (!messageId) { const b = this.bursts.get(agentId); if (b) { b.stopped = true; this.bursts.delete(agentId) } }
     if (messageId) {
@@ -641,7 +644,7 @@ export class Loop {
     const auxed = [...(this.aux.get(agentId) ?? [])]
     for (const a of auxed) a.abort()
     const run = this.runs.get(agentId)
-    if (!run) return auxed.length > 0 || sides.length > 0
+    if (!run) return auxed.length > 0 || sides.length > 0 || workers > 0
     run.queue.forEach((q) => this.unsteer(q))
     this.ctx.approvals.clearSteers(agentId)
     run.queue.length = 0
@@ -650,9 +653,18 @@ export class Loop {
     return true
   }
 
+  /** Stop a Bot: its running tasks (background workers, codex/cursor runs, shell jobs) and isolated routine runs. Their parked approval cards end 'interrupted' through the aborted signals. */
+  private stopWorkers(agentId: string): number {
+    let n = 0
+    for (const [ac, id] of this.isolated) if (id === agentId && !ac.signal.aborted) { ac.abort(); n++ }
+    // Not shell jobs or Claude Code sessions (their plugin owns those): background workers and codex/cursor runs.
+    for (const t of this.ctx.tasks.list(agentId)) if (t.status === 'running' && (t.kind === 'subagent' || /^(codex|cursor):/.test(t.handle ?? '')) && this.ctx.tasks.cancel(t.id)) n++
+    return n
+  }
+
   /** H7 kill switch: stop every run. */
   interruptAll(): number {
-    for (const a of this.isolated) a.abort()
+    for (const a of this.isolated.keys()) a.abort()
     for (const set of this.aux.values()) for (const a of set) a.abort()
     for (const p of this.ctx.plugins.list()) p.threads?.interruptAll?.(this.ctx)
     return [...new Set([...this.runs.keys(), ...this.sides.keys(), ...this.bursts.keys()])].filter((id) => this.interrupt(id)).length
@@ -667,7 +679,7 @@ export class Loop {
     const scope = `rt:${o.routine.id}` // hidden transcript scope for this routine's tool cards
     const sid = `${scope}:${o.routine.runId}`
     const ac = new AbortController()
-    this.isolated.add(ac)
+    this.isolated.set(ac, o.agent.id)
     ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: wrapRoutinePayload(o.wrapAs, o.text) }] })
     try {
       return await this.runConversation({
@@ -928,7 +940,7 @@ export class Loop {
     } catch (e) {
       if (signal.aborted) return ''
       const err = describeApiError(e)
-      log.error('loop', 'turn failed', { agentId: t.tAgentId, code: err.code, error: e instanceof Error ? e.message : String(e), ...(e instanceof Error && e.stack ? { stack: e.stack } : {}) })
+      recordError(e, { source: 'loop', scope: 'turn', botId: t.tAgentId, fields: { code: err.code } }) // redacted; also logs and reaches errors.jsonl
       ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message: err.message, ...(err.code ? { code: err.code } : {}) }, t.author)
       return ''
     } finally {

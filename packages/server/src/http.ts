@@ -7,7 +7,7 @@ import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
 import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
-import type { AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
+import type { Agent, AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
@@ -21,6 +21,7 @@ import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
+import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
@@ -88,6 +89,14 @@ const sendPrompt = z.object({
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
 const pc = (c: Context) => c as unknown as Context<{ Variables: { principal: Principal; eventsToken?: string } }>
+
+/** Standing grants must name real tools (no wildcard); names already stored stay, so an older Bot still saves. */
+function checkAllowTools(ctx: Ctx, agent: Agent | undefined, names: string[] | undefined, stored: string[]): void {
+  const fresh = (names ?? []).filter((n) => !stored.includes(n))
+  if (!fresh.length || !agent) return
+  const bad = [...fresh.filter(isWildcardTool), ...unknownTools(ctx, agent, fresh.filter((n) => !isWildcardTool(n)), false)]
+  if (bad.length) throw new HttpError(400, `Unknown tool(s): ${bad.join(', ')}. allowTools takes exact tool names, not wildcards.`)
+}
 
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
@@ -179,11 +188,17 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
   app.post('/api/agents', async (c) => {
     const input = agentPatch.partial().parse(await c.req.json())
+    checkAllowTools(ctx, ctx.agents.list().find((x) => x.isMain), input.allowTools, [])
     const a = ctx.agents.create(input)
     for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
     return c.json(a, 201)
   })
-  app.patch('/api/agents/:id', async (c) => c.json(ctx.agents.update(c.req.param('id'), agentPatch.partial().parse(await c.req.json()))))
+  app.patch('/api/agents/:id', async (c) => {
+    const patch = agentPatch.partial().parse(await c.req.json())
+    const cur = ctx.agents.get(c.req.param('id'))
+    checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
+    return c.json(ctx.agents.update(c.req.param('id'), patch))
+  })
   app.delete('/api/agents/:id', async (c) => {
     const id = c.req.param('id')
     const a = ctx.agents.get(id)

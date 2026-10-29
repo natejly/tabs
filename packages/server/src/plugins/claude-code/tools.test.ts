@@ -31,7 +31,7 @@ const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encodin
 
 interface X {
   ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']
-  call(agentId: string, tool: string, input: Record<string, unknown>): Promise<string>
+  call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean }): Promise<string>
   http(p: string, method?: string, body?: unknown, token?: string): Promise<Response>
 }
 function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (x: X) => Promise<void>): void {
@@ -51,7 +51,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     try {
       await fn({
         ctx, repo, agentId, other, fakes: fake.fakes,
-        call: (id, tool, input) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const } } as never),
+        call: (id, tool, input, o) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', signal: o?.signal ?? new AbortController().signal, widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: !!o?.tainted, sources: new Set<string>(), source: 'user' as const } } as never),
         http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
       })
     } finally {
@@ -511,4 +511,32 @@ t('wait returns on a result event, on timeout, and at once when a session awaits
   assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [b], timeoutMs: 20_000 }), new RegExp(`^News: ${b}`))
   assert.ok(Date.now() - t1 < 1000)
   await assert.rejects(x.call(x.other, 'claude_code_wait', { ids: [a] }), /No such session/)
+})
+
+t('gated tools are parentOnly and taint-gated; status/logs/wait are readOnly', () => [], async (x) => {
+  const defs = x.ctx.plugins.get('claude-code')!.tools
+  for (const n of ['start', 'steer', 'resume', 'merge']) {
+    const d = defs.find((y) => y.name === `claude_code_${n}`)!
+    assert.deepEqual([d.parentOnly, d.outboundWhenTainted], [true, true], n)
+  }
+  for (const n of ['status', 'logs', 'wait']) assert.equal(defs.find((y) => y.name === `claude_code_${n}`)!.readOnly, true, n)
+})
+
+t('a session started or steered from a tainted turn is marked tainted', () => [[init(), { wait: new Gate().promise }]], async (x) => {
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }, { tainted: true }))
+  assert.equal(sessions(x.ctx).get(a)!.tainted, true)
+})
+
+t('wait ends at once when the signal aborts mid-wait or is already aborted', () => [[init(), { wait: new Gate().promise }]], async (x) => {
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
+  const ac = new AbortController()
+  const t0 = Date.now()
+  const p = x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 300_000 }, { signal: ac.signal })
+  setTimeout(() => ac.abort(), 20)
+  assert.match(await p, /^timed out/)
+  assert.ok(Date.now() - t0 < 500)
+  const t1 = Date.now()
+  ac.abort()
+  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 300_000 }, { signal: ac.signal }), /^timed out/)
+  assert.ok(Date.now() - t1 < 100)
 })

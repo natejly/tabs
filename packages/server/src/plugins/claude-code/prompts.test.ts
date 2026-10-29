@@ -395,3 +395,24 @@ restarted('restart: a question card stays active across the restart and its answ
   assert.equal(sessions(x.ctx).get(x.rec.id)!.waiting, undefined)
 }, {})
 
+
+t('a tainted session never auto-allows Bash by rule; an untainted one does', async (x) => {
+  const p = x.ask('Bash', { command: 'pnpm test' })
+  await waitFor(() => x.rec.state === 'waiting')
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+}, { rec: { tainted: true }, perms: { mode: 'allowed', allowedTools: ['pnpm test'] } })
+
+t('an untainted session auto-allows the same Bash by rule', async (x) => {
+  assert.equal((await x.ask('Bash', { command: 'pnpm test' })).behavior, 'allow')
+}, { perms: { mode: 'allowed', allowedTools: ['pnpm test'] } })
+
+t('a failed push for a question falls back to an inbox row; an approval already has its own', async (x) => {
+  ntfyNotifier.push = (async () => 'failed') as never
+  const p = x.ask('AskUserQuestion', QS)
+  const c = await card(x)
+  await waitFor(() => !!x.ctx.inbox.list().find((i) => i.id.startsWith('push-failed:')))
+  assert.match(x.ctx.inbox.list().find((i) => i.id.startsWith('push-failed:'))!.summary, /needs your answer/)
+  await runWidgetAction(x.ctx, c.entryId, 'dismiss')
+  await p
+})

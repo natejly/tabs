@@ -43,6 +43,12 @@ test('notificationFor', () => {
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'subagent', title: 'Fix', event: 'finished', result: 'done' }), 'Bob')?.title, 'Bob: Fix finished')
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' }), 'Bob'), null)
   assert.ok(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed' }), 'Bob'))
+  const failed = entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed', result: 'ENOENT /Users/me/x' })
+  assert.ok(!/ENOENT/.test(notificationFor(failed, 'Bob')!.body))
+  assert.ok(/ENOENT/.test(notificationFor(failed, 'Bob', true)!.body))
+  const raw = 'Model error (500): fail {"type":"error"}'
+  assert.ok(!/\{/.test(notificationFor(entry({ kind: 'error', message: raw }), 'Bob')!.body))
+  assert.ok(/\{/.test(notificationFor(entry({ kind: 'error', message: raw }), 'Bob', true)!.body))
 })
 
 test('groupNotes batches one chat and leaves two chats separate', () => {
