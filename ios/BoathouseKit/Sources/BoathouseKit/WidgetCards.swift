@@ -133,7 +133,9 @@ public enum WidgetCards {
         case "ambition.plan":
             let verdicts = ["pass": "Verified", "fail": "Failed", "unverified": "Not verified"]
             var m = WidgetCardModel(title: "Plan", chip: s(d?["verdict"]).flatMap { verdicts[$0] })
-            m.lines = [("Altitude", "altitude"), ("Depth", "depth"), ("Range", "range"), ("Verify", "verify"), ("Evidence", "evidence")].compactMap { l, k in s(d?[k]).map { "\(l): \($0)" } }
+            let judges = ["tests": "tests", "tool": "a tool run", "verifier": "a verifier worker", "owner": "you"]
+            let why = s(d?["verdict"]) == "pass" ? nil : s(d?["reason"])
+            m.lines = [("Goal", s(d?["altitude"])), ("Approach", s(d?["depth"])), ("Borrowed from", s(d?["range"])), ("Check", s(d?["verify"])), ("Evidence", s(d?["evidence"])), ("Why", why), ("Checked by", s(d?["judge"]).map { judges[$0] ?? $0 })].compactMap { l, v in v.map { "\(l): \($0)" } }
             return m
         case "claude-code.pick_repo":
             let brief = d?["brief"]

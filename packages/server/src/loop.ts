@@ -1052,7 +1052,7 @@ export class Loop {
     const system = o.system ?? await buildSystem(ctx, t.agent, snap, o.thread)
     const pro = !o.plain && !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
-      quiet, source, why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
+      quiet, source, startedAt: Date.now(), why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
     seen.turn = turn
