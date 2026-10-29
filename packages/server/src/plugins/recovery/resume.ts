@@ -1,3 +1,4 @@
+import { wakeFailed } from '../../errors.js'
 import type { Ctx } from '../../ctx.js'
 import { uid, HttpError } from '../../util.js'
 import { resume as runnerResume } from '../claude-code/runner.js'
@@ -14,7 +15,7 @@ const note = (ctx: Ctx, agentId: string | undefined, text = NOTE): void => {
   if (a) ctx.tx.add(a.id, a.currentSessionId, { kind: 'assistant_text', text, streaming: false })
 }
 const tell = (ctx: Ctx, agentId: string, text: string): void =>
-  void Promise.resolve(ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true })).catch(() => {})
+  void Promise.resolve(ctx.loop.sendPrompt({ agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true })).catch((e) => wakeFailed(ctx, agentId, 'A resumed job', e))
 
 /** Resume one journal entry. Throws HttpError: 404 unknown, 409 alive/duplicate/nothing to resume. */
 export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm?: boolean } = {}): Promise<JEntry> {

@@ -173,3 +173,18 @@ test('an owned child exit is the process event, not a name search', async () => 
     cleanup()
   }
 })
+
+test('a failing completion wake records an error and tells the owner', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.loop.sendPrompt = async () => { throw new Error('wake blew sk-abcdefghijklmnopqrstuvwxyz12') }
+    const { task } = ctx.tasks.start(a.id, 'shell', 'nightly build', undefined, { sessionId: a.currentSessionId })
+    ctx.tasks.finish(task.id, 'done', 'ok', true)
+    await new Promise((r) => setTimeout(r, 20))
+    const it = ctx.inbox.list().find((i) => i.id.startsWith('wake-failed:'))
+    assert.ok(it)
+    assert.match(it.summary, /nightly build/)
+    assert.doesNotMatch(it.summary, /sk-abc|blew/)
+  } finally { cleanup() }
+})

@@ -1,6 +1,7 @@
 import type { Entry } from '@boathouse/protocol'
 import { Notification, type BrowserWindow } from 'electron'
 import { groupNotes, notificationFor, type DeskNote } from './logic'
+import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
 
 const seen = new Set<string>()
@@ -21,7 +22,7 @@ function flush(getWindow: () => BrowserWindow | null, open: (view: string) => vo
 /** Queues a native notification. Notes for one chat in the same short window are grouped. Clicking opens that chat. */
 export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
   if (!state.notify || getWindow()?.isFocused()) return
-  const n = notificationFor(entry, agentName(entry.agentId))
+  const n = notificationFor(entry, agentName(entry.agentId), getDevMode())
   if (!n || seen.has(n.key) || !Notification.isSupported()) return
   seen.add(n.key)
   if (seen.size > 500) seen.delete(seen.values().next().value as string)
