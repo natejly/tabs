@@ -234,7 +234,10 @@ export interface AmbitionPlanData {
   verdict?: 'pass' | 'fail' | 'unverified'
   evidence?: string
   judge?: 'tests' | 'tool' | 'verifier' | 'owner'
+  /** Why a pass shows as not verified. */
+  reason?: string
 }
+export const AMBITION_JUDGE_LABEL = { tests: 'tests', tool: 'a tool run', verifier: 'a verifier worker', owner: 'you' } as const
 export type Persistence = 'low' | 'normal' | 'high'
 export const PERSISTENCE: Persistence[] = ['low', 'normal', 'high']
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'
@@ -386,6 +389,10 @@ export interface Agent {
   ambition?: AmbitionLevel
   /** Plan mode: the Bot explores read-only, asks, then submits a plan for approval. Cleared by Build or a new chat. */
   planMode?: boolean
+  /** Who drives the owner's Chrome: absent = the Bot's own model (`chrome` tool); 'openai-decisions' = the `browse` tool runs an OpenAI Responses tool loop. */
+  browserAgent?: BrowserAgent
+  /** OpenAI model ('openai:<id>') the `browse` loop falls back to when the Decisions model is not available to the key. Missing = the OpenAI default. */
+  browserFallbackModel?: string
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
   skipPermissions?: boolean
   /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
@@ -438,10 +445,12 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
   activeHours: { start: '09:00', end: '21:00' },
   digestTime: '08:30',
 }
+export const BROWSER_AGENTS = ['default', 'openai-decisions'] as const
+export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -1243,6 +1252,10 @@ export interface SseChannelMap {
 export type SseChannel = keyof SseChannelMap
 export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery']
 export const SSE_HEARTBEAT_MS = 15_000
+/** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
+export const SSE_PING = 'ping'
+/** A client closes and reconnects a stream that has been silent this long (3 missed heartbeats; iOS uses the same 45 s). */
+export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 
 // ---- 2. Bridge frames ----
 /** 'owner': a direct click on a widget. */
