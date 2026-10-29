@@ -1,14 +1,18 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
-// Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
-import { agentMark, approvalsByBot, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeAll, mergeEntry, pickerBots, tabRows, toRows, uuid } from './panel-core.js';
+// Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
+import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, parseMarkdown, pendingCounts, pickerBots, resolveTheme, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const $ = (id) => document.getElementById(id);
 const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
 const h = (tag, props = {}, ...kids) => { const el = Object.assign(document.createElement(tag), props); el.append(...kids.filter((k) => k != null)); return el; }; // textContent only: model text is never HTML
+const wide = matchMedia('(min-width: 760px)');
+const dark = matchMedia('(prefers-color-scheme: dark)');
 
-const S = { server: LOCAL, deviceToken: '', agents: [], botId: '', entries: [], es: null, retry: 0, pending: [], sheet: false, st: null };
+const S = { server: LOCAL, deviceToken: '', agents: [], botId: '', entries: [], es: null, retry: 0, pending: [], sheet: false, st: null, settings: {}, dark: true, screen: 'list' };
+const bot = () => S.agents.find((a) => a.id === S.botId);
 
 // ---- server calls ----
 class AuthError extends Error {}
@@ -48,30 +52,95 @@ async function ensurePaired() {
   }
 }
 
+// ---- theme: the server's choice, applied like iOS Appearance.apply; no settings (or a failed read) means Auto ----
+function applyTheme() {
+  const t = resolveTheme(S.settings, dark.matches);
+  for (const [k, v] of Object.entries(t.vars)) document.documentElement.style.setProperty(k, v);
+  document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
+  if (t.dark !== S.dark) { S.dark = t.dark; drawThread(true); }
+}
+dark.addEventListener('change', applyTheme);
+
 // ---- Bots ----
-async function loadAgents() {
-  S.agents = await call('GET', '/api/agents');
-  const { panelBot } = await api.storage.local.get('panelBot');
-  const bots = pickerBots(S.agents, S.botId || panelBot);
-  if (!bots.length) return;
-  if (!bots.some((b) => b.id === S.botId)) S.botId = bots.some((b) => b.id === panelBot) ? panelBot : bots[0].id;
-  drawPicker();
+async function refresh() {
+  const [agents, pending, settings] = await Promise.all([call('GET', '/api/agents'), call('GET', '/api/approvals').catch(() => null), call('GET', '/api/settings').catch(() => null)]);
+  S.agents = agents;
+  if (pending) S.pending = pending;
+  if (settings) { S.settings = { theme: settings.theme, accent: settings.accent }; applyTheme(); }
+  drawList();
+  drawHeader();
+  drawOthers();
 }
 
-function drawPicker() {
-  const { others } = approvalsByBot(S.pending, S.botId);
-  $('bot').replaceChildren(...pickerBots(S.agents, S.botId).map((a) => h('option', { value: a.id, selected: a.id === S.botId, textContent: (agentMark(a) ? agentMark(a) + ' ' : '') + a.name + (others[a.id] ? ` (${others[a.id]} waiting)` : '') })));
-  const a = S.agents.find((x) => x.id === S.botId);
-  $('avatar').textContent = agentMark(a);
-  $('avatar').style.background = a?.color && /^#[0-9a-f]{3,8}$/i.test(a.color) ? a.color + '33' : '';
+function setAvatar(el, a) {
+  const sig = JSON.stringify([a?.id, a?.color, a?.blade, a?.avatar, a?.isMain, a?.status]);
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  el.innerHTML = avatarSvg(a, { status: a?.status }); // our own SVG fragments and validated colors only
 }
 
-$('bot').onchange = () => { S.botId = $('bot').value; api.storage.local.set({ panelBot: S.botId }); openChat(); };
+const rows = new Map(); // bot id -> [signature, li]
+function drawList() {
+  const counts = pendingCounts(S.pending);
+  const list = pickerBots(S.agents, S.botId);
+  const ul = $('bots');
+  for (const a of list) {
+    const n = counts[a.id] || 0;
+    const sig = JSON.stringify([a.name, a.role, a.status, n, a.id === S.botId]);
+    let cur = rows.get(a.id);
+    if (!cur) {
+      cur = [sig, h('li', {}, h('button', { onclick: () => select(a.id, true) }, h('span', { className: 'avatar' }), h('span', { className: 't' }, h('div', { className: 'n' }), h('div', { className: 'r' })), null))];
+      rows.set(a.id, cur);
+    }
+    const li = cur[1], btn = li.firstChild;
+    if (cur[0] !== sig || !li.dataset.done) {
+      cur[0] = sig;
+      li.dataset.done = '1';
+      li.className = a.id === S.botId ? 'cur' : '';
+      btn.querySelector('.n').textContent = a.name;
+      btn.querySelector('.r').textContent = n ? 'Needs your OK' : a.role || statusLabel(a);
+      btn.querySelector('.badge')?.remove();
+      if (n) btn.append(h('span', { className: 'badge', role: 'img', ariaLabel: `${n} permission request${n > 1 ? 's' : ''} waiting`, textContent: String(n) }));
+      btn.setAttribute('aria-current', a.id === S.botId ? 'true' : 'false');
+    }
+    setAvatar(btn.querySelector('.avatar'), a);
+    if (ul.children[list.indexOf(a)] !== li) ul.insertBefore(li, ul.children[list.indexOf(a)] || null);
+  }
+  for (const [id, [, li]] of rows) if (!list.some((a) => a.id === id)) { li.remove(); rows.delete(id); }
+}
+
+function drawHeader() {
+  const a = bot();
+  $('name').textContent = a?.name || '';
+  $('presence').textContent = statusLabel(a);
+  setAvatar($('avatar'), a);
+}
+
+// Narrow: the panes stack (push/back); the hidden one is inert so focus and screen readers skip it. Wide: both show.
+function show(screen, focus) {
+  S.screen = screen;
+  $('app').dataset.screen = screen;
+  $('listPane').inert = !wide.matches && screen === 'chat';
+  $('chatPane').inert = !wide.matches && screen === 'list';
+  if (focus === 'chat') $('text').focus({ preventScroll: true });
+  if (focus === 'list') document.querySelector('#bots [aria-current=true]')?.focus({ preventScroll: true });
+}
+wide.addEventListener('change', () => { if (wide.matches && !S.botId) { const b = pickerBots(S.agents, '')[0]; if (b) select(b.id); } show(S.screen); });
+$('back').onclick = () => show('list', 'list');
+$('chatPane').onkeydown = (e) => { if (e.key === 'Escape' && !wide.matches && !$('sheet').open) show('list', 'list'); };
+
+function select(id, user) {
+  S.botId = id;
+  api.storage.local.set({ panelBot: id });
+  openChat();
+  show('chat', user && 'chat');
+}
 
 // ---- thread ----
 async function openChat() {
   S.entries = [];
-  drawPicker();
+  drawList();
+  drawHeader();
   drawThread(true);
   try {
     S.entries = (await call('GET', `/api/agents/${encodeURIComponent(S.botId)}/transcript?limit=100`)).entries;
@@ -116,14 +185,15 @@ function drawThread(reset = false) {
   if (reset) { rendered.clear(); el.replaceChildren($('empty')); }
   const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   const rows = toRows(S.entries);
+  const tone = bubbleTone(bot()?.color, S.dark); // the owner's own bubbles only; null falls back to the theme's accent-over-surface
   const seen = new Set();
   let prev = $('empty');
   for (const r of rows) {
     seen.add(r.id);
-    const sig = JSON.stringify(r);
+    const sig = JSON.stringify(r) + (r.type === 'user' ? JSON.stringify(tone) : '');
     let cur = rendered.get(r.id);
     if (!cur || cur[0] !== sig) {
-      const node = rowEl(r);
+      const node = rowEl(r, tone);
       if (cur) cur[1].replaceWith(node);
       cur = [sig, node];
       rendered.set(r.id, cur);
@@ -132,18 +202,49 @@ function drawThread(reset = false) {
     prev = cur[1];
   }
   for (const [id, [, node]] of rendered) if (!seen.has(id)) { node.remove(); rendered.delete(id); }
-  const bot = S.agents.find((a) => a.id === S.botId);
   $('empty').hidden = rows.length > 0;
-  $('empty').textContent = rows.length ? '' : `No messages yet. Say hi to ${bot?.name || 'your Bot'}.`;
-  const busy = isBusy(S.entries);
-  $('halt').hidden = !busy;
+  $('empty').textContent = rows.length ? '' : `No messages yet. Say hi to ${bot()?.name || 'your Bot'}.`;
+  drawButtons();
   if (near || reset) el.scrollTop = el.scrollHeight;
 }
 
-function rowEl(r) {
+// ---- Markdown: parser output -> DOM nodes. Text goes in as text nodes, tags come only from this whitelist, so model text can never become markup. ----
+const MD_TAGS = new Set(['p', 'ul', 'ol', 'li', 'blockquote', 'strong', 'em']);
+function mdNode(n) {
+  if (n.tag === undefined) return document.createTextNode(n.text);
+  const kids = () => (n.kids || []).map(mdNode);
+  if (n.tag === 'br' || n.tag === 'hr') return document.createElement(n.tag);
+  if (n.tag === 'code') return h('code', { textContent: n.text });
+  if (n.tag === 'pre') return h('pre', {}, h('code', { textContent: n.text }));
+  if (n.tag === 'a') return h('a', { href: n.href, target: '_blank', rel: 'noopener noreferrer' }, ...kids());
+  if (/^h[1-6]$/.test(n.tag)) return h('div', { className: 'md-h', role: 'heading', ariaLevel: String(Math.min(6, +n.tag[1] + 2)) }, ...kids());
+  if (!MD_TAGS.has(n.tag)) return document.createTextNode('');
+  const el = h(n.tag, {}, ...kids());
+  if (n.start) el.start = n.start;
+  return el;
+}
+
+/** A message bubble: Markdown (or verbatim text when the body is plain). While streaming, the pulsing dot sits at the end of the last line. */
+function bubble(r, cls) {
+  const el = h('div', { className: `msg ${cls}${r.streaming ? ' streaming' : ''}` });
+  if (r.plain) { el.classList.add('plain'); el.textContent = r.text; }
+  else el.append(h('div', { className: 'md' }, ...parseMarkdown(r.text).map(mdNode)));
+  if (r.streaming) {
+    let t = el.firstElementChild || el;
+    while (t.lastElementChild && !['PRE', 'BR', 'HR'].includes(t.lastElementChild.tagName)) t = t.lastElementChild;
+    t.classList.add('tail');
+  }
+  return el;
+}
+
+function rowEl(r, tone) {
   switch (r.type) {
-    case 'user': return h('div', { className: 'msg user', textContent: r.text });
-    case 'agent': return h('div', { className: 'msg agent' + (r.streaming ? ' streaming' : ''), textContent: r.text }); // ponytail: plain text, no Markdown; the app renders the rich version
+    case 'user': {
+      const el = bubble(r, 'user');
+      if (tone) { el.style.setProperty('--bub-bg', tone.bg); el.style.setProperty('--bub-fg', tone.fg); }
+      return el;
+    }
+    case 'agent': return bubble(r, 'agent');
     case 'status': return h('div', { className: 'note', textContent: r.text });
     case 'tool': return h('div', { className: 'note', textContent: (r.running ? '… ' : '') + r.text });
     case 'error': return h('div', { className: 'note error', role: 'alert', textContent: r.text });
@@ -151,9 +252,13 @@ function rowEl(r) {
   }
 }
 
-// The permission style (amber rail + tint) belongs to this card alone.
+// The permission style (amber rail + tint) belongs to this card alone; its layout follows iOS ApprovalCardView.
 function approvalEl(r) {
-  if (!r.pending) return h('div', { className: 'approval done', textContent: `${r.result || 'Resolved'}: ${r.title}` });
+  const head = (state, cls) => h('div', { className: 'head' }, h('div', { className: 'title', textContent: r.title }), h('div', { className: 'state ' + (cls || ''), textContent: state }));
+  if (!r.pending) {
+    return h('details', { className: 'approval done' }, h('summary', { textContent: `${r.result || 'Resolved'}: ${r.title}` }),
+      h('div', { className: 'body' }, head(r.result || 'Resolved', r.tone), r.intent ? h('div', { className: 'intent', textContent: r.intent }) : null, r.summary ? h('div', { className: 'summary', textContent: r.summary }) : null));
+  }
   const err = h('div', { className: 'hint', role: 'alert' });
   const btns = r.actions.map((a) => h('button', {
     className: a.primary ? 'primary' : '', textContent: a.label, title: a.hint || '',
@@ -164,9 +269,9 @@ function approvalEl(r) {
   }));
   const hint = r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
   return h('div', { className: 'approval pending', role: 'group', ariaLabel: 'Permission request' },
-    h('div', { className: 'title', textContent: r.title }),
+    head('Needs your OK'),
     r.intent ? h('div', { className: 'intent', textContent: r.intent }) : null,
-    r.summary ? h('div', { textContent: r.summary }) : null,
+    r.summary ? h('div', { className: 'summary', textContent: r.summary }) : null,
     r.detail && r.detail !== r.summary ? h('pre', { textContent: r.detail }) : null,
     h('div', { className: 'actions' }, ...btns),
     hint ? h('div', { className: 'hint', textContent: hint }) : null,
@@ -176,17 +281,26 @@ function approvalEl(r) {
 // Approvals waiting on Bots other than the open one.
 async function pollApprovals() {
   try { S.pending = await call('GET', '/api/approvals'); } catch { return; }
+  drawOthers();
+  drawList();
+}
+function drawOthers() {
   const { others } = approvalsByBot(S.pending, S.botId);
   const n = Object.values(others).reduce((a, b) => a + b, 0);
   $('others').hidden = !n;
   if (n) {
     const first = Object.keys(others)[0];
-    $('others').replaceChildren(`${n} permission request${n > 1 ? 's' : ''} waiting on other Bots. `, h('button', { textContent: 'Show', onclick: () => { S.botId = first; api.storage.local.set({ panelBot: first }); openChat(); } }));
+    $('others').replaceChildren(`${n} permission request${n > 1 ? 's' : ''} waiting on other Bots. `, h('button', { textContent: 'Show', onclick: () => select(first, true) }));
   }
-  drawPicker();
 }
 
-// ---- composer ----
+// ---- composer: Send, or Stop in the same spot while a reply is being written and the box is empty (typing during a reply sends as a steer) ----
+function drawButtons() {
+  const has = !!$('text').value.trim(), busy = isBusy(S.entries);
+  $('send').hidden = busy && !has;
+  $('send').disabled = !has;
+  $('halt').hidden = !(busy && !has);
+}
 async function send() {
   const text = $('text').value.trim();
   if (!text) return;
@@ -194,7 +308,7 @@ async function send() {
   fit();
   try { await call('POST', '/api/sendPrompt', { agentId: S.botId, messageId: uuid(), text }); } catch (e) { $('text').value = text; fit(); fail(e); }
 }
-const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 120) + 'px'; };
+const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 132) + 'px'; drawButtons(); };
 $('text').oninput = fit;
 $('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
 $('send').onclick = send;
@@ -205,7 +319,12 @@ const inSite = (host, sites) => sites.some((s) => host === s || host.endsWith('.
 const say = (t) => ($('msg').textContent = t);
 const OPTIONS_HINT = 'Open options to paste a token for this server.';
 
-$('chromeBtn').onclick = () => { S.sheet = !S.sheet; $('sheet').hidden = !S.sheet; $('chromeBtn').setAttribute('aria-expanded', String(S.sheet)); drawChrome(); };
+const pills = document.querySelectorAll('.chromeBtn');
+const sheetState = (open) => { S.sheet = open; pills.forEach((b) => b.setAttribute('aria-expanded', String(open))); };
+pills.forEach((b) => (b.onclick = () => { $('sheet').showModal(); sheetState(true); drawChrome(); }));
+$('sheet').onclose = () => sheetState(false);
+$('sheet').onclick = (e) => { if (e.target === $('sheet')) $('sheet').close(); }; // backdrop click
+$('sheetClose').onclick = () => $('sheet').close();
 
 $('on').onchange = async () => {
   const want = $('on').checked;
@@ -239,8 +358,8 @@ async function drawChrome() {
   try { st = await ctl({ type: 'control:status' }); } catch { return; }
   S.st = st;
   const [tone, label] = controlLabel(st);
-  $('dot').className = 'dot ' + (tone === 'off' ? '' : tone);
-  $('chromeLabel').textContent = 'Chrome · ' + label;
+  document.querySelectorAll('.chromeBtn .dot').forEach((d) => (d.className = 'dot ' + (tone === 'off' ? '' : tone)));
+  document.querySelectorAll('.chromeLabel').forEach((l) => (l.textContent = 'Chrome · ' + label));
   if (!S.sheet) return;
   $('on').checked = st.enabled;
   $('cc').hidden = !st.enabled;
@@ -267,15 +386,21 @@ async function drawChrome() {
 api.tabs.onUpdated.addListener(() => S.sheet && drawChrome());
 api.tabs.onRemoved.addListener(() => S.sheet && drawChrome());
 setInterval(drawChrome, 2500); // control state lives in the service worker; poll it like the popup did
-setInterval(pollApprovals, 5000);
+setInterval(() => S.deviceToken && refresh().catch(() => {}), 5000); // presence, badges and theme follow the server; errors here stay quiet
 
 async function start() {
   banner('');
   if (!(await ensurePaired())) return;
-  try { await loadAgents(); } catch (e) { return fail(e); }
-  if (!S.botId) return banner('No Bots yet. Create one in Boathouse.');
+  try { await refresh(); } catch (e) { return fail(e); }
+  const bots = pickerBots(S.agents, '');
+  if (!bots.length) return banner('No Bots yet. Create one in Boathouse.');
+  // Reopening lands in the remembered Bot's chat; a first open on a narrow panel starts at the list.
+  const { panelBot } = await api.storage.local.get('panelBot');
+  const mine = pickerBots(S.agents, panelBot).some((b) => b.id === panelBot) ? panelBot : '';
+  const id = mine || (wide.matches ? bots[0].id : '');
   pollApprovals();
-  openChat();
+  if (id) select(id); else show('list');
 }
+show('list');
 start();
 drawChrome();
