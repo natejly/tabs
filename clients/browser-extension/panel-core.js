@@ -191,3 +191,6 @@ export function resolveTheme(settings, systemDark) {
     },
   };
 }
+
+/** Server/exception text for the UI: only short single-line plain text; anything blob-like becomes a fixed sentence. */
+export const shortError = (m) => (typeof m === 'string' && m.length < 100 && !/[{\n]/.test(m) && m.trim() ? m : "Couldn't do that. Try again.");

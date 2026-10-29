@@ -74,7 +74,10 @@ function unwait(ctx: Ctx, rec: Rec, w: CodeWaiting, aborted: boolean): void {
   else (delete rec.waiting, rec.step === 'Waiting for your approval' && (rec.step = 'Thinking'), setState(ctx, rec, 'running'))
 }
 const push = (ctx: Ctx, rec: Rec, title: string, message: string, click: string): void =>
-  void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title, message, urgent: true, click })).catch(() => {})
+  void Promise.resolve(ntfyNotifier.push(ctx, rec.agentId, { title, message, urgent: true, click })).then((r) => {
+    // An approval already has its own inbox row (core approvals); a question lives only in chat, so a failed push must not make it silent.
+    if (r === 'failed' && !click.includes('/inbox/approval:')) ctx.inbox.publish({ id: `push-failed:${click}`.slice(0, 200), pluginId: 'claude-code', agentId: rec.agentId, kind: 'info', title, summary: `${message}. The phone notification failed, so check here.`, href: click.replace('boathouse://', ''), actionable: false })
+  }).catch(() => {})
 
 type Qs = { question?: string; options?: { label?: string }[]; multiSelect?: boolean }[]
 const autoOn = (ctx: Ctx): boolean => config(ctx).permissions.agentDecides && ctx.settings.get().autonomy !== 'careful'
@@ -174,12 +177,14 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
   }
+  // ponytail: a tainted session's Bash always asks (read-only Bash included); upgrade to a read-only command check if that nags
+  const noAuto = !!rec.tainted && toolName === 'Bash'
   if (!risky) {
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
-    if (perms.skipPermissions || autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', perms.skipPermissions ? 'skip permissions' : 'allowed by the Coding permissions')
+    if (!noAuto && (perms.skipPermissions || autoAllowed(perms, rec.cwd, toolName, input))) return allow('rule', perms.skipPermissions ? 'skip permissions' : 'allowed by the Coding permissions')
   }
   // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls; high = also the Bot's main model. Risky calls are never auto-approved.
-  const level = ctx.settings.get().autonomy, hard = risky || rule.r === 'ask'
+  const level = ctx.settings.get().autonomy, hard = risky || rule.r === 'ask' || noAuto
     || toolName.startsWith('mcp__') || (JSON.stringify(input) ?? '').length > 1500 // MCP tools are unknown; the model only sees the first 1500 chars of the input
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
   let m: ModelNote | undefined
@@ -194,7 +199,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
         trackDecided(rec, ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.questions', data, fallback: `${data.title}: ${q}`.slice(0, 600), state: 'active' }).entryId)
         return done('bot', j.reason, model(m!))
       }
-    } else if (rule.r === 'allow') return done('rule', rule.why)
+    } else if (rule.r === 'allow' && !noAuto) return done('rule', rule.why)
     else {
       const agent = ctx.agents.get(rec.agentId)
       const hit = !hard && agent ? ctx.approvals.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
