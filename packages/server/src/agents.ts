@@ -73,6 +73,8 @@ export class Agents {
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     applyIdentity(agent, input)
     if (input.ambition) agent.ambition = input.ambition
+    if (input.browserAgent === 'openai-decisions' || input.browserAgent === 'model') agent.browserAgent = input.browserAgent
+    if (input.browserFallbackModel) agent.browserFallbackModel = input.browserFallbackModel
     if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
@@ -102,7 +104,7 @@ export class Agents {
     if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
-    if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
+    if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' || patch.browserAgent === 'model' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
     if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools

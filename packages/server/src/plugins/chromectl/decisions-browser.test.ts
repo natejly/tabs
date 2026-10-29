@@ -152,7 +152,7 @@ test('model access error falls back once; a second failure is a graceful error',
   assert.equal(f.reqs.length, 2)
   assert.ok(!JSON.stringify(r).includes(KEY), 'the key must not appear in the result')
   // the tool turns that into a thrown error: it must be clean too
-  await assert.rejects(browseTool.run({ task: 't' }, { ctx: s.ctx, t: s.t, signal: new AbortController().signal, source: 'user', isChild: false, turn: { quiet: true } } as any), (e: Error) => !e.message.includes(KEY) || assert.fail('key leaked'))
+  await assert.rejects(browseTool.run({ task: 't' }, { ctx: s.ctx, t: { ...s.t, agent: { ...s.t.agent, browserAgent: 'openai-decisions' } }, signal: new AbortController().signal, source: 'user', isChild: false, turn: { quiet: true } } as any), (e: Error) => !e.message.includes(KEY) || assert.fail('key leaked'))
 })
 
 test('a network error carrying the key is scrubbed', async () => {
@@ -216,8 +216,43 @@ test('the step limit ends the loop, and the last request cannot call tools', asy
   assert.deepEqual([f.reqs.length, f.reqs.at(-1)!.body.tool_choice, f.reqs[0]!.body.tool_choice], [MAX_STEPS, 'none', 'auto'])
 })
 
-test('browse is offered only to Bots on the OpenAI Decisions browser agent', async () => {
+test('browse is offered to keyed default Bots and explicit Decisions Bots only', async () => {
   const s = await setup()
+  assert.equal(browseTool.when!(s.ctx, s.main), true)
+  assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'model' }), false)
+  assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'openai-decisions' }), true)
+  delete process.env.OPENAI_API_KEY
   assert.equal(browseTool.when!(s.ctx, s.main), false)
   assert.equal(browseTool.when!(s.ctx, { ...s.main, browserAgent: 'openai-decisions' }), true)
+})
+
+const gone = { status: 404, body: { error: { message: 'The model does not exist or you do not have access', code: 'model_not_found' } } }
+const runTool = (s: any, f: any) => browseTool.run({ task: 't' }, { ctx: s.ctx, t: s.t, signal: new AbortController().signal, source: 'user', isChild: false, turn: { quiet: true } } as any)
+
+test('unavailable: no key, or no reachable model', async () => {
+  const s = await setup()
+  delete process.env.OPENAI_API_KEY
+  assert.equal((await runBrowse({ ctx: s.ctx, t: s.t, task: 't' })).unavailable, true)
+  process.env.OPENAI_API_KEY = KEY
+  const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([gone, gone]).fetch, fallbackModel: 'gpt-6.1-sol' })
+  assert.equal(r.unavailable, true)
+})
+
+test('browse run: implicit default falls back to chrome text, explicit Decisions throws', async () => {
+  const s = await setup()
+  const orig = globalThis.fetch
+  globalThis.fetch = scripted([gone, gone]).fetch
+  try {
+    assert.match(String(await runTool(s, null)), /chrome tool/)
+    s.t.agent = { ...s.t.agent, browserAgent: 'openai-decisions' }
+    globalThis.fetch = scripted([gone, gone]).fetch
+    await assert.rejects(runTool(s, null))
+  } finally { globalThis.fetch = orig }
+})
+
+test('an implicit-default Bot still gets an approval gate on a non-allowed site', async () => {
+  const s = await setup()
+  const f = scripted([[fc('click', T({ target: '1' }), 'c1')], [say('ok')]])
+  await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: f.fetch, source: 'user' })
+  assert.equal(s.gates.length, 1)
 })
