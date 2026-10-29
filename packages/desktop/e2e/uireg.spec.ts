@@ -117,7 +117,7 @@ test('panel: Coding tab opens a read-only session', async ({ page, env }) => {
     await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default; the read-only transcript is Summary
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.locator('textarea')).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0) // session controls (the dock's Stop) stay out of the read-only view
     await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
     await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)
