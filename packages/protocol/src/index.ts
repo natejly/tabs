@@ -234,7 +234,10 @@ export interface AmbitionPlanData {
   verdict?: 'pass' | 'fail' | 'unverified'
   evidence?: string
   judge?: 'tests' | 'tool' | 'verifier' | 'owner'
+  /** Why a pass shows as not verified. */
+  reason?: string
 }
+export const AMBITION_JUDGE_LABEL = { tests: 'tests', tool: 'a tool run', verifier: 'a verifier worker', owner: 'you' } as const
 export type Persistence = 'low' | 'normal' | 'high'
 export const PERSISTENCE: Persistence[] = ['low', 'normal', 'high']
 export type ToolSearchMode = 'auto' | 'native' | 'local' | 'off'

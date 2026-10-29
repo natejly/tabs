@@ -52,7 +52,8 @@ test('ambition_plan posts one card per turn and updates it; pass without a check
   await s.call(tn, { verdict: 'pass', evidence: 'looks right', judge: 'owner' })
   assert.equal(s.cards().length, 1)
   assert.equal(s.data().verdict, 'unverified')
-  assert.match((s.cards()[0]!.body as { fallback: string }).fallback, /^Plan: ↑ crash-free app · ⌖ read the crash logs · ⇄ SRE · not verified/)
+  assert.match((s.data() as { reason?: string }).reason ?? '', /No test/)
+  assert.match((s.cards()[0]!.body as { fallback: string }).fallback, /^Goal: crash-free app · Check: run the tests · Not verified: No test, tool run or verifier worker ran/)
   const t2 = s.turn()
   await s.call(t2, PLAN)
   assert.equal(s.cards().length, 2, 'a new turn gets its own card')
@@ -85,6 +86,31 @@ test('ambition_plan: judge tests needs a real test run; a plain read stays unver
   s.ran(s.ctx, 'task', { prompt: 'check' }, 'ok')
   await s.call(tn, { verdict: 'pass', judge: 'verifier' })
   assert.equal(s.data().verdict, 'pass')
+  s.cleanup()
+})
+
+test('ambition_plan: a lone closing call in a non-user turn counts earlier tool calls since the owner request', async () => {
+  const s = setup()
+  s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'user_message', text: 'find the best one', initiator: 'user' } as never)
+  s.ran(s.ctx, 'web_fetch', { url: 'x' }, 'ok')
+  const tn: TurnState = { quiet: false, tainted: false, sources: new Set(), source: 'routine', startedAt: Date.now() + 60_000 }
+  await s.call(tn, { verdict: 'pass', judge: 'tool', evidence: 'page read' })
+  assert.equal(s.data().verdict, 'pass')
+  assert.equal((s.data() as { reason?: string }).reason, undefined)
+  assert.match((s.cards()[0]!.body as { fallback: string }).fallback, /^Verified: page read$/)
+  assert.doesNotMatch((s.cards()[0]!.body as { fallback: string }).fallback, /[↑⌖⇄]/)
+  s.cleanup()
+})
+
+test('ambition_plan: reason is set on a downgraded pass and cleared by a later real pass', async () => {
+  const s = setup()
+  const tn = s.turn()
+  await s.call(tn, { verdict: 'pass', judge: 'tool' })
+  assert.match((s.data() as { reason?: string }).reason ?? '', /No test/)
+  s.ran(s.ctx, 'web_fetch', { url: 'x' }, 'ok')
+  await s.call(tn, { verdict: 'pass', judge: 'tool' })
+  assert.equal(s.data().verdict, 'pass')
+  assert.equal((s.data() as { reason?: string }).reason, undefined)
   s.cleanup()
 })
 
