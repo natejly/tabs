@@ -552,7 +552,10 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   l.unwatch = () => (clearInterval(poll), clearTimeout(startup), dropHookSecret(s.id))
   proc.on('close', (code) => {
     if (l.done) return
-    if (code) { const out = tail(); finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `claude exited with status ${code}${out ? `: ${out}` : ''}`) }
+    if (code !== 0) { // null = killed by a signal (node-pty reports no code then); that is a failure, not a clean end
+      const out = tail()
+      finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `${code === null ? 'claude was killed' : `claude exited with status ${code}`}${out ? `: ${out}` : ''}`)
+    }
     else { finish(ctx, l, 'idle'); env.report(ctx, s, 'ended its terminal session') }
   })
   return l
