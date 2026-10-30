@@ -2028,7 +2028,7 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-menu > summary { list-style: none; cursor: pointer; }
 .version-menu > summary::-webkit-details-marker { display: none; }
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
-.mode-label { flex: none; font-size: var(--fs-2); font-weight: 500; padding: 0 var(--s-2); }
+.mode-label { flex: none; font-size: var(--fs-2); font-weight: 500; padding: 0 var(--s-2); border: 1px solid currentColor; border-radius: 999px; white-space: nowrap; }
 .composer.mode-plan .mode-label { color: var(--warn); }
 .composer.mode-skip .mode-label { color: var(--bad); }
 .skip-tag { flex: none; font-size: var(--fs-1); font-weight: 500; color: var(--bad); background: var(--bad-soft); border-radius: var(--radius-sm); padding: 1px var(--s-2); }
