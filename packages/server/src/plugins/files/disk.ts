@@ -33,6 +33,8 @@ interface Entry {
   mediaType?: string; blobId?: string; size?: number; pages?: number; sheets?: string[]
   /** Disk-backed only: hash, mtime and size of the content as we last wrote or saw it. A matching one is our own write. */
   h?: string; mt?: number
+  /** Blob-backed only: the disk copy changed and is being re-extracted; the old blob keeps serving until the new one replaces it. */
+  stale?: true
 }
 interface TrashRec { entry: Entry; deletedAt: number }
 export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
@@ -172,7 +174,7 @@ export class FileStore {
     } catch { return '' }
   }
   private row(o: Owner, e: Entry, withText = true): BotFile {
-    const { h: _h, mt: _mt, ...m } = e
+    const { h: _h, mt: _mt, stale: _s, ...m } = e
     return strip({ ...m, agentId: o.ref.id, name: baseName(e.path), ...(o.ref.shared ? { ownerKind: 'crew' as const } : {}), text: withText ? this.text(o, e) : '' }) as BotFile
   }
   get(id: string): BotFile | undefined { this.load(); const o = this.byId.get(id); const e = o?.entries.get(id); return o && e ? this.row(o, e) : undefined }
@@ -198,13 +200,15 @@ export class FileStore {
     const abs = e.blobId ? undefined : this.fastAbs(o, e.path)
     return { dir: abs ? path.dirname(abs) : o.files, ...(abs ? { file: abs } : {}) }
   }
+  /** A blob-backed file whose disk copy changed and whose new blob is not stored yet. */
+  stale(id: string): boolean { this.load(); return !!this.byId.get(id)?.entries.get(id)?.stale }
   /** The disk copy of a blob-backed file when it no longer matches the index (rewritten outside, not yet re-adopted); undefined otherwise. */
   freshBytes(id: string): Buffer | undefined {
     this.load()
     const o = this.byId.get(id), e = o?.entries.get(id)
     const abs = o && e?.blobId ? this.fastAbs(o, e.path) : undefined
     const st = abs ? fs.lstatSync(abs, { throwIfNoEntry: false }) : undefined
-    return abs && st && (st.mtimeMs !== e!.mt || st.size !== e!.size) ? readFileSafe(abs, 100 * 1_048_576) : undefined
+    return abs && st && (e!.stale || st.mtimeMs !== e!.mt || st.size !== e!.size) ? readFileSafe(abs, 100 * 1_048_576) : undefined
   }
   /** Folders that exist on disk (including empty ones), relative, sorted. */
   folders(ref: OwnerRef): string[] {
@@ -567,8 +571,8 @@ export class FileStore {
         if (!d || (d.st.mtimeMs === e.mt && d.st.size === e.size)) continue
         if (now - d.st.mtimeMs < SETTLE_MS) { waiting = true; continue } // still being written: look again once it is quiet
         const { h } = this.hash(d.abs, d.st)
-        delete e.blobId; delete e.mediaType; delete e.pages; delete e.sheets // a plain disk entry again: `adopted` re-extracts it into a fresh blob, sweep drops the old one
-        e.kind = 'other'; e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
+        e.stale = true // `adopted` re-extracts it; the old blob keeps serving until uploadFile swaps in the new one (that put clears the flag)
+        e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
         if (by.source) e.source = by.source
         out.push({ type: 'edited', id: e.id, path: e.path })
         continue

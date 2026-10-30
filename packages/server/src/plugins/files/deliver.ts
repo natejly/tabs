@@ -86,7 +86,7 @@ export async function adoptDelivered(ctx: Ctx, agentId: string, rel: string, by:
 export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string): Promise<void> {
   if (ref.shared) return
   const store = diskFiles(ctx), f = store.get(id)
-  const d = f && f.kind === 'other' && !f.blobId ? byExt(f.name) : undefined
+  const d = f && (f.kind === 'other' && !f.blobId || store.stale(id)) ? byExt(f.name) : undefined
   if (!f || !d || d.kind === 'text' || d.kind === 'csv' || cleanName(f.name) !== f.name) return // (an odd name would land on a different path)
   try {
     const abs = resolveIn(store.ensure(ref), f.path ?? f.name).abs
@@ -94,7 +94,7 @@ export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string): Promi
     if (!bytes) return
     await serial(async () => {
       const cur = store.get(id)
-      if (!cur || cur.kind !== 'other' || cur.blobId) return // changed while waiting
+      if (!cur || (cur.kind !== 'other' || cur.blobId) && !store.stale(id)) return // changed while waiting
       const p = await prepare(ctx, ref.id, f.name, bytes)
       try { uploadFile(ctx, ref.id, p, undefined, { author: cur.author === 'bot' ? 'agent' : 'owner', ...(cur.source ? { source: cur.source } : {}), ...(cur.delivered ? { delivered: cur.delivered } : {}), folder: dirName(cur.path ?? cur.name) }) } catch (e) { sweep(ctx); throw e }
     })
