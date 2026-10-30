@@ -66,7 +66,7 @@ const plugin: PluginManifest = {
     // Dropped or shell-written PDFs, Word, Excel and images get their text read like an upload (one at a time).
     d.adopted = (ref, changes) => {
       for (const c of changes) {
-        if (c.type === 'created') void extractAdopted(ctx, ref, c.id)
+        if (c.type === 'created' || c.type === 'edited') void extractAdopted(ctx, ref, c.id) // an edit that dropped a stale blob is re-extracted; rows that are not plain binaries are skipped
         if (c.type === 'edited') {
           const f = files(ctx).get(c.id)
           const last = f && versions(ctx).list(f.id).at(-1)
