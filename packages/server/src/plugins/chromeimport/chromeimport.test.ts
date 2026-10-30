@@ -275,9 +275,10 @@ test('Forget imported sessions removes every grant and cookie of that Bot only',
 
 test('after a computer reset (empty profile): grants are marked missing on the next start, revoke is a no-op success, Re-import restores', async () => {
   const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
   try {
     await s.imp(['github.com'])
-    s.cookies.length = 0 // box.reset wiped the profile
+    s.cookies.length = 0; box.file = undefined // box.reset wiped the profile and the volume
     await reconcile(s.ctx, s.bot.id)
     assert.equal((await s.grants())[0]!.status, 'missing')
     assert.equal((await s.imp(['github.com'])).status, 200)
@@ -565,10 +566,11 @@ test('sensitive sites: 400 without the typed override (before the Mac is asked),
 
 test('when the site logs the Bot out (active -> missing) the owner gets exactly one quiet notice, no card, and no value', async () => {
   const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
   const { logged } = await captured(async () => {
     await s.imp(['github.com'])
     const before = s.ctx.inbox.list().length
-    s.cookies.length = 0
+    s.cookies.length = 0; box.file = undefined
     await reconcile(s.ctx, s.bot.id)
     await reconcile(s.ctx, s.bot.id)
     await reconcile(s.ctx, s.bot.id)
@@ -626,15 +628,17 @@ test('the gate puts a plugin approvalNote on the card (the card was already goin
 import { HIDDEN } from '@boathouse/protocol'
 import { useSandbox } from '../computer/sandbox.js'
 import { feed, held, scrubText } from './scrub.js'
-import { BLOB } from './sealed.js'
+import { BLOB, persist as sealPersist, prune as sealPrune, restore as sealRestore, wrap } from './sealed.js'
+wrap.ok = () => true // the Keychain is not available under test
 
 /** A box that keeps the one sealed file and records every command and stdin it was given. */
 function sealBox() {
-  const b = { file: undefined as string | undefined, seen: [] as { command: string; input?: string; as?: string }[], state: async () => 'running' as const, label: () => 'seal-box',
+  const b = { file: undefined as string | undefined, seen: [] as { command: string; input?: string; as?: string }[], st: 'running' as 'running' | 'stopped', failRead: false, failWrite: false, delayWrite: 0, state: async () => b.st,
+    label: () => 'seal-box',
     async exec(_a: string, command: string, o: { input?: string; as?: string } = {}) {
       b.seen.push({ command, input: o.input, as: o.as })
-      if (command.includes(`cat > ${BLOB}.tmp`)) { b.file = o.input; return { output: '', exitCode: 0 } }
-      if (command === `cat ${BLOB}`) return b.file === undefined ? { output: 'No such file', exitCode: 1 } : { output: b.file, exitCode: 0 }
+      if (command.includes(`cat > ${BLOB}.tmp`)) { if (b.delayWrite) await new Promise((r) => setTimeout(r, b.delayWrite)); if (b.failWrite) return { output: '', exitCode: 1 }; b.file = o.input; return { output: '', exitCode: 0 } }
+      if (command.includes(`cat ${BLOB}`)) { if (b.failRead) throw new Error('box unreachable'); return b.file === undefined ? { output: 'none\n', exitCode: 0 } : { output: b.file, exitCode: 0 } }
       if (command.startsWith('rm -f')) { b.file = undefined; return { output: '', exitCode: 0 } }
       return { output: '', exitCode: 0 }
     } }
@@ -686,7 +690,8 @@ test('every write uses a fresh key: an old blob does not open with the current k
     box.file = old; s.cookies.length = 0
     await reconcile(s.ctx, s.bot.id)
     assert.deepEqual(s.cookies, [], 'old copy + new key: nothing restored')
-    assert.equal((await s.grants())[0]!.status, 'missing')
+    assert.equal((await s.grants())[0]!.status, 'active', 'unreadable is not the same as gone: no verdict this pass')
+    assert.equal(signedOut(s).length, 0)
   } finally { s.cleanup() }
 })
 
@@ -811,4 +816,149 @@ test('end to end: a tool result carrying an imported value reaches the model, th
     assert.ok(dump.includes(HIDDEN), 'something was hidden')
     assert.ok(!dump.includes(VALUE), 'the value is nowhere the model or the transcript can see')
   } finally { m.cleanup() }
+})
+
+test('an unreadable sealed copy (box unreachable) is not a logout: no missing mark, no notice, the key survives a persist; it restores when the box answers', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const before = shape(s.cookies), k = keyRows(s)[0]!.k
+    s.cookies.length = 0; box.failRead = true
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal((await s.grants())[0]!.status, 'active')
+    assert.equal(signedOut(s).length, 0)
+    assert.equal(keyRows(s)[0]!.k, k, 'key untouched')
+    box.failRead = false
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(shape(s.cookies), before)
+    // a site that went missing still counts for the sealed copy: persisting does not drop it or the key
+    const g = (await s.grants())[0]!
+    s.ctx.store<ChromeGrant>('chromeimport_grants').put({ ...g, status: 'missing' })
+    s.cookies.length = 0
+    await chromeimport.beforeBoxStop!(s.ctx, s.bot.id)
+    assert.equal(keyRows(s).length, 1)
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(shape(s.cookies), before, 'restored from the kept copy')
+    assert.equal((await s.grants())[0]!.status, 'active')
+  } finally { s.cleanup() }
+})
+
+test('a partial revoke that cannot re-seal (box unreachable or stopped) deletes the key instead; a stopped computer is never started for it', async () => {
+  for (const mode of ['unreachable', 'stopped'] as const) {
+    const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+    const box = withSeal(s)
+    try {
+      await s.imp(['github.com', 'notion.so'])
+      assert.equal(keyRows(s).length, 1)
+      if (mode === 'unreachable') box.failRead = true; else box.st = 'stopped'
+      const n = box.seen.length
+      const gh = (await s.grants()).find((g) => g.site === 'github.com')!
+      await s.app.request(`/api/chromeimport/grants/${gh.id}`, { method: 'DELETE', headers: H })
+      assert.equal(keyRows(s).length, 0, mode)
+      if (mode === 'stopped') assert.equal(box.seen.length, n, 'no exec: the computer was not started')
+    } finally { s.cleanup() }
+  }
+})
+
+test('expiry on a stopped computer deletes the key without starting it', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    box.st = 'stopped'
+    const n = box.seen.length
+    lapse(s)
+    await sweep(s.ctx)
+    assert.equal(keyRows(s).length, 0)
+    assert.equal(box.seen.length, n)
+  } finally { s.cleanup() }
+})
+
+test('a failed blob write leaves the previous blob and key working', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const blob = box.file, k = keyRows(s)[0]!.k
+    box.failWrite = true
+    await s.imp(['github.com'])
+    assert.equal(box.file, blob); assert.equal(keyRows(s)[0]!.k, k)
+    box.failWrite = false; s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.cookies.length, 3)
+  } finally { s.cleanup() }
+})
+
+test('operations on one Bot are serialized: a persist in flight cannot re-seal a site a later prune dropped', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    box.delayWrite = 40
+    const cdp = s.client()
+    const a = sealPersist(s.ctx, s.bot.id, cdp, ['github.com', 'notion.so'])
+    const b = sealPrune(s.ctx, s.bot.id, ['notion.so'])
+    await Promise.all([a, b])
+    s.cookies.length = 0
+    await sealRestore(s.ctx, s.bot.id, cdp, ['github.com', 'notion.so'])
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'])
+  } finally { s.cleanup() }
+})
+
+test('restore is per cookie: a site the browser half has gets its missing cookies back, existing ones are left alone', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    s.cookies.splice(s.cookies.findIndex((c) => c.name === 'tok'), 1)
+    s.cookies.find((c) => c.name === 'sess')!.value = 'NEWER_IN_RAM_0123456789'
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.cookies.length, 3)
+    assert.equal(s.cookies.find((c) => c.name === 'sess')!.value, 'NEWER_IN_RAM_0123456789')
+  } finally { s.cleanup() }
+})
+
+test('without a Keychain key nothing is sealed (no key row, no box write) and the import still works', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  wrap.ok = () => false
+  try {
+    assert.equal((await s.imp(['github.com'])).status, 200)
+    assert.equal(keyRows(s).length, 0)
+    assert.ok(!box.seen.some((x) => x.input))
+  } finally { wrap.ok = () => true; s.cleanup() }
+})
+
+test('scrub: a hostile 1 MB run is bounded; a value in a URL path and a quoted/JSON value are hidden', () => {
+  const a = 'agent-scrub-hostile'
+  feed(a, ['x'.repeat(40)])
+  const big = 'a='.repeat(500_000)
+  const t0 = Date.now()
+  assert.equal(scrubText(a, big), big)
+  assert.ok(Date.now() - t0 < 200, `took ${Date.now() - t0}ms`)
+  const V = `${SENTINEL}_PATH_TOKEN_77`
+  feed(a, [V, `{"t":"${SENTINEL}_JSON_TOKEN_88","n":1}`])
+  assert.equal(scrubText(a, `GET https://x.test/s/${V}?q=1`), `GET https://x.test/s/${HIDDEN}?q=1`)
+  assert.equal(scrubText(a, `said "${SENTINEL}_JSON_TOKEN_88" ok`), `said "${HIDDEN}" ok`)
+})
+
+test('provision writes a root-owned managed policy blocking file://, devtools:// and chrome://settings (not DevTools: CDP needs it), chained so a failure fails the provision', async () => {
+  const { createDockerBox, DISPLAY_BOX_IMAGE } = await import('../computer/docker.js')
+  const calls: string[][] = []
+  const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: async (args) => { calls.push(args); const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect' && args[2] === '{{.State.Running}}') return { ...ok, stdout: 'true' }
+    if (args[0] === 'inspect') return { ...ok, stdout: DISPLAY_BOX_IMAGE }
+    if (args[0] === 'exec' && /box-provision && .*echo isolated$/.test(args.at(-1)!)) return { ...ok, stdout: 'isolated\n' }
+    return ok } })
+  await box.exec('a1', 'true')
+  const prov = calls.find((c) => c[0] === 'exec' && c.at(-1)!.includes('box-provision'))!.at(-1)!
+  assert.ok(prov.includes('/etc/chromium/policies/managed/boathouse.json'))
+  for (const want of ['"file://*"', '"devtools://*"', '"chrome://settings/*"']) assert.ok(prov.includes(want), want)
+  assert.ok(!prov.includes('DeveloperToolsAvailability'), 'it would break our own CDP')
+  assert.ok(prov.includes('chown root:root') && prov.includes('chmod 644') && prov.includes('&& echo isolated'))
+})
+
+test('loop: a plan step failure note and the retried error are scrubbed (source guard)', () => {
+  assert.match(fs.readFileSync(new URL('../../loop.ts', import.meta.url), 'utf8'), /const why = scrub\(errMsg\(e2\)\)/)
 })
