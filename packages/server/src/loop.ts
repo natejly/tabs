@@ -212,6 +212,8 @@ export interface ConversationOpts {
   chain?: number
   /** The owner message this turn answers: its assistant_text entries carry it as `replyTo` (absent on a resumed turn). */
   messageId?: string
+  /** The owner message tagged other Bots: they answer, so this Bot's announcement is not a stall. */
+  mentions?: unknown[]
 }
 
 /** A streamed tool input past this is no longer forwarded (the finished call still runs on all of it). */
@@ -898,7 +900,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; preface?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[] } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -969,7 +971,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, ...o, ...(system ? { system, hint } : {}) })
+      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, mentions: m?.mentions, ...o, ...(system ? { system, hint } : {}) })
       if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, m.text, out)
       return out
     } catch (e) {
@@ -1255,16 +1257,15 @@ export class Loop {
         // A reply that announces work and stops, or leaves this turn's own plan open, did not finish; ask once or twice, never past a denial.
         // Child runs are quiet: they have no card to blank, but the same bounded nudge applies.
         if ((source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && !signal.aborted) {
-          if (guard.promises < PROMISE_NUDGES[persistence] && promisesAction(finalText)) {
+          if (guard.promises < PROMISE_NUDGES[persistence] && !o.mentions?.length && promisesAction(finalText)) {
             guard.promises++
-            if (!quiet) this.blankText(t, finalText)
             nudge('promise', PROMISE_NUDGE, round)
             continue
           }
           const open = !guard.planNudges && turn.planEntryId ? openSteps(loadCheckpoint(ctx.db, t.agent.id), t.mSessionId) : []
           if (open.length && !planBlocked(finalText)) {
             guard.planNudges++
-            if (!quiet) this.blankText(t, finalText)
+            if (!quiet && !/[.!?]\s+\S/.test(finalText.trim())) this.blankText(t, finalText) // a one-line announcement is redundant after the follow-up; anything longer stays
             nudge('plan', planNudge(open.map((s) => s.content)), round)
             continue
           }
