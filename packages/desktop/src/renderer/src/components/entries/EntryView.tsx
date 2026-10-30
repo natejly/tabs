@@ -18,6 +18,7 @@ import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, r
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
+import { canRetry } from '../Workers'
 import { ApprovalCard } from './ApprovalCard'
 import { BotToolCard } from './BotCards'
 import { botToolKind, plain } from '../../lib/exchanges'
@@ -66,7 +67,7 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
 function RetryTask({ id }: { id: string }) {
   const { tasks } = useApp()
   const t = tasks.find((x) => x.id === id)
-  if (!t?.retryable || t.retriedAt) return null
+  if (!t || !canRetry(t)) return null
   return <button type="button" className="btn sm" onClick={() => { api.retryTask(id).catch(notifyError) }}>Retry</button>
 }
 
