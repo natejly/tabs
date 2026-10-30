@@ -145,9 +145,13 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
 
     // revoke drops the machine row and the stale agent-box default; no ghost row
     ctx.settings.put({ agentBox: 'm-dup' })
+    const perBot = ctx.agents.create({ name: 'PB', agentBox: 'm-dup' })
+    const other = ctx.agents.create({ name: 'OT', agentBox: 'm-other' })
     assert.equal((await fetch(base + '/api/devices/m-dup', { method: 'DELETE', headers: owner })).status, 200)
     assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).some((d) => d.id === 'm-dup'), false)
     assert.equal(ctx.bridge.machines.get('m-dup'), undefined)
+    assert.equal(ctx.agents.get(perBot.id)!.agentBox, undefined) // per-Bot pick cleared too
+    assert.equal(ctx.agents.get(other.id)!.agentBox, 'm-other')
     assert.equal(ctx.settings.get().agentBox, null)
 
     // and a revoked computer can pair again

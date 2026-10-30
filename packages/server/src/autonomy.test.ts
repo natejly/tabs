@@ -214,3 +214,19 @@ test('replay: ask_owner cards from the audit window', () => {
   ]
   for (const [t, blocked] of real) assert.equal(isReversibleConfirm({ title: t }), blocked, t)
 })
+
+test('override off: the level forces exactly decide/auto-review/modes (the UI disables those); danger list and rules stay editable', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const g = ctx.settings.put({ autonomyOverride: false })
+    // what autonomyPatch derives is what Settings > Autonomy greys out: assistant.decide, autoReview.isEnabled, approvalModes
+    assert.deepEqual(Object.keys(autonomyPatch('high')).sort(), ['approvalModes', 'assistant', 'autoReview', 'autonomy'])
+    assert.deepEqual(Object.keys(autonomyPatch('high').assistant), ['decide'])
+    assert.deepEqual(Object.keys(autonomyPatch('high').autoReview), ['isEnabled'])
+    const danger = g.assistant.danger.slice(1)
+    const e = ctx.settings.put({ assistant: { ...g.assistant, danger }, autoReview: { ...g.autoReview, allowInstructions: ['a'], blockInstructions: ['b'] } })
+    assert.equal(e.autonomyOverride, false)
+    assert.deepEqual(e.assistant.danger, danger)
+    assert.deepEqual([e.autoReview.allowInstructions, e.autoReview.blockInstructions], [['a'], ['b']])
+  } finally { cleanup() }
+})

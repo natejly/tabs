@@ -4,8 +4,8 @@ const LOCAL = 'http://localhost:4000';
 const show = () => ($('custom').hidden = $('sel').value !== 'custom');
 $('sel').onchange = show;
 
-api.storage.local.get(['serverUrl', 'token', 'controlEnabled']).then(({ serverUrl = LOCAL, token = '', controlEnabled = false }) => {
-  $('ctl').checked = controlEnabled;
+api.storage.local.get(['serverUrl', 'token', 'controlEnabled']).then(async ({ serverUrl = LOCAL, token = '', controlEnabled }) => {
+  $('ctl').checked = effectiveControlEnabled(controlEnabled, await api.permissions.contains({ origins: ['<all_urls>'] }));
   if (serverUrl !== LOCAL) { $('sel').value = 'custom'; $('custom').value = serverUrl; }
   $('token').value = token;
   show();

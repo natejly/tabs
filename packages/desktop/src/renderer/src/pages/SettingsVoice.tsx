@@ -2,6 +2,7 @@ import { DEFAULT_QUICK_CHECKS, DEFAULT_VOICE_SETTINGS, MAX_WPM, MIN_WPM, QUICK_C
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
+import { dictateLabel } from '../lib/dictateHold'
 import { speak, stopSpeaking } from '../lib/speaker'
 import { useVoiceSettings, vd } from '../lib/voiceApi'
 import { ModelPicker } from '../components/ModelPicker'
@@ -94,15 +95,7 @@ export function VoiceSection() {
       <LocalFallbackHint feature="voice" />
       <LocalFallbackHint feature="dictation" />
       {info && !info.local.ready && !info.transcriber.openaiReady && <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect />}
-      <SettingRow label="Shortcut">
-        {pttMode === 'shortcut' ? (
-          <>
-            <span className="hint">{vs.pttShortcut}</span>
-            <button type="button" className="btn sm" onClick={() => void vd().openInputSettings?.()}>Input Monitoring</button>
-          </>
-        ) : <span className="hint">Hold fn</span>}
-      </SettingRow>
-      {pttMode === 'shortcut' && <span className="hint" role="status">The fn key needs Input Monitoring for Boathouse. If Boathouse is already on, remove it with − and add it again; updates reset this.</span>}
+      <SettingRow label="Dictation"><span className="hint">{dictateLabel(window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform))}</span></SettingRow>
       {err && <div className="error-text" role="alert">{err}</div>}
       <SettingRow label="Voice">
         {(id) => (
@@ -209,6 +202,7 @@ export function VoiceAdvanced() {
           </>
         )}
       </SettingRow>
+      {pttMode === 'shortcut' && <span className="hint" role="status">The fn key needs Input Monitoring for Boathouse. If Boathouse is already on, remove it with − and add it again; updates reset this.</span>}
       <SettingRow label="Spoken reply engine" desc="OpenAI sends the reply off this Mac to make the voice.">
         {(id) => (
           <select id={id} aria-label="Spoken reply engine" value={vs.tts} onChange={(e) => void save({ tts: e.target.value as VoiceEngineChoice })}>
