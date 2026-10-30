@@ -37,6 +37,7 @@ import { Routines } from './Routines'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { ComputerSettings } from './SettingsComputer'
 import { RecentErrors } from './RecentErrors'
+import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 
 const MODE_LABEL: Record<Mode, string> = {
@@ -63,6 +64,7 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
   { id: 'limits', label: 'Limits', icon: 'ban' },
   { id: 'system', label: 'System', icon: 'globe' },
   { id: 'loop', label: 'Loop log', icon: 'activity' },
+  { id: 'health', label: 'Health', icon: 'activity' },
 ]
 
 const NAV_MAX = () => 320
@@ -171,6 +173,7 @@ export function Settings() {
           {cur === 'activity' && <Activity />}
           {cur === 'routines' && <Routines />}
           {cur === 'loop' && <LoopLog />}
+          {cur === 'health' && <HealthPage save={save} />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
           {cur === 'autonomy' && <AutonomyPage save={save} devMode={devMode} />}

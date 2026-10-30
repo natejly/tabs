@@ -64,6 +64,7 @@ const patchSchema = z
     planFallback: z.boolean(),
     planOnly: z.boolean(),
     rerank: z.boolean(),
+    healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),
     crew: z.object({ costCapUsd: z.number().min(0.01).max(1000), concierge: z.enum(['off', 'suggest', 'auto']), botHourlyUsd: z.number().min(0.01).max(1000), botGlobalHourlyUsd: z.number().min(0.01).max(1000) }).partial().strict(),
     loop: z
@@ -180,6 +181,7 @@ export class SettingsStore {
       planFallback: s.planFallback !== false,
       planOnly: s.planOnly === true,
       rerank: s.rerank === true,
+      healthDigest: { ...DEFAULT_SETTINGS.healthDigest, ...s.healthDigest },
     }
   }
 
@@ -224,6 +226,7 @@ export class SettingsStore {
       planFallback: p.planFallback ?? cur.planFallback,
       planOnly: p.planOnly ?? cur.planOnly,
       rerank: p.rerank ?? cur.rerank,
+      healthDigest: { ...cur.healthDigest, ...p.healthDigest },
     }
     // Override off: stored == effective. An explicit decide/auto-review/mode that differs from the level's preset (older client, API) turns the override on instead of being dropped.
     if (!(p.autonomyOverride ?? cur.autonomyOverride)) {
