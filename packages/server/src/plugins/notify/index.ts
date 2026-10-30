@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { S, str, type ToolDef } from '../../tools/types.js'
+import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { config, configs, DEFAULT_SERVER, mask, push, saveConfig } from './push.js'
@@ -43,13 +44,14 @@ const notify: PluginManifest = {
   routes: (app, ctx) => {
     app.get('/api/apps/notify', (c) => c.json(view(ctx)))
     app.put('/api/apps/notify', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // the ntfy topic is the push credential: a paired device must not swap it
       const b = z.object({ topic: z.string().optional(), server: z.string().optional() }).parse(await c.req.json().catch(() => ({})))
       const fresh = !config(ctx) && b.topic === undefined
       const saved = saveConfig(ctx, b)
       // The plain topic is returned once, when it was just generated, so it can be typed into the phone app.
       return c.json({ ...view(ctx), ...(fresh ? { generatedTopic: saved.topic, link: `ntfy://${new URL(saved.server).host}/${saved.topic}` } : {}) })
     })
-    app.delete('/api/apps/notify', (c) => (configs(ctx).del('main'), ctx.audit.log('notify_removed', undefined, {}), c.json({ ok: true })))
+    app.delete('/api/apps/notify', (c) => denyNonOwner(c) ?? (configs(ctx).del('main'), ctx.audit.log('notify_removed', undefined, {}), c.json({ ok: true })))
     app.post('/api/apps/notify/test', async (c) => {
       if (!config(ctx)) throw new HttpError(400, 'Set up the phone first')
       const res = await push(ctx, 'owner', { title: 'Boathouse', message: 'Test notification. It works!' })

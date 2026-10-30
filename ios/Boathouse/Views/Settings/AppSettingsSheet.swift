@@ -30,7 +30,13 @@ struct AppSettingsSheet: View {
                     Button("Stop everything", role: .destructive) { confirmStop = true }
                 } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on your Mac.") }
 
-                Section { Button("Forget this server", role: .destructive) { confirmUnpair = true } }
+                Section {
+                    Button("Forget this server", role: .destructive) { confirmUnpair = true }
+                } footer: {
+                    if let e = state.creds?.expiresAt, state.creds?.token.isEmpty == false {
+                        Text("Signed in · expires \(e.formatted(.relative(presentation: .named)))")
+                    }
+                }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("Boathouse").navigationBarTitleDisplayMode(.inline)

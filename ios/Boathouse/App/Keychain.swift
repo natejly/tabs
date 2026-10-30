@@ -3,7 +3,11 @@ import Security
 
 struct Credentials: Codable, Equatable {
     var url: URL
+    /// Empty = the server said the token is dead; the URL stays so re-pairing is one step.
     var token: String
+    /// Optional so Keychain blobs written before token refresh still decode.
+    var lastRefreshed: Date?
+    var expiresAt: Date?
 }
 
 /// Every paired server (URL + device token) and which one is active, in one Keychain item: this device only, never synced, readable after first unlock.
