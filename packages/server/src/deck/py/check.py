@@ -289,6 +289,11 @@ def check(path, min_pt=12.0):
             t = R.t + (((R.b - R.t) - th) / 2 if va == MSO_ANCHOR.MIDDLE else (R.b - R.t) - th if va == MSO_ANCHOR.BOTTOM else 0) if th < R.b - R.t else R.t
             it["tight"] = Rect(l, t, l + tw, t + th)
             extents.append((it, est + (tf.margin_top + tf.margin_bottom) / EMU_IN, maxw))
+            if it["ph"] not in FOOTERS:  # c0. auto-fit: renderers disagree on shrink/grow
+                if xp(tf._txBody, "a:bodyPr/a:normAutofit"):
+                    add(n, "warn", "autofit", "text box shrinks text on overflow (normAutofit); set auto_size NONE / fit:'none' and size the box", sh)
+                elif xp(tf._txBody, "a:bodyPr/a:spAutoFit"):
+                    add(n, "warn", "autofit", "box resizes to fit text (spAutoFit); PowerPoint and LibreOffice grow it differently; set auto_size NONE and size the box", sh)
             # c. overflow
             if tf.auto_size == MSO_AUTO_SIZE.SHAPE_TO_FIT_TEXT:
                 if it["r"].t + est + (tf.margin_top + tf.margin_bottom) / EMU_IN > H * 1.0:
