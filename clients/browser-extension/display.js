@@ -53,6 +53,7 @@ export function toolLabel(name, input) {
         case 'host_shell': return `Ran \`${trunc(str(input, 'command'))}\``;
         case 'box_read_file':
         case 'host_read_file': return `Read ${str(input, 'path')}`.trim();
+        case 'box_view_image': return `Looked at ${str(input, 'path')}`.trim();
         case 'box_list_directory':
         case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`;
         case 'box_write_file':
