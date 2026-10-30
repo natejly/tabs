@@ -91,8 +91,9 @@ test('devices: pairing, device-token scope, revoke, no secrets in audit', async 
     assert.equal((await fetch(`${base}/events`, { headers: dev, signal: hdr.signal })).status, 200)
     hdr.abort()
     assert.equal((await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: dev, body: j({ url: 'http://x.io' }) })).status, 403)
-    assert.equal((await fetch(base + '/api/devices', { headers: dev })).status, 200) // paired devices may list and revoke others (see 'a paired phone can revoke')
-    assert.equal((await fetch(base + '/api/devices/m-nope', { method: 'DELETE', headers: dev })).status, 404)
+    // only a paired phone (or the owner) may list and revoke others; a paired computer may not (see 'a paired phone can revoke')
+    assert.equal((await fetch(base + '/api/devices', { headers: dev })).status, 403)
+    assert.equal((await fetch(base + '/api/devices/m-nope', { method: 'DELETE', headers: dev })).status, 403)
     assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: dev, body: j({ machineId: 'm-other', label: 'x' }) })).status, 403)
     assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: dev, body: j({ machineId: 'm-work', label: 'Work Mac' }) })).status, 200)
 
