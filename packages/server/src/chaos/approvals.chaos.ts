@@ -27,7 +27,7 @@ test('pending approval + SIGKILL + restart: denied with a reason, tool never run
   await waitUntil(async () => (await s.api<{ id: string; status: string }[]>('GET', '/api/agents')).body.find((a) => a.id === id)?.status === 'idle', 15_000, 'setup turn')
 
   assert.equal((await s.api('POST', '/api/sendPrompt', { agentId: id, messageId: 'm1', text: 'please make the routine' })).status, 200)
-  const pending = await waitUntil(async () => (await s.api<{ approvalId: string }[]>('GET', '/api/approvals')).body[0], 15_000, 'pending approval')
+  const pending = await waitUntil(async () => (await s.api<{ approvalId: string; actionHash: string }[]>('GET', '/api/approvals')).body[0], 15_000, 'pending approval')
   assert.equal((await card(id))?.status, 'pending')
   assert.equal((await routines(id)).length, 0)
 
@@ -41,7 +41,7 @@ test('pending approval + SIGKILL + restart: denied with a reason, tool never run
   assert.equal(tool && tool.kind === 'tool_call' && tool.status, 'cancelled')
 
   for (const resolution of ['allow-once', 'always', 'deny'] as const) {
-    const r = await s.api('POST', `/api/approvals/${pending.approvalId}/resolve`, { resolution })
+    const r = await s.api('POST', `/api/approvals/${pending.approvalId}/resolve`, { resolution, actionHash: pending.actionHash })
     assert.equal(r.status, 404, `resolve(${resolution}) on a dead id must be refused`)
   }
   await new Promise((r) => setTimeout(r, 1000))

@@ -24,6 +24,13 @@ function badgeText(a: Approval, status: Approval['status']): string {
 }
 
 const IRREGULAR: Record<string, string> = { run: 'ran', send: 'sent', write: 'wrote', read: 'read', make: 'made', set: 'set', get: 'got', find: 'found', put: 'put', show: 'showed', do: 'did' }
+/** Owner-facing text for a failed resolve: 409 = the card changed, 410 = it expired. */
+export function approvalErr(e: unknown): string {
+  if (e instanceof ApiError && e.status === 409) return 'This card is out of date. Reopen it to see what will run.'
+  if (e instanceof ApiError && e.status === 410) return 'This request expired; the action did not run.'
+  return errText(e)
+}
+
 /** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Fetched a.b": past-tense verb from the summary/title, target from the first item or the rest of the summary. */
 export function resolvedLine(a: Approval, status: Approval['status']): string {
   const pres = a.presentation
@@ -93,7 +100,7 @@ function RequestForm({ approval, request, busy, setBusy, setErr, dev }: { approv
       <Field label="Allowed sites">{(id) => <input id={id} className="input" value={sites} placeholder="empty = any site" autoComplete="off" spellCheck={false} onChange={(e) => setSites(e.target.value)} />}</Field>
       <div className="approval-actions">
         <button className="btn primary" disabled={busy || !(defs ? fieldsBody(fv) : value)} onClick={() => void save()}>Save</button>
-        <button className="btn" disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny').catch((e) => setErr(errText(e)))}>Decline</button>
+        <button className="btn" disabled={busy} onClick={() => void api.resolveApproval(approval.approvalId, 'deny', approval.actionHash ?? '').catch((e) => setErr(approvalErr(e)))}>Decline</button>
       </div>
     </div>
   )
@@ -143,11 +150,13 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const onEdits = useCallback((e: Record<string, unknown>) => setEdits(e), [])
   const Review = approval.review && Object.hasOwn(reviews, approval.review.type) ? reviews[approval.review.type] : undefined
 
-  const expiring = (approval.unattended === true || touchid) && approval.status === 'pending' && typeof approval.expiresAt === 'number'
+  const expiring = approval.status === 'pending' && typeof approval.expiresAt === 'number'
   const now = useNow(1000, expiring)
   const remaining = expiring ? approval.expiresAt! - now : Infinity
   // Display only; the server is authoritative.
   const status: Approval['status'] = approval.status === 'pending' && remaining <= 0 ? 'expired' : approval.status
+  // Unattended and Touch ID cards always show the clock; attended ones (1 hour) only in the last 5 minutes.
+  const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
   const canRule = approval.unattended === true && (pending || status === 'expired')
 
@@ -164,10 +173,10 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       if (touchid && r !== 'deny') {
         const t = window.desktop.touchid
         if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Boathouse on your Mac')
-        await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`)
-      } else await api.resolveApproval(approval.approvalId, r, r === 'allow-once' ? edits : undefined)
+        await t.approve(approval.approvalId, approval.nonce ?? '', `Boathouse: ${approval.summary}`, approval.actionHash ?? '')
+      } else await api.resolveApproval(approval.approvalId, r, approval.actionHash ?? '', r === 'allow-once' ? edits : undefined)
     } catch (e) {
-      setErr(errText(e))
+      setErr(approvalErr(e))
       setBusy(false)
     }
   }
@@ -176,11 +185,11 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
     setRuleBusy(true)
     setRuleErr(null)
     try {
-      setRule(await api.makeRule(approval.approvalId) ?? {})
+      setRule(await api.makeRule(approval.approvalId, approval.actionHash ?? '') ?? {})
     } catch (e) {
       setRuleErr(e instanceof ApiError && e.notImplemented
         ? { info: true, text: "Not available yet" }
-        : { info: false, text: errText(e) })
+        : { info: false, text: approvalErr(e) })
     } finally { setRuleBusy(false) }
   }
 
@@ -224,7 +233,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       {approval.edited?.length ? <div className="approval-sub">You changed: {approval.edited.join(', ')}</div> : null}
       {(pres || Review) && dev && approval.detail && <TechnicalDetails detail={approval.detail} />}
       {pending && approval.surface === 'computer' && agentId && <ApprovalShot agentId={agentId} detail={approval.detail || approval.summary} />}
-      {pending && expiring && (
+      {pending && showClock && (
         <div className="approval-expiry tnum" role="timer">Expires in {formatCountdown(remaining)}</div>
       )}
       {pending && request && <RequestForm approval={approval} request={request} busy={busy} setBusy={setBusy} setErr={setErr} dev={dev} />}
@@ -256,6 +265,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
           )}
         </div>
       )}
+      {canRule && !rule && approval.rule && <div className="approval-hint">Rule to add: <strong>{approval.rule}</strong></div>}
       {pending && approval.chatScope && !Object.keys(edits).length && <div className="approval-hint">{chatScopeHint(approval)}</div>}
       {rule && (
         <Banner kind="info">{rule.rule ? <>Rule added: <strong>{rule.rule}</strong></> : 'Rule added.'}</Banner>

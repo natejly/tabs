@@ -318,10 +318,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
-  app.post('/api/approvals/:id/rule', (c) => c.json(ctx.approvals.makeRule(c.req.param('id'))))
+  const HASH = z.string().regex(/^[0-9a-f]{64}$/)
+  app.post('/api/approvals/:id/rule', async (c) => c.json(ctx.approvals.makeRule(c.req.param('id'), z.object({ actionHash: HASH }).parse(await c.req.json()).actionHash)))
   app.post('/api/approvals/:id/resolve', async (c) => {
-    const { resolution, proof, edits } = z.object({ resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
-    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits))) throw new HttpError(404, 'No pending approval with that id')
+    const { resolution, actionHash, proof, edits } = z.object({ actionHash: HASH, resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
+    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 

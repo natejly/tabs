@@ -205,7 +205,7 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
     await waitFor(() => s.approvalEntries().length === 2)
     await new Promise((r) => setTimeout(r, 100))
     const pend = s.approvalEntries()[1].body
-    assert.ok(pend.kind === 'approval' && pend.status === 'pending' && pend.expiresAt === undefined)
+    assert.ok(pend.kind === 'approval' && pend.status === 'pending' && pend.expiresAt !== undefined && !pend.unattended)
     s.ctx.approvals.makeRule(pend.kind === 'approval' ? pend.approvalId : '')
     const res = await p
     assert.equal(res.ok, false)

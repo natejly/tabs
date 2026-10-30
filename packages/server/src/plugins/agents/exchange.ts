@@ -66,7 +66,7 @@ const ownerAsked = (text: string, to: string): boolean =>
 export async function confirmRoute(c: ToolCtx, toolName: string, who: string, detail: string): Promise<void> {
   if (!c.t.agent.isMain || c.ctx.settings.get().crew.concierge !== 'suggest' || c.trusted?.mention) return // an @mention is the owner's own request
   const g = await c.ctx.approvals.gate({
-    t: c.t, surface: 'subagent', toolName, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { to: who }, summary: `Route this to ${who}`, detail,
+    t: c.t, surface: 'subagent', toolName, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { to: who, detail }, summary: `Route this to ${who}`, detail,
     signal: c.signal, source: c.source, strict: true, title: `Ask ${who}?`,
   })
   if (!g.ok) throw new Error(`${toolName} failed because the owner declined routing this to ${who}. Do it yourself.`)
