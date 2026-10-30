@@ -8,6 +8,13 @@ export const OPEN_APP_URL = 'boathouse://open';
 /** Deep link to one Bot's chat; a missing or odd id falls back to plain open. */
 export const chatUrl = (id) => (typeof id === 'string' && /^[\w-]{1,64}$/.test(id) ? `boathouse://chat/${id}` : OPEN_APP_URL);
 
+const KIND_LABEL = { pdf: 'PDF', docx: 'Document', xlsx: 'Spreadsheet', pptx: 'Slides', csv: 'CSV', image: 'Image', text: 'Text' };
+/** Kinds the server can picture (Quick Look on macOS). */
+const OFFICE = new Set(['pdf', 'docx', 'xlsx', 'pptx']);
+const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+/** "Slides · 12 p" / "CSV · 1.2 KB" for an attachment chip. */
+export const attachmentLabel = (a) => `${KIND_LABEL[a.kind] || 'File'} · ${a.pages ? `${a.pages} p` : fmtSize(Number(a.size) || 0)}`;
+
 /** Insert or replace by entryId; a stale snapshot (older updatedSeq) never overwrites a newer one. Sorted by seq. */
 export function mergeEntry(list, e) {
   const i = list.findIndex((x) => x.entryId === e.entryId);
@@ -50,7 +57,7 @@ export function toRows(entries, bot = '') {
     const b = e.body;
     switch (b.kind) {
       case 'user_message':
-        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: stripInjected(b.text || '') || (b.images?.length || b.attachments?.length ? '(attachment)' : '') });
+        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: stripInjected(b.text || '') || (b.images?.length && !b.attachments?.length ? '(attachment)' : ''), files: (b.attachments || []).map((a) => ({ id: a.id, name: short(a.name, 60), label: attachmentLabel(a), office: OFFICE.has(a.kind) })) });
         break;
       case 'assistant_text':
         if (b.held) break; // held proactive messages aren't shown until released

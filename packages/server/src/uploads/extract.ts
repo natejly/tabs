@@ -3,9 +3,9 @@ import type { UploadKind } from '@boathouse/protocol'
 import { Worker } from 'node:worker_threads'
 import { EXTRACT_TIMEOUT_MS, FULL_TEXT_CHARS, ON_DEMAND_TIMEOUT_MS } from './limits.js'
 import { ExtractError } from './errors.js'
-import type { Extracted, Grid } from './parse.js'
+import type { Extracted, Grid, Slide } from './parse.js'
 
-export { ExtractError, type Extracted, type Grid }
+export { ExtractError, type Extracted, type Grid, type Slide }
 
 // Bundled (packaged app): extract.worker.mjs sits next to the server bundle and needs no tsx. Source: boot.mjs registers tsx first.
 const bundled = !import.meta.url.endsWith('.ts')
@@ -69,6 +69,14 @@ export async function extract(kind: UploadKind, bytes: Buffer): Promise<Extracte
 /** Values-only grid of one sheet (first sheet when `sheet` is missing or unknown). */
 export const grid = (kind: UploadKind, bytes: Buffer, sheet?: string): Promise<Grid> =>
   runWorker<Grid>(BOOT, { entry: ENTRY, op: 'grid', kind, bytes: new Uint8Array(bytes), sheet })
+
+/** Structured pptx read for the slide viewer. */
+export const slides = (bytes: Buffer): Promise<{ slides: Slide[]; total: number; warnings: string[] }> =>
+  runWorker(BOOT, { entry: ENTRY, op: 'slides', kind: 'pptx', bytes: new Uint8Array(bytes) })
+
+/** Sanitized HTML of a docx for the document viewer. */
+export const docxView = (bytes: Buffer): Promise<{ html: string; truncated: boolean; warnings: string[] }> =>
+  runWorker(BOOT, { entry: ENTRY, op: 'html', kind: 'docx', bytes: new Uint8Array(bytes) })
 
 /**
  * The WHOLE text of a stored original (no 1 MB preview cap, no 100 MB read gate), read from disk inside the worker. Used on demand

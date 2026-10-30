@@ -7,7 +7,7 @@ const cache = new Map<string, string | null>() // object URL per type:id:version
 const tag = (type: string, kind?: string, title = '') => (type === 'canvas' ? 'canvas' : type === 'doc' ? 'doc' : (kind === 'other' ? title.split('.').pop() ?? '' : kind ?? '').slice(0, 4))
 
 /** A small picture of the item from the server's thumbnail route, fetched once it scrolls into view. Shimmer while loading; the type icon (or opening text) when there is none. */
-export function FileThumb({ preview, title, kind, id, type = 'file', version }: { preview?: string; title: string; kind?: string; id?: string; type?: 'file' | 'canvas' | 'doc'; version?: number }) {
+export function FileThumb({ preview, title, kind, id, type = 'file', version }: { preview?: string; title: string; kind?: string; id?: string; type?: 'file' | 'attachment' | 'canvas' | 'doc'; version?: number }) {
   const key = id ? `${type}:${id}:${version ?? ''}` : ''
   const ref = useRef<HTMLSpanElement>(null)
   const [url, setUrl] = useState<string | null | undefined>(cache.get(key)) // undefined = not asked yet
@@ -33,7 +33,7 @@ export function FileThumb({ preview, title, kind, id, type = 'file', version }: 
       {url ? <img src={url} alt="" loading="lazy" onError={() => setUrl(null)} />
         : id && url === undefined ? <span className="skeleton file-thumb-wait" />
         : mode === 'text' && preview ? <span className="file-thumb-text">{preview}</span>
-        : <span className="file-thumb-icon"><Icon name={type === 'file' ? kindIcon(kind) : 'file'} size={14} /></span>}
+        : <span className="file-thumb-icon"><Icon name={type === 'file' || type === 'attachment' ? kindIcon(kind) : 'file'} size={14} /></span>}
       <small className="file-thumb-tag">{tag(type, kind, title)}</small>
     </span>
   )

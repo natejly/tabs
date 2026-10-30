@@ -17,9 +17,9 @@ export function checkUpload(f: { name: string }): Verdict {
   return kind ? { ok: true, kind } : { ok: false, error: `That file type isn't supported. Supported: ${SUPPORTED}.` }
 }
 
-export type ViewerKind = 'pdf' | 'sheet' | 'image' | 'text'
+export type ViewerKind = 'pdf' | 'sheet' | 'slides' | 'docx' | 'image' | 'text'
 export const viewerFor = (kind: UploadKind | BotFile['kind']): ViewerKind =>
-  kind === 'pdf' ? 'pdf' : kind === 'xlsx' || kind === 'csv' ? 'sheet' : kind === 'image' ? 'image' : 'text'
+  kind === 'pdf' ? 'pdf' : kind === 'xlsx' || kind === 'csv' ? 'sheet' : kind === 'pptx' ? 'slides' : kind === 'docx' ? 'docx' : kind === 'image' ? 'image' : 'text'
 /** Bot file kinds whose original lives in the blob store (read-only, own viewer). Text kinds keep the editable doc view. */
 export const isBinaryFile = (kind: string): boolean => kind === 'pdf' || kind === 'docx' || kind === 'xlsx' || kind === 'pptx' || kind === 'image' || kind === 'other'
 /** Meeting notes are markdown even when the row's kind was stored as text or other. A `.md` name opens in the app, not the binary viewer. */

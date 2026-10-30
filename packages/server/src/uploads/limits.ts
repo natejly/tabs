@@ -18,6 +18,8 @@ export const EXTRACT_TIMEOUT_MS = 60_000
 export const NATIVE_PDF_BYTES = 20 * MB
 export const SHEET = { sheets: 20, rows: 50_000, cols: 100, textRows: 200 }
 export const SLIDES = { slides: 300 }
+/** Sanitized docx HTML the viewer will take (images inline as data: URIs, so this is mostly pictures). */
+export const DOCX_HTML_MAX = 2 * MB
 /** Real inflated bytes allowed per zip entry (declared sizes are never trusted) when parsing office packages. */
 export const ZIP_ENTRY_MAX = 32 * MB, ZIP_TOTAL_MAX = 128 * MB
 export const SUPPORTED_TYPES = 'PDF, DOCX, XLSX, XLS, PPTX, CSV, PNG, JPEG, GIF, WEBP, MD, TXT or JSON'

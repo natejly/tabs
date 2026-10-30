@@ -225,10 +225,25 @@ function drawThread(reset = false) {
   if (near || reset) el.scrollTop = el.scrollHeight;
 }
 
+const thumbs = new Map(); // attachment id -> object URL, or '' when the server has none
+/** A chat attachment chip: name + kind/size, the Quick Look picture when the server has one (404 elsewhere: no picture). Opens the chat in the app. */
+function chipEl(f) {
+  const img = h('img', { className: 'att-thumb', alt: '', hidden: true });
+  const show = (u) => { if (u) { img.src = u; img.hidden = false; } };
+  if (f.office) {
+    if (thumbs.has(f.id)) show(thumbs.get(f.id));
+    else fetch(S.server.replace(/\/+$/, '') + '/api/thumb/attachment/' + encodeURIComponent(f.id), { headers: { Authorization: 'Bearer ' + S.deviceToken } })
+      .then((res) => (res.ok ? res.blob() : null)).then((b) => { const u = b ? URL.createObjectURL(b) : ''; thumbs.set(f.id, u); show(u); }, () => {});
+  }
+  return h('a', { className: 'att-chip', href: chatUrl(S.botId), title: f.name }, img, h('span', { className: 'att-name', textContent: f.name }), h('span', { className: 'att-meta', textContent: f.label }));
+}
+
 function rowEl(r, tone) {
   switch (r.type) {
     case 'user': {
-      const el = h('div', { className: `msg user${r.plain ? ' plain' : ''}`, textContent: r.text });
+      const el = h('div', { className: `msg user${r.plain ? ' plain' : ''}` });
+      if (r.text) el.append(h('span', { textContent: r.text }));
+      if (r.files.length) el.append(h('div', { className: 'att-chips' }, ...r.files.map(chipEl)));
       if (tone) { el.style.setProperty('--bub-bg', tone.bg); el.style.setProperty('--bub-fg', tone.fg); }
       return el;
     }

@@ -206,7 +206,9 @@ async function thumb(type: string, id: string, v?: number): Promise<Blob> {
 }
 export interface GenUiMeta { id: string; agentId: string; title: string; version: number; createdAt: number; updatedAt: number; fallback: string; sessionId: string; tainted?: boolean; source?: string }
 export type GenUiItem = GenUiMeta & { spec: string; data?: unknown }
-export interface Grid { sheets: string[]; rows: string[][]; truncated?: boolean }
+export interface Grid { sheets: string[]; rows: string[][]; formulas?: (string | undefined)[][]; truncated?: boolean }
+export interface SlidesDoc { slides: { title: string; text: string[]; notes: string }[]; total: number; warnings: string[] }
+export interface DocxDoc { html: string; truncated: boolean; warnings: string[] }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
 
 export const api = {
@@ -443,6 +445,8 @@ export const api = {
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
   bytes,
   thumb,
+  slides: (path: string) => req<SlidesDoc>('GET', path),
+  docxHtml: (path: string) => req<DocxDoc>('GET', path),
   grid: (path: string, sheet?: string) => (isMock() ? Promise.resolve(mockGrid(sheet)) : req<Grid>('GET', `${path}${q({ sheet })}`)),
   // Bot-to-Bot exchanges
   exchanges: (opts: { agentId?: string; crewId?: string; limit?: number } = {}) =>
