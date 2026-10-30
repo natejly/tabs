@@ -69,10 +69,10 @@ export class Tasks {
   /** The process we spawned exited. That event is the exit, including across the in-memory run. */
   watch(id: string, child: ChildProcess): void {
     if (child.pid) this.attach(id, { pid: child.pid, where: 'host', watchPid: false })
-    child.once('exit', (code) => {
+    child.once('exit', (code, signal) => {
       const task = this.coll.get(id)
       if (!task || task.status !== 'running') return
-      this.close(task, code === 0 ? 'done' : 'failed', code)
+      this.close(task, code === 0 ? 'done' : 'failed', code, signal ? `Process was killed (${signal})` : undefined)
     })
   }
 
@@ -150,7 +150,7 @@ export class Tasks {
         }
         if (t.watchPid && t.pid && !pidAlive(t.pid)) {
           const code = readExit(t.logPath)
-          this.close(t, code === 0 ? 'done' : 'failed', code)
+          this.close(t, code === 0 ? 'done' : 'failed', code, code === null ? 'Process ended without an exit status (it was likely killed)' : undefined)
           continue
         }
         if (t.logPath && t.where !== 'box') this.noteGrowth(t, logBytes(t.logPath), now, stallMs)

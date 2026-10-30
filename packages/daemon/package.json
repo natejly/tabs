@@ -6,6 +6,7 @@
   "scripts": {
     "start": "tsx src/main.ts",
     "test": "tsx --test src/*.test.ts",
+    "chaos": "tsx --test --test-timeout=60000 src/*.chaos.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": { "@boathouse/protocol": "workspace:*" },

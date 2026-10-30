@@ -712,6 +712,17 @@ ti('interactive: a crash includes the terminal output', async (x, pty) => {
   assert.equal(x.get(id).error, 'claude exited with status 3: boom')
 })
 
+ti('interactive: a signal kill (close with no code) fails the session instead of ending it cleanly', async (x, pty) => {
+  const id = await x.start()
+  pty().out.write('working\n')
+  await new Promise((r) => setTimeout(r, 30))
+  pty().proc.emit('close', null)
+  await waitFor(() => x.get(id).state === 'failed')
+  assert.equal(x.get(id).error, 'claude was killed: working')
+  assert.equal(x.get(id).live, false)
+  assert.match(x.reports.at(-1)!.what, /^failed: claude was killed/)
+})
+
 ti('interactive: StopFailure (usage limit) ends the turn as an error instead of running forever', async (x, pty) => {
   const id = await x.start()
   pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
