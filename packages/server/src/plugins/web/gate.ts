@@ -1,6 +1,6 @@
 import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { normDomain } from '../../trusted.js'
+import { domainTrusted, normDomain } from '../../trusted.js'
 
 /** Registrable domains whose query strings are not treated as a leak channel (search, docs, code, news, jobs). Never user-content suffixes (github.io, vercel.app, ...). */
 export const BUILTIN_SITES: ReadonlySet<string> = new Set([
@@ -38,7 +38,7 @@ function entropy(s: string): number {
   return -[...n.values()].reduce((a, k) => a + (k / s.length) * Math.log2(k / s.length), 0)
 }
 /** Does this key or value look like it carries data (long, encoded, a link, or text from the turn's content)? */
-function suspicious(s: string, nseen: string | undefined): boolean {
+export function suspicious(s: string, nseen: string | undefined): boolean {
   if (s.length > 64 || /:\/\/|^\/\/|^www\./i.test(s) || /[\u0000-\u001f\u007f]/.test(s)) return true
   if (/[0-9a-f]{16,}/i.test(s)) return true
   for (const m of s.match(/[A-Za-z0-9+/_-]{20,}/g) ?? []) if (/[A-Z]/.test(m) && /[a-z]/.test(m) && /\d/.test(m)) return true
@@ -65,6 +65,9 @@ export function fetchNeedsAsk(url: string, o: { seen?: string }): boolean {
   if (BUILTIN_SITES.has(site)) return false
   return !q.every(([k, v]) => trivial(k, v))
 }
+
+/** A trusted-site URL: http(s), no credentials, host in the owner's list. */
+export const trustedUrl = (url: string, list: readonly string[]): boolean => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password && domainTrusted(u.hostname, list) } catch { return false } }
 
 /** The owner's trusted domains (Settings; shared with web_search and Chrome). */
 export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains

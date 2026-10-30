@@ -54,6 +54,8 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
     return { title: agentName, body: clip(b.text, 140), key: `${entry.entryId}:text` }
   if (b.kind === 'error' && needsUser(b.message))
     return { title: agentName, body: clip(shownError(b.message, dev), 140), key: `${entry.entryId}:error` }
+  if (b.kind === 'notice' && b.text.startsWith('Google needs you to sign in again')) // written once, on the account's valid->invalid flip
+    return { title: 'Google needs you to sign in again', body: clip(b.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'), 140), key: `${entry.entryId}:google` }
   return null
 }
 
