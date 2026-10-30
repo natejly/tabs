@@ -7,13 +7,14 @@ import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
 test('a single message starts the model call without waiting out the burst window', async () => {
   const claude = new FakeClaude([[text('ok')]])
   let at = 0
-  const t0 = Date.now()
+  let t0 = 0
   const orig = claude.stream.bind(claude)
   claude.stream = async (req, h) => { at = Date.now() - t0; return orig(req, h) }
   const { ctx, cleanup } = makeCtx(claude)
   ctx.loop.batchMs = 1500
   try {
     const id = ctx.agents.ensureMain().id
+    t0 = Date.now() // from the send, not ctx setup: DB + plugin boot under full-suite load ate the budget
     await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'ping hello there' })
     await ctx.loop.idle(id)
     assert.ok(at < 500, `model call at ${at}ms`)
