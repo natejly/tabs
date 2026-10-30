@@ -11,6 +11,7 @@ import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
+import { state } from './state'
 import { writeFileAtomic } from './jsonFile'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -76,6 +77,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     else await ready
     return { url: serverUrl(), token: serverToken() }
   })
+  handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
   handle('desktop:setLocalToolPermission', (p) => {
     if (!isPermission(p)) throw new Error('Invalid permission')

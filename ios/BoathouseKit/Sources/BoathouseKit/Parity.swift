@@ -355,3 +355,13 @@ extension BoathouseAPI {
         try await call("PUT", "/api/settings", body: changes)
     }
 }
+
+/// Pending approvals as the one source for the Inbox badge, the "Needs your OK" row mark and the app icon badge.
+public enum ApprovalBadge {
+    /// Pending approvals plus unread, unarchived non-approval inbox items (an approval's own inbox row is already in `pending`).
+    public static func count(pending: [PendingApproval], items: [InboxItem]) -> Int {
+        pending.count + items.filter { !$0.read && !$0.archived && $0.kind != "approval" }.count
+    }
+    /// Bots with a pending approval.
+    public static func botIds(_ pending: [PendingApproval]) -> Set<String> { Set(pending.map(\.botId)) }
+}

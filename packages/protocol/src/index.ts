@@ -1496,6 +1496,8 @@ export interface DesktopApi {
   setTheme(t: Settings['theme']): Promise<void>
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
+  /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
+  setVisibleChat?(agentId: string | null): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>

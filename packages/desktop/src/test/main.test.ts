@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
-import { daemonBackoffMs, groupNotes, notificationFor, parseSse, redactToken, statusLabel } from '../main/logic'
+import { badgeLabel, clickTarget, daemonBackoffMs, groupNotes, notificationFor, parseApprovals, parseSse, redactToken, shouldNotify, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -134,4 +134,30 @@ test('the external-open allowlist still rejects x-apple.systempreferences: and o
   for (const u of ['x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles', 'file:///etc/passwd', 'javascript:alert(1)', 'not a url'])
     assert.equal(isOpenableExternally(u), false, u)
   assert.equal(isOpenableExternally('https://example.com'), true)
+})
+
+test('approval notifications reach the owner', () => {
+  const ap = { kind: 'approval', approvalId: 'x1', toolUseId: 't', surface: 'host_shell', title: 'Run', summary: 'ls', detail: '', status: 'pending' } as const
+  const n = notificationFor(entry(ap), 'Bob')!
+  assert.equal(n.approvalId, 'x1')
+  assert.equal(clickTarget({ agentId: 'a', approvalId: n.approvalId }), 'inbox/approval:x1')
+  assert.equal(clickTarget({ agentId: 'a' }), 'chat:a')
+  const note = (approvalId?: string) => ({ agentId: 'a', agentName: 'Bob', title: 't', body: 'b', approvalId })
+  const g = groupNotes([note('p1'), note('p2'), note(), note()])
+  assert.deepEqual(g.map((x) => x.approvalId), ['p1', 'p2', undefined])
+  assert.equal(g[2]!.title, 'Bob: 2 updates')
+  const base = { enabled: true, approval: true, focused: false, visible: true, visibleChat: null, agentId: 'a' }
+  assert.equal(shouldNotify(base), true) // tabbed off
+  assert.equal(shouldNotify({ ...base, focused: true, visibleChat: 'b' }), true) // other chat on screen
+  assert.equal(shouldNotify({ ...base, focused: true, visibleChat: null }), true) // not a chat view
+  assert.equal(shouldNotify({ ...base, focused: true, visibleChat: 'a' }), false) // already looking at it
+  assert.equal(shouldNotify({ ...base, focused: true, visible: false, visibleChat: 'a' }), true)
+  assert.equal(shouldNotify({ ...base, approval: false, focused: true }), false)
+  assert.equal(shouldNotify({ ...base, approval: false }), true)
+  assert.equal(shouldNotify({ ...base, enabled: false }), false)
+  assert.equal(badgeLabel(3, false), '3')
+  assert.equal(badgeLabel(3, true), '')
+  assert.equal(badgeLabel(0, false), '')
+  assert.deepEqual(parseApprovals([{ approvalId: 'a' }, { approvalId: 'b' }, {}]), ['a', 'b'])
+  assert.equal(parseApprovals({ error: 'x' }), null)
 })

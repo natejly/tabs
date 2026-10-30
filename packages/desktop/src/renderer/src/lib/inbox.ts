@@ -10,6 +10,13 @@ export function applyInbox(list: InboxItem[], m: SseChannelMap['inbox']): InboxI
 
 export const unreadCount = (list: InboxItem[]): number => list.filter((i) => !i.archived && !i.read).length
 
+/** Approvals still waiting on the owner (resolved ones are retracted by the server), read or not. */
+export const pendingApprovals = (list: InboxItem[]): InboxItem[] => list.filter((i) => i.kind === 'approval' && !i.archived && i.actionable)
+
+/** A Bot row shows the "needs you" mark: status waiting, or a pending approval in the inbox. */
+export const botNeedsYou = (agent: { id: string; status: string }, list: InboxItem[]): boolean =>
+  agent.status === 'waiting' || pendingApprovals(list).some((i) => i.agentId === agent.id)
+
 export function splitSections(list: InboxItem[]): { title: string; items: InboxItem[] }[] {
   return [
     { title: 'Needs you', items: list.filter((i) => NEEDS_YOU.has(i.kind)) },
