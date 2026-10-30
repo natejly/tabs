@@ -113,6 +113,16 @@ class Run {
   resume?: { source: Initiator }
 }
 
+/** A reply cut off at the output limit is continued at most this often per run, then the old error card applies. */
+const MAX_CUTOFFS = 2
+const CUTOFF_NOTE = 'Your reply hit the output length limit and was cut off. Continue exactly where it stopped; do not repeat what you already wrote.'
+const CUTOFF_TOOL = 'Not run: this call was cut off at the output length limit, so its input is incomplete. Retry with a smaller input (for example, split a large write into parts).'
+// Model-only text for a call the owner's interrupt stopped (Codex pattern): it may have partly run, so the model checks state before retrying.
+const INTERRUPTED_RAN = 'Interrupted: the owner stopped this turn while the call was running. It may have partially run; check the current state before retrying.'
+const INTERRUPTED_NOT_RUN = 'Not run: the owner interrupted this turn before the call started.'
+const PARTIAL_INTERRUPTED = '[The owner interrupted this reply here; they saw the text above.]'
+const PARTIAL_FAILED = '[This reply was cut off here by a model connection error; the owner saw the text above.]'
+
 type TurnEndReason = 'text' | 'round_limit' | 'loop_detected' | 'denials_stop' | 'max_tokens' | 'refusal' | 'aborted' | 'ends_turn' | 'error'
 /** What converse() leaves behind for runConversation: the turn, and how the run ended (traced once). */
 interface Seen { turn?: TurnState; end?: { guard: Guard; reason: TurnEndReason; rounds: number } }
@@ -134,6 +144,7 @@ class Guard {
   giveUps = 0
   promises = 0
   planNudges = 0
+  cutoffs = 0
   /** Nudges appended this run, by any check (trace + turn_end). */
   nudges = 0
   toolCalls = 0
@@ -257,6 +268,10 @@ export class BlockStreams implements StreamHandlers {
   private endInputs(): void {
     for (const [id, s] of this.ins) this.pubInput(id, s, true)
     this.ins.clear()
+  }
+  /** The text the owner has seen stream so far (empty when held back, proactive or quiet). */
+  seen(): string {
+    return this.blocks.flatMap((b) => (b.kind === 'text' && b.buf ? [stripNoReply(b.buf)] : [])).join('').trim()
   }
   /** Stop streaming flags (error/abort path). */
   close(): void {
@@ -1110,11 +1125,19 @@ export class Loop {
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
 
     // One nudge = one user note after a reply that should not have ended the turn; counted and traced the same way for every kind.
-    const nudge = (kind: 'done' | 'giveup' | 'promise' | 'plan', text: string, round: number) => {
+    // `lead` blocks (tool results answering a cut-off call) ride in the same user message.
+    const nudge = (kind: 'done' | 'giveup' | 'promise' | 'plan' | 'cutoff', text: string | undefined, round: number, lead: Block[] = []) => {
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind, round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
-      ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text }] })
+      ctx.msgs.append(t.mSessionId, { role: 'user', content: [...lead, ...(text ? [{ type: 'text' as const, text }] : [])] as never })
     }
+    // What the owner already saw of a reply that never finished joins the history, so the model's next turn knows it.
+    // Only text (no half tool_use, no unsigned thinking), and only after a user message so roles keep alternating.
+    const keepPartial = (streams: BlockStreams, why: string) => {
+      const seenText = streams.seen()
+      if (seenText && ctx.msgs.last(t.mSessionId)?.role === 'user') ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: seenText }, { type: 'text', text: why }] })
+    }
+    let carry = '' // text of replies cut off and continued: the turn's final text is all of it
 
     for (let round = 0; round < maxRounds; round++) {
       end.rounds = round + 1
@@ -1154,7 +1177,8 @@ export class Loop {
         }
       } catch (e) {
         streams.close()
-        if (signal.aborted) { end.reason = 'aborted'; return finalText }
+        if (signal.aborted) { keepPartial(streams, PARTIAL_INTERRUPTED); end.reason = 'aborted'; return carry + finalText }
+        keepPartial(streams, PARTIAL_FAILED)
         throw e
       }
       if (injP) { await injP; injP = undefined; saveManifest(ctx, t.tSessionId, manifest) }
@@ -1179,6 +1203,16 @@ export class Loop {
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       if (round > 0 && uses.length && isNarration(finalText)) this.blankText(t, finalText)
 
+      // Output limit: keep what was written and ask for the rest instead of ending. A cut-off tool_use has an incomplete input, so it is answered "not run", never executed.
+      if (msg.stop_reason === 'max_tokens' && !lastRound && guard.cutoffs < MAX_CUTOFFS) {
+        guard.cutoffs++
+        carry += finalText
+        ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
+        this.serverToolEntries(t, msg.content, snap, turn)
+        if (uses.length) nudge('cutoff', undefined, round, uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: CUTOFF_TOOL })) as never)
+        else nudge('cutoff', CUTOFF_NOTE, round)
+        continue
+      }
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
         // A cut-off tool_use can't be answered, so only keep the turn when it has none.
         if (!uses.length) ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
@@ -1189,7 +1223,7 @@ export class Loop {
         end.reason = code as TurnEndReason
         if (quiet) throw new Error(message)
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code }, t.author)
-        return finalText
+        return carry + finalText
       }
 
       ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
@@ -1230,7 +1264,7 @@ export class Loop {
         }
         // The owner spoke while this reply was being written: keep the turn going with it rather than ending behind it.
         const late = await o.steer?.()
-        if (!late?.length) return finalText
+        if (!late?.length) return carry + finalText
         ctx.msgs.append(t.mSessionId, { role: 'user', content: late })
         continue
       }
@@ -1454,11 +1488,11 @@ export class Loop {
           }
         }
       }
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_NOT_RUN)
       // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.
       const sealed = def.vault && ctx.vault ? await ctx.vault.resolve({ t, def, turn, input, toolUseId: u.id, toolEntryId: entryId, signal, source, isChild: !!o.child }) : undefined
       used = sealed?.used ?? []
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_NOT_RUN)
       status('working')
       let lastTail = 0
       const auth = authorizedBy
@@ -1511,7 +1545,7 @@ export class Loop {
       }
       return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
     } catch (e) {
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_RAN)
       const err = scrub(errMsg(e))
       const note = errorNudge(u.name, err.split('\n')[0], guard.toolFails, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used))
       guard.toolFails++

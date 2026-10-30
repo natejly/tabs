@@ -31,7 +31,7 @@ export interface View {
 export type Stop = 'end_turn' | 'tool_use' | 'max_tokens' | 'refusal' | 'pause_turn'
 export interface Reply { content: Block[]; stop?: Stop; usage?: { input?: number; output?: number } }
 /** A thrown error; `partial` text is streamed to the caller first (a mid-stream failure). */
-export interface Fail { error: unknown; partial?: string }
+export interface Fail { error: unknown; partial?: string; /** Stay mid-stream after the partial text until the request is aborted (the owner interrupts), then throw `error`. */ hang?: boolean }
 export type Step = Block[] | Reply | Fail
 export type Script = (v: View) => Step | Promise<Step>
 
@@ -97,6 +97,7 @@ export class ScriptedModel extends FakeClaude {
     if ('error' in (step as object) && !Array.isArray(step)) {
       const f = step as Fail
       if (f.partial) (h.start('text'), h.delta('text', f.partial))
+      if (f.hang) await sleep(60_000, req.signal)
       this.errorsThrown++
       throw f.error
     }
