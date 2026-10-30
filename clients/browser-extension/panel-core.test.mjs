@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
+import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -202,4 +202,16 @@ test('toRows: approval title by tool with the Bot name, fields table, intent not
 test('chatUrl: valid ids deep-link to the chat, junk falls back to open', () => {
   assert.equal(chatUrl('abc-123_X'), 'boathouse://chat/abc-123_X');
   for (const bad of ['', undefined, 'a/b', 'a b', '../x', 'x'.repeat(65)]) assert.equal(chatUrl(bad), 'boathouse://open');
+});
+
+test('mode cycle: normal -> plan -> skip -> normal, patch flags match, derived from the agent', () => {
+  assert.deepEqual(['normal', 'plan', 'skip'].map(nextMode), ['plan', 'skip', 'normal']);
+  assert.deepEqual(['normal', 'plan', 'skip'].map(modePatch), [{ planMode: false, skipPermissions: false }, { planMode: true, skipPermissions: false }, { planMode: false, skipPermissions: true }]);
+  assert.deepEqual([{}, { planMode: true }, { skipPermissions: true }, undefined].map(agentMode), ['normal', 'plan', 'skip', 'normal']);
+});
+
+test('isModeKey: plain Shift+Tab only', () => {
+  const k = (o) => ({ key: 'Tab', shiftKey: true, ...o });
+  assert.equal(isModeKey(k({})), true);
+  for (const o of [{ shiftKey: false }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { key: 'a' }]) assert.equal(isModeKey(k(o)), false, JSON.stringify(o));
 });

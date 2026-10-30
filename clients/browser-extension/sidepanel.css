@@ -1,7 +1,7 @@
 /* Tokens are the fallback until sidepanel.js applies the server's theme (themes.js, same as desktop and iOS): dark by default, light via prefers-color-scheme. */
 :root{--bg:#0e0f11;--surface:#15171a;--surface-2:#1c1e22;--surface-hover:#23262b;--border:#25282d;--border-strong:#363a41;--text:#ececee;--text-2:#b4b8bf;--text-3:#8d929b;--accent:#7c93f0;--accent-fg:#0b0d18;--accent-soft:rgba(124,147,240,.14);--ok:#4cc38a;--bad:#f2706b;--info:#62a8ff;--warn:#e5a93d;--warn-soft:rgba(229,169,61,.14);--code-bg:#15171a;--user-bubble:#2a3045;color-scheme:dark}
 @media (prefers-color-scheme:light){:root{--bg:#fff;--surface:#f6f7f8;--surface-2:#eff0f2;--surface-hover:#e6e8eb;--border:#e3e5e8;--border-strong:#c9cdd3;--text:#17181a;--text-2:#45494f;--text-3:#636873;--accent:#3a55c8;--accent-fg:#fff;--accent-soft:rgba(58,85,200,.1);--ok:#17794a;--bad:#c62a30;--info:#0b62c4;--warn:#8f5f00;--warn-soft:rgba(143,95,0,.11);--code-bg:#f6f7f8;--user-bubble:#e0e5f6;color-scheme:light}}
-/* --warn / --warn-soft are RESERVED for permission requests (.approval.pending). Nothing else uses them. */
+/* --warn / --warn-soft are RESERVED for permission requests (.approval.pending) and the Plan mode badge (.mode.plan, text color only, no glow). */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -156,6 +156,7 @@ details.approval.done .body{display:flex;flex-direction:column;gap:6px;margin-to
 footer{flex:none;display:flex;gap:8px;padding:6px 12px calc(6px + env(safe-area-inset-bottom));align-items:flex-end}
 .field{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border-strong);border-radius:22px;padding:0 16px}
 .field:focus-within{border-color:var(--text-2)}
+.mode{display:block;width:max-content;margin-top:8px;padding:0 8px;border:1px solid currentColor;border-radius:999px;font-size:12px;line-height:18px;font-weight:500}.mode.plan{color:var(--warn)}.mode.skip{color:var(--bad)}
 .field textarea{display:block;width:100%;resize:none;max-height:132px;background:none;border:0;outline:0;padding:10px 0;font-size:16px;line-height:22px}
 .field textarea::placeholder{color:var(--text-3);opacity:1}
 .round{flex:none;width:44px;height:44px;padding:0;border-radius:50%;display:grid;place-items:center}

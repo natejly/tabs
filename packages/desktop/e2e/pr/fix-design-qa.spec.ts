@@ -13,17 +13,35 @@ test.beforeEach(async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
 })
 
-test('Shift+Tab leaves the composer and the mode stays Normal', async ({ page, env }) => {
+const flags = async (env: Env) => { const a = ((await api(env, '/api/agents')) as any[]).find((x) => x.name === 'Bot 01'); return [!!a.planMode, !!a.skipPermissions] }
+
+test('Shift+Tab in the composer cycles Normal -> Plan -> Skip (no confirm) -> Normal', async ({ page, env }) => {
   const box = page.locator('.composer textarea')
+  const label = page.locator('.composer .mode-label')
   await box.click()
   await box.press('Shift+Tab')
-  await expect(box).not.toBeFocused()
-  await expect(page.locator('.composer .mode-label')).toHaveCount(0)
-  const a = ((await api(env, '/api/agents')) as any[]).find((x) => x.name === 'Bot 01')
-  expect([!!a.planMode, !!a.skipPermissions]).toEqual([false, false])
+  await expect(label).toHaveText('Plan')
+  await expect(box).toBeFocused()
+  expect(await flags(env)).toEqual([true, false])
+  await box.press('Shift+Tab')
+  await expect(label).toHaveText('Skip permissions')
+  await expect(page.getByRole('dialog', { name: /Skip permissions/ })).toHaveCount(0)
+  expect(await flags(env)).toEqual([false, true])
+  await box.press('Shift+Tab')
+  await expect(label).toHaveCount(0)
+  expect(await flags(env)).toEqual([false, false])
 })
 
-test('Mod+Shift+M toggles Plan and never shows the Skip dialog; composer border never changes color', async ({ page }) => {
+test('Shift+Tab outside the composer still moves focus backwards', async ({ page, env }) => {
+  const attach = page.getByRole('button', { name: 'Attach files' })
+  await attach.focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(attach).not.toBeFocused()
+  await expect(page.locator('.composer .mode-label')).toHaveCount(0)
+  expect(await flags(env)).toEqual([false, false])
+})
+
+test('Mod+Shift+M also cycles; composer border never changes color', async ({ page, env }) => {
   const box = page.locator('.composer textarea')
   const composer = page.locator('.composer').first()
   const border = () => composer.evaluate((e) => getComputedStyle(e).borderTopColor)
@@ -35,8 +53,12 @@ test('Mod+Shift+M toggles Plan and never shows the Skip dialog; composer border 
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
   expect(await border()).toBe(idle) // plan
   await box.press(CHORD)
-  await expect(page.locator('.composer .mode-label')).toHaveCount(0)
+  await expect(page.locator('.composer .mode-label')).toHaveText('Skip permissions')
+  expect(await border()).toBe(idle) // skip
   await expect(page.getByRole('dialog', { name: /Skip permissions/ })).toHaveCount(0)
+  await box.press(CHORD)
+  await expect(page.locator('.composer .mode-label')).toHaveCount(0)
+  expect(await flags(env)).toEqual([false, false])
 })
 
 test('Bot title never has transcript text under it once the chat scrolls', async ({ page }) => {

@@ -127,6 +127,14 @@ export function pickerBots(agents, openId) {
     .sort((a, b) => (b.isMain ? 1 : 0) - (a.isMain ? 1 : 0) || a.name.localeCompare(b.name));
 }
 
+/** Composer mode from an agent; Shift+Tab cycles normal -> plan -> skip -> normal. modePatch is the PATCH body. Same semantics as desktop commands.ts. */
+export const agentMode = (a) => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : 'normal');
+export const nextMode = (m) => (m === 'normal' ? 'plan' : m === 'plan' ? 'skip' : 'normal');
+export const modePatch = (m) => ({ planMode: m === 'plan', skipPermissions: m === 'skip' });
+export const MODE_LABEL = { normal: '', plan: 'Plan', skip: 'Skip permissions' };
+/** Plain Shift+Tab, not mid-IME. */
+export const isModeKey = (e) => e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing;
+
 // Silence this long on /events means a dead socket (server pings every 15s; keep in step with SSE_STALL_MS in protocol).
 export const STALL_MS = 45_000;
 export const retryDelay = (n) => Math.min(1000 * 2 ** n, 30000);
