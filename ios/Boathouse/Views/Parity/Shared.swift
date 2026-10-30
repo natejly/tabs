@@ -9,7 +9,7 @@ extension AppState {
     @discardableResult
     func attempt(_ f: () async throws -> Void) async -> Bool {
         guard canWrite else { show("You are offline. Try again when you are back at the dock."); return false }
-        do { try await f(); return true } catch { show(error.localizedDescription); return false }
+        do { try await f(); return true } catch { show(Visibility.errorText(error.localizedDescription)); return false }
     }
 }
 

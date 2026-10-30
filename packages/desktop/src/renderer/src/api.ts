@@ -1,4 +1,5 @@
 import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { redact } from '@boathouse/protocol/redact'
 import type { ChromeStatus } from './lib/chromeStatus'
 import type {
   Agent, AgentInput, AppRow, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
@@ -558,9 +559,9 @@ export const api = {
 
 /** An error for the UI: raw in Dev mode, a plain sentence otherwise (the full error goes to the console). */
 export function errText(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e)
+  const raw = redact(e instanceof Error ? e.message : String(e))
   if (devModeOn()) return raw
   const shown = shownError(raw, false)
-  if (shown !== raw) console.error(e)
+  if (shown !== raw) console.error(redact(String((e as Error)?.stack ?? e)))
   return shown
 }

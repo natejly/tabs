@@ -95,7 +95,7 @@ public enum Visibility {
         let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let clean = raw.replacingOccurrences(of: #"^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$"#, with: "$1$2", options: .regularExpression) // drop the raw cause
         let technical = clean.hasPrefix("{") || clean.hasPrefix("[") || clean.count > 160 || clean.range(of: technicalPattern, options: [.regularExpression, .caseInsensitive]) != nil
-        if technical || clean.isEmpty { NSLog("Hidden error: %@", raw); return "Something went wrong. Try again." }
-        return clean
+        if technical || clean.isEmpty { NSLog("Hidden error: %@", Redact.redact(raw)); return "Something went wrong. Try again." }
+        return Redact.redact(clean)
     }
 }

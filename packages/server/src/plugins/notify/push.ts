@@ -3,6 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
 import { recordError } from '../../errors.js'
+import { redact } from '../../redact.js'
 import { stripNoReply } from '@boathouse/protocol'
 
 export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured'
@@ -53,7 +54,8 @@ const header = (s: string): string => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B
 /** App scheme, or the https /open page. Anything else (a bare https host, another path) is dropped. */
 const CLICK = /^(?:(?:boathouse|grokbot-clone):\/\/|https:\/\/[^\s/]+\/open\?)/
 /** One POST to <server>/<topic>; throws on a network error or a non-2xx. Shared with the devices plugin's phone ping. */
-export async function post(server: string, topic: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer }): Promise<void> {
+export async function post(server: string, topic: string, m0: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer }): Promise<void> {
+  const m = { ...m0, message: redact(m0.message), ...(m0.title ? { title: redact(m0.title) } : {}) } // ntfy topics are public
   const res = await net.fetch(`${server}/${topic}`, {
     method: m.image ? 'PUT' : 'POST',
     headers: { ...(m.image ? { Filename: 'screen.jpg', Message: header(m.message.replace(/[\r\n]+/g, ' ').slice(0, 500)) } : {}), ...(m.title ? { Title: header(m.title.replace(/[\r\n]+/g, ' ').slice(0, 80)) } : {}), ...(m.urgent ? { Priority: '4' } : {}), ...(m.click && CLICK.test(m.click) ? { Click: m.click } : {}) },

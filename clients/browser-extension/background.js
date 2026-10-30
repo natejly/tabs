@@ -1,5 +1,5 @@
 // All network access lives here. Token is in chrome.storage.local.
-importScripts('control-state.js', 'control.js');
+importScripts('redact.js', 'control-state.js', 'control.js');
 const api = typeof browser !== 'undefined' ? browser : chrome;
 const SOURCE = /Safari/.test(navigator.userAgent) && !/Chrome/.test(navigator.userAgent) ? 'safari' : 'chrome';
 
@@ -46,7 +46,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
     // Empty body: valid token -> 400, bad token -> 401.
     if (msg.type === 'test') return post({ __test: true, kind: 'bad' });
     throw new Error('unknown message');
-  })().then((m) => reply({ ok: true, message: m }), (e) => reply({ ok: false, message: e.message }));
+  })().then((m) => reply({ ok: true, message: m }), (e) => reply({ ok: false, message: bhRedact(e.message) }));
   return true;
 });
 
@@ -54,7 +54,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
 api.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 // sidePanel.open needs the user gesture the command carries, so no await before it.
 api.commands.onCommand.addListener((name, tab) => {
-  if (name === 'open-side-panel' && tab) api.sidePanel.open({ windowId: tab.windowId }).catch((e) => console.error('Boathouse side panel:', e.message));
+  if (name === 'open-side-panel' && tab) api.sidePanel.open({ windowId: tab.windowId }).catch((e) => console.error('Boathouse side panel:', bhRedact(e.message)));
 });
 
 api.runtime.onInstalled.addListener((d) => {
@@ -73,7 +73,7 @@ api.contextMenus.onClicked.addListener(async (info, tab) => {
     api.action.setBadgeText({ text: 'OK' });
   } catch (e) {
     api.action.setBadgeText({ text: '!' });
-    console.error('Boathouse capture:', e.message);
+    console.error('Boathouse capture:', bhRedact(e.message));
   }
   setTimeout(updateBadge, 3000);
 });

@@ -37,7 +37,7 @@ async function connect() {
     // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
     if (!isLocal(serverUrl)) return;
     pairing = true;
-    try { await pair(); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', e.message); return; } setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
+    try { await pair(); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', bhRedact(e.message)); return; } setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
     return; // pair() stored the token; the storage listener reconnects
   }
   const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
@@ -74,7 +74,7 @@ function ask(type, extra) {
 async function onServer(m) {
   if (!m.cmd) { // a reply to one of our requests
     const w = waiting.get(m.id);
-    if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(m.error)); }
+    if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(bhRedact(m.error))); }
     return;
   }
   try {
@@ -82,7 +82,7 @@ async function onServer(m) {
     lastCmd = Date.now();
     send({ id: m.id, ok: true, result: await run(m.cmd, m.args || {}) });
   } catch (e) {
-    send({ id: m.id, ok: false, error: e.message });
+    send({ id: m.id, ok: false, error: bhRedact(e.message) });
   }
 }
 
@@ -259,7 +259,7 @@ async function pressKey(tabId, spec) {
 async function pointAt(tabId, a) {
   if (a.ref) {
     const r = await inPage(tabId, targetScript, [a.ref, null, true]);
-    if (r.error) throw new Error(r.error);
+    if (r.error) throw new Error(bhRedact(r.error));
     return r;
   }
   if (Array.isArray(a.coordinate)) return { x: a.coordinate[0], y: a.coordinate[1] };

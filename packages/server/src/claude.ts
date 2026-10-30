@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { log } from './log.js';
-import { redactSecrets } from './redact.js'
+import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
@@ -397,7 +397,7 @@ export function safeProviderText(raw: unknown): string {
   if (/^[<{[]/.test(t)) return ''
   const home = homedir()
   if (home.length > 1) t = t.split(home).join('~')
-  t = redactSecrets(t).replace(/\s+/g, ' ')
+  t = redact(t).replace(/\s+/g, ' ')
   return t.length > 200 ? `${t.slice(0, 199)}…` : t
 }
 const ANTHROPIC_BODY: Record<string, string> = {
