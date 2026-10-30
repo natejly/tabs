@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { DisplayResponse } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
-import { makeAuthenticate } from '../../auth.js'
+import { makeAuthenticate, trackSession } from '../../auth.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
@@ -199,7 +199,8 @@ export function displayUpgrades(ctx: Ctx) {
       // Tokens in a URL land in logs: refuse them on this path outright, even next to a valid header.
       if ((req.url ?? '').includes('?') && new URL(req.url!, 'http://x').searchParams.has('token')) return refuse(400, 'Bad Request')
       const given = String(req.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).find((s) => s.startsWith('bearer.'))?.slice(7)
-      if (!makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)) {
+      const principal = makeAuthenticate(ctx, ensureToken(ctx.cfg.dataRoot))(given)
+      if (!principal) {
         ctx.audit.log('auth_failure', undefined, { scope: 'owner', path })
         return refuse(401, 'Unauthorized')
       }
@@ -210,7 +211,10 @@ export function displayUpgrades(ctx: Ctx) {
       if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
       const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
       if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
-      wss.handleUpgrade(req, socket, head, (ws) => void proxy(ctx, id, ws))
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked')))
+        void proxy(ctx, id, ws)
+      })
     },
   }]
 }

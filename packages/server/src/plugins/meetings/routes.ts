@@ -1,8 +1,9 @@
 import { log } from '../../log.js';
-import type { Meeting, MeetingSegment, MeetingSpeaker, UpcomingMeeting } from '@boathouse/protocol'
+import type { Meeting, MeetingSegment, MeetingSpeaker, Principal, UpcomingMeeting } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
+import { trackSession } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { calendars, rangeEvents, visible } from '../google/calendar.js'
@@ -248,6 +249,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     return streamSSE(c, async (stream) => {
       const ac = new AbortController()
       stream.onAbort(() => ac.abort())
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
       await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
     })
   })
@@ -270,6 +272,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
       const send = () => void stream.writeSSE({ data: JSON.stringify(mergeSegments(segsOf(ctx, id))) }).catch(() => {})
       segBus.on(id, send)
       stream.onAbort(() => { open = false; segBus.off(id, send) })
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
       send()
       while (open) { await stream.sleep(15_000); if (open) await stream.writeSSE({ event: 'ping', data: '' }).catch(() => {}) }
     })

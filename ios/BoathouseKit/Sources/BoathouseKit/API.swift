@@ -120,6 +120,11 @@ public final class BoathouseAPI: @unchecked Sendable {
     /// GET /api/devices/me -> {deviceId, label}; validates the token at launch.
     public func me() async throws -> DeviceMe { try await call("GET", "/api/devices/me") }
 
+    /// POST /api/devices/me/refresh rotates the token. nil = older server (404): keep the current token. 401 throws `.unauthorized`.
+    public func refreshDevice() async throws -> DeviceRefreshResponse? {
+        do { return try await call("POST", "/api/devices/me/refresh") } catch APIError.notFound { return nil }
+    }
+
     // MARK: agents and transcript
 
     public func agents() async throws -> [Agent] { try await call("GET", "/api/agents") }
