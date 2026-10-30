@@ -27,6 +27,9 @@ import { describeEdits } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
+import { validateInput } from './tools/validate.js'
+import { INVALID_ARGS } from './providers/wire.js'
+import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
@@ -129,16 +132,17 @@ interface Seen { turn?: TurnState; end?: { guard: Guard; reason: TurnEndReason; 
 
 /** H2/H3 per-run counters. */
 class Guard {
-  last = ''
-  streak = 0
-  perTool = new Map<string, number>()
+  /** Repeated-call / alternation / per-tool-cap ladder (stuck.ts). */
+  stuck = new StuckTracker()
   denied = 0
   consecutiveDenied = 0
   /** A tool actually ran (not a plan write). */
   ran = false
   verified = false
   wrotePlan = false
+  /** Failed calls: run total, and per tool (one flaky tool must not use up the budget of unrelated ones). */
   toolFails = 0
+  failsBy = new Map<string, number>()
   /** Tool names called this turn. */
   used = new Set<string>()
   giveUps = 0
@@ -151,6 +155,10 @@ class Guard {
   /** Current round, for trace events raised outside converse's loop. */
   round = 0
   turnId = randomUUID().slice(0, 8)
+}
+const withNote = (r: ToolResult, note: string): ToolResult => {
+  const n = `<system-note>${note}</system-note>`
+  return { ...r, content: typeof r.content === 'string' ? `${r.content}\n${n}` : [...(r.content as { type: string }[]), { type: 'text', text: n }] as never }
 }
 const canon = (v: unknown): string =>
   v && typeof v === 'object'
@@ -1295,20 +1303,17 @@ export class Loop {
         continue
       }
 
-      // H2: identical call 3x in a row, or more than 40 calls to one tool, stops the run before anything else runs.
-      const repeated = uses.find((u) => {
-        const key = `${u.name}:${canon(u.input)}`
-        guard.streak = key === guard.last ? guard.streak + 1 : 1
-        guard.last = key
-        const n = (guard.perTool.get(u.name) ?? 0) + 1
-        guard.perTool.set(u.name, n)
-        return guard.streak >= 3 || n > 40
-      })
-      if (repeated) {
+      // H2: corrective ladder per call (note, then not run, then halt); streaks count rounds, not calls inside one parallel round.
+      const sigOf = (u: ToolUse) => `${u.name}:${canon(u.input)}`
+      const stuck = guard.stuck.plan(uses.map((u) => ({ name: u.name, sig: sigOf(u), poll: !!snap.defs.find((d) => d.name === u.name)?.poll })))
+      const stuckEvent = (kind: StuckKind, action: 'note' | 'block' | 'halt', tool: string) => ctx.trace.event({ type: 'stuck', kind, action, tool, turnId: guard.turnId })
+      if (stuck.halt) {
         const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
         ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
         end.reason = 'loop_detected'
-        return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: repeated.name, input: repeated.input }, finalText)
+        stuckEvent(stuck.halt.kind, 'halt', stuck.halt.tool)
+        const hu = uses.find((u) => u.name === stuck.halt!.tool) ?? uses[0]!
+        return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: hu.name, input: hu.input }, finalText)
       }
 
       // P5: calls in one round run concurrently, so a round that reads untrusted content taints the outbound calls beside it too.
@@ -1319,7 +1324,14 @@ export class Loop {
       const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && risky(x))]))
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
-      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
+      const results = await Promise.all(uses.map((u, i) => (stuck.calls[i]!.block ? this.blockedCall(o, t, u, source) : this.runTool(o, snap, turn, u, status, guard, soft.get(u)!))))
+      uses.forEach((u, i) => {
+        const p = stuck.calls[i]!
+        if (p.block) return stuckEvent('repeat', 'block', u.name)
+        const same = !snap.defs.find((d) => d.name === u.name)?.poll && guard.stuck.settle(sigOf(u), textOf(results[i]!.content))
+        const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
+        if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
+      })
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...((await o.steer?.()) ?? [])] }) // the owner's steers ride in after the tool results
       ctx.msgs.pruneToolImages(t.mSessionId)
       if (!quiet && !o.child) {
@@ -1363,6 +1375,13 @@ export class Loop {
     if (!snap.untrusted.has(tool)) return
     turn.tainted = true
     turn.sources.add(snap.owner.get(tool) ?? tool)
+  }
+
+  /** An identical-call repeat that is not run: the card and the history still get an answer, and the model carries on. */
+  private blockedCall(o: ConversationOpts, t: Target, u: ToolUse, source: Initiator): ToolResult {
+    const e = openCall(this.ctx, t, { toolUseId: u.id, name: u.name, input: u.input })
+    closeCall(this.ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'error', output: BLOCKED })
+    return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: BLOCKED }
   }
 
   private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false): Promise<ToolResult> {
@@ -1417,6 +1436,11 @@ export class Loop {
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     if (u.name.startsWith('host_') && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
+
+    // Before prepare and the gate: a malformed call never reaches either, so nothing can run on an input the model did not mean.
+    if (INVALID_ARGS in input) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', 'Your arguments were not valid JSON (cut off or malformed); resend the call.', true) }
+    const invalid = validateInput(def, input)
+    if (invalid) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', invalid, true) }
 
     try {
       authorizedBy = 'standing'
@@ -1541,7 +1565,8 @@ export class Loop {
     } catch (e) {
       if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_RAN)
       const err = scrub(errMsg(e))
-      const note = errorNudge(u.name, err.split('\n')[0], guard.toolFails, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used))
+      const note = errorNudge(u.name, err.split('\n')[0], guard.failsBy.get(u.name) ?? 0, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used), guard.toolFails)
+      guard.failsBy.set(u.name, (guard.failsBy.get(u.name) ?? 0) + 1)
       guard.toolFails++
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind: 'error', round: guard.round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })

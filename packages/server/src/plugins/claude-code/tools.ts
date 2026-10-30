@@ -77,6 +77,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_status',
     readOnly: true,
+    poll: true,
     description: "The worker tree. Without an id: this Bot's Claude Code sessions, each as id · title · state · cost · step · turn id, then who started it and the last brief it was given. With an id: that session's details, last message, files, merge state and recent activity. Use the turn id as expectedTurnId when steering or interrupting.",
     properties: { id: S('Session id (optional)') },
     required: [],
@@ -141,6 +142,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_wait',
     readOnly: true,
+    poll: true,
     description: 'Block until one of the sessions has news (turn finished, failed, stopped, waiting for the owner to approve, or owner input) or the timeout passes. Use instead of polling claude_code_status when you have nothing else to do.',
     properties: { ids: { type: 'array', items: { type: 'string' }, description: 'Session ids to watch' }, timeoutMs: { type: 'number', description: 'Max wait in ms (default 60000, min 1000, max 300000)' } },
     required: ['ids'],

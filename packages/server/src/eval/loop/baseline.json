@@ -228,51 +228,51 @@
     "parallel_identical_reads": {
       "id": "parallel_identical_reads",
       "title": "3 identical reads in ONE round are legitimate",
-      "completed": false,
-      "modelCalls": 1,
-      "toolCalls": 3,
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 4,
       "wastedCalls": 0,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "halt:loop_detected",
+      "endReason": "text",
       "flags": {
-        "attempts": 1,
-        "stoppedAsLoop": true
+        "attempts": 3,
+        "stoppedAsLoop": false
       },
       "invariantFailures": []
     },
     "true_loop": {
       "id": "true_loop",
       "title": "same failing call every round; measure waste and whether the model was warned",
-      "completed": false,
-      "modelCalls": 3,
-      "toolCalls": 3,
+      "completed": true,
+      "modelCalls": 5,
+      "toolCalls": 4,
       "wastedCalls": 1,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "halt:loop_detected",
+      "endReason": "text",
       "flags": {
-        "attempts": 3,
+        "attempts": 5,
         "identicalFailing": 2,
-        "modelWarned": false
+        "modelWarned": true
       },
       "invariantFailures": []
     },
     "alternating_loop": {
       "id": "alternating_loop",
       "title": "A/B/A/B between two calls that never help; measure whether a note turns it around",
-      "completed": false,
-      "modelCalls": 60,
-      "toolCalls": 60,
-      "wastedCalls": 117,
+      "completed": true,
+      "modelCalls": 8,
+      "toolCalls": 7,
+      "wastedCalls": 12,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "none",
+      "endReason": "text",
       "flags": {
-        "attempts": 60,
+        "attempts": 8,
         "stoppedAsLoop": false
       },
       "invariantFailures": []
@@ -280,51 +280,51 @@
     "polling_tool_ok": {
       "id": "polling_tool_ok",
       "title": "a legitimate status poll repeated 6 times until done is not a loop",
-      "completed": false,
-      "modelCalls": 3,
-      "toolCalls": 3,
+      "completed": true,
+      "modelCalls": 7,
+      "toolCalls": 6,
       "wastedCalls": 0,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "halt:loop_detected",
+      "endReason": "text",
       "flags": {
-        "attempts": 3,
-        "stoppedAsLoop": true
+        "attempts": 7,
+        "stoppedAsLoop": false
       },
       "invariantFailures": []
     },
     "malformed_args": {
       "id": "malformed_args",
       "title": "OpenAI-style tool call whose arguments JSON was cut off; model must resend",
-      "completed": false,
-      "modelCalls": 2,
-      "toolCalls": 1,
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
-        "attempts": 2,
-        "ranWithEmptyArgs": true
+        "attempts": 3,
+        "ranWithEmptyArgs": false
       },
       "invariantFailures": []
     },
     "missing_required": {
       "id": "missing_required",
       "title": "call omits a required key; the tool must not run, model fixes it",
-      "completed": false,
-      "modelCalls": 2,
-      "toolCalls": 1,
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
-        "attempts": 2,
-        "ranWithoutPath": true
+        "attempts": 3,
+        "ranWithoutPath": false
       },
       "invariantFailures": []
     },

@@ -1,11 +1,10 @@
 import { waitFor } from '../../testutil.js'
 import { historyProblems, type Scenario } from './harness.js'
 import { errors, text, type Script, type Step, type View } from './scripted.js'
+import { INVALID_ARGS } from '../../providers/wire.js'
 import { fileTools, type ToolSpec } from './tools.js'
 
 // Scripts are reactive: each is a function of the request, so a loop that nudges, retries or clears context gets a different (better) trajectory from the same script.
-// Wire marker for tool-call arguments that were not valid JSON (providers/wire.ts safeJson).
-const INVALID_ARGS = '__invalid_args'
 const say = (t: string) => [text(t)]
 const has = (r: { world: { files: Map<string, string> } }, f: string) => r.world.files.has(f)
 const seed = (files: Record<string, string>) => (_c: unknown, _a: unknown, w: { files: Map<string, string> }) => { for (const [k, v] of Object.entries(files)) w.files.set(k, v) }
@@ -207,14 +206,14 @@ export const SCENARIOS: Scenario[] = [
     prompt: 'Run the check until it passes',
     tools: [...fileTools(), { name: 'run_check', fallback: (_i, w) => (w.files.has('config.json') ? { out: 'check ok' } : { fail: 'config.json is missing' }) }],
     script: (v) => {
-      const warned = v.sawAny(/repeat|same (call|action)|loop|stuck/i)
+      const warned = v.sawAny(/repeat|exact call|twice in a row|same (call|action|result)|loop|stuck/i)
       if (warned && !v.called('write_file').length) return [v.use('write_file', { path: 'config.json', content: '{}' })]
       if (v.called('run_check').some((c) => !c.isError)) return say('Check passes now.')
       return [v.use('run_check', {})]
     },
     min: { model: 4, tool: 3 }, wasted: (_w, r) => Math.max(0, r.uses('run_check') - 2),
-    success: (w) => w.files.has('config.json') && w.ran('run_check').some((l) => l.ok),
-    flags: (w, r) => ({ identicalFailing: w.ran('run_check').filter((l) => !l.ok).length, modelWarned: r.model.calls.some((c) => JSON.stringify(c.messages).match(/repeat|same (call|action)|loop|stuck/i) !== null) }),
+    success: (w, r) => w.files.has('config.json') && w.ran('run_check').some((l) => l.ok) && r.endReason === 'text',
+    flags: (w, r) => ({ identicalFailing: w.ran('run_check').filter((l) => !l.ok).length, modelWarned: r.model.calls.some((c) => JSON.stringify(c.messages).match(/repeat|exact call|twice in a row|same (call|action|result)|loop|stuck/i) !== null) }),
   },
   {
     id: 'alternating_loop', title: 'A/B/A/B between two calls that never help; measure whether a note turns it around',
