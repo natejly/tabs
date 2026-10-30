@@ -1,3 +1,4 @@
+import { recentErrors } from '../../errors.js'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -312,4 +313,5 @@ t('a merge worker error outside the job marks it failed and tells the owner', as
   assert.equal(merges(x.ctx).get(j.id)!.state, 'failed')
   assert.match(merges(x.ctx).get(j.id)!.error ?? '', /Merge worker error/)
   assert.ok(x.ctx.inbox.get(`merge-worker:${j.id}`))
+  assert.ok(recentErrors().some((r) => r.surface === 'job' && r.level === 'loud' && /store down/.test(r.msg))) // counted by the Health summary
 })

@@ -141,7 +141,11 @@ export interface Settings {
   planOnly: boolean
   /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
   rerank: boolean
+  /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
+  healthDigest: HealthDigestSettings
 }
+export interface HealthDigestSettings { enabled: boolean; threshold: number }
+export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
@@ -366,6 +370,7 @@ export const DEFAULT_SETTINGS: Settings = {
   planFallback: true,
   planOnly: false,
   rerank: false,
+  healthDigest: DEFAULT_HEALTH_DIGEST,
 }
 
 // ---- 1.1 Agents ----
