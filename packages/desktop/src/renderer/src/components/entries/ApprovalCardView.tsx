@@ -208,6 +208,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </span>
       </div>
       {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+      {approval.note && <div className="approval-hint">{approval.note}</div>}
       {Review && approval.review ? (
         <>
           <div className="approval-sub">{pres?.summary || approval.summary}</div>
