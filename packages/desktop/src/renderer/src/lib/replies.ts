@@ -1,7 +1,7 @@
-import type { Entry } from '@boathouse/protocol'
+import { stripInjected, type Entry } from '@boathouse/protocol'
 
 /** A tapped question card is sent as `[Answered "title"] pick`; the owner's bubble shows just the pick (the quote line above it names the question). */
-export const answerText = (t: string): string => t.replace(/^\[Answered "[^\n]*?"\] ?(?=\S)/, '')
+export const answerText = (t: string): string => stripInjected(t.replace(/^\[Answered "[^\n]*?"\] ?(?=\S)/, ''))
 
 /** One-line quote of the entry a message replies to; undefined when it is not loaded or has no text. */
 export function quoteOf(entries: Entry[], id: string | undefined, max = 120): string | undefined {

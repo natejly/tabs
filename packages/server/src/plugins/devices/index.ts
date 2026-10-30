@@ -182,6 +182,7 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.bridge.revokeCredential(id)
     ctx.bridge.machines.del(id)
     if (ctx.settings.get().agentBox === id) ctx.settings.put({ agentBox: null })
+    for (const a of ctx.agents.list()) if (a.agentBox === id) ctx.agents.update(a.id, { agentBox: null })
     ctx.audit.log('device_revoked', undefined, { deviceId: id })
     return c.json({ ok: true })
   })

@@ -20,12 +20,17 @@ export interface CommandEnv {
   toggleTalk(): void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
+  /** `/skip`: turn Skip permissions on (asks to confirm first). */
+  skip(): Promise<void> | void
   notify(msg: string): void
 }
-/** Per-chat composer mode, cycled by Shift+Tab: Normal -> Plan -> Skip permissions -> Normal. */
+/** Per-chat composer mode. The shortcut cycle is Normal <-> Plan only; Skip permissions is an explicit choice (/skip). */
 export type ComposerMode = 'normal' | 'plan' | 'skip'
 export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : 'normal')
-export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'normal' ? 'plan' : m === 'plan' ? 'skip' : 'normal')
+export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'normal' ? 'plan' : 'normal')
+/** Mod+Shift+M cycles the mode; plain Shift+Tab stays normal reverse focus. */
+export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
+  e.key.toLowerCase() === 'm' && e.shiftKey && !e.altKey && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 export const modePatch = (m: ComposerMode): { planMode: boolean; skipPermissions: boolean } => ({ planMode: m === 'plan', skipPermissions: m === 'skip' })
 export const MODE_LABEL: Record<ComposerMode, string> = { normal: '', plan: 'Plan', skip: 'Skip permissions' }
 export interface Command {
@@ -78,6 +83,7 @@ export const COMMANDS: Command[] = [
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'code', description: 'Open Coding', advancedOnly: true, run: (a, e) => e.code(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
+  { name: 'skip', description: 'Skip permissions in this chat (asks to confirm)', run: (_, e) => e.skip() },
   { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]

@@ -115,14 +115,9 @@ final class ParityTests: XCTestCase {
         XCTAssertTrue(keys.isDisjoint(with: ["model", "plugins", "skills", "context", "agentBox", "approvalModes", "capabilities"]))
     }
 
-    func testCrewPatchAndSettingsMerge() throws {
+    func testCrewPatch() throws {
         XCTAssertEqual(try obj(CrewPatch(name: "Trip", color: "green", instructions: "x")), ["name": "Trip", "color": "green", "instructions": "x"])
         XCTAssertEqual(try obj(CrewPatch(memberIds: ["a", "b"])), ["memberIds": ["a", "b"]])
-        let cur = try dec(JSONValue.self, #"{"timezone":"","allowWebhooks":false,"budget":{"dailyUsdPerBot":1,"dailyUsdTotal":5}}"#)
-        let m = SettingsModel.merged(cur, ["timezone": .string("Europe/Paris")])
-        XCTAssertEqual(m["timezone"]?.stringValue, "Europe/Paris")
-        XCTAssertEqual(m["allowWebhooks"]?.boolValue, false)
-        XCTAssertNotNil(m["budget"]?["dailyUsdTotal"])
     }
 
     func testRoutinePauseBodyAndInboxActionRoute() throws {

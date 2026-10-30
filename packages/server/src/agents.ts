@@ -75,6 +75,7 @@ export class Agents {
     if (input.ambition) agent.ambition = input.ambition
     if (input.browserAgent === 'openai-decisions' || input.browserAgent === 'model') agent.browserAgent = input.browserAgent
     if (input.browserFallbackModel) agent.browserFallbackModel = input.browserFallbackModel
+    if (input.agentBox) agent.agentBox = input.agentBox
     if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
@@ -92,6 +93,7 @@ export class Agents {
     if (patch.color !== undefined) next.color = patch.color
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
+    if (patch.agentBox !== undefined) patch.agentBox ? (next.agentBox = patch.agentBox) : delete next.agentBox // null/'' = use Settings.agentBox
     if (patch.homeCrewId !== undefined) patch.homeCrewId === null ? delete next.homeCrewId : (next.homeCrewId = patch.homeCrewId)
     if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
     if (patch.archived !== undefined) patch.archived ? (next.archived = true) : delete next.archived

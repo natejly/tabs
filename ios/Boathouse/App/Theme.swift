@@ -44,6 +44,8 @@ enum Theme {
     static let warn = dyn(\.warn)
     static let bad = dyn(\.bad)
     static let info = dyn(\.info)
+    /// Alpha of a status color behind its own text (banners). Keep equal to IOS_TINT in packages/protocol/src/themes.test.ts, which checks 4.5:1 in every theme.
+    static let statusTint = 0.08
     /// Desktop `.bubbles .bub-user .bubble.user`: accent 22% over surface.
     static let userBubble = Color(UIColor { trait in
         let t = tokens(trait)

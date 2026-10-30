@@ -121,7 +121,7 @@ export interface Settings {
   disabledPlugins: string[]
   /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
   pluginCatalog: string
-  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). Off by default. */
+  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
@@ -135,7 +135,7 @@ export interface Settings {
   assistant: AssistantSettings
   /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
   quickChecks: QuickCheckSettings
-  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
+  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default on. */
   planFallback: boolean
   /** Never bill the API key while signed in to the ChatGPT plan; stop with a message instead. Default off. */
   planOnly: boolean
@@ -449,8 +449,11 @@ export const BROWSER_AGENTS = ['default', 'openai-decisions', 'model'] as const
 export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
+/** Env var names whose values are secrets: scrubbed from spawn envs and redacted from chat text. One definition for daemon, desktop and server. */
+// AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
+export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -1040,9 +1043,7 @@ export interface Entry {
 // ---- 1.3 HTTP API shapes ----
 /** What the owner has open in the side panel when they send a message (a per-message note, never in the cached system prompt). */
 export interface ViewingRef { kind: string; id: string; /** The version on the owner's screen, when it may be behind the Bot's latest. */ version?: number }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string }
-export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
-export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
+export interface SendPromptRequest { agentId: string; messageId: string; text: string; images?: ImageInput[]; /** ids from POST /api/attachments (any number) */ attachments?: string[]; viewing?: ViewingRef; mentions?: MentionChip[]; /** Alt+Enter: wait for the turn to finish instead of steering it. */ queue?: boolean; /** entryId of the message being replied to. */ replyTo?: string; /** A spoken turn (/talk): which model class answers it. */ voice?: { model: VoiceModelMode; /** Barge-in: what of the previous spoken reply was actually played ("" = none). */ heard?: string } }
 export interface SendPromptResponse { dispatched: true; mode: 'started' | 'queued' | 'steered' }
 export interface InterruptRequest { agentId: string; /** Stop only the turn answering this message. */ messageId?: string }
 export interface InterruptResponse { hadActiveRun: boolean }
@@ -1248,9 +1249,11 @@ export interface SseChannelMap {
   voice: { type: 'summary'; agentId: string; text: string }
   /** The crash-recovery list changed: refetch GET /api/recovery. */
   recovery: { changedAt: number }
+  /** The whole Settings blob after any write (any client or endpoint); replaces polling. Same readers as GET /api/settings. */
+  settings: Settings
 }
 export type SseChannel = keyof SseChannelMap
-export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery']
+export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 'machine', 'canvas', 'crews', 'crewfloor', 'exchange', 'activity', 'inbox', 'toolinput', 'voice', 'recovery', 'settings']
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
@@ -1833,6 +1836,7 @@ export * from './avatar.js'
 export * from './archetypes.js'
 export * from './noreply/noReply.js'
 export * from './where/where.js'
+export * from './display.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'

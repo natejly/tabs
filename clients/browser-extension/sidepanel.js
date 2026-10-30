@@ -1,7 +1,7 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { APPROVAL_WAITING, chatUrl, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -173,7 +173,8 @@ async function connectEvents() {
   const reconnect = () => { // reconnect by hand so `since` is fresh; the server also closes the stream when the token is revoked
     es.close();
     clearTimeout(S.esWatch);
-    S.esTimer = setTimeout(() => botId === S.botId && call('GET', '/api/agents').then(connectEvents, fail), Math.min(1000 * 2 ** S.retry++, 15000));
+    clearTimeout(S.esTimer);
+    retrying({ probe: () => call('GET', '/api/agents'), live: () => botId === S.botId, onOk: () => { banner(''); connectEvents().catch(fail); }, onErr: fail, isAuth: (e) => e instanceof AuthError, next: () => retryDelay(S.retry++), wait: (f, ms) => (S.esTimer = setTimeout(f, ms)) });
   };
   // A socket that went dead across sleep never fires onerror; the server pings every 15s, so silence for 3 pings means reconnect.
   const arm = () => { clearTimeout(S.esWatch); S.esWatch = setTimeout(reconnect, STALL_MS); };
@@ -186,6 +187,10 @@ async function connectEvents() {
     drawThread();
     pollApprovals();
   });
+  es.addEventListener('settings', (ev) => { // live theme/accent while a thread is open; the 5 s refresh still covers the list screen (no stream there)
+    arm();
+    try { const st = JSON.parse(ev.data); S.settings = { theme: st.theme, accent: st.accent }; applyTheme(); } catch { /* ignore */ }
+  });
   es.onerror = reconnect;
 }
 
@@ -194,7 +199,7 @@ function drawThread(reset = false) {
   const el = $('thread');
   if (reset) { rendered.clear(); el.replaceChildren($('empty')); }
   const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-  const rows = toRows(S.entries);
+  const rows = toRows(S.entries, bot()?.name);
   const tone = bubbleTone(bot()?.color, S.dark); // the owner's own bubbles only; null falls back to the theme's accent-over-surface
   const seen = new Set();
   let prev = $('empty');
@@ -235,6 +240,7 @@ function rowEl(r, tone) {
     case 'tool': return h('div', { className: 'note', textContent: (r.running ? '… ' : '') + r.text });
     case 'error': return h('div', { className: 'note error', role: 'alert', textContent: r.text });
     case 'approval': return approvalEl(r);
+    case 'card': return h('div', { className: 'card-row' }, h('span', { className: 'card-title', textContent: r.title }), h('a', { href: chatUrl(S.botId), textContent: 'Open in Boathouse' }));
   }
 }
 
@@ -255,10 +261,11 @@ function approvalEl(r) {
   }));
   const hint = r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
   return h('div', { className: 'approval pending', role: 'group', ariaLabel: 'Permission request' },
-    head('Needs your OK'),
+    head(APPROVAL_WAITING),
     r.intent ? h('div', { className: 'intent', textContent: r.intent }) : null,
     r.summary ? h('div', { className: 'summary', textContent: r.summary }) : null,
-    r.detail && r.detail !== r.summary ? h('pre', { textContent: r.detail }) : null,
+    r.fields.length ? h('dl', { className: 'fields' }, ...r.fields.flatMap((f) => [h('dt', { textContent: f.label }), h('dd', { textContent: f.value })])) : null,
+    r.detail ? h('pre', { textContent: r.detail }) : null,
     h('div', { className: 'actions' }, ...btns),
     hint ? h('div', { className: 'hint', textContent: hint }) : null,
     err);

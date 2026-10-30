@@ -479,7 +479,8 @@ export const api = {
   renameCanvas: (id: string, title: string) => req<unknown>('POST', `/api/canvases/${id}/rename`, { title }),
   // settings / machines / box
   settings: () => req<Settings>('GET', '/api/settings'),
-  saveSettings: (s: Settings) => req<Settings>('PUT', '/api/settings', s),
+  /** The server merges a partial body; send only what changed. */
+  patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),

@@ -1,3 +1,5 @@
+import { SECRET_ENV_NAME } from '@boathouse/protocol'
+
 const HIDDEN = '[secret hidden]'
 // Exact secret values this server holds (provider keys, env secrets); hidden wherever they appear.
 const KNOWN = new Set<string>()
@@ -5,7 +7,7 @@ export function rememberSecret(v: string | undefined | null): void {
   if (typeof v === 'string' && v.length >= 8) KNOWN.add(v) // shorter values would cause false hits
 }
 export function rememberEnvSecrets(env: NodeJS.ProcessEnv = process.env): void {
-  for (const [k, v] of Object.entries(env)) if (/KEY|TOKEN|SECRET|PASSWORD/i.test(k)) rememberSecret(v)
+  for (const [k, v] of Object.entries(env)) if (SECRET_ENV_NAME.test(k)) rememberSecret(v)
 }
 
 // Citation markers emitted by OpenAI/GPT web search tool outputs.

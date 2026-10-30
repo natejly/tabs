@@ -170,6 +170,22 @@ test('approval inbox item uses the card\'s presentation title and summary when t
   } finally { s.cleanup() }
 })
 
+test('approval inbox item prefers an explicit intent over the card summary', async () => {
+  const s = mk()
+  try {
+    const toolEntry = s.ctx.tx.add(s.main.id, s.t.tSessionId, { kind: 'tool_call', toolUseId: 'tu3', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const p = s.ctx.approvals.gate({
+      t: s.t, surface: 'box_shell', toolName: 'x', toolUseId: 'tu3', toolEntryId: toolEntry.entryId, input: {}, summary: '$ ls', detail: 'ls', intent: 'Check the build output.',
+      presentation: { title: 'T', summary: 'Look at what is in the Bot folder.' } as never,
+      signal: new AbortController().signal, verify: () => true,
+    })
+    await waitFor(() => s.ctx.inbox.list().length > 0)
+    assert.equal(s.ctx.inbox.list()[0]!.summary, 'Check the build output.')
+    s.ctx.approvals.denyAll('done')
+    await p
+  } finally { s.cleanup() }
+})
+
 test('approval retracts on expiry and denyAll', async () => {
   const s = mk()
   try {

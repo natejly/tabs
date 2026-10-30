@@ -8,7 +8,9 @@ const api = async (env: Env, method: string, path: string, body?: unknown) => {
 }
 const bot01 = async (env: Env) => ((await api(env, 'GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
 
-test('#253 composer: Shift+Tab cycles Normal > Plan > Skip permissions > Normal, with a mode label', async ({ page, env }) => {
+const CHORD = process.platform === 'darwin' ? 'Meta+Shift+m' : 'Control+Shift+m'
+
+test('#253 composer: Mod+Shift+M toggles Normal <-> Plan with a mode label; /skip asks to confirm', async ({ page, env }) => {
   const id = await bot01(env)
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the rail is wide rows by default now, not .rail-tile
   const box = page.locator('.composer textarea')
@@ -19,13 +21,17 @@ test('#253 composer: Shift+Tab cycles Normal > Plan > Skip permissions > Normal,
   await expect(label).toHaveCount(0) // Normal shows no label
   expect(await flags()).toEqual([false, false])
 
-  await box.press('Shift+Tab')
+  await box.press(CHORD)
   await expect(label).toHaveText('Plan')
   await expect(composer).toHaveClass(/mode-plan/)
   expect(await flags()).toEqual([true, false])
 
-  // Skip permissions asks once per chat per run: accept the confirm.
-  await box.press('Shift+Tab')
+  await box.press(CHORD)
+  await expect(label).toHaveCount(0)
+  expect(await flags()).toEqual([false, false])
+
+  // Skip permissions is explicit (/skip) and asks once per chat per run: accept the confirm.
+  await box.fill('/skip'); await box.press('Enter')
   const dlg = page.getByRole('dialog', { name: /Skip permissions/ })
   await expect(dlg).toBeVisible()
   await dlg.getByRole('button', { name: 'Turn on' }).click()
@@ -33,19 +39,18 @@ test('#253 composer: Shift+Tab cycles Normal > Plan > Skip permissions > Normal,
   await expect(composer).toHaveClass(/mode-skip/)
   expect(await flags()).toEqual([false, true])
 
-  await box.press('Shift+Tab')
+  await box.press(CHORD) // Skip -> Normal, so later tests start clean
   await expect(label).toHaveCount(0)
-  expect(await flags()).toEqual([false, false])
 })
 
-test('#253 composer: declining the Skip confirm leaves Plan on', async ({ page, env }) => {
+test('#253 composer: declining the /skip confirm leaves Plan on', async ({ page, env }) => {
   const id = await bot01(env)
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the rail is wide rows by default now, not .rail-tile
   const box = page.locator('.composer textarea')
   await box.click()
-  await box.press('Shift+Tab')
+  await box.press(CHORD)
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
-  await box.press('Shift+Tab')
+  await box.fill('/skip'); await box.press('Enter')
   await page.getByRole('dialog', { name: /Skip permissions/ }).getByRole('button', { name: 'Cancel' }).click()
   await expect.poll(async () => ((await api(env, 'GET', '/api/agents')) as any[]).find((x) => x.id === id).skipPermissions ?? false).toBe(false)
   await expect(page.locator('.composer .mode-label')).toHaveText('Plan')
