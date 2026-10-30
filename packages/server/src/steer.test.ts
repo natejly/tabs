@@ -405,7 +405,7 @@ test('steer: a stale Touch ID proof cannot complete a skipped approval (404, sti
     const card = pendingApprovals(ctx, agent.id)[0] as { approvalId: string; nonce: string }
     const proof = 'valid-looking-proof' // verify() accepts anything: only the skipped state can stop it
     const app = createApp(ctx, 'tok')
-    const resolve = (r: string) => app.request(`/api/approvals/${card.approvalId}/resolve`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ resolution: r, proof }) })
+    const resolve = (r: string) => app.request(`/api/approvals/${card.approvalId}/resolve`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ resolution: r, proof, actionHash: (card as { actionHash?: string }).actionHash }) })
     ctx.approvals.steer(agent.id, { id: 'm1', text: 'wait' })
     assert.equal((await resolve('allow-once')).status, 404)
     assert.equal((await resolve('deny')).status, 404)

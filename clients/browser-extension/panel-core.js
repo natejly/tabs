@@ -37,7 +37,7 @@ export const agentMark = (a) => { const e = String(a?.emoji ?? '').trim(); retur
 
 /** Sensitive cards (Touch ID, vault) can only be approved in the Boathouse app; the panel offers Deny and says so. */
 export function approvalActions(b, bot = '') {
-  if (b.status !== 'pending') return [];
+  if (b.status !== 'pending' || !b.actionHash) return []; // no hash = a card from before the upgrade: the server would refuse any answer
   const sensitive = b.strength === 'touchid' || !!b.vault;
   if (sensitive) return [{ resolution: 'deny', label: 'Deny' }];
   const out = [{ resolution: 'allow-once', label: 'Approve', primary: true }, { resolution: 'deny', label: 'Deny' }];
@@ -51,7 +51,7 @@ const TONE = { approved: 'ok', auto_approved: 'ok', denied: 'bad', auto_blocked:
 const RESOLVED = { approved: 'Approved', auto_approved: 'Approved automatically', denied: 'Denied', auto_blocked: 'Blocked', expired: 'Expired', skipped: 'Skipped' };
 
 /** Transcript entries -> rows the panel draws. Thinking, tool noise and unknown kinds collapse or drop. */
-export function toRows(entries, bot = '') {
+export function toRows(entries, bot = '', now = Date.now()) {
   const rows = [];
   for (const e of entries) {
     const b = e.body;
@@ -75,10 +75,12 @@ export function toRows(entries, bot = '') {
         const sum = short(b.presentation?.summary || b.summary, 400);
         const fields = (b.presentation?.fields || []).slice(0, 6).map((f) => ({ label: short(f.label, 40), value: short(f.value, 300) }));
         const detail = short(b.detail, 600);
+        const st = b.status === 'pending' && b.expiresAt && b.expiresAt <= now ? 'expired' : b.status; // display only; the server is authoritative
         rows.push({
           id: e.entryId, type: 'approval', approvalId: b.approvalId, title: approvalTitle({ title: b.presentation?.title || b.title, toolName: b.toolName }, bot),
           intent, summary: sum && sum !== intent ? sum : '', fields, detail: !fields.length && detail && detail !== sum && detail !== intent ? detail : '',
-          pending: b.status === 'pending', result: RESOLVED[b.status], tone: TONE[b.status] || '', actions: approvalActions(b, bot), expiresAt: b.expiresAt,
+          pending: st === 'pending', result: RESOLVED[st], tone: TONE[st] || '', actions: approvalActions({ ...b, status: st }, bot), expiresAt: b.expiresAt, actionHash: b.actionHash,
+          stale: st === 'pending' && !b.actionHash,
         });
         break;
       }

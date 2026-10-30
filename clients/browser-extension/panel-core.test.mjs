@@ -40,7 +40,7 @@ test('isBusy: true while a reply streams or a tool runs', () => {
 });
 
 test('approvals: pending card offers Approve/Deny (+ remember, chat scope); resolved offers none; Touch ID and vault only Deny', () => {
-  const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending' };
+  const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending', actionHash: 'h' };
   assert.deepEqual(approvalActions(base).map((a) => a.resolution), ['allow-once', 'deny']);
   assert.deepEqual(approvalActions({ ...base, remember: 'Always allow x.com', chatScope: 'chrome' }).map((a) => a.resolution), ['allow-once', 'deny', 'always', 'always-chat']);
   assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)']);
@@ -50,6 +50,20 @@ test('approvals: pending card offers Approve/Deny (+ remember, chat scope); reso
   const [r] = toRows([e('1', 1, 1, { ...base, status: 'denied' })]);
   assert.equal(r.pending, false);
   assert.equal(r.result, 'Denied');
+});
+
+test('approvals: rows carry the card hash; no hash = no buttons; past expiresAt reads Expired', () => {
+  const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending', actionHash: 'h' };
+  const [ok] = toRows([e('1', 1, 1, base)], '', 1000);
+  assert.equal(ok.actionHash, 'h');
+  assert.equal(ok.stale, false);
+  const [old] = toRows([e('1', 1, 1, { ...base, actionHash: undefined })], '', 1000);
+  assert.deepEqual(old.actions, []);
+  assert.equal(old.stale, true);
+  const [gone] = toRows([e('1', 1, 1, { ...base, expiresAt: 999 })], '', 1000);
+  assert.equal(gone.pending, false);
+  assert.equal(gone.result, 'Expired');
+  assert.deepEqual(gone.actions, []);
 });
 
 test('approvalsByBot: splits the open Bot from the others and counts the rest', () => {
@@ -189,7 +203,7 @@ test('toRows: widget/artifact entries are slim cards, tools use human labels, te
 });
 
 test('toRows: approval title by tool with the Bot name, fields table, intent not repeated; actions are distinct', () => {
-  const b = { kind: 'approval', approvalId: 'a', surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', intent: 'Write qa.txt', summary: 'Write qa.txt', detail: '{"path":"qa.txt"}', status: 'pending', grant: true, chatScope: 'box_write_file', presentation: { title: "Run a command on Boathouse's computer", fields: [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }] } };
+  const b = { kind: 'approval', approvalId: 'a', surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', intent: 'Write qa.txt', summary: 'Write qa.txt', detail: '{"path":"qa.txt"}', status: 'pending', actionHash: 'h', grant: true, chatScope: 'box_write_file', presentation: { title: "Run a command on Boathouse's computer", fields: [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }] } };
   const [r] = toRows([e('1', 1, 1, b)], 'Wren');
   assert.equal(r.title, "Write a file on Wren's computer");
   assert.equal(r.summary, '');
