@@ -174,6 +174,26 @@ test('an owned child exit is the process event, not a name search', async () => 
   }
 })
 
+test('a SIGKILLed owned child fails with a clear result', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.loop.sendPrompt = async () => ({ dispatched: true, mode: 'queued' }) as SendPromptResponse
+  const agent = ctx.agents.ensureMain().id
+  const child = spawn('sh', ['-c', 'sleep 30'], { stdio: 'ignore' })
+  try {
+    const { task } = ctx.tasks.start(agent, 'build', 'build', undefined, { watchPid: false })
+    ctx.tasks.watch(task.id, child)
+    child.kill('SIGKILL')
+    await new Promise<void>((resolve) => child.once('exit', () => resolve()))
+    await new Promise((r) => setImmediate(r))
+    const t = ctx.tasks.get(task.id)!
+    assert.equal(t.status, 'failed')
+    assert.match(t.result ?? '', /killed \(SIGKILL\)/)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    cleanup()
+  }
+})
+
 test('a failing completion wake records an error and tells the owner', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {

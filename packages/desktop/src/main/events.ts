@@ -9,6 +9,7 @@ import { serverToken, serverUrl } from './server'
 import { emitState, lifecycle, state } from './state'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // env override is for tests only
 
 function applyEntry(e: Entry, connectedAt: number): boolean {
   const b = e.body
@@ -26,7 +27,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
         const connectedAt = Date.now()
         const ac = new AbortController()
         let last = Date.now() // a dead stream (sleep, network change) never errors: abort it when pings stop
-        dog = setInterval(() => { if (Date.now() - last > SSE_STALL_MS) ac.abort() }, 5000)
+        dog = setInterval(() => { if (Date.now() - last > stallMs) ac.abort() }, Math.min(5000, stallMs / 3))
         const res = await fetch(`${serverUrl()}/events`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: ac.signal })
         if (!res.ok || !res.body) throw new Error(`events ${res.status}`)
         attempt = 0
