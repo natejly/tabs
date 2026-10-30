@@ -196,7 +196,7 @@ function notifyInvalid(ctx: Ctx, agentId: string, a: Account): void {
   if (ctx.inbox.get(invalidId(a.id))) return
   const title = 'Google needs you to sign in again'
   const summary = `${a.email} was signed out. Reconnect it in Apps → Google Workspace.`
-  ctx.inbox.publish({ id: invalidId(a.id), pluginId: 'google', agentId, kind: 'info', title, summary, href: `chat/${agentId}`, actionable: true })
+  ctx.inbox.publish({ id: invalidId(a.id), pluginId: 'google', agentId, kind: 'info', title, summary, href: `chat/${agentId}`, actionable: true, actions: [{ id: 'reconnect', label: 'Reconnect', style: 'primary', navigate: `connect:google:${encodeURIComponent(a.id)}` }] })
   void Promise.resolve(ntfyNotifier.push(ctx, agentId, { title, message: summary, click: 'boathouse://connect/google' })).catch(() => {})
 }
 
