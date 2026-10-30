@@ -76,7 +76,7 @@ export class Tasks {
     })
   }
 
-  touchHandle(handle: string, line = 'working'): void {
+  touchHandle(handle: string, line = 'working', opts?: { idle?: boolean }): void {
     const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
     if (!task || task.where === 'box' || !task.logPath) return
     try {
@@ -86,6 +86,8 @@ export class Tasks {
       task.logAt = Date.now()
       task.result = bit
       delete task.stalledAt
+      if (opts?.idle) task.idleAt = Date.now()
+      else delete task.idleAt
       this.coll.put(task)
       this.ctx.hub.publish('task', task)
     } catch { /* log dir gone */ }
@@ -183,11 +185,12 @@ export class Tasks {
       t.logBytes = bytes
       t.logAt = now
       delete t.stalledAt
+      delete t.idleAt
       this.coll.put(t)
       this.ctx.hub.publish('task', t)
       return
     }
-    if (!t.stalledAt && now - t.logAt >= stallMs) {
+    if (!t.stalledAt && !t.idleAt && now - t.logAt >= stallMs) { // idle = waiting on the owner or between turns, nothing is stuck
       t.stalledAt = now
       this.coll.put(t)
       this.ctx.hub.publish('task', t)
