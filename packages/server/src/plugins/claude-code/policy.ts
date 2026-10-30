@@ -40,7 +40,18 @@ function pathRule(i: PolicyInput, p: string, write: boolean): R {
 }
 const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
 
-const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr', 'git-lfs'])
+const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr'])
+/** READ_CMDS members that still write a file, run a program or set system state with these flags/operands. */
+const readWrites = (name: string, a: string[]): boolean => {
+  const ops = a.filter((x) => !x.startsWith('-'))
+  return name === 'rg' ? a.some((x) => /^--pre(=|$)/.test(x))
+    : name === 'fd' ? a.some((x) => /^(-x|-X|--exec|--exec-batch)(=|$)/.test(x))
+    : name === 'sort' ? a.some((x) => /^(--output(=|$)|-[a-zA-Z]*o)/.test(x))
+    : name === 'uniq' ? ops.length > 1
+    : name === 'tree' ? a.some((x) => /^-[a-zA-Z]*o$/.test(x))
+    : name === 'date' ? a.some((x) => /^(-s|--set)(=|$)/.test(x))
+    : name === 'hostname' ? ops.length > 0 : false
+}
 const WRITE_CMDS = new Set(['cp', 'mv', 'mkdir', 'touch', 'ln', 'tee', 'truncate', 'rm', 'rmdir', 'chmod', 'chown', 'chgrp'])
 const RUNNERS = new Set(['tsc', 'vitest', 'jest', 'eslint', 'prettier', 'playwright', 'pytest', 'mypy', 'ruff', 'black', 'tox', 'swiftlint', 'swiftformat', 'xcodegen', 'biome', 'tsx', 'turbo', 'nx', 'vite', 'next', 'webpack', 'esbuild', 'rollup', 'node:test'])
 const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'dev', 'start', 'serve', 'watch', 'lint', 'format', 'typecheck', 'check', 'why', 'ls', 'list', 'outdated', 'audit', 'root', 'bin', 'rebuild', 'prune', 'dedupe', 'view', 'info', 'init', 'link', 'store', 'cache'])
@@ -175,6 +186,7 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   if (name === 'sed' && args.some((x) => /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return G('sed can run commands or write files')
   if (name === 'find' && args.some((x) => ['-exec', '-execdir'].includes(x))) return G('find -exec')
   if (name === 'env' || name === 'printenv') return G('prints the environment, which can hold secrets')
+  if (READ_CMDS.has(name) && readWrites(name, args)) return G(`${name} can write or run commands`)
   if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false)).concat(A(`read-only ${name}`)))
   if (WRITE_CMDS.has(name)) {
     const ops = args.filter((x) => !x.startsWith('-')).slice(name === 'chmod' || name === 'chown' || name === 'chgrp' ? 1 : 0)
@@ -183,10 +195,13 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   return G(`${name} is not a known command`)
 }
 
+/** Heredoc bodies are data; fd dups (2>&1) would parse as a command separator. */
+const flatten = (cmd: string): string => cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '')
+
 /** Redirect targets are file writes: split them off, check them, and return the argv without them. */
 function commandRules(i: PolicyInput, cmd: string): R[] {
   const out: R[] = []
-  const flat = cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '') // heredoc bodies are data; fd dups (2>&1) would parse as a command separator
+  const flat = flatten(cmd)
   if (TOKEN.test(flat)) out.push(Q('contains a token or secret'))
   let away = false // a cd left the worktree: later relative paths no longer resolve against cwd
   for (const argv of parse(flat)) {
@@ -207,6 +222,46 @@ function commandRules(i: PolicyInput, cmd: string): R[] {
     }
   }
   return out.length ? out : [G('empty command')]
+}
+
+const GIT_READ = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'rev-parse', 'describe', 'shortlog', 'grep', 'cat-file', 'rev-list', 'merge-base'])
+const SIPS_OK = new Set(['-g', '--getProperty', '-1', '--oneLine', '-h', '--help', '-v', '--version', '--formats'])
+/** Strict deterministic allowlist, no model: 'read' = only reads, 'local' = also writes inside the worktree, undefined = anything else. */
+export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
+  const c = classify(i)
+  if (c.out || c.r === 'deny') return undefined
+  const p = s(i.toolInput.file_path) || s(i.toolInput.notebook_path) || s(i.toolInput.path)
+  switch (i.toolName) {
+    case 'Read': case 'Glob': case 'Grep': case 'LS': return c.r === 'allow' || c.r === 'gray' ? 'read' : undefined
+    case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p && pathRule(i, p, true).r === 'allow' ? 'local' : undefined
+    case 'Bash': break
+    default: return undefined
+  }
+  const cmd = s(i.toolInput.command)
+  if (TOKEN.test(cmd) || /`|\$\(|[<>]\(/.test(cmd)) return undefined
+  let res: 'read' | 'local' = 'read', away = false
+  for (const argv of parse(flatten(cmd))) {
+    const clean: string[] = []
+    for (let k = 0; k < argv.length; k++) {
+      const m = /^\d*(>>?\|?|&>>?)(.*)$/.exec(argv[k]!)
+      if (!m) { if (/^\d*<$/.test(argv[k]!)) k++; else if (!/^\d*<[^<]/.test(argv[k]!)) clean.push(argv[k]!); continue }
+      const t = m[2] || argv[++k] || ''
+      if (t.startsWith('&') || t === '/dev/null') continue
+      if (away || pathRule(i, t, true).r !== 'allow') return undefined
+      res = 'local'
+    }
+    if (!clean.length) continue
+    const name = path.basename(clean[0]!), args = clean.slice(1), ops = args.filter((x) => !x.startsWith('-'))
+    if (name === 'cd' || name === 'pushd' || name === 'popd') { const d = ops[0]; if (name === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true; continue }
+    if (['mkdir', 'touch', 'cp'].includes(name)) { if (away || !ops.length || ops.some((x) => pathRule(i, x, true).r !== 'allow')) return undefined; res = 'local'; continue }
+    if (name === 'git') { if (!GIT_READ.has(subOf(args).sub ?? '') || gitRule(i, args).r !== 'allow') return undefined }
+    else if (name === 'sips') { if (args.some((x) => x.startsWith('-') && !SIPS_OK.has(x))) return undefined }
+    else if (!READ_CMDS.has(name) || readWrites(name, args)) return undefined
+    else if (name === 'sed' && args.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place' || /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return undefined
+    else if (name === 'find' && args.some((x) => /^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$/.test(x))) return undefined
+    if (args.some((x) => looksPath(x) && pathRule(i, x, false).r === 'ask')) return undefined
+  }
+  return res
 }
 
 /** Does this call send data off the machine (curl, ssh, deploys, git push, outward gh, remote rsync)? Wrappers (sudo, env, sh -c) are seen through like in `classify`. */

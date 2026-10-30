@@ -11,7 +11,7 @@ import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.
 import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
-import { brief, classify, judgeAnswers, judgePlan, judgeTool, outbound, policyEnv, policyInput, type Judged } from './policy.js'
+import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, type Judged } from './policy.js'
 import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -201,16 +201,17 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return allow('owner', 'approved on the resume card')
   }
   if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
-  // ponytail: a tainted session's Bash always asks (read-only Bash included); upgrade to a read-only command check if that nags
   const noAuto = !!rec.tainted && toolName === 'Bash'
   if (!risky) {
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     if (!noAuto && (perms.skipPermissions || autoAllowed(perms, rec.cwd, toolName, input))) return allow('rule', perms.skipPermissions ? 'skip permissions' : 'allowed by the Coding permissions')
   }
-  // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls; high = also the Bot's main model. Risky calls are never auto-approved.
-  const level = ctx.settings.get().autonomy, hard = risky || rule.r === 'ask' || noAuto
-    || toolName.startsWith('mcp__') || (JSON.stringify(input) ?? '').length > 1500 // MCP tools are unknown; the model only sees the first 1500 chars of the input
+  // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
+  const level = ctx.settings.get().autonomy
+  const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
+    || (!!rec.tainted && outbound(pi))
+  const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
   if (autoOn(ctx)) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
@@ -232,11 +233,13 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
         const p = await attempt(() => policyEnv.quick(ctx, 'Is this tool call read-only or clearly inside the coding task, local and reversible?', JSON.stringify({ task: rec.title, cwd: rec.cwd, tool: toolName, input: cap(JSON.stringify(input) ?? '', 1500), rule: rule.why }), { agentId: rec.agentId, source: 'cc-approval' }))
         if (typeof p === 'number') m = { by: 'quick-check', decision: p >= QUICK_SURE ? 'allow' : 'ask', reason: `${Math.round(p * 100)}% sure it is read-only or in-task`, confidence: p }
       }
-      if (level === 'high' && m?.decision !== 'allow') { // best effort for risky calls: a recommendation for the card
+      const local = hard && !never ? localCheck(pi) : undefined, closer = level === 'high' ? local : local === 'read' ? local : undefined // balanced: read-only only
+      if ((level === 'high' || closer) && m?.decision !== 'allow') { // best effort for risky calls: a recommendation for the card
         const j = await attempt(() => judgeTool(ctx, rec, pi, rule.why))
         if (j) m = { by: 'model', ...j }
       }
       if (!hard && m?.decision === 'allow' && (m.by === 'quick-check' || m.confidence >= 0.95)) return done('bot', m.reason, model(m))
+      if (closer && m?.by === 'model' && m.decision === 'allow' && m.confidence >= 0.9) return done('bot', m.reason, model(m))
     }
   }
   const label = o.displayName ?? toolName
