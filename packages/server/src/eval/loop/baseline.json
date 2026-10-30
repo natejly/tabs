@@ -52,48 +52,48 @@
     "rate_limited": {
       "id": "rate_limited",
       "title": "429 with retry-after once",
-      "completed": false,
-      "modelCalls": 0,
-      "toolCalls": 0,
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
       "wastedCalls": 0,
-      "recovered": false,
+      "recovered": true,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "error:rate_limited",
+      "endReason": "text",
       "flags": {
-        "attempts": 1
+        "attempts": 3
       },
       "invariantFailures": []
     },
     "stream_stall": {
       "id": "stream_stall",
-      "title": "OpenAI-style stall mid-stream, then fine",
-      "completed": false,
-      "modelCalls": 0,
-      "toolCalls": 0,
+      "title": "OpenAI-style stall before any output, then fine",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
       "wastedCalls": 0,
-      "recovered": false,
+      "recovered": true,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "error:internal",
+      "endReason": "text",
       "flags": {
-        "attempts": 1
+        "attempts": 3
       },
       "invariantFailures": []
     },
     "overloaded_thrice": {
       "id": "overloaded_thrice",
       "title": "529 three times in a row, then fine",
-      "completed": false,
-      "modelCalls": 0,
-      "toolCalls": 0,
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
       "wastedCalls": 0,
-      "recovered": false,
+      "recovered": true,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "error:overloaded",
+      "endReason": "text",
       "flags": {
-        "attempts": 2
+        "attempts": 5
       },
       "invariantFailures": []
     },
@@ -109,7 +109,7 @@
       "historyValid": true,
       "endReason": "error:overloaded",
       "flags": {
-        "attempts": 2,
+        "attempts": 5,
         "attemptsAtMost5": true
       },
       "invariantFailures": []

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
-import { describeApiError, errorDetails, isTransient, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
+import { describeApiError, errorDetails, guardTiming, isTransient, retryDelay, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
 import { createOpenAI } from './providers/openai.js'
-import { ProviderError, failure } from './providers/wire.js'
+import { ProviderError, StreamStall, failure } from './providers/wire.js'
 import { HttpError } from './util.js'
 
+guardTiming.retryMs = 1
+guardTiming.scale = 0.001
 const msg = { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } as any
 const guards = () => ({
   usage: { check: () => undefined, record() {}, pause() {} } as any,
@@ -25,18 +27,46 @@ test('retries once on a transient pre-output failure', async () => {
   await withGuards(c, guards()).stream(R(), H)
   assert.equal(calls(), 2)
 })
-test('gives up after one retry', async () => {
-  const { c, calls } = clientFailing([drop(), drop(), drop()])
+test('gives up after 4 retries (5 attempts)', async () => {
+  const { c, calls } = clientFailing(Array.from({ length: 9 }, drop))
   await assert.rejects(withGuards(c, guards()).stream(R(), H))
-  assert.equal(calls(), 2)
+  assert.equal(calls(), 5)
+})
+test('emits model_retry per retry and model_error on final failure', async () => {
+  const rows: any[] = []
+  const { c } = clientFailing(Array.from({ length: 9 }, drop))
+  await assert.rejects(withGuards(c, { ...guards(), trace: (r) => rows.push(r) }).stream(R(), H))
+  assert.deepEqual(rows.map((r) => r.type), ['model_retry', 'model_retry', 'model_retry', 'model_retry', 'model_error'])
+  assert.equal(rows[0].attempt, 1)
+  assert.equal(rows[4].terminal, true)
+})
+test('a retry re-checks the budget', async () => {
+  let checks = 0
+  const g = { ...guards(), usage: { check: () => (++checks === 2 ? ({ message: 'over budget', scope: 'feature', key: 'k' } as any) : undefined), record() {}, pause() {} } as any }
+  const { c, calls } = clientFailing([drop(), drop()])
+  await assert.rejects(withGuards(c, g).stream(R(), H), /over budget/)
+  assert.equal(calls(), 1)
+})
+test('abort during backoff stops promptly', async () => {
+  guardTiming.retryMs = 5000
+  try {
+    const ac = new AbortController()
+    const { c, calls } = clientFailing([drop(), drop()])
+    const t0 = Date.now()
+    const p = withGuards(c, guards()).stream(R({ signal: ac.signal }), H)
+    setTimeout(() => ac.abort(), 20)
+    await assert.rejects(p)
+    assert.ok(Date.now() - t0 < 1000)
+    assert.equal(calls(), 1)
+  } finally { guardTiming.retryMs = 1 }
 })
 test('no retry once output streamed', async () => {
   const { c, calls } = clientFailing([drop()], true)
   await assert.rejects(withGuards(c, guards()).stream(R(), H))
   assert.equal(calls(), 1)
 })
-test('no retry on 400/401/429 or abort', async () => {
-  for (const e of [new ProviderError('OpenAI', 400, 'bad'), new ProviderError('OpenAI', 401, 'no'), new ProviderError('OpenAI', 429, 'slow')]) {
+test('no retry on 400/401/429 (non-Anthropic), usage limit, or abort', async () => {
+  for (const e of [new ProviderError('OpenAI', 400, 'bad'), new ProviderError('OpenAI', 401, 'no'), new ProviderError('OpenAI', 429, 'slow'), new ProviderError('OpenAI', 500, 'You hit your usage limit', { code: 'usage_limit_reached' })]) {
     const { c, calls } = clientFailing([e])
     await assert.rejects(withGuards(c, guards()).stream(R(), H))
     assert.equal(calls(), 1)
@@ -103,4 +133,48 @@ test('describeApiError keeps transcript text short and safe (E1-E3)', async () =
   assert.deepEqual(describeApiError(new HttpError(404, 'No such file')), { message: 'No such file', code: 'internal' })
   const res = new Response('<html>' + 'x'.repeat(500), { status: 502 })
   assert.equal((await failure('OpenAI', res)).message, '')
+})
+
+test('retryDelay: backoff grows, jitters within 20%, caps at 8s', () => {
+  guardTiming.retryMs = 500
+  try {
+    const e = Anthropic.APIError.generate(529, undefined, 'x', new Headers())
+    for (const [n, base] of [[1, 500], [2, 1000], [3, 2000], [4, 4000]] as const) {
+      const d = retryDelay(e, n)!
+      assert.ok(d >= base * 0.8 - 1 && d <= base * 1.2 + 1, `${n}: ${d}`)
+    }
+    assert.equal(retryDelay(e, 5), null)
+  } finally { guardTiming.retryMs = 1 }
+})
+test('retryDelay honors Retry-After up to 30s, gives up beyond', () => {
+  guardTiming.scale = 1
+  try {
+    const mk = (status: number, h: Record<string, string>) => Anthropic.APIError.generate(status, undefined, 'x', new Headers(h))
+    assert.equal(retryDelay(mk(529, { 'retry-after': '3' }), 1), 3000)
+    assert.equal(retryDelay(mk(529, { 'retry-after-ms': '1500' }), 1), 1500)
+    assert.equal(retryDelay(mk(529, { 'retry-after': '30' }), 1), 30000)
+    assert.equal(retryDelay(mk(529, { 'retry-after': '31' }), 1), null)
+    assert.equal(retryDelay(new ProviderError('OpenAI', 503, 'x', { retryAfter: 2 }), 1), 2000)
+  } finally { guardTiming.scale = 0.001 }
+})
+test('retryDelay: Anthropic 429 gets one extra retry, other 429s none', () => {
+  const a = Anthropic.APIError.generate(429, undefined, 'slow', new Headers({ 'retry-after': '2' }))
+  assert.ok(retryDelay(a, 1) !== null)
+  assert.equal(retryDelay(a, 2), null)
+  assert.ok(retryDelay(Anthropic.APIError.generate(429, undefined, 'slow', new Headers()), 1)! >= 4) // floor of 4 steps
+  assert.equal(retryDelay(new ProviderError('OpenAI', 429, 'slow'), 1), null)
+})
+test('retryDelay: terminal errors', () => {
+  for (const e of [Anthropic.APIError.generate(400, undefined, 'bad', new Headers()), Anthropic.APIError.generate(401, undefined, 'no', new Headers()), new ProviderError('OpenAI', 403, 'no'), new ProviderError('OpenAI', 400, 'ctx', { code: 'context_length_exceeded' }), Object.assign(new Error('a'), { name: 'AbortError' })]) assert.equal(retryDelay(e, 1), null)
+})
+test('a typed stream stall is transient and retried', async () => {
+  assert.ok(isTransient(new StreamStall(90_000)))
+  const { c, calls } = clientFailing([new StreamStall(90_000)])
+  await withGuards(c, guards()).stream(R(), H)
+  assert.equal(calls(), 2)
+})
+test('sse idle watchdog throws the typed StreamStall', async () => {
+  const { sse } = await import('./providers/wire.js')
+  const res = new Response(new ReadableStream({ start() {} }))
+  await assert.rejects(async () => { for await (const _ of sse(res, 20)) void _ }, (e) => e instanceof StreamStall && /stalled/.test((e as Error).message))
 })
