@@ -208,3 +208,9 @@ test('a failing completion wake records an error and tells the owner', async () 
     assert.doesNotMatch(it.summary, /sk-abc|blew/)
   } finally { cleanup() }
 })
+
+test('jobWake collapses runs of identical tail lines and keeps distinct ones in order', () => {
+  const text = jobWake({ kind: 'subagent', title: 'bg', status: 'done', worker: 'w1', logTail: `start\n${'working\n'.repeat(28)}read file\nworking\nworking\n` })
+  assert.match(text, /logTail:\nstart\nworking \(×28\)\nread file\nworking \(×2\)\ncommits:/)
+  assert.match(jobWake({ kind: 'shell', title: 't', status: 'done', logTail: 'a\nb' }), /logTail:\na\nb\n/)
+})

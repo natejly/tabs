@@ -102,6 +102,9 @@ export function commitsSince(cwd: string, sinceMs: number): string[] {
   }
 }
 
+/** Runs of identical lines (a per-step 'working' heartbeat) become `line (×N)`. */
+const collapseRuns = (s: string): string => s.split('\n').reduce<{ l: string; n: number }[]>((a, l) => (a.at(-1)?.l === l ? a.at(-1)!.n++ : a.push({ l, n: 1 }), a), []).map(({ l, n }) => (n > 1 ? `${l} (×${n})` : l)).join('\n')
+
 export function jobWake(o: {
   kind: string
   title: string
@@ -120,7 +123,7 @@ export function jobWake(o: {
     head,
     `status: ${o.status}`,
     `exitCode: ${o.exitCode ?? 'unknown'}`,
-    `logTail:\n${(o.logTail ?? '').trim() || '(empty)'}`,
+    `logTail:\n${collapseRuns((o.logTail ?? '').trim()) || '(empty)'}`,
     `commits:\n${o.commits?.length ? o.commits.join('\n') : '(none)'}`,
     o.result?.trim() ?? '',
   ].filter((s) => s !== '').join('\n')
