@@ -20,11 +20,13 @@ The permission highlight (amber rail and ring) is only used by permission cards.
 
 1. In Boathouse, open Apps > **Your Chrome**. It shows these steps, a "Show extension folder" button and the live connection status.
 2. `chrome://extensions` > turn on Developer mode > Load unpacked > pick the extension folder (`clients/browser-extension`, or the copy the app shows you).
-3. A "Let Boathouse use Chrome" tab opens by itself on first install. Click **Allow**: Chrome asks for access to all sites (it needs that click, so it can't happen silently at install), then the extension pairs with Boathouse and turns Your Chrome on for **every Bot**. If Boathouse isn't running yet, it connects by itself (retrying with backoff) once you open it. "Not now" closes the tab; you can turn it on later with the switch in the side panel's Chrome sheet.
+3. A "Let Boathouse use Chrome" tab opens by itself on first install. Click **Allow**: Chrome asks for access to all sites plus the debugger and tab-group permissions (it needs that click, so it can't happen silently at install), then the extension pairs with Boathouse and turns Your Chrome on for **every Bot**. If Boathouse isn't running yet, it connects by itself (retrying with backoff) once you open it. "Not now" closes the tab; you can turn it on later with the switch in the side panel's Chrome sheet.
 
 Your Chrome is on by default for all Bots (new Bots too; existing Bots got it once on update). To turn it off: per Bot in Apps > Your Chrome, or for the whole extension with the side-panel switch **Let Boathouse use Chrome** (an explicit off is respected and never turned back on).
 
 The badge shows **ON** (orange) while the extension is connected and not stopped. The panel's Chrome pill reads Connected, Controlling a tab, Stopped, Not connected or Off. Capture (Send page / selection) uses the same pairing.
+
+**0.4.0 permissions.** `debugger` and `tabGroups` moved from required to optional permissions and are requested together with all-sites access at every Allow / switch click. Chrome keeps permissions that were already granted when one moves from required to optional, so existing installs keep working after Reload; fresh installs get them at the Allow click. Chrome control counts as on only when all three are granted. The manifest also sets an explicit extension-page CSP and `externally_connectable` empty, so no web page or other extension can message this one, and the service worker accepts only `stop` from web-page contexts (see `msg-guard.js`; review in `docs/security/extension-review-2026-10-29.md`).
 
 Upgrading from an earlier unpacked install: the extension now has a fixed ID (below), so Chrome treats it as a new extension. Remove the old one, load this folder, and turn the switch on again.
 

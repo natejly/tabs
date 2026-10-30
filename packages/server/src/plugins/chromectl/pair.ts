@@ -7,7 +7,7 @@ import { mintLocalDevice } from '../devices/index.js'
 /** The Boathouse extension's ID, fixed by the public `key` in clients/browser-extension/manifest.json. */
 export const EXTENSION_IDS = ['ddhfbohjlpendkdhjjbhkbddcnmmfgik']
 /** A Web Store build gets its own ID: BOATHOUSE_EXTENSION_IDS=id1,id2. */
-const allowedOrigins = (): Set<string> =>
+export const allowedOrigins = (): Set<string> =>
   new Set([...EXTENSION_IDS, ...(process.env.BOATHOUSE_EXTENSION_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean)].map((id) => `chrome-extension://${id}`))
 
 /** Turn Your Chrome on globally (undoes a global off), and for every Bot on the first-ever pairing only: a re-pair (or a second profile) must not give it back to a Bot the owner removed it from. */
