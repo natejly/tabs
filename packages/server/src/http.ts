@@ -11,7 +11,7 @@ import type { Agent, AmbitionLevel, CredentialResponse, Entry, InboxList, Machin
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
-import { denyNonOwner, makeAuthenticate, ownerOnly, type Principal } from './auth.js'
+import { denyNonOwner, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
@@ -25,7 +25,7 @@ import { redact } from './redact.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
-export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'null', 'file://'])
+export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
 const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
@@ -141,14 +141,13 @@ export function createApp(ctx: Ctx, token: string): Hono {
     tickets.set(ticket, { token: bearer(c)!, exp: now + 30_000 })
     return c.json({ ticket })
   })
-  /** The credential for /events: Authorization header, else a ticket. Legacy ?token= is honoured for the owner token only (device tokens must not sit in URLs). */
+  /** The credential for /events: Authorization header, else a ticket. Never ?token=: tokens in URLs leak into logs. */
   const eventsToken = (c: Context): string | undefined => {
     const h = bearer(c)
     if (h) return h
     const tk = c.req.query('ticket')
     if (tk) { const t = tickets.get(tk); tickets.delete(tk); return t && t.exp >= Date.now() ? t.token : undefined }
-    const legacy = c.req.query('token')
-    return legacy && authenticate(legacy)?.kind === 'owner' ? legacy : undefined
+    return undefined
   }
   app.use('/events', async (c, next) => {
     const presented = eventsToken(c)
@@ -175,6 +174,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         send(ch, p)
       })
       stream.onAbort(off)
+      stream.onAbort(trackSession(ctx, pc(c).get('principal'), () => stream.abort())) // revoke ends it now; the heartbeat recheck below is the backstop
       for (const e of ctx.tx.since(since, agentId)) send('entry', e)
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only

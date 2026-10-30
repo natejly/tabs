@@ -13,7 +13,7 @@ import { createRouter } from './providers/router.js'
 import { createApp } from './http.js'
 import { upgradeListener } from './upgrade.js'
 import { createFakeClaude } from './providers/fake.js'
-import { attachBind, closeExtra, listenExtra, readExtraBind } from './bind.js'
+import { attachBind, LOCAL_HOST, closeExtra, listenExtra, readExtraBind } from './bind.js'
 
 installProcessHandlers()
 const left = leaveAppBundle(resolveDataRoot()) // before anything reads or spawns relative to cwd: a write into the signed bundle breaks its seal
@@ -30,7 +30,7 @@ const stopBackups = cfg.dataRoot === ':memory:' ? () => {} : startDbBackups(ctx.
 const token = ensureToken(cfg.dataRoot)
 const app = createApp(ctx, token)
 const onUp = upgradeListener(ctx)
-const server = serve({ fetch: app.fetch, port: cfg.port, hostname: '127.0.0.1' }, (info) => {
+const server = serve({ fetch: app.fetch, port: cfg.port, hostname: LOCAL_HOST }, (info) => {
   log.info('server', `[server] listening on http://127.0.0.1:${info.port} (data: ${cfg.dataRoot})`)
   attachBind(info.port, app.fetch, onUp)
   const host = readExtraBind(ctx)

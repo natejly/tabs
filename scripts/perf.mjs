@@ -126,7 +126,7 @@ async function api(url, token, method, path, body) {
 async function ttftOnce(url, token, agentId) {
   const messageId = `p${Date.now().toString(36)}${Math.random().toString(16).slice(2, 6)}`
   const ac = new AbortController()
-  const res = await fetch(`${url}/events?token=${encodeURIComponent(token)}`, { signal: ac.signal })
+  const res = await fetch(`${url}/events`, { headers: { authorization: `Bearer ${token}` }, signal: ac.signal })
   if (!res.ok || !res.body) throw new Error(`events ${res.status}`)
   const reader = res.body.getReader()
   const dec = new TextDecoder()

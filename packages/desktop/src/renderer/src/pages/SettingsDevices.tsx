@@ -12,6 +12,7 @@ export function DevicesPage() {
   const { settings, patchSettings, devMode } = useApp()
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   const [revoking, setRevoking] = useState<string | null>(null)
   const now = useNow(30_000)
   const load = useCallback(() => { api.devices().then((d) => { setDevices(d); setErr(null) }).catch((e) => setErr(errText(e))) }, [])
@@ -21,6 +22,7 @@ export function DevicesPage() {
     <>
       <Sec title="Paired devices">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+        {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
         {devices && devices.length === 0 && <EmptyState title="No devices yet" />}
         {!devices && !err && <Spinner label="Loading…" />}
         <ul className="plain">
@@ -31,7 +33,7 @@ export function DevicesPage() {
                 <span className={`dot ${d.online ? 'ok' : 'idle'}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} title={d.online ? 'Online' : 'Offline'} />
                 <div className="grow stack">
                   <span className="item-title">{d.label}</span>
-                  <span className="hint">{d.online ? 'Online' : `Last seen ${formatRelative(d.lastSeen, now)}`}</span>
+                  <span className="hint">{d.online ? 'Online' : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${new Date(d.expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}</span>
                 </div>
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
                 {devMode && isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
@@ -39,8 +41,12 @@ export function DevicesPage() {
                   <button className="btn sm" onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))}>Set as agent box</button>
                 )}
                 {d.revocable && (revoking === d.id
-                  ? <button className="btn sm danger" onClick={() => { setRevoking(null); void act(() => api.revokeDevice(d.id)) }} onBlur={() => setRevoking(null)} autoFocus>Really remove?</button>
-                  : <button className="btn sm" onClick={() => setRevoking(d.id)}>Remove</button>)}
+                  ? <button className="btn sm danger" onClick={() => { setRevoking(null); void act(async () => {
+                    const r = await api.revokeDevice(d.id)
+                    // The old notification topic is dead now; the phones still paired must subscribe to the new one.
+                    if (r.phoneTopicReset && devices?.some((x) => x.kind === 'phone' && x.id !== d.id)) setNote('Notifications were reset so the removed phone stops getting them. Your other phones need to re-subscribe to notifications in the Boathouse app.')
+                  }) }} onBlur={() => setRevoking(null)} autoFocus>Really revoke?</button>
+                  : <button className="btn sm" onClick={() => setRevoking(d.id)}>Revoke</button>)}
               </li>
             )
           })}
