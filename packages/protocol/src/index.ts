@@ -805,7 +805,7 @@ export function isTailnetBindHost(host: string): boolean {
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
-  'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
+  'box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory',
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'host_session_start', 'host_session_send', 'host_session_read', 'host_session_stop',
   'web_search', 'web_fetch',

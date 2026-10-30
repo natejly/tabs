@@ -237,6 +237,24 @@
         }
       },
       {
+        "name": "box_view_image",
+        "description": "Look at an image file on your own computer (a rendered slide, chart, screenshot). Use it to check your own visual work.",
+        "strict": true,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path, or relative to /home/box (.png, .jpg or .jpeg, up to 5 MB)"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
         "name": "box_write_file",
         "description": "Write (create or overwrite) a text file on your own computer. Parent directories are created.",
         "strict": true,
@@ -847,6 +865,22 @@
           },
           "required": [
             "command"
+          ]
+        }
+      },
+      {
+        "name": "box_view_image",
+        "description": "Look at an image file on your own computer (a rendered slide, chart, screenshot). Use it to check your own visual work.",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path, or relative to /home/box (.png, .jpg or .jpeg, up to 5 MB)"
+            }
+          },
+          "required": [
+            "path"
           ]
         }
       },
