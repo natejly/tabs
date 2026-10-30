@@ -109,8 +109,8 @@ export function errorNudge(tool: string, reason: string, priorFails: number, per
 /** Promise-without-action nudges per run, by persistence. */
 export const PROMISE_NUDGES: Record<Persistence, number> = { low: 1, normal: 2, high: 2 }
 
-// The last sentence says the model itself will act now ("I'll create it", "Let me run", "Next I'll", "Now I'm going to"), or the reply ends on a colon.
-const ANNOUNCE = /\b(?:i(?:'|\u2019)ll|i will|i(?:'|\u2019)m going to|i am going to|i(?:'|\u2019)m about to|let me|next,? i(?:'|\u2019)ll|now,? i(?:'|\u2019)ll)\s+(?!be\b|keep\b|remind\b|ping\b|let you\b|tell you\b|wait\b|stand by\b|get back\b|follow up\b|check back\b|know\b|also (?:be|keep|remind))/i
+// An action verb follows (not remember/note/"do it myself": those commit to nothing a tool call could do). The last sentence says the model itself will act now ("I'll create it", "Let me run", "Next I'll", "Now I'm going to"), or the reply ends on a colon.
+const ANNOUNCE = /\b(?:i(?:'|’)ll|i will|i(?:'|’)m going to|i am going to|i(?:'|’)m about to|let me|next,? i(?:'|’)ll|now,? i(?:'|’)ll)\s+(?:(?:also|now|first|just|then|go ahead and|quickly)\s+)*(?:create|write|run|execute|check|look|search|find|open|read|fetch|pull|grab|update|edit|change|fix|patch|add|remove|delete|rename|move|install|build|test|start|draft|make|set up|send|save|apply|generate|try)\b/i
 // Waiting on the owner: a question, an offer, or a request for approval.
 const WAITING = /\b(?:once you|when you|after you|if you(?:'|\u2019)?d|if you would|if you want|if you like|if you prefer|let me know|want me to|would you like|shall i|should i|do you want|your (?:ok|okay|go-ahead|approval|confirmation|call|decision)|approv|permission|confirm|before i (?:send|proceed|go ahead))/i
 // A commitment for later or for the background, not for right now.
