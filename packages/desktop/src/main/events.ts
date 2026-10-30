@@ -1,5 +1,6 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
 import type { Agent, Entry } from '@boathouse/protocol'
+import { redact } from '@boathouse/protocol/redact'
 import { parseSse, sseBackoffMs } from './logic'
 import { getHalted } from './local-settings'
 import { serverToken, serverUrl } from './server'
@@ -49,7 +50,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
         }
       } catch (e) {
         if (lifecycle.isQuitting) return
-        console.error('[desktop] events:', (e as Error).message)
+        console.error('[desktop] events:', redact(String((e as Error)?.stack ?? e)))
       }
       await sleep(sseBackoffMs(attempt++))
     }

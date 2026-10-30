@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from '../claude-code/term.js'
+import { redactSecrets } from '../../redact.js'
+import { childEnv, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from '../claude-code/term.js'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
@@ -82,14 +83,14 @@ export function ingest(state: Parsed, line: string): Parsed {
 /** What the main agent may repeat: git status and the run's own lines. */
 export function reportOf(p: Parsed, exitCode: number, gitFiles: string[]): string {
   const failed = exitCode !== 0 || p.ok === false
-  return [
+  return redactSecrets([
     failed ? `cursor-agent failed (exit ${exitCode}${p.error ? `: ${p.error}` : ''})` : 'cursor-agent finished',
     p.sessionId ? `Session: ${p.sessionId}` : 'Session: none printed',
     gitFiles.length ? `Files changed:\n${gitFiles.map((f) => `- ${f}`).join('\n')}` : 'Files changed: none in git status',
     'Run output:',
     p.lines.join('\n') || '(no output)',
     'Report only this. If a check is not in the run output, it was not run.',
-  ].join('\n')
+  ].join('\n'))
 }
 
 /** An interactive run prints a TUI, not JSON: report git and the exit code, not scraped screen text. */
@@ -149,14 +150,22 @@ interface Hooks {
 
 const remembered = new Map<string, string>()
 
+/** Scrubbed env for cursor-agent; its own API key is the one credential it may need. */
+export function cursorEnv(term?: { cols: number; rows: number }, base: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
+  const e = childEnv(base)
+  if (base.CURSOR_API_KEY) e.CURSOR_API_KEY = base.CURSOR_API_KEY
+  if (term) { e.COLUMNS = String(term.cols); e.LINES = String(term.rows) }
+  return e
+}
+
 export const hooks: Hooks = {
   // ponytail: stdin stays closed. cursor-agent -p takes the prompt as an argument and would block if stdin were a pipe. Owner text is queued and started with --resume after this process exits.
   // ponytail: tmux+script when tmux exists (real pty, pane log). Otherwise a pipe; the caller tees it to the same log.
-  spawn: (cmd, args, cwd, term) => spawnPtyAny(cmd, args, cwd, term?.cols, term?.rows) ?? (spawn(cmd, args, {
+  spawn: (cmd, args, cwd, term) => spawnPtyAny(cmd, args, cwd, term?.cols, term?.rows, cursorEnv(term)) ?? (spawn(cmd, args, {
     cwd, stdio: ['ignore', 'pipe', 'pipe'],
-    ...(term ? { env: { ...process.env, COLUMNS: String(term.cols), LINES: String(term.rows) } } : {}),
+    env: cursorEnv(term) as NodeJS.ProcessEnv,
   }) as ChildProcess),
-  spawnPty: (cmd, args, cwd, term) => (process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? null : spawnPtyAny(cmd, args, cwd, term?.cols, term?.rows)), // tests never open a real TUI
+  spawnPty: (cmd, args, cwd, term) => (process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? null : spawnPtyAny(cmd, args, cwd, term?.cols, term?.rows, cursorEnv(term))), // tests never open a real TUI
   worktree: async (repo, name) => (await addWorktree(repo, name, 'HEAD', '.cursor')).path,
   gitFiles: async (cwd) => (await git(cwd, ['status', '--porcelain'])).split('\n').map((l) => l.slice(3).trim()).filter(Boolean),
   cwdFor: (id) => remembered.get(id),
@@ -295,7 +304,7 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
     try { ctx.usage?.record({ agentId: job.agentId, source: 'cursor', model: `cursor:${job.model}`, billing: 'subscription', tokens: { input: parsed.usage?.input ?? 0, output: parsed.usage?.output ?? 0, cacheRead: parsed.usage?.cached ?? 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails a run */ }
     livesOf(ctx).delete(job.agentId)
     const done = (files: string[]) => {
-      const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${err.trim()}` : '')
+      const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${redactSecrets(err.trim())}` : '')
       sink.finish(code === 0 && parsed.ok !== false, summary)
       pump(ctx, live, h)
     }

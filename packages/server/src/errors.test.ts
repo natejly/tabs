@@ -5,15 +5,37 @@ import { describe, test } from 'node:test'
 import { createDockerBox, type DockerFn } from './plugins/computer/docker.js'
 import type { PluginManifest } from './plugins/types.js'
 import { createApp } from './http.js'
+import { HttpError } from './util.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import os from 'node:os'
 import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, setErrorReporter } from './errors.js'
 
 describe('errors', { concurrency: 1 }, () => {
+const httpErr: PluginManifest = {
+  id: 'httperr', name: 'H', icon: 'x', version: '1.0.0', description: 'h', hot: [], outbound: [], defaultEnabled: false, tools: [],
+  routes: (app) => { app.get('/api/httperr', () => { throw new HttpError(400, 'bad key sk-abcdefghijklmnopqrstuvwxyz12 at /Users/alice/f') }) },
+}
 const boom: PluginManifest = {
   id: 'boom', name: 'Boom', icon: 'x', version: '1.0.0', description: 'boom', hot: [], outbound: [], defaultEnabled: false, tools: [],
   routes: (app) => { app.get('/api/boom', () => { throw new Error('route blew sk-abcdefghijklmnopqrstuvwxyz12') }) },
 }
+
+test('recordError hides home paths and secrets', () => {
+  clearErrors()
+  recordError(new Error('boom /Users/alice/proj sk-abcdefghijklmnopqrstuvwxyz12'), { source: 'x', scope: 'y' })
+  const j = JSON.stringify(recentErrors())
+  assert.ok(!j.includes('/Users/alice') && !j.includes('sk-abcdefgh'), j)
+})
+
+test('HttpError messages are redacted in the response', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [httpErr])
+  try {
+    const r = await createApp(ctx, 'tok').request('/api/httperr', { headers: { authorization: 'Bearer tok' } })
+    const t = await r.text()
+    assert.equal(r.status, 400)
+    assert.ok(!t.includes('sk-abcdefgh') && !t.includes('/Users/alice'), t)
+  } finally { cleanup() }
+})
 
 test('route errors are redacted into errors.jsonl and GET /api/errors; client errors are not', async () => {
   clearErrors()

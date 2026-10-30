@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { redactSecrets, redactValue } from './redact.js'
+import { redact, redactDeep } from './redact.js'
 
 export type Level = 'debug' | 'info' | 'warn' | 'error'
 const RANK: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 }
@@ -73,7 +73,7 @@ function append(line: string): void {
 
 function write(lv: Level, scope: string, msg: string, fields?: Record<string, unknown>): void {
   if (RANK[lv] < RANK[level()]) return
-  const line = JSON.stringify({ ts: new Date().toISOString(), level: lv, scope, msg: redactSecrets(msg), fields: redactValue(plain(fields ?? {})) })
+  const line = JSON.stringify({ ts: new Date().toISOString(), level: lv, scope, msg: redact(msg), fields: redactDeep(plain(fields ?? {})) })
   emit(lv, line)
   append(line)
 }

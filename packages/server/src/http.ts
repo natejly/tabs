@@ -21,6 +21,7 @@ import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
 import { enqueueSSE } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
+import { redact } from './redact.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
@@ -103,8 +104,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   const authenticate = makeAuthenticate(ctx, token)
 
   app.onError((err, c) => {
-    if (err instanceof HttpError) return c.json({ error: err.message }, err.status)
-    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: err.message }, 503)
+    if (err instanceof HttpError) return c.json({ error: redact(err.message) }, err.status)
+    if (err instanceof SlotError) return c.json({ error: 'provider_unavailable', message: redact(err.message) }, 503)
     if (err instanceof z.ZodError) return c.json({ error: err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') }, 400)
     if (err instanceof SyntaxError) return c.json({ error: 'Invalid JSON body' }, 400)
     recordError(err, { source: 'http', scope: 'http' })
@@ -264,7 +265,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ ok: true })
   })
   app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
-  app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)) }))
+  app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)).map((l) => redact(l)) }))
   app.get('/api/errors', (c) => c.json({ errors: recentErrors() }))
   app.post('/api/errors', async (c) => {
     const b = z.object({ source: z.enum(['renderer', 'main', 'server-exit']), msg: z.string(), stack: z.string().optional(), botId: z.string().optional() }).parse(await c.req.json())

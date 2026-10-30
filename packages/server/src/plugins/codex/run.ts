@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { redactSecrets } from '../../redact.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -130,14 +131,14 @@ export function ingest(state: Parsed, line: string): Parsed {
 /** What the main agent may repeat: git status and the run's own lines. */
 export function reportOf(p: Parsed, exitCode: number, gitFiles: string[]): string {
   const failed = exitCode !== 0 || p.ok === false
-  return [
+  return redactSecrets([
     failed ? `codex failed (exit ${exitCode}${p.error ? `: ${p.error}` : ''})` : 'codex finished',
     p.sessionId ? `Session: ${p.sessionId}` : 'Session: none printed',
     gitFiles.length ? `Files changed:\n${gitFiles.map((f) => `- ${f}`).join('\n')}` : 'Files changed: none in git status',
     'Run output:',
     p.lines.join('\n') || '(no output)',
     'Report only this. If a check is not in the run output, it was not run.',
-  ].join('\n')
+  ].join('\n'))
 }
 
 /** An interactive run prints a TUI, not JSON: report git and the exit code, not scraped screen text. */
@@ -331,7 +332,7 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
     try { ctx.usage?.record({ agentId: job.agentId, source: 'codex', model: `openai:${job.model ?? 'codex'}`, billing: 'subscription', tokens: { input: parsed.usage?.input ?? 0, output: parsed.usage?.output ?? 0, cacheRead: parsed.usage?.cached ?? 0, cacheWrite: 0, serverTools: 0 } }) } catch { /* the ledger never fails a run */ }
     livesOf(ctx).delete(job.agentId)
     const done = (files: string[]) => {
-      const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${err.trim()}` : '')
+      const summary = (live.interactive ? reportInteractive(code, files) : reportOf(parsed, code, files)) + (err.trim() && code !== 0 ? `\nstderr:\n${redactSecrets(err.trim())}` : '')
       sink.finish(code === 0 && parsed.ok !== false, summary)
       pump(ctx, live, h)
     }

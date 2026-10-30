@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { autoUpdater } from 'electron-updater'
+import { rememberSecret, redact } from '@boathouse/protocol/redact'
 import { redactToken } from './logic'
 
 /**
@@ -13,7 +14,8 @@ import { redactToken } from './logic'
 export function startUpdater(): void {
   const token = process.env.BOATHOUSE_GH_TOKEN
   if (!app.isPackaged || !token) return
-  const log = (m: unknown) => console.error('[desktop] updater:', redactToken(String(m), token))
+  rememberSecret(token)
+  const log = (m: unknown) => console.error('[desktop] updater:', redact(redactToken(String(m), token)))
   autoUpdater.logger = { info() {}, warn: log, error: log }
   autoUpdater.setFeedURL({ provider: 'github', owner: 'natejly', repo: 'boathouse', private: true, token })
   if (process.env.BOATHOUSE_UPDATE_CHANNEL === 'beta') {

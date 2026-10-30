@@ -1,5 +1,6 @@
 import type { Thumb } from '@boathouse/protocol'
 import { cap } from '../../util.js'
+import { log } from '../../log.js'
 import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
 import { controlFor } from './control.js'
 import { SCREEN } from './docker-display.js'
@@ -116,7 +117,7 @@ async function look(c: ToolCtx, sb: Sandbox, shotSig = ''): Promise<{ map: strin
   try {
     map = await pageMapText(id, info, browser ? await browserFor(c.ctx, c.t.agent).cdp(id) : null)
   } catch (e) {
-    console.error('[computer] page map failed:', e instanceof Error ? e.message : e)
+    log.warn('computer', '[computer] page map failed:', { extra: e instanceof Error ? e.message : String(e) })
     rememberElements(id, [])
   }
   obs.elements = elementLines(map)

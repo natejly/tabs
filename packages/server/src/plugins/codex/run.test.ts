@@ -167,3 +167,9 @@ test('turn.completed usage is summed: cached input is split out', () => {
   for (const l of ['{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":5}}', '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}']) p = ingest(p, l)
   assert.deepEqual(p.usage, { input: 50, cached: 60, output: 6 })
 })
+
+test('reportOf redacts secrets from run lines', async () => {
+  const { reportOf } = await import('./run.js')
+  const r = reportOf({ files: [], lines: ['token sk-abcdefghijklmnopqrstuvwxyz12'] } as never, 0, [])
+  assert.ok(!r.includes('sk-abcdefgh'))
+})

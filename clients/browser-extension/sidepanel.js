@@ -22,7 +22,7 @@ class AuthError extends Error {}
 async function call(method, path, body) {
   const res = await fetch(S.server.replace(/\/+$/, '') + path, { method, headers: { Authorization: 'Bearer ' + S.deviceToken, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (res.status === 401) throw new AuthError('unauthorized');
-  if (!res.ok) throw new Error(shortError(((await res.json().catch(() => ({}))).error) || 'Server said ' + res.status));
+  if (!res.ok) throw new Error(shortError(bhRedact((await res.json().catch(() => ({}))).error) || 'Server said ' + res.status));
   return res.json();
 }
 const ctl = (msg) => api.runtime.sendMessage(msg).then((r) => { if (!r.ok) throw new Error(r.message); return r.message; });
