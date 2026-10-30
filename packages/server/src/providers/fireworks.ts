@@ -74,7 +74,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
   const key = () => o.key() ?? (() => { throw new Error(name === 'Fireworks' ? NO_FIREWORKS_KEY : `No ${name} server is running`) })()
   return {
     async stream(req, h) {
-      const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true } }
+      const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true }, ...(req.effort && name === 'Fireworks' ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
       const res = await postJson(name, f, `${base()}/chat/completions`, key(), body, req.signal)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
       let started = false, thinkStarted = false
@@ -103,7 +103,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
         for (const tc of ch.delta?.tool_calls ?? []) {
           const slot = (acc.calls[tc.index ?? 0] ??= { id: '', name: '', args: '' })
           if (tc.id) slot.id = tc.id
-          if (tc.function?.name) slot.name += tc.function.name
+          if (tc.function?.name) { if (!slot.name) h.tool?.(tc.function.name); slot.name += tc.function.name }
           if (tc.function?.arguments) slot.args += tc.function.arguments
         }
       }
