@@ -204,6 +204,14 @@ t('claude_code_resume resumes an own stopped session, asks first when memory is 
   assert.equal(x.fakes[1]!.pushed[0]!.message.content, 'go on')
 })
 
+t('claude_code_resume on a live session delivers the prompt instead of refusing', hold, async (x) => {
+  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', worktree: 'none' }))
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id }), /already live.*claude_code_steer/)
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'copy it to downloads' }), /Sent to live session/)
+  await waitFor(() => x.fakes[0]!.pushed.length === 2)
+  assert.equal(x.fakes[0]!.pushed[1]!.message.content, 'copy it to downloads')
+})
+
 t('claude_code_logs returns the last events with a header, capped and scoped to the owner', () => [], async (x) => {
   const r = newRec(x.agentId, x.repo, { state: 'idle' })
   sessions(x.ctx).put(r)
