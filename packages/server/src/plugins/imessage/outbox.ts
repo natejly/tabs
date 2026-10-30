@@ -1,4 +1,4 @@
-import { notifyFailure } from '../../errors.js'
+import { notifyFailure, recordError } from '../../errors.js'
 import { log } from '../../log.js';
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
@@ -31,6 +31,7 @@ export interface Held {
 export const outbox = (ctx: Ctx) => ctx.store<Held>('imessage_outbox')
 
 const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string): void => {
+  if (status === 'failed') recordError(new Error(error ?? 'send failed'), { source: 'imessage', scope: 'send', botId: h.agentId }) // every path that marks a send failed shows up in Health
   outbox(ctx).put({ ...h, status, ...(status === 'held' ? {} : { text: '' }), ...(error ? { error: error.slice(0, 300) } : {}) })
   ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}) } as never)
 }
