@@ -1,5 +1,5 @@
 import { log } from '../../log.js';
-import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type ChromeGrant, type ChromeImportResult } from '@boathouse/protocol'
+import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type ChromeGrant, type ChromeImportResult, type ChromeLogin } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
@@ -35,6 +35,7 @@ const liveSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g)
 /** The sites whose logins the sealed copy keeps: active and `missing` ones (a failed pass must never shrink the copy), not lapsed or being revoked. */
 const sealSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => (g.status === 'active' || g.status === 'missing') && !lapsed(g)).map((g) => g.site)
 const idBody = z.object({ agentId: z.string().min(1).max(100) })
+const signinBody = z.object({ agentId: z.string().min(1).max(100), site, expiry: body.shape.expiry, allowSensitive: body.shape.allowSensitive })
 
 const CODES: Record<string, { status: 400 | 404 | 409 | 502 | 504; message: string }> = {
   bad_request: { status: 400, message: 'That request was not valid.' },
@@ -44,6 +45,7 @@ const CODES: Record<string, { status: 400 | 404 | 409 | 502 | 504; message: stri
   unavailable: { status: 409, message: 'Not available yet on this computer.' },
   timeout: { status: 504, message: 'Your Mac did not answer in time.' },
   refused: { status: 409, message: 'Your Mac refused.' },
+  no_login: { status: 409, message: 'No login found yet.' },
   failed: { status: 502, message: 'That did not work.' },
 }
 class Fail extends Error { constructor(public code: keyof typeof CODES, message?: string) { super(message ?? CODES[code]!.message) } }
@@ -154,7 +156,7 @@ async function revoke(ctx: Ctx, agentId: string, list: ChromeGrant[]): Promise<'
 }
 
 /** 'cookies' = when the site's latest cookie expires. */
-function expiryFor(choice: z.infer<typeof body>['expiry'], now: number, cookies: ChromeCookie[], sensitive: boolean): number {
+function expiryFor(choice: z.infer<typeof body>['expiry'], now: number, cookies: { expires?: number }[], sensitive: boolean): number {
   // ponytail: session-only cookies and very long-lived ones both cap at 30 days; a cookie's own lifetime is no reason to hold a login that long.
   const cap = now + 30 * DAY
   const dated = cookies.flatMap((c) => (c.expires !== undefined ? [c.expires * 1000] : []))
@@ -210,7 +212,52 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
   }
 }
 
+/** Same sensitive rule as an import: the owner typed the site's name, or it is refused before anything happens. */
+function needTyped(site: string, allow?: string[]): boolean {
+  if (!isSensitiveSite(site)) return false
+  if (!allow?.includes(site)) throw new Fail('bad_request', `${site} can move money or reset other accounts. Type the site's name to confirm. ${NOT_IMPORTED}`)
+  return true
+}
+
+/** Fallback for sites that reject a copied session: the owner signs in by hand on the Bot's own screen. This opens the tab; the client shows the live view. */
+async function signin(ctx: Ctx, input: z.infer<typeof signinBody>): Promise<{ opened: true; site: string }> {
+  const agent = botOf(ctx, input.agentId)
+  needTyped(input.site, input.allowSensitive)
+  const b = browserFor(ctx, agent)
+  if ((await b.ensure(agent.id).catch(() => 'unavailable' as const)) !== 'ready') throw new Fail('no_browser')
+  const cdp = await b.cdp(agent.id).catch(() => null)
+  if (!cdp) throw new Fail('no_browser')
+  try { await cdp.send('Target.createTarget', { url: `https://${input.site}` }) } catch { throw new Fail('failed', "The Bot's browser did not open the page.") } finally { cdp.close() }
+  return { opened: true, site: input.site }
+}
+
+/** The owner finished signing in: whatever cookies the Bot's browser now holds for the site become a grant (counts only). */
+async function signinDone(ctx: Ctx, input: z.infer<typeof signinBody>): Promise<{ imported: Record<string, number> }> {
+  const agent = botOf(ctx, input.agentId)
+  const risky = needTyped(input.site, input.allowSensitive)
+  const mine = await withBrowser(ctx, agent.id, async (cdp) => {
+    const got = ((await cdp.send('Storage.getCookies', {})) as { cookies?: { domain: string; expires?: number }[] }).cookies ?? []
+    return got.filter((c) => hostMatches(c.domain, input.site)).map((c) => ({ host: c.domain, expires: c.expires && c.expires > 0 ? c.expires : undefined })) // no values kept
+  })
+  if (mine === null) throw new Fail('no_browser')
+  if (!mine.length) throw new Fail('no_login', `No login found for ${input.site} yet. Finish signing in, then press Done`)
+  const now = Date.now()
+  const old = forBot(ctx, agent.id).find((g) => g.site === input.site)
+  grants(ctx).put({ id: old?.id ?? uid(), agentId: agent.id, site: input.site, importedAt: now, cookieCount: mine.length, status: 'active', machine: "the Bot's computer", expiresAt: expiryFor(input.expiry, now, mine, risky), source: 'box-signin' })
+  watch(ctx, agent.id)
+  await withBrowser(ctx, agent.id, (cdp) => persist(ctx, agent.id, cdp, () => sealSites(ctx, agent.id))).catch(() => log.warn('chromeimport', '[chromeimport] sealed copy not written'))
+  ctx.audit.log('chrome_signin_box', agent.id, { agentId: agent.id, site: input.site, count: mine.length }) // site and count only
+  return { imported: { [input.site]: mine.length } }
+}
+
 function routes(app: Hono, ctx: Ctx): void {
+  app.post('/api/chromeimport/signin', safe('signin', async (c) => c.json(await signin(ctx, signinBody.parse(await c.req.json())))))
+  app.post('/api/chromeimport/signin/done', safe('signin_done', async (c) => c.json(await signinDone(ctx, signinBody.parse(await c.req.json())))))
+  // Every Bot's grants for the Settings Logins list: no values, a lapsed one reads expired before the sweep gets to it.
+  app.get('/api/chromeimport/grants/all', safe('grants_all', async (c) => c.json(grants(ctx).list().flatMap((g): ChromeLogin[] => {
+    const a = ctx.agents.get(g.agentId)
+    return a ? [{ id: g.id, agentId: g.agentId, agentName: a.name, site: g.site, source: g.source ?? 'chrome', status: g.status === 'active' && lapsed(g) ? 'expired' : g.status, importedAt: g.importedAt, ...(g.expiresAt !== undefined ? { expiresAt: g.expiresAt } : {}), cookieCount: g.cookieCount }] : []
+  }))))
   app.get('/api/chromeimport/status', (c) => {
     const s = ctx.slots.status('browser-logins')
     return c.json({ available: s.state === 'ready', ...(s.state === 'ready' ? { label: ctx.slots.get('browser-logins').label } : { hint: s.state === 'needs_connection' ? (s.hint ?? 'Not available on this platform') : 'Not available on this platform' }) })

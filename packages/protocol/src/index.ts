@@ -1298,6 +1298,8 @@ export interface ChromeCookie { host: string; name: string; value: string; path:
 
 /** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or the site logged it out). `expired`: the grant lapsed and its cookies were removed; re-import renews it. */
 export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' }
+/** One row of the Settings Logins list: a grant with its Bot's name. Never any cookie value. */
+export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
 export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 

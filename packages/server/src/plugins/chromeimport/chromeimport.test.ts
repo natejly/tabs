@@ -22,6 +22,7 @@ function jar() {
     close() {},
     async send(method, params: any = {}) {
       calls.push({ method, params })
+      if (method === 'Target.createTarget') return { targetId: 't1' }
       if (method === 'Storage.getCookies') return { cookies: cookies.map((c) => ({ ...c })) }
       if (method === 'Storage.setCookies') {
         if (failSet) throw failSet
@@ -816,6 +817,88 @@ test('end to end: a tool result carrying an imported value reaches the model, th
     assert.ok(dump.includes(HIDDEN), 'something was hidden')
     assert.ok(!dump.includes(VALUE), 'the value is nowhere the model or the transcript can see')
   } finally { m.cleanup() }
+})
+
+// ---- PR 3: sign in on the Bot's computer, Logins list ----
+const SIGNED = { name: 'sid', value: `${SENTINEL}_SIGNIN_0123456789`, domain: '.example.org', path: '/', secure: true, httpOnly: true, expires: 2_000_000_000 }
+
+test('signin opens https://<site> in the Bot\'s browser and returns what the client needs; no grant yet', async () => {
+  const s = setup()
+  try {
+    const r = await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'example.org' })
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { opened: true, site: 'example.org' })
+    assert.deepEqual(s.calls.filter((c) => c.method === 'Target.createTarget').map((c) => c.params), [{ url: 'https://example.org' }])
+    assert.equal((await s.grants()).length, 0)
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'not a site' })).status, 400)
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'github.io' })).status, 400)
+    s.state.ensure = 'unavailable'
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'example.org' })).status, 409)
+  } finally { s.cleanup() }
+})
+
+test('signin/done with no cookies is a 409 that says to finish signing in; with cookies it makes a box-signin grant with counts only, seals it, feeds the scrub, audits, and leaks nothing', async () => {
+  const s = setup()
+  const box = withSeal(s)
+  const { r, logged } = await captured(async () => {
+    const none = await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'example.org' })
+    assert.equal(none.status, 409)
+    assert.equal(((await none.json()) as { error: string }).error, 'No login found for example.org yet. Finish signing in, then press Done')
+    assert.equal((await s.grants()).length, 0)
+    s.cookies.push({ ...SIGNED }, { ...SIGNED, name: 'other', domain: 'notexample.org' })
+    return s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'example.org', expiry: '1d' })
+  })
+  try {
+    assert.equal(r.status, 200)
+    const text = await r.text()
+    assert.deepEqual(JSON.parse(text), { imported: { 'example.org': 1 } })
+    assert.ok(!text.includes(SENTINEL))
+    const g = (await s.grants())[0]!
+    assert.deepEqual({ site: g.site, source: g.source, cookieCount: g.cookieCount, status: g.status }, { site: 'example.org', source: 'box-signin', cookieCount: 1, status: 'active' })
+    assert.ok(g.expiresAt! > Date.now() && g.expiresAt! <= Date.now() + 86_400_000 + 1000)
+    assert.equal(keyRows(s).length, 1, 'sealed copy written')
+    assert.ok(box.file!.startsWith('b1:'))
+    assert.equal(held(s.bot.id)!.hashes.length, 1, 'scrub hashes fed')
+    assert.equal(scrubText(s.bot.id, `x ${SIGNED.value} y`), `x ${HIDDEN} y`)
+    assert.deepEqual(s.ctx.audit.list().find((e) => e.kind === 'chrome_signin_box')!.data, { agentId: s.bot.id, site: 'example.org', count: 1 })
+    assert.deepEqual(leaks(s, logged), [])
+    assert.deepEqual(s.ctx.agents.get(s.bot.id)!.approvalModes, s.bot.approvalModes, 'no approval mode changed')
+    // Done again replaces the grant (same id), not a second one
+    await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'example.org' })
+    const again = await s.grants()
+    assert.equal(again.length, 1); assert.equal(again[0]!.id, g.id)
+  } finally { s.cleanup() }
+})
+
+test('signin on a sensitive site needs the typed name (400 without), and the grant is capped at 24h', async () => {
+  const s = setup()
+  withSeal(s)
+  try {
+    s.cookies.push({ ...SIGNED, domain: '.chase.com' })
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'chase.com' })).status, 400)
+    assert.equal((await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'chase.com', expiry: '30d' })).status, 400)
+    assert.equal((await s.post('/api/chromeimport/signin', { agentId: s.bot.id, site: 'chase.com', allowSensitive: ['chase.com'] })).status, 200)
+    const r = await s.post('/api/chromeimport/signin/done', { agentId: s.bot.id, site: 'chase.com', expiry: '30d', allowSensitive: ['chase.com'] })
+    assert.equal(r.status, 200)
+    assert.ok((await s.grants())[0]!.expiresAt! <= Date.now() + 86_400_000 + 1000)
+  } finally { s.cleanup() }
+})
+
+test('grants/all lists every Bot\'s grants with names, source and status, lapsed ones as expired, and never a value', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    const other = s.ctx.agents.create({ name: 'Second' })
+    await s.imp(['github.com'])
+    s.ctx.store<ChromeGrant>('chromeimport_grants').put({ id: 'g2', agentId: other.id, site: 'notion.so', importedAt: 1, cookieCount: 4, status: 'active', machine: 'x', expiresAt: 5, source: 'box-signin' })
+    const r = await s.get('/api/chromeimport/grants/all')
+    assert.equal(r.status, 200)
+    const text = await r.text()
+    assert.ok(!text.includes(SENTINEL))
+    const rows = JSON.parse(text) as { agentName: string; site: string; source: string; status: string; cookieCount: number }[]
+    assert.deepEqual(rows.map((x) => [x.agentName, x.site, x.source, x.status, x.cookieCount]).sort(), [['Bot', 'github.com', 'chrome', 'active', 3], ['Second', 'notion.so', 'box-signin', 'expired', 4]])
+    assert.ok(rows.every((x) => !Object.keys(x).some((k) => /value|cookies$/i.test(k))))
+  } finally { s.cleanup() }
 })
 
 test('an unreadable sealed copy (box unreachable) is not a logout: no missing mark, no notice, the key survives a persist; it restores when the box answers', async () => {
