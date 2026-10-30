@@ -108,3 +108,16 @@ test('stream: reasoning_content is forwarded as thinking and kept out of history
   const sent = JSON.stringify(toChatRequest({ ...req(), messages: [{ role: 'assistant', content: m.content }] } as any, 'm'))
   assert.ok(!sent.includes('Let me think'))
 })
+
+test('stream: reasoning_effort sent for Fireworks only, tool name announced once and early', async () => {
+  const chunk = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`
+  const sse = chunk({ tool_calls: [{ index: 0, id: 'c', function: { name: 'voice_task', arguments: '{"a"' } }] }) + chunk({ tool_calls: [{ index: 0, function: { arguments: ':1}' } }] }) + 'data: [DONE]\n\n'
+  for (const name of [undefined, 'Local']) {
+    let sent: any
+    const f = (async (_u: string, init: any) => ((sent = JSON.parse(init.body)), new Response(sse))) as unknown as typeof fetch
+    const seen: string[] = []
+    await createFireworks({ key: () => 'k', fetch: f, name }).stream(req(), { start() {}, delta() {}, tool: (n) => seen.push(n) })
+    assert.equal(sent.reasoning_effort, name ? undefined : 'low')
+    assert.deepEqual(seen, ['voice_task'])
+  }
+})
