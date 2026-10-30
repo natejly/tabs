@@ -13,8 +13,9 @@ test('kindOfName and the accept list come from one table', () => {
   assert.equal(kindOfName('b.xls'), 'xlsx')
   assert.equal(kindOfName('c.jpeg'), 'image')
   assert.equal(kindOfName('d.md'), 'text')
-  assert.equal(kindOfName('e.pptx'), undefined)
-  for (const e of ['.pdf', '.docx', '.xlsx', '.xls', '.csv', '.png', '.webp', '.md', '.json']) assert.ok(ACCEPT.includes(e), e)
+  assert.equal(kindOfName('e.pptx'), 'pptx')
+  assert.equal(kindOfName('e.pptm'), undefined)
+  for (const e of ['.pdf', '.docx', '.xlsx', '.xls', '.pptx', '.csv', '.png', '.webp', '.md', '.json']) assert.ok(ACCEPT.includes(e), e)
 })
 
 test('checkUpload: type only; 25 files of any size are accepted', () => {

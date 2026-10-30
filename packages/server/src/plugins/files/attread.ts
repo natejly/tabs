@@ -155,7 +155,7 @@ export const attachmentTool: ToolDef = {
     let lines: Iterable<string> | AsyncIterable<string>
     const textual = a.kind === 'text' || a.kind === 'csv'
     if (textual && a.blobId) lines = fileLines(blobPath(root, a.blobId) ?? '') // too big for the row: stream the original
-    else if (stub(a) && (a.kind === 'pdf' || a.kind === 'docx')) lines = fileLines(await wholeText(c, a)) // preview only: read the whole thing, once
+    else if (stub(a) && (a.kind === 'pdf' || a.kind === 'docx' || a.kind === 'pptx')) lines = fileLines(await wholeText(c, a)) // preview only: read the whole thing, once
     else lines = a.text.split('\n')
     const r = await scan(lines, w, c.signal)
     return `${head(`${r.note}${a.kind === 'xlsx' ? '; this is a 200-row preview of each sheet: pass sheet and from/to (rows) for the rest' : ''}`)}\n${r.body}`
