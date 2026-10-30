@@ -6,10 +6,10 @@ import Foundation
 
 /// The Settings pages the phone shows: `visibleSettingsPages(false)` in lib/nav.ts (Dev mode off) minus Appearance (the phone follows the system), Apps accounts and Devices.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, autonomy, plugins
+    case general, autonomy, logins, plugins
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .plugins: return "Plugins" }
+        switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// ADVANCED_PAGES from the desktop: reachable only with Dev mode on, which the phone never has.
     public static let devPages = ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers"]

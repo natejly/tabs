@@ -1,4 +1,4 @@
-import { isSensitiveSite, type ChromeExpiry, type ChromeGrant, type ChromeImportResult, type ChromeOrigin } from '@boathouse/protocol'
+import { isSensitiveSite, type ChromeExpiry, type ChromeGrant, type ChromeImportResult, type ChromeLogin, type ChromeOrigin } from '@boathouse/protocol'
 import { formatRelative } from './format'
 
 /** The pure side of the "Import from Chrome" flow: what the pickers list, what the preview says, and the fixed copy. */
@@ -57,7 +57,7 @@ export function grantLine(g: ChromeGrant, now: number): string {
   if (g.status === 'revoking') return "Will be removed when the Bot's computer starts"
   if (g.status === 'missing') return `Not in the Bot's browser any more · ${n} were imported ${formatRelative(g.importedAt, now)}`
   if (g.status === 'expired') return `Expired · removed from the Bot's browser · ${n} were imported ${formatRelative(g.importedAt, now)}`
-  return `imported ${formatRelative(g.importedAt, now)} · ${n}${g.expiresAt ? ` · ${expiryText(g.expiresAt, now)}` : ''}`
+  return `${g.source === 'box-signin' ? sourceLabel('box-signin') : 'imported'} ${formatRelative(g.importedAt, now)} · ${n}${g.expiresAt ? ` · ${expiryText(g.expiresAt, now)}` : ''}`
 }
 
 export function resultLines(r: ChromeImportResult): string[] {
@@ -73,3 +73,32 @@ export function reimportSites(grants: { site: string; status: string }[]): strin
 
 export const confirmRevoke = (site: string): string => `Remove ${site} logins from the Bot's computer?`
 export const confirmForget = (n: number): string => `Remove all ${n} imported login${n === 1 ? '' : 's'} from the Bot's computer?`
+
+// ---- sign in on the Bot's computer (the fallback for sites that reject a copied session) ----
+export const SIGNIN_LINK = "Sign in on the Bot's computer instead"
+export const SIGNIN_DONE = 'Done signing in'
+export const signinHint = (site: string): string => `Sign in to ${site} on the Bot's screen above, then press Done.`
+export const sourceLabel = (source: ChromeGrant['source']): string => (source === 'box-signin' ? "Signed in on the Bot's computer" : 'From your Mac')
+/** The sign-in link is offered on every grant row and picker row; a sensitive site needs its name typed first. */
+export const signinNeedsName = (site: string): boolean => isSensitiveSite(site)
+
+// ---- Settings › Logins: every Bot's grants in one list ----
+export const LOGIN_STATUS = { active: '', expired: 'Expired', missing: 'Signed out', revoking: 'Removing' } as const
+export const needsRenew = (l: { status: ChromeLogin['status'] }): boolean => l.status === 'expired' || l.status === 'missing'
+/** "Expires in 6 days" / "Expired" / "Signed out" / "Removing"; an active login with no date says so. */
+export function loginStatus(l: ChromeLogin, now: number): string {
+  if (l.status !== 'active') return LOGIN_STATUS[l.status]
+  return l.expiresAt ? expiryText(l.expiresAt, now) : 'No expiry'
+}
+export const loginLine = (l: ChromeLogin, now: number): string => `${sourceLabel(l.source)} · ${loginStatus(l, now)}`
+/** Rows grouped by Bot, Bots A-Z, sites A-Z. */
+export function groupByBot(rows: ChromeLogin[]): { agentId: string; agentName: string; rows: ChromeLogin[] }[] {
+  const m = new Map<string, { agentId: string; agentName: string; rows: ChromeLogin[] }>()
+  for (const r of rows) (m.get(r.agentId) ?? m.set(r.agentId, { agentId: r.agentId, agentName: r.agentName, rows: [] }).get(r.agentId)!).rows.push(r)
+  return [...m.values()].map((g) => ({ ...g, rows: [...g.rows].sort((a, b) => a.site.localeCompare(b.site)) })).sort((a, b) => a.agentName.localeCompare(b.agentName))
+}
+
+/** Renew from Settings: the Bot's Computer tab opens with the picker preselected on this site. Consumed once by that Bot's ChromeImport. */
+let renewPending: { agentId: string; site: string } | null = null
+export const requestRenew = (agentId: string, site: string): void => { renewPending = { agentId, site } }
+export const consumeRenew = (agentId: string): string | null => { if (renewPending?.agentId !== agentId) return null; const s = renewPending.site; renewPending = null; return s }

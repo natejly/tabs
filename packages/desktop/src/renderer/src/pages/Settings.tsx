@@ -151,6 +151,7 @@ export function Settings() {
             <Placed title="Voice" place="voice" />
             <Placed title="Coding" place="coding" />
             <Placed title="Notch" place="notch" />
+            <Placed title="Logins" place="logins" />
             {devMode && (
               <Sec title="Advanced">
                 <PluginSettings place="voice-advanced" />

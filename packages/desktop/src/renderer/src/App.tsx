@@ -9,7 +9,7 @@ import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
-import { codingDesktop, desktopPlugins, meetingsDesktop, notchDesktop, voiceDesktop } from './lib/pluginHost'
+import { chromeimportDesktop, codingDesktop, desktopPlugins, meetingsDesktop, notchDesktop, voiceDesktop } from './lib/pluginHost'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { Avatar, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
 
@@ -32,10 +32,12 @@ const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then(
 desktopPlugins.add(voiceDesktop)
 desktopPlugins.add(meetingsDesktop)
 desktopPlugins.add(notchDesktop)
+desktopPlugins.add(chromeimportDesktop)
 desktopPlugins.add(codingDesktop)
 desktopPlugins.setEnabled('voice', true)
 desktopPlugins.setEnabled('meetings', true)
 desktopPlugins.setEnabled('notch', true)
+desktopPlugins.setEnabled('chromeimport', true)
 desktopPlugins.setEnabled('coding', true)
 
 function Shell() {
