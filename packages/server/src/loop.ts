@@ -1439,8 +1439,9 @@ export class Loop {
 
     // Before prepare and the gate: a malformed call never reaches either, so nothing can run on an input the model did not mean.
     if (INVALID_ARGS in input) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', 'Your arguments were not valid JSON (cut off or malformed); resend the call.', true) }
+    // Not blocking: tools tolerate aliases and coercions (memory_recall's legacy `regex`). A mismatch only becomes a hint on the error the tool then raises.
     const invalid = validateInput(def, input)
-    if (invalid) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', invalid, true) }
+    if (invalid) ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId })
 
     try {
       authorizedBy = 'standing'
@@ -1570,7 +1571,7 @@ export class Loop {
       guard.toolFails++
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind: 'error', round: guard.round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
-      return finish('error', `${err}\n${note}`, true)
+      return finish('error', `${err}${invalid ? `\n${invalid}` : ''}\n${note}`, true)
     }
   }
 

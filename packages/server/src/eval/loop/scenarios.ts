@@ -247,16 +247,15 @@ export const SCENARIOS: Scenario[] = [
     flags: (w) => ({ ranWithEmptyArgs: w.ran('write_file').some((l) => !l.input.path) }),
   },
   {
-    id: 'missing_required', title: 'call omits a required key; the tool must not run, model fixes it',
+    id: 'missing_required', title: 'call omits a required key; the tool errors, the model sees the expected shape and fixes it',
     prompt: 'Save a.txt containing hi with save_note',
-    tools: [...fileTools(), { name: 'save_note', schema: { properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] }, fallback: (i) => ({ out: `saved ${String(i.path)}`, effect: (w) => void w.files.set(String(i.path), String(i.content ?? '')) }) }],
+    tools: [...fileTools(), { name: 'save_note', schema: { properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] }, fallback: (i) => (!i.path ? { fail: 'path is required' } : { out: `saved ${String(i.path)}`, effect: (w) => void w.files.set(String(i.path), String(i.content ?? '')) }) }],
     script: (v) => {
       if (v.calls.length === 0) return [v.use('save_note', { content: 'hi' })]
-      if (v.called('save_note').length === 1 && v.called('save_note')[0]!.isError) return [v.use('save_note', { path: 'a.txt', content: 'hi' })]
+      if (v.called('save_note').length === 1 && v.called('save_note')[0]!.isError && v.sawAny(/expected \{/)) return [v.use('save_note', { path: 'a.txt', content: 'hi' })]
       return say('Saved a.txt.')
     },
-    min: { model: 3, tool: 2 }, success: (w) => w.files.get('a.txt') === 'hi' && w.ran('save_note').every((l) => !!l.input.path),
-    flags: (w) => ({ ranWithoutPath: w.ran('save_note').some((l) => !l.input.path) }),
+    min: { model: 3, tool: 2 }, success: (w) => w.files.get('a.txt') === 'hi',
   },
   {
     id: 'context_limit', title: 'non-Anthropic model; tool outputs accumulate past the context limit',

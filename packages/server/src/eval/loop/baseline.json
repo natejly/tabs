@@ -313,7 +313,7 @@
     },
     "missing_required": {
       "id": "missing_required",
-      "title": "call omits a required key; the tool must not run, model fixes it",
+      "title": "call omits a required key; the tool errors, the model sees the expected shape and fixes it",
       "completed": true,
       "modelCalls": 3,
       "toolCalls": 2,
@@ -323,8 +323,7 @@
       "historyValid": true,
       "endReason": "text",
       "flags": {
-        "attempts": 3,
-        "ranWithoutPath": false
+        "attempts": 3
       },
       "invariantFailures": []
     },

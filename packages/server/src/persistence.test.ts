@@ -70,11 +70,11 @@ test('failure budget is per tool: a second tool failing once is not told to stop
   assert.match(res(3), /Reason: no such dir.*Try an alternative|Reason: no such dir.*Try a different approach/)
 })
 
-test('malformed arguments and missing keys never run the tool; the model is told how to fix the call', async () => {
+test('malformed arguments never run the tool; a failing call with a missing key gets the expected-shape hint', async () => {
   const box = new FakeBox()
   const claude = await run('high', [[toolUse('t1', 'box_read_file', { [INVALID_ARGS]: '{"path":"/x' })], [toolUse('t2', 'box_read_file', {})], [text('ok')]], box)
   assert.match(JSON.stringify(claude.calls[1].messages.at(-1)), /not valid JSON.*resend the call/)
-  assert.match(JSON.stringify(claude.calls[2].messages.at(-1)), /Invalid input for box_read_file: missing required 'path'/)
+  assert.match(JSON.stringify(claude.calls[2].messages.at(-1)), /Invalid input for box_read_file: missing required 'path'; expected \{path: string/)
 })
 
 test('error nudge reaches the model in the failed tool_result', async () => {
@@ -134,7 +134,7 @@ test('promise nudge: never after a denial', async () => {
 })
 
 test('promise nudge: never on the last round', async () => {
-  const r = await turn([[toolUse('t1', 'memory_recall', { query: 'a' })], promise()], { maxRounds: 2 })
+  const r = await turn([[toolUse('t1', 'memory_recall', { regex: 'a' })], promise()], { maxRounds: 2 })
   assert.equal(r.claude.calls.length, 2)
   assert.deepEqual(kinds(r.events), [])
 })
@@ -168,7 +168,7 @@ test('plan nudge: a finished plan, or a reply that says why it stopped, is left 
 })
 
 test('round limit: ends with a notice card and no error, history stays valid', async () => {
-  const r = await turn(Array.from({ length: 5 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { query: `n${i}` })]), { maxRounds: 3 })
+  const r = await turn(Array.from({ length: 5 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { regex: `n${i}` })]), { maxRounds: 3 })
   assert.equal(r.entries.some((e) => e.body.kind === 'error'), false)
   assert.equal(r.entries.some((e) => e.body.kind === 'notice' && /continue/.test(e.body.text)), true)
   assert.match(r.history, /Not run: out of tool rounds/)
@@ -176,7 +176,7 @@ test('round limit: ends with a notice card and no error, history stays valid', a
 })
 
 test('trace: one turn_end per run with rounds, tool calls and nudges; nudge and step events carry turnId', async () => {
-  const r = await turn([[toolUse('t1', 'memory_recall', { query: 'a' })], promise(), [text('ok')]])
+  const r = await turn([[toolUse('t1', 'memory_recall', { regex: 'a' })], promise(), [text('ok')]])
   const e = ended(r.events)
   assert.equal(e.length, 1)
   assert.deepEqual({ reason: e[0].reason, rounds: e[0].rounds, toolCalls: e[0].toolCalls, nudges: e[0].nudges }, { reason: 'text', rounds: 3, toolCalls: 1, nudges: 1 })
