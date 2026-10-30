@@ -20,8 +20,8 @@ struct ComposerView: View {
 
     private var agent: Agent? { state.agent(agentId) }
     private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
-    /// Orange for Plan, red for Skip permissions; nil in Normal (and crews).
-    private var modeTint: Color? { isCrew ? nil : agent?.planMode == true ? Color.orange : agent?.skipPermissions == true ? Theme.bad : nil }
+    /// Label color for Plan (warn) / Skip permissions (bad); nil in Normal (and crews). Label only: the composer stroke never changes with mode.
+    private var modeTint: Color? { isCrew ? nil : agent?.planMode == true ? Theme.warn : agent?.skipPermissions == true ? Theme.bad : nil }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
     private var pendingApproval: Bool {
         (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
@@ -31,7 +31,7 @@ struct ComposerView: View {
         VStack(spacing: 6) {
             if state.halted {
                 Text("Boathouse is stopped. Resume on your Mac.").font(.footnote.weight(.medium)).foregroundStyle(Theme.bad)
-                    .frame(maxWidth: .infinity).padding(8).background(Theme.bad.opacity(0.14))
+                    .frame(maxWidth: .infinity).padding(8).background(Theme.bad.opacity(Theme.statusTint))
             }
             if let reply {
                 HStack {
@@ -65,7 +65,7 @@ struct ComposerView: View {
                     micButton
                 }
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(modeTint ?? Theme.borderStrong, lineWidth: modeTint == nil ? 1 : 1.5))
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.borderStrong, lineWidth: 1))
                 actionButton
             }
             .padding(.horizontal, 12)

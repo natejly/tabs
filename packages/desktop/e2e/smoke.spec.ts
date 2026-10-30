@@ -34,7 +34,7 @@ test('smoke chat: a message streams a reply and both persist after reload', asyn
   await send(page, 'smoke hello')
   // the fake model echoes the owner's text, so it shows up twice once the reply is done
   await expect.poll(() => page.locator('.transcript').innerText().then((t) => t.split('smoke hello').length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
-  await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
   await boot()
   await openBot(page, 'Bot 02')
   await expect(page.locator('.transcript')).toContainText('Mock reply:')
@@ -107,13 +107,13 @@ test('smoke handoffs: request_handoff shows the card, cancel and hand back both 
     await expect(page.getByRole('button', { name: 'Take control' })).toBeVisible()
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.locator('.transcript')).toContainText('Done.', { timeout: 20_000 })
-    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
 
     await send(page, 'smoke handoff back')
     await expect(page.locator('.transcript').getByText('Type the code from your phone')).toBeVisible({ timeout: 20_000 })
     const r = await fetch(`${env.url}/api/agents/${id}/display/control`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ on: false, note: 'code entered' }) })
     expect(r.ok).toBe(true)
-    await expect(page.getByRole('button', { name: 'Stop' })).toHaveCount(0, { timeout: 20_000 })
+    await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 20_000 })
     await expect(page.locator('.transcript')).toContainText('Done.')
   } finally { restore() }
 })

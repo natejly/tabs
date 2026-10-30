@@ -41,7 +41,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 - `/clear` (alias `/new`): start a new chat.
 - `/stop`: stop the Bot's current work.
-- `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Shift+Tab in the composer also cycles Normal, Plan and Skip permissions.
+- `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. ⌘⇧M (Ctrl+Shift+M off the Mac) in the composer switches between Normal and Plan. `/skip` turns on Skip permissions after a confirm.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open Settings → Memory (what each Bot remembers, and the shared notes).

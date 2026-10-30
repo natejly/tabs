@@ -17,7 +17,7 @@ final class ThemeSyncTests: XCTestCase {
         XCTAssertEqual(ThemeCatalog.themes.count, 11)
         XCTAssertEqual(ThemeCatalog.theme("cream")?.bg, 0xfaf6ee)
         XCTAssertEqual(ThemeCatalog.theme("midnight")?.bg, 0x000000)
-        XCTAssertEqual(ThemeCatalog.accent("pink")?.dark, 0xff7ab8)
+        XCTAssertEqual(ThemeCatalog.accent("pink")?.dark, 0xffaad1)
     }
     func testEverySwatchHasReadableFgOnItsBase() {
         for t in ThemeCatalog.themes {

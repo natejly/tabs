@@ -63,12 +63,12 @@ test('/plan passes the remaining text, trimmed, and never reaches the model alon
   assert.deepEqual(got, ['', 'add dark mode'])
 })
 
-test('composer mode cycles Normal -> Plan -> Skip -> Normal and patches both flags', () => {
+test('composer mode cycles Normal <-> Plan (Skip is explicit) and patches both flags', () => {
   assert.equal(composerMode(undefined), 'normal')
   assert.equal(composerMode({ planMode: true }), 'plan')
   assert.equal(composerMode({ skipPermissions: true }), 'skip')
   assert.equal(composerMode({ planMode: true, skipPermissions: true }), 'plan')
-  assert.deepEqual((['normal', 'plan', 'skip'] as const).map(nextComposerMode), ['plan', 'skip', 'normal'])
+  assert.deepEqual((['normal', 'plan', 'skip'] as const).map(nextComposerMode), ['plan', 'normal', 'normal'])
   assert.deepEqual(modePatch('plan'), { planMode: true, skipPermissions: false })
   assert.deepEqual(modePatch('skip'), { planMode: false, skipPermissions: true })
   assert.deepEqual(modePatch('normal'), { planMode: false, skipPermissions: false })

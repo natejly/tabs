@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
+import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -27,7 +28,7 @@ test('toRows: user, streaming reply, tool line, error; held replies and nested t
     e('6', 6, 6, { kind: 'error', message: 'boom' }),
   ]);
   assert.deepEqual(rows.map((r) => r.type), ['user', 'tool', 'agent', 'error']);
-  assert.equal(rows[1].text, 'chrome · navigate');
+  assert.equal(rows[1].text, 'Chrome · navigate');
   assert.equal(rows[1].running, true);
   assert.equal(rows[2].streaming, true);
 });
@@ -42,7 +43,7 @@ test('approvals: pending card offers Approve/Deny (+ remember, chat scope); reso
   const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending' };
   assert.deepEqual(approvalActions(base).map((a) => a.resolution), ['allow-once', 'deny']);
   assert.deepEqual(approvalActions({ ...base, remember: 'Always allow x.com', chatScope: 'chrome' }).map((a) => a.resolution), ['allow-once', 'deny', 'always', 'always-chat']);
-  assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow']);
+  assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)']);
   assert.deepEqual(approvalActions({ ...base, strength: 'touchid', remember: 'x' }).map((a) => a.resolution), ['deny']);
   assert.deepEqual(approvalActions({ ...base, vault: { secret: 's' } }).map((a) => a.resolution), ['deny']);
   assert.deepEqual(approvalActions({ ...base, status: 'approved' }), []);
@@ -148,4 +149,57 @@ test('bubbleTone: every Blade color gets AA text in both themes; non-hex is null
 test('shortError shows short plain text only', () => {
   assert.equal(shortError('Approval already resolved'), 'Approval already resolved');
   for (const bad of ['{"error":"x"}', 'a\nb', 'x'.repeat(100), '', undefined]) assert.equal(shortError(bad), "Couldn't do that. Try again.");
+});
+
+test('retryDelay: exponential, capped at 30s', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 9].map(retryDelay), [1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+});
+
+test('retrying: keeps going after network errors, stops on success, auth error, or bot switch', async () => {
+  const run = async (errs, live = () => true) => {
+    const q = [], log = [];
+    let i = 0;
+    retrying({ probe: () => (errs[i++] ? Promise.reject(errs[i - 1]) : Promise.resolve()), live, onOk: () => log.push('ok'), onErr: (e) => log.push(e), isAuth: (e) => e === 'auth', next: () => 1, wait: (f) => q.push(f) });
+    while (q.length) { q.shift()(); await new Promise((r) => setImmediate(r)); }
+    return log;
+  };
+  assert.deepEqual(await run(['net', 'net', 0]), ['net', 'net', 'ok']);
+  assert.deepEqual(await run(['auth', 0]), ['auth']);
+  assert.deepEqual(await run(['net'], () => false), []);
+});
+
+test('sidepanel.css: owner bubbles keep line breaks', () => {
+  assert.match(readFileSync(new URL('./sidepanel.css', import.meta.url), 'utf8'), /\.msg\.user\{[^}]*white-space:pre-wrap/);
+});
+
+test('toRows: widget/artifact entries are slim cards, tools use human labels, text is sanitized', () => {
+  const rows = toRows([
+    e('1', 1, 1, { kind: 'widget', pluginId: 'ambition', type: 'ambition.plan', data: {}, fallback: 'Plan: ship it', state: 'open' }),
+    e('2', 2, 2, { kind: 'artifact', type: 'canvas', id: 'c', title: 'Sales dashboard' }),
+    e('3', 3, 3, { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'x', state: 'open' }),
+    e('4', 4, 4, { kind: 'tool_call', name: 'box_write_file', input: { path: 'qa.txt' }, status: 'done' }),
+    e('5', 5, 5, { kind: 'tool_call', name: 'canvas_create', input: {}, status: 'done' }),
+    e('6', 6, 6, text('<msg id="m9"/>Hello<ambition>plan</ambition>')),
+    e('7', 7, 7, { kind: 'user_message', text: '<msg id="m1"/>hi\n<excerpts>Passages' }),
+  ]);
+  assert.deepEqual(rows.filter((r) => r.type === 'card').map((r) => r.title), ['Plan: ship it', 'Sales dashboard']);
+  assert.deepEqual(rows.filter((r) => r.type === 'tool').map((r) => r.text), ['Wrote qa.txt', 'Made a canvas']);
+  assert.equal(rows.find((r) => r.type === 'agent').text, 'Hello');
+  assert.equal(rows.find((r) => r.type === 'user').text, 'hi');
+});
+
+test('toRows: approval title by tool with the Bot name, fields table, intent not repeated; actions are distinct', () => {
+  const b = { kind: 'approval', approvalId: 'a', surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', intent: 'Write qa.txt', summary: 'Write qa.txt', detail: '{"path":"qa.txt"}', status: 'pending', grant: true, chatScope: 'box_write_file', presentation: { title: "Run a command on Boathouse's computer", fields: [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }] } };
+  const [r] = toRows([e('1', 1, 1, b)], 'Wren');
+  assert.equal(r.title, "Write a file on Wren's computer");
+  assert.equal(r.summary, '');
+  assert.deepEqual(r.fields, [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }]);
+  assert.equal(r.detail, '');
+  assert.deepEqual(r.actions.map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)', 'Allow in this chat']);
+  assert.equal(r.actions[3].hint, 'Remembers writing files for this chat only');
+});
+
+test('chatUrl: valid ids deep-link to the chat, junk falls back to open', () => {
+  assert.equal(chatUrl('abc-123_X'), 'boathouse://chat/abc-123_X');
+  for (const bad of ['', undefined, 'a/b', 'a b', '../x', 'x'.repeat(65)]) assert.equal(chatUrl(bad), 'boathouse://open');
 });
