@@ -54,7 +54,7 @@ const cached = (key: string, load: () => string): string => {
 }
 
 /** Write via a temp file and rename. `root` (the files folder) makes it re-check, right before writing, that the parent still really is inside it. */
-const atomicWrite = (abs: string, data: Buffer | string, root?: string): void => {
+export const atomicWrite = (abs: string, data: Buffer | string, root?: string): void => {
   if (root) assertUnder(root, path.dirname(abs))
   const tmp = path.join(path.dirname(abs), `.tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`)
   try { fs.writeFileSync(tmp, data, { flag: 'wx' }); fs.renameSync(tmp, abs) } catch (e) { fs.rmSync(tmp, { force: true }); throw e }

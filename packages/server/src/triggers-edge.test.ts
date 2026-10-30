@@ -66,6 +66,7 @@ test('webhook secrets: regenerate kills the old URL; switching kind drops or min
     assert.ok(regen.path.endsWith(fresh))
     assert.equal((await t.app.request(`/hooks/${r.id}?k=${old}`, { method: 'POST', body: 'x' })).status, 404)
     assert.equal((await t.app.request(`/hooks/${r.id}?k=${fresh}`, { method: 'POST', body: 'x' })).status, 202)
+    await t.ctx.loop.idle(t.main) // the webhook run must finish before cleanup closes the db
     assert.equal(audit(t.ctx, 'webhook_regenerated').length, 1)
     // same kind keeps the secret
     t.ctx.scheduler.update(r.id, { name: 'H2', trigger: { kind: 'webhook' } })

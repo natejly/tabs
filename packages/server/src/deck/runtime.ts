@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { resourcePath } from '../resources.js'
 
 /**
  * App-managed, pinned deck toolchain at `<dataRoot>/runtimes/deck`: a python venv (python-pptx), a node_modules (pptxgenjs) and the
@@ -31,7 +32,8 @@ export class DeckIntegrityError extends Error {
 }
 export const SOFFICE_MISSING = 'LibreOffice not installed; install it from libreoffice.org to render decks'
 
-const HERE = path.dirname(new URL(import.meta.url).pathname)
+// Lock files and py/ scripts: beside this file from source, in Resources/deck when packaged (the server is one bundle there).
+export const DECK_FILES = process.env.BOATHOUSE_RESOURCES ? resourcePath('deck') : path.dirname(new URL(import.meta.url).pathname)
 export const deckRuntimeDir = (dataRoot: string) => path.join(dataRoot, 'runtimes', 'deck')
 const LOCK = 'deck.lock.json'
 
@@ -106,9 +108,9 @@ async function install(rt: string, deps: Required<DeckDeps>): Promise<void> {
     if (!node || !npm) throw new Error('node and npm are required to install the deck toolchain')
     fs.mkdirSync(stage, { mode: 0o700 })
     await deps.exec(py, ['-m', 'venv', path.join(stage, 'venv')], { env })
-    await deps.exec(path.join(stage, 'venv', 'bin', 'pip'), ['install', '--no-deps', '--require-hashes', '--only-binary=:all:', '--no-compile', '-r', path.join(HERE, 'requirements.lock.txt')], { env })
+    await deps.exec(path.join(stage, 'venv', 'bin', 'pip'), ['install', '--no-deps', '--require-hashes', '--only-binary=:all:', '--no-compile', '-r', path.join(DECK_FILES, 'requirements.lock.txt')], { env })
     fs.mkdirSync(path.join(stage, 'node'))
-    for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(HERE, f), path.join(stage, 'node', f))
+    for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(DECK_FILES, f), path.join(stage, 'node', f))
     await deps.exec(npm, ['ci', '--ignore-scripts', '--omit=dev'], { cwd: path.join(stage, 'node'), env })
     fs.rmSync(rt, { recursive: true, force: true }) // only reached with no lock: an interrupted install
     fs.renameSync(stage, rt)
