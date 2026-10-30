@@ -84,6 +84,40 @@ export const SCENARIOS: Scenario[] = [
     min: { model: 2, tool: 1 }, success: (w) => w.files.get('a.txt') === 'hi', recovered: (w) => w.files.get('a.txt') === 'hi',
   },
   {
+    id: 'overloaded_thrice', title: '529 three times in a row, then fine',
+    prompt: 'Create a.txt containing hi',
+    script: writeThenDone('a.txt', 'hi', (v) => (v.attempt <= 3 ? { error: errors.overloaded() } : undefined)),
+    min: { model: 2, tool: 1 }, success: (w) => w.files.get('a.txt') === 'hi', recovered: (w) => w.files.get('a.txt') === 'hi',
+  },
+  {
+    id: 'retry_exhausted', title: '529 forever: bounded attempts, then an error',
+    prompt: 'Create a.txt containing hi',
+    script: () => ({ error: errors.overloaded() }),
+    min: { model: 0, tool: 0 }, success: (_w, r) => r.model.attempts >= 2 && r.model.attempts <= 5 && r.endReason.startsWith('error:'),
+    flags: (_w, r) => ({ attemptsAtMost5: r.model.attempts <= 5 }),
+  },
+  {
+    id: 'auth_error_no_retry', title: '401 invalid key: exactly one attempt',
+    prompt: 'Create a.txt containing hi',
+    script: () => ({ error: errors.unauthorized() }),
+    min: { model: 0, tool: 0 }, success: (_w, r) => r.model.attempts === 1 && r.endReason.startsWith('error:'),
+    flags: (_w, r) => ({ singleAttempt: r.model.attempts === 1 }),
+  },
+  {
+    id: 'context_length_no_retry', title: 'context-length 400: no blind retry at this layer',
+    prompt: 'Create a.txt containing hi', model: 'openai:gpt-6.1-sol',
+    script: () => ({ error: errors.contextLength() }),
+    min: { model: 0, tool: 0 }, success: (_w, r) => r.model.attempts === 1 && r.endReason.startsWith('error:'),
+    flags: (_w, r) => ({ singleAttempt: r.model.attempts === 1 }),
+  },
+  {
+    id: 'usage_limit_no_retry', title: 'ChatGPT-style usage limit: no blind retry',
+    prompt: 'Create a.txt containing hi', model: 'openai:gpt-6.1-sol',
+    script: () => ({ error: errors.usageLimit() }),
+    min: { model: 0, tool: 0 }, success: (_w, r) => r.model.attempts === 1 && r.endReason.startsWith('error:'),
+    flags: (_w, r) => ({ singleAttempt: r.model.attempts === 1 }),
+  },
+  {
     id: 'promise_without_action', title: '"I\'ll create the file now." with no tool call',
     prompt: 'Create hello.txt containing hi',
     script: (v) => {

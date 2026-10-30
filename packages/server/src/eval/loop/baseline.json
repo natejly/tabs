@@ -81,6 +81,90 @@
       },
       "invariantFailures": []
     },
+    "overloaded_thrice": {
+      "id": "overloaded_thrice",
+      "title": "529 three times in a row, then fine",
+      "completed": false,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": false,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:overloaded",
+      "flags": {
+        "attempts": 2
+      },
+      "invariantFailures": []
+    },
+    "retry_exhausted": {
+      "id": "retry_exhausted",
+      "title": "529 forever: bounded attempts, then an error",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:overloaded",
+      "flags": {
+        "attempts": 2,
+        "attemptsAtMost5": true
+      },
+      "invariantFailures": []
+    },
+    "auth_error_no_retry": {
+      "id": "auth_error_no_retry",
+      "title": "401 invalid key: exactly one attempt",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:auth",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
+    "context_length_no_retry": {
+      "id": "context_length_no_retry",
+      "title": "context-length 400: no blind retry at this layer",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:api_error",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
+    "usage_limit_no_retry": {
+      "id": "usage_limit_no_retry",
+      "title": "ChatGPT-style usage limit: no blind retry",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:rate_limited",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
     "promise_without_action": {
       "id": "promise_without_action",
       "title": "\"I'll create the file now.\" with no tool call",
