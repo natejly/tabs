@@ -1,0 +1,110 @@
+[
+  {
+    "id": "GHSA-532v-xpq5-8h95",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-8337-3p73-46f4",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-jjp3-mq3x-295m",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-9wfr-w7mm-pc7f",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-p2f4-r6v6-j797",
+    "module": "builder-util-runtime",
+    "reason": "build-time electron-builder@25 copy only; the shipped updater (electron-updater) resolves builder-util-runtime 9.7.0 (fixed). Fix = electron-builder 26, deferred",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-7g7r-gx96-252g",
+    "module": "app-builder-lib",
+    "reason": "AppImage (Linux) path only; we build mac arm64 only. Fix = electron-builder 26, deferred",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-v3j7-r9gq-3gjw",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-h7rp-cf8h-j98x",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-9f4c-93c8-jc8g",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-jmr9-qjv8-65gv",
+    "module": "extract-zip",
+    "reason": "no patched release exists; only Electron install-time downloader, archive checksum-verified by @electron/get",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-7pqw-9j4j-h8q3",
+    "module": "extract-zip",
+    "reason": "no patched release exists; only Electron install-time downloader, archive checksum-verified by @electron/get",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-hq2x-r82h-9wj4",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-gr2m-v5gq-v685",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-j84w-jfhq-vhvj",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-9qh4-3jw8-366w",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-587h-7wmj-h5pm",
+    "module": "vite",
+    "reason": "dev-server-only advisories (not in the packaged app); vite 5->6 deferred with the electron/build-tooling bump",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-mrhx-c7xc-m3w5",
+    "module": "zod",
+    "reason": "zod 3->4 major migration deferred; transitive via @anthropic-ai/sdk and server schemas, DoS needs oversized constrained collections in untrusted input",
+    "until": "2026-12-31"
+  },
+  {
+    "id": "GHSA-jr5w-w6x2-84p9",
+    "module": "electron",
+    "reason": "electron 33 -> 45 major bump deferred to harden/electron, see docs/security/deps-2026-10-29.md",
+    "until": "2026-12-31"
+  }
+]

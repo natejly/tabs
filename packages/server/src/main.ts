@@ -1,3 +1,4 @@
+import { leaveAppBundle, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { log } from './log.js';
 import { serve } from '@hono/node-server'
 import { installProcessHandlers } from './errors.js'
@@ -15,6 +16,8 @@ import { createFakeClaude } from './providers/fake.js'
 import { attachBind, closeExtra, listenExtra, readExtraBind } from './bind.js'
 
 installProcessHandlers()
+const left = leaveAppBundle(resolveDataRoot()) // before anything reads or spawns relative to cwd: a write into the signed bundle breaks its seal
+if (left) log.info('server', `[server] ${left}`)
 loadEnvFiles()
 rememberEnvSecrets()
 const cfg = loadConfig()

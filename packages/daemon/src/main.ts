@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { CredentialIpcMessage, CredentialResponse, Platform, UcHelloRequest } from '@boathouse/protocol'
+import { leaveAppBundle } from '@boathouse/protocol/dataroot'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { createExecutor } from './executor.js'
@@ -15,6 +16,8 @@ const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m
 const supervised = process.argv.includes('--supervised')
 const serverUrl = process.env.BOATHOUSE_SERVER_URL || 'http://localhost:4000'
 const root = dataRoot()
+const left = leaveAppBundle(root) // shells and tools inherit cwd; never the signed bundle
+if (left) log(left)
 const envCredential = process.env.BOATHOUSE_UC_CREDENTIAL
 scrubProcessEnv() // D2: nothing secret stays in the daemon's own env (or leaks into shells)
 
