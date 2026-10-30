@@ -1,3 +1,6 @@
+import { StringDecoder } from 'node:string_decoder'
+import { Transform } from 'node:stream'
+import { redact } from '@boathouse/protocol/redact'
 // Pure helpers (no electron imports) so they can be unit-tested.
 import type { Entry } from '@boathouse/protocol'
 import { shownError } from '../renderer/src/lib/visibility'
@@ -36,6 +39,10 @@ const needsUser = (message: string): boolean => /fail|limit/i.test(message)
 
 /** What (if anything) to notify for an entry. Approvals, failures, and finished background jobs. `key` dedupes. */
 export function notificationFor(entry: Entry, agentName: string, dev = false): { title: string; body: string; key: string } | null {
+  const n = rawNotificationFor(entry, agentName, dev) // lock screen: no secrets or home paths
+  return n && { ...n, title: redact(n.title), body: redact(n.body) }
+}
+function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { title: string; body: string; key: string } | null {
   const b = entry.body
   if (b.kind === 'approval' && b.status === 'pending')
     return { title: `${agentName} needs approval`, body: clip(b.intent ? `${b.title}: ${b.intent}` : b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending` }
@@ -79,3 +86,17 @@ export function pidAlive(pid: number): boolean {
 /** Does a `ps -o command=` line look like our server? Dev: `node --import tsx src/main.ts`; packaged: an Electron utility (node service) helper running server.mjs. */
 export const isServerCommand = (cmd: string): boolean =>
   /(^|\s)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Boathouse/.test(cmd))
+
+/** Line-wise redacting Transform for child stdout/stderr -> log files. Partial lines wait for their newline; the rest flushes at end. */
+export function redactLines(): Transform {
+  let rest = ''
+  const dec = new StringDecoder('utf8') // multi-byte chars can straddle chunks
+  return new Transform({
+    transform(chunk, _enc, cb) {
+      const lines = (rest + dec.write(chunk)).split('\n')
+      rest = lines.pop() ?? ''
+      cb(null, lines.map((l) => `${redact(l)}\n`).join(''))
+    },
+    flush(cb) { cb(null, rest ? redact(rest) : '') },
+  })
+}

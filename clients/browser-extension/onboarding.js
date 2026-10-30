@@ -20,7 +20,7 @@ $('allow').onclick = async () => {
     }
     $('allow').hidden = true;
   } catch (e) {
-    say(e.message, 'bad');
+    say(bhRedact(e.message), 'bad');
     $('allow').disabled = false;
     $('allow').focus();
   }

@@ -1,6 +1,7 @@
 import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
-import { createWriteStream, mkdirSync } from 'node:fs'
+import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
+import { redactLines } from './logic'
 import { join, resolve } from 'node:path'
 
 /** Data root (never ~/.grokbot). Created 0700. An existing ~/.grokbot-clone is kept until ~/.boathouse has data. */
@@ -42,8 +43,13 @@ export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Rec
     serviceName: `boathouse-${name}`,
   })
   const log = createWriteStream(join(logsDir(), `${name}.log`), { flags: 'a', mode: 0o600 })
-  child.stdout?.pipe(log, { end: false })
-  child.stderr?.pipe(log, { end: false })
-  child.once('exit', () => log.end())
+  pipeToLog(child, log)
   return child
+}
+
+/** stdout+stderr of a child -> `log`, redacted line by line (one buffer per stream). Closes `log` shortly after exit so the last chunks land. */
+export function pipeToLog(child: { stdout?: NodeJS.ReadableStream | null; stderr?: NodeJS.ReadableStream | null; once(ev: 'exit', f: () => void): unknown }, log: WriteStream): void {
+  child.stdout?.pipe(redactLines()).pipe(log, { end: false })
+  child.stderr?.pipe(redactLines()).pipe(log, { end: false })
+  child.once('exit', () => setTimeout(() => log.end(), 200))
 }
