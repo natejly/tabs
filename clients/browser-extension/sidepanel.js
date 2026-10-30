@@ -1,7 +1,7 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { APPROVAL_WAITING, chatUrl, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -117,6 +117,8 @@ function drawHeader() {
   $('name').textContent = a?.name || '';
   $('presence').textContent = statusLabel(a);
   setAvatar($('avatar'), a);
+  const m = agentMode(a);
+  $('mode').hidden = m === 'normal'; $('mode').className = 'mode ' + m; $('mode').textContent = MODE_LABEL[m]; $('mode').title = 'Shift+Tab cycles Normal, Plan, Skip permissions';
 }
 
 // Narrow: the panes stack (push/back); the hidden one is inert so focus and screen readers skip it. Wide: both show.
@@ -303,7 +305,10 @@ async function send() {
 }
 const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 132) + 'px'; drawButtons(); };
 $('text').oninput = fit;
-$('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+$('text').onkeydown = (e) => {
+  if (isModeKey(e) && bot()) { e.preventDefault(); call('PATCH', `/api/agents/${encodeURIComponent(S.botId)}`, modePatch(nextMode(agentMode(bot())))).then(refresh).catch(fail); return; }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+};
 $('send').onclick = send;
 $('halt').onclick = () => call('POST', '/api/interrupt', { agentId: S.botId }).catch(fail);
 
