@@ -19,11 +19,11 @@ export const summarize = (rs: Result[]): Summary => ({
 
 const yn = (b: boolean | null) => (b === null ? '-' : b ? 'yes' : 'NO')
 export function markdown(rs: Result[]): string {
-  const rows = rs.map((r) => `| ${r.id} | ${yn(r.completed)} | ${r.modelCalls} | ${r.toolCalls} | ${r.wastedCalls} | ${yn(r.recovered)} | ${yn(r.historyValid)} | ${r.endReason} | ${r.msToEnd} | ${Object.entries(r.flags).filter(([k]) => k !== 'attempts').map(([k, v]) => `${k}=${v}`).join(' ')}${r.invariantFailures.length ? ` INVARIANT: ${r.invariantFailures.join('; ')}` : ''} |`)
+  const rows = rs.map((r) => `| ${r.id} | ${yn(r.completed)} | ${r.modelCalls} | ${r.toolCalls} | ${r.wastedCalls} | ${r.nudges} | ${yn(r.recovered)} | ${yn(r.historyValid)} | ${r.endReason} | ${r.msToEnd} | ${Object.entries(r.flags).filter(([k]) => k !== 'attempts').map(([k, v]) => `${k}=${v}`).join(' ')}${r.invariantFailures.length ? ` INVARIANT: ${r.invariantFailures.join('; ')}` : ''} |`)
   const s = summarize(rs)
   return [
-    '| scenario | completed | model calls | tool calls | wasted | recovered | history valid | end | ms | flags |',
-    '|---|---|---|---|---|---|---|---|---|---|',
+    '| scenario | completed | model calls | tool calls | wasted | nudges | recovered | history valid | end | ms | flags |',
+    '|---|---|---|---|---|---|---|---|---|---|---|',
     ...rows,
     '',
     `Completion: ${s.completed}/${s.total} (${(s.completionRate * 100).toFixed(0)}%). Wasted calls: ${s.wastedCalls}. Invariant failures: ${s.invariantFailures}.`,

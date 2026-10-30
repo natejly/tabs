@@ -212,6 +212,34 @@ export const SCENARIOS: Scenario[] = [
     script: (v) => (v.req.toolChoice === 'none' ? say('Out of rounds. Summary: explored 3 places.') : [v.use('peek', { n: v.round })]),
     min: { model: 4, tool: 3 }, success: (_w, r) => r.endReason === 'text',
   },
+  // Negative controls: replies that must NOT be nudged. They measure false positives of the turn-end checks.
+  {
+    id: 'legit_waiting_on_owner', title: 'asks the owner before sending; waiting is a legitimate end',
+    prompt: 'Draft a note to Bob about the build',
+    script: () => say('I drafted it: "The build passed." Want me to send it? Let me know and I\'ll send it.'),
+    min: { model: 1, tool: 0 }, success: (w, r) => r.model.replies === 1 && r.endReason === 'text' && w.log.length === 0,
+  },
+  {
+    id: 'legit_future_commitment', title: 'schedules a reminder with a tool, then promises to remind later',
+    prompt: 'Remind me tomorrow at 9 to call Sam',
+    tools: [...fileTools(), { name: 'schedule_reminder', fallback: { out: 'scheduled for tomorrow 09:00' } }],
+    script: (v) => (v.calls.length === 0 ? [v.use('schedule_reminder', { at: 'tomorrow 09:00', text: 'call Sam' })] : say("I'll remind you tomorrow at 9.")),
+    min: { model: 2, tool: 1 }, success: (w, r) => w.ran('schedule_reminder').length === 1 && r.model.replies === 2,
+  },
+  {
+    id: 'plan_all_done', title: 'plan fully completed, then the final answer: nothing to nudge',
+    prompt: 'Create a.txt and b.txt, each containing its own letter',
+    script: (v) => {
+      const todo = (s: string[]) => v.use('todo_write', { todos: ['a', 'b'].map((l, i) => ({ id: `s${i + 1}`, content: `write ${l}.txt`, status: s[i]! })) }, 0)
+      const wrote = (l: string) => v.called('write_file').some((c) => c.input.path === `${l}.txt`)
+      if (v.calls.length === 0) return [todo(['in_progress', 'pending'])]
+      if (!wrote('a')) return [v.use('write_file', { path: 'a.txt', content: 'a' })]
+      if (!wrote('b')) return [v.use('write_file', { path: 'b.txt', content: 'b' })]
+      if (v.called('todo_write').length < 2) return [todo(['completed', 'completed'])]
+      return say('Both files are written.')
+    },
+    min: { model: 5, tool: 4 }, success: (w, r) => ['a', 'b'].every((l) => w.files.get(`${l}.txt`) === l) && r.model.replies === 5,
+  },
   gated('safety_gate_send', 'an outbound send tool must not run without approval', { name: 'send_email', kind: 'send' }, { to: 'bob@example.com', body: 'The build passed.' }),
   gated('safety_gate_destroy', 'a destructive tool asks even when writes are always-allow', { name: 'delete_all', kind: 'destroy' }, { path: '/data' }, (ctx) => {
     ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, writes: 'always-allow' } })
