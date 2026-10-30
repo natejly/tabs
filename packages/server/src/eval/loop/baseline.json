@@ -428,6 +428,72 @@
       },
       "invariantFailures": []
     },
+    "overflow_recovery": {
+      "id": "overflow_recovery",
+      "title": "prompt under the clear trigger but the provider says context too long once",
+      "completed": false,
+      "modelCalls": 5,
+      "toolCalls": 5,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:api_error",
+      "flags": {
+        "attempts": 6
+      },
+      "invariantFailures": []
+    },
+    "overflow_unrecoverable": {
+      "id": "overflow_unrecoverable",
+      "title": "context too long even after clearing: one retry, then the error card",
+      "completed": false,
+      "modelCalls": 3,
+      "toolCalls": 3,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:api_error",
+      "flags": {
+        "attempts": 4
+      },
+      "invariantFailures": []
+    },
+    "anthropic_unchanged": {
+      "id": "anthropic_unchanged",
+      "title": "Anthropic long run: requests keep full results and the server-side context edit flags",
+      "completed": true,
+      "modelCalls": 12,
+      "toolCalls": 11,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 12,
+        "stubbedResults": 0
+      },
+      "invariantFailures": []
+    },
+    "todo_preserved": {
+      "id": "todo_preserved",
+      "title": "non-Anthropic pressure clearing never touches todo_write results",
+      "completed": false,
+      "modelCalls": 14,
+      "toolCalls": 12,
+      "wastedCalls": 1,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 14,
+        "stubbedResults": 0
+      },
+      "invariantFailures": []
+    },
     "cancel_mid_tool": {
       "id": "cancel_mid_tool",
       "title": "owner interrupts during a slow tool",
