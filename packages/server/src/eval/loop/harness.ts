@@ -48,6 +48,8 @@ export interface Result {
   toolCalls: number
   wastedCalls: number
   recovered: boolean | null
+  /** Owner-less follow-ups the loop added after a text-only reply (done/give-up/promise/plan nudges). */
+  nudges: number
   historyValid: boolean
   endReason: string
   /** Wall time, informational only: never compared. */
@@ -74,6 +76,9 @@ export function historyProblems(msgs: Msg[]): string[] {
   })
   return out
 }
+
+/** A user message right after an assistant reply with no tool_use: the loop sent the turn back (the owner is not typing in these scenarios, bar steer ones). */
+export const nudgesOf = (msgs: Msg[]): number => msgs.filter((m, i) => i > 0 && m.role === 'user' && msgs[i - 1]!.role === 'assistant' && (typeof msgs[i - 1]!.content === 'string' || !(msgs[i - 1]!.content as { type: string }[]).some((b) => b.type === 'tool_use'))).length
 
 const HALT_CODES = new Set(['loop_detected', 'denials_stop'])
 function endReasonOf(entries: Entry[], aborted: boolean): string {
@@ -132,7 +137,7 @@ export async function runScenario(s: Scenario): Promise<Result> {
     const wasted = s.wasted ? s.wasted(world, run) : Math.max(0, model.replies - s.min.model) + Math.max(0, model.toolUses - s.min.tool)
     return {
       id: s.id, title: s.title, completed, modelCalls: model.replies, toolCalls: model.toolUses, wastedCalls: wasted,
-      recovered: s.recovered ? s.recovered(world, run) : null, historyValid, endReason, msToEnd,
+      recovered: s.recovered ? s.recovered(world, run) : null, nudges: nudgesOf(history), historyValid, endReason, msToEnd,
       flags: { attempts: model.attempts, ...(s.flags?.(world, run) ?? {}) }, invariantFailures,
     }
   } finally {
