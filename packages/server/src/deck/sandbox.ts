@@ -56,13 +56,17 @@ export function prepareOutDir(dataRoot: string, botId: string, jobId: string): {
   return { files, outDir: cur }
 }
 
-// macOS: LibreOffice lists /tmp and makes its OSL_PIPE_* socket dir there (the only /tmp write allowed) or it aborts; unix sockets stay open because soffice talks to its own soffice.bin over one, TCP/UDP are denied.
+// macOS: LibreOffice lists /tmp and makes its OSL_PIPE_* socket dir there (the only /tmp write allowed) or it aborts. Unix sockets are allowed only under the job tmp (-DTMP) plus bind-only at /private/tmp/OSL_PIPE_* (soffice binds its single-instance pipe there; no connect, so a job can't drive the user's own running LibreOffice through its pipe): a blanket allow reaches mDNSResponder (DNS exfil), ssh-agent, docker.sock. mach-lookup is denied so XPC daemons (dnssd, nsurlsessiond, networkd) can't proxy network; python and node need no mach names. soffice needs exactly one, launchservicesd: its Mac spell checker calls NSApplicationLoad, which aborts in _RegisterApplication without it (found from `log show` denials, verified by leave-one-out). It can't launch apps or open URLs alone (lsd.mapdb and coreservicesd stay denied; the DNS test checks `open`).
 // macOS: deny file-read-data then allow-list; metadata stays readable so realpath/stat work. Paths arrive as -D params, never in the profile text.
 const MAC_SYSTEM_READ = ['/usr', '/bin', '/sbin', '/System', '/Library/Fonts', '/Library/Frameworks', '/Library/Apple', '/private/etc', '/private/var/db', '/dev', '/private/var/run', '/opt/homebrew/opt', '/opt/homebrew/Cellar', '/opt/homebrew/lib']
 const macProfile = (nr: number, nw: number) => `(version 1)
 (allow default)
 (deny network*)
-(allow network* (local unix-socket) (remote unix-socket))
+(allow network-bind network-outbound network-inbound (local unix-socket (subpath (param "TMP"))))
+(allow network-outbound (remote unix-socket (subpath (param "TMP"))))
+(allow network-bind (local unix-socket (regex #"^/private/tmp/OSL_PIPE_")))
+(deny mach-lookup)
+(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))
 (deny file-read-data)
 (allow file-read-data (literal "/") (literal "/private/tmp"))
 ${Array.from({ length: nr }, (_, i) => `(allow file-read-data (subpath (param "R${i}")))`).join('\n')}
@@ -78,7 +82,7 @@ function sandboxCmd(o: SandboxOpts, rt: string, files: string, outDir: string, t
   const cwd = o.cwd ?? outDir
   if (process.platform === 'darwin') {
     const rs = [...MAC_SYSTEM_READ.filter(exists), ...reads], ws = [outDir, tmp]
-    const d = [...rs.map((p, i) => `-DR${i}=${p}`), ...ws.map((p, i) => `-DW${i}=${p}`)]
+    const d = [...rs.map((p, i) => `-DR${i}=${p}`), ...ws.map((p, i) => `-DW${i}=${p}`), `-DTMP=${tmp}`]
     return { cmd: '/usr/bin/sandbox-exec', args: ['-p', macProfile(rs.length, ws.length), ...d, '--', ...inner] }
   }
   if (process.platform === 'linux') {

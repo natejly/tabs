@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -152,6 +153,45 @@ test('sandbox: network is denied', { skip: sbSkip || !mac }, async () => {
   assert.notEqual(c.code, 0)
 })
 
+test('sandbox: no DNS, no HTTPS', { skip: sbSkip || !mac }, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root)
+  const g = await sb(root, lock, ['-c', 'import socket;socket.getaddrinfo("example.com", 443)'])
+  assert.notEqual(g.code, 0, 'getaddrinfo must fail (mDNSResponder/XPC closed)')
+  const u = await sb(root, lock, ['-c', 'import urllib.request;urllib.request.urlopen("https://example.com", timeout=5)'])
+  assert.notEqual(u.code, 0)
+  const n = await runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j2', runtime: lock, cmd: fs.realpathSync(process.execPath), args: ['-e', 'require("dns").lookup("example.com",(e)=>process.exit(e?7:0))'] })
+  assert.equal(n.code, 7, n.stderr)
+  // launchservicesd is allowed for soffice; it must not be enough to launch an app (a browser on a URL would be a way out)
+  const o = await sb(root, lock, ['-c', '/usr/bin/open -g -j /System/Applications/Calculator.app'], { cmd: '/bin/sh' })
+  assert.notEqual(o.code, 0, o.stderr)
+})
+
+test('sandbox: unix sockets only inside the job tmp', { skip: sbSkip || !mac }, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root)
+  const dir = fs.mkdtempSync('/tmp/dk-'), sock = path.join(dir, 's') // sun_path is ~104 bytes
+  let hits = 0
+  const srv = net.createServer((c) => { hits++; c.destroy() })
+  await new Promise<void>((res) => srv.listen(sock, res))
+  try {
+    const conn = (p: string) => `import socket\ns=socket.socket(socket.AF_UNIX)\ntry: s.connect(${JSON.stringify(p)}); print("CONNECTED")\nexcept Exception as e: print("blocked", e)`
+    const out = await sb(root, lock, ['-c', conn(sock)])
+    assert.match(out.stdout, /blocked.*not permitted/i, out.stdout + out.stderr) // EPERM = sandbox, not a missing path
+    const m = await sb(root, lock, ['-c', conn('/var/run/mDNSResponder')])
+    assert.match(m.stdout, /blocked.*not permitted/i, m.stdout + m.stderr)
+    const osl = `/private/tmp/OSL_PIPE_dk_${process.pid}`, srv2 = net.createServer((c) => { hits++; c.destroy() })
+    await new Promise<void>((res) => srv2.listen(osl, res))
+    try {
+      const o = await sb(root, lock, ['-c', conn(osl)])
+      assert.match(o.stdout, /blocked.*not permitted/i, o.stdout + o.stderr) // soffice may bind OSL_PIPE_*, never connect to another office's
+    } finally { srv2.close() }
+    await new Promise((r) => setTimeout(r, 100))
+    assert.equal(hits, 0)
+    // control: the filter is a path filter, not a blanket deny soffice would trip on
+    const inside = await sb(root, lock, ['-c', 'import socket,os\np=os.path.join(os.environ["TMPDIR"],"s")\na=socket.socket(socket.AF_UNIX);a.bind(p);a.listen(1)\nc=socket.socket(socket.AF_UNIX);c.connect(p);print("inside ok")'])
+    assert.equal(inside.stdout.trim(), 'inside ok', inside.stderr)
+  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('sandbox: env does not leak', { skip: sbSkip }, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
   process.env.DECK_SECRET_KEY = 'leak'
@@ -175,6 +215,18 @@ test('sandbox: size cap', { skip: sbSkip }, async () => {
   const root = tmpRoot(), lock = fakeRuntime(root)
   const r = await sb(root, lock, ['-c', 'import os,sys\nfor i in range(5): open(os.path.join(sys.argv[1],f"f{i}"),"wb").write(b"x"*(1<<20))', path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')], { maxOutputBytes: 1 << 20 })
   assert.ok(r.killedFor === 'size' || r.code !== 0, JSON.stringify(r))
+})
+
+// LibreOffice is the workload most likely to break under a tighter profile, and it needs no install, so it runs whenever present.
+const SOFFICE = '/Applications/LibreOffice.app/Contents/MacOS/soffice'
+test('sandbox: soffice renders under the profile', { skip: !mac || !py || !fs.existsSync(SOFFICE), timeout: 180_000 }, async () => {
+  const root = tmpRoot(), real = fs.realpathSync(SOFFICE)
+  const lock = fakeRuntime(root, { path: real, root: real.replace(/(\.app)\/.*$/, '$1'), version: 'x', sha256: fileHash(real) })
+  const out = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')
+  fs.mkdirSync(out, { recursive: true })
+  fs.writeFileSync(path.join(out, 'in.txt'), 'hello deck\n')
+  const r = await sb(root, lock, ['-c', 'exec "$0" --headless --norestore -env:UserInstallation=file://$TMPDIR/lo --convert-to pdf --outdir "$1" "$1/in.txt"', real, out], { cmd: '/bin/sh', timeoutMs: 150_000 })
+  assert.ok(fs.existsSync(path.join(out, 'in.pdf')), JSON.stringify(r))
 })
 
 test('DECK_E2E: real install, python-pptx, pptxgenjs, soffice', { skip: !process.env.DECK_E2E, timeout: 900_000 }, async () => {
