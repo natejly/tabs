@@ -690,7 +690,7 @@ export interface LibraryItem {
   external?: { url: string; provider: 'google'; account?: string }
 }
 export interface LibraryPage { items: LibraryItem[]; total: number }
-export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
 /** A versioned text file attached to one Bot (files plugin). */
@@ -701,7 +701,7 @@ export interface BotFile {
   name: string
   /** Where it sits in the Bot's files folder, e.g. `notes/plan.md`. Absent on rows written before folders (then = `name`). */
   path?: string
-  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image' | 'other'
+  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'image' | 'other'
   /** `agentId` is a crew id (crew plugin) when 'crew'; absent = a Bot's file. 'section' is the pre-crew spelling, still read. */
   ownerKind?: 'crew' | 'section'
   version: number

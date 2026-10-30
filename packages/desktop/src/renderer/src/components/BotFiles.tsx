@@ -13,7 +13,7 @@ import { kindIcon } from '../lib/thumb'
 import { Icon } from './icons'
 import { Viewer } from './Viewer'
 
-const BINARY = new Set(['pdf', 'docx', 'xlsx', 'image', 'other'])
+const BINARY = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number; preview?: string }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
 const DAY = 86_400_000
