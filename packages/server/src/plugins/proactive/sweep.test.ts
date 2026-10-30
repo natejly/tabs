@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mock } from 'node:test'
 import { proactivityOf } from '../../agents.js'
+import { log } from '../../log.js'
+import { accounts, sealRefresh } from '../google/client.js'
+import { pickAll } from '../google/accounts.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import proactive from './index.js'
@@ -159,5 +163,32 @@ test('the same ask on three different days becomes one routine offer, once', asy
     assert.equal(open.length, 1)
     assert.equal(open[0]!.kind, 'routine')
     assert.equal(ctx.scheduler.list(main).length, 0)
+  })
+})
+
+test('a source that keeps failing the same way logs once across sweeps; a success re-arms it', async () => {
+  await run(async ({ ctx }) => {
+    const err = mock.method(log, 'error', () => {})
+    let fail = true
+    sources.calendar = async () => { if (fail) throw new Error('Google account a@x.co allows Off for Calendar'); return [] }
+    try {
+      await runSweep(ctx, NOW)
+      await runSweep(ctx, NOW + HOUR)
+      assert.equal(err.mock.callCount(), 1)
+      fail = false
+      await runSweep(ctx, NOW + 2 * HOUR)
+      fail = true
+      await runSweep(ctx, NOW + 3 * HOUR)
+      assert.equal(err.mock.callCount(), 2)
+    } finally { err.mock.restore() }
+  })
+})
+
+test('collectors skip accounts that need signing in again', async () => {
+  await run(async ({ ctx, main }) => {
+    const mk = (id: string, o = {}) => ({ id, email: `${id}@x.co`, color: '#000', refresh: sealRefresh(ctx, 'r'), connectedAt: 1, ...o })
+    accounts(ctx).put(mk('ok'))
+    accounts(ctx).put(mk('bad', { invalid: true }))
+    assert.deepEqual(pickAll(ctx, main).map((a) => a.id), ['ok'])
   })
 })

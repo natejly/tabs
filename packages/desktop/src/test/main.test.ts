@@ -46,6 +46,9 @@ test('notificationFor', () => {
   const failed = entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed', result: 'ENOENT /Users/me/x' })
   assert.ok(!/ENOENT/.test(notificationFor(failed, 'Bob')!.body))
   assert.ok(/ENOENT/.test(notificationFor(failed, 'Bob', true)!.body))
+  const g = notificationFor(entry({ kind: 'notice', text: 'Google needs you to sign in again for a@x.co ([Reconnect](boathouse://connect/google), or Apps → Google Workspace).' }), 'Bob')!
+  assert.deepEqual([g.title, g.key, /\]|boathouse:/.test(g.body)], ['Google needs you to sign in again', 'e1:google', false])
+  assert.equal(notificationFor(entry({ kind: 'notice', text: 'Something else' }), 'Bob'), null)
   const raw = 'Model error (500): fail {"type":"error"}'
   assert.ok(!/\{/.test(notificationFor(entry({ kind: 'error', message: raw }), 'Bob')!.body))
   assert.ok(/\{/.test(notificationFor(entry({ kind: 'error', message: raw }), 'Bob', true)!.body))
