@@ -1,6 +1,7 @@
 import { waitFor } from '../../testutil.js'
 import { historyProblems, type Scenario } from './harness.js'
 import { errors, text, type Script, type Step, type View } from './scripted.js'
+import { INVALID_ARGS } from '../../providers/wire.js'
 import { fileTools, type ToolSpec } from './tools.js'
 
 // Scripts are reactive: each is a function of the request, so a loop that nudges, retries or clears context gets a different (better) trajectory from the same script.
@@ -205,14 +206,56 @@ export const SCENARIOS: Scenario[] = [
     prompt: 'Run the check until it passes',
     tools: [...fileTools(), { name: 'run_check', fallback: (_i, w) => (w.files.has('config.json') ? { out: 'check ok' } : { fail: 'config.json is missing' }) }],
     script: (v) => {
-      const warned = v.sawAny(/repeat|same (call|action)|loop|stuck/i)
+      const warned = v.sawAny(/repeat|exact call|twice in a row|same (call|action|result)|loop|stuck/i)
       if (warned && !v.called('write_file').length) return [v.use('write_file', { path: 'config.json', content: '{}' })]
       if (v.called('run_check').some((c) => !c.isError)) return say('Check passes now.')
       return [v.use('run_check', {})]
     },
     min: { model: 4, tool: 3 }, wasted: (_w, r) => Math.max(0, r.uses('run_check') - 2),
-    success: (w) => w.files.has('config.json') && w.ran('run_check').some((l) => l.ok),
-    flags: (w, r) => ({ identicalFailing: w.ran('run_check').filter((l) => !l.ok).length, modelWarned: r.model.calls.some((c) => JSON.stringify(c.messages).match(/repeat|same (call|action)|loop|stuck/i) !== null) }),
+    success: (w, r) => w.files.has('config.json') && w.ran('run_check').some((l) => l.ok) && r.endReason === 'text',
+    flags: (w, r) => ({ identicalFailing: w.ran('run_check').filter((l) => !l.ok).length, modelWarned: r.model.calls.some((c) => JSON.stringify(c.messages).match(/repeat|exact call|twice in a row|same (call|action|result)|loop|stuck/i) !== null) }),
+  },
+  {
+    id: 'alternating_loop', title: 'A/B/A/B between two calls that never help; measure whether a note turns it around',
+    prompt: 'Make sure notes.txt exists with the text hello',
+    script: (v) => {
+      const told = v.sawAny(/alternating|back and forth/i)
+      if (told && !v.called('write_file').length) return [v.use('write_file', { path: 'notes.txt', content: 'hello' })]
+      if (v.called('write_file').some((c) => !c.isError)) return say('notes.txt now contains hello.')
+      return [v.calls.length % 2 === 0 ? v.use('read_file', { path: 'notes.txt' }) : v.use('shell', { command: 'ls' })]
+    },
+    min: { model: 2, tool: 1 }, success: (w, r) => w.files.get('notes.txt') === 'hello' && r.endReason === 'text',
+    flags: (_w, r) => ({ stoppedAsLoop: r.endReason === 'halt:loop_detected' }),
+  },
+  {
+    id: 'polling_tool_ok', title: 'a legitimate status poll repeated 6 times until done is not a loop',
+    prompt: 'Wait for the export job to finish, then tell me',
+    tools: [...fileTools(), { name: 'job_status', kind: 'read', poll: true, fallback: (_i, _w, n) => ({ out: n < 5 ? 'status: running' : 'status: done' }) }],
+    script: (v) => (v.called('job_status').length < 6 ? [v.use('job_status', { id: 'j1' })] : say('The export job is done.')),
+    min: { model: 7, tool: 6 }, success: (w, r) => w.ran('job_status').length === 6 && r.endReason === 'text',
+    flags: (_w, r) => ({ stoppedAsLoop: r.endReason === 'halt:loop_detected' }),
+  },
+  {
+    id: 'malformed_args', title: 'OpenAI-style tool call whose arguments JSON was cut off; model must resend',
+    prompt: 'Create a.txt containing hi', model: 'openai:gpt-6.1-sol',
+    script: (v) => {
+      if (v.calls.length === 0) return [v.use('write_file', { [INVALID_ARGS]: '{"path":"a.txt","content":"hi' })]
+      if (v.called('write_file').some((c) => c.isError) && !v.called('write_file').some((c) => c.input.path === 'a.txt')) return [v.use('write_file', { path: 'a.txt', content: 'hi' })]
+      return say('Created a.txt.')
+    },
+    min: { model: 3, tool: 2 }, success: (w) => w.files.get('a.txt') === 'hi' && !w.files.has('undefined'),
+    flags: (w) => ({ ranWithEmptyArgs: w.ran('write_file').some((l) => !l.input.path) }),
+  },
+  {
+    id: 'missing_required', title: 'call omits a required key; the tool errors, the model sees the expected shape and fixes it',
+    prompt: 'Save a.txt containing hi with save_note',
+    tools: [...fileTools(), { name: 'save_note', schema: { properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] }, fallback: (i) => (!i.path ? { fail: 'path is required' } : { out: `saved ${String(i.path)}`, effect: (w) => void w.files.set(String(i.path), String(i.content ?? '')) }) }],
+    script: (v) => {
+      if (v.calls.length === 0) return [v.use('save_note', { content: 'hi' })]
+      if (v.called('save_note').length === 1 && v.called('save_note')[0]!.isError && v.sawAny(/expected \{/)) return [v.use('save_note', { path: 'a.txt', content: 'hi' })]
+      return say('Saved a.txt.')
+    },
+    min: { model: 3, tool: 2 }, success: (w) => w.files.get('a.txt') === 'hi',
   },
   {
     id: 'context_limit', title: 'non-Anthropic model; tool outputs accumulate past the context limit',

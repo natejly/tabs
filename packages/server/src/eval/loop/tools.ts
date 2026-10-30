@@ -41,6 +41,10 @@ export interface ToolSpec {
   fixture?: Record<string, Recorded>
   /** Used when no fixture key matches. Default: `ok`. */
   fallback?: Recorded
+  /** Input schema the loop validates against (default: anything goes). */
+  schema?: { properties: Record<string, object>; required: string[] }
+  /** A status poll: the same call repeated is expected until the answer changes. */
+  poll?: true
 }
 
 /** The common fake file tools every scenario can share: read_file / write_file / edit_file / shell. */
@@ -56,9 +60,10 @@ function def(spec: ToolSpec, w: World): ToolDef {
   return {
     name: spec.name,
     description: `Harness tool ${spec.name}`,
-    properties: {},
-    required: [],
-    inputSchema: { type: 'object', properties: {}, additionalProperties: true },
+    properties: spec.schema?.properties ?? {},
+    required: spec.schema?.required ?? [],
+    inputSchema: { type: 'object', properties: spec.schema?.properties ?? {}, ...(spec.schema ? { required: spec.schema.required } : {}), additionalProperties: true },
+    ...(spec.poll ? { poll: true } : {}),
     summary: (i) => `${spec.name} ${canon(i)}`.slice(0, 120),
     ...(kind === 'read' ? { readOnly: true } : {}),
     ...(kind === 'destroy' ? { write: true, destructive: () => true } : {}),
