@@ -14,7 +14,7 @@ import { accounts, net as gnet, sealRefresh } from '../google/client.js'
 import { holdSend, outbox as gOutbox } from '../google/outbox.js'
 import { outbox as iOutbox, sweep as iSweep } from '../imessage/outbox.js'
 import { digestItem } from './digest.js'
-import { findStuck, STUCK_MERGE_MS, STUCK_TASK_MS } from './summary.js'
+import { findStuck, healthSummary, STUCK_MERGE_MS, STUCK_TASK_MS } from './summary.js'
 
 const H = { authorization: 'Bearer tok' }
 const FAKE_KEY = 'sk-ant-api03-FAKEFAKEFAKEFAKEFAKEFAKE1234'
@@ -120,6 +120,18 @@ describe('summary', { concurrency: 1 }, () => {
     const before = eventCount('reconnect')
     countEvent('reconnect')
     assert.equal(eventCount('reconnect'), before + 1)
+  })
+})
+
+describe('google reconnect', { concurrency: 1 }, () => {
+  test('the summary lists accounts that need signing in again', () => {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    try {
+      const mk = (id: string, o = {}) => ({ id, email: `${id}@x.co`, color: '#000', refresh: sealRefresh(ctx, 'r'), connectedAt: 1, ...o })
+      accounts(ctx).put(mk('ok'))
+      accounts(ctx).put(mk('bad', { invalid: true }))
+      assert.deepEqual(healthSummary(ctx).googleInvalid, ['bad@x.co'])
+    } finally { cleanup() }
   })
 })
 

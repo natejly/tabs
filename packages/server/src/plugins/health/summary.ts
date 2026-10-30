@@ -2,6 +2,7 @@ import type { CodeMergeJob, Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errorStats, eventCount, recentErrors, startedAt, type ErrorRecord } from '../../errors.js'
 import { redact } from '../../redact.js'
+import { accounts } from '../google/client.js'
 import { merges } from '../claude-code/store.js'
 
 /** A background job running this long is probably wedged; a merge normally takes minutes. */
@@ -34,6 +35,8 @@ export interface HealthSummary {
   stuckJobs: StuckJob[]
   /** Since the server started. */
   reconnects: number
+  /** Google accounts that need signing in again (Apps → Google Workspace). */
+  googleInvalid: string[]
 }
 
 export function healthSummary(ctx: Ctx, now = Date.now()): HealthSummary {
@@ -45,5 +48,6 @@ export function healthSummary(ctx: Ctx, now = Date.now()): HealthSummary {
     failedWakes: s.bySurface.wake ?? 0, failedSends: s.bySurface.send ?? 0, failedPushes: s.bySurface.push ?? 0,
     stuckJobs: findStuck(now, ctx.tasks.list(), merges(ctx).list()),
     reconnects: eventCount('reconnect'),
+    googleInvalid: accounts(ctx).list().filter((a) => a.invalid).map((a) => a.email),
   }
 }

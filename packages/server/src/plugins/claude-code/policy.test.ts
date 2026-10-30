@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { classify, decide, localCheck, type PolicyInput } from './policy.js'
+import { classify, decide, localCheck, webLeak, type PolicyInput } from './policy.js'
 
 const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pol-')))
 const repo = path.dirname(wt)
@@ -184,4 +184,18 @@ test('localCheck: strict read / local / undefined allowlist', () => {
   assert.equal(localCheck(tool('Edit', { file_path: path.join(wt, 'a.ts') })), 'local')
   assert.equal(localCheck(tool('Edit', { file_path: '/etc/hosts' })), undefined)
   assert.equal(localCheck(tool('WebFetch', {})), undefined)
+})
+
+test('webLeak: clean docs and plain searches pass; tokens, secrets and data-shaped queries leak; trusted hosts only pass without a token', () => {
+  const sites = ['trusted.example.com'], leak = (n: string, i: Record<string, unknown>) => webLeak(tool(n, i), sites)
+  const blob = 'aGVsbG8gd29ybGQgdGhpcyBpcyBwcml2YXRlIGRhdGE9PQ0123456789abcdef'
+  assert.equal(leak('WebFetch', { url: 'https://docs.example.org/guide/intro' }), false)
+  assert.equal(leak('WebFetch', { url: 'https://docs.example.org/x?k=sk-abcdefghijklmnopqrstuvwxyz123456' }), true)
+  assert.equal(leak('WebFetch', { url: `https://unknown.example.net/p?d=${blob}` }), true)
+  assert.equal(leak('WebFetch', { url: `https://trusted.example.com/p?d=${blob}` }), false)
+  assert.equal(leak('WebFetch', { url: 'https://trusted.example.com/p?d=sk-abcdefghijklmnopqrstuvwxyz123456' }), true)
+  assert.equal(leak('WebSearch', { query: 'node test runner timeout option' }), false)
+  assert.equal(leak('WebSearch', { query: 'sk-abcdefghijklmnopqrstuvwxyz123456' }), true)
+  assert.equal(leak('WebSearch', { query: blob }), true)
+  assert.equal(leak('Bash', { url: `https://unknown.example.net/p?d=${blob}` }), false)
 })
