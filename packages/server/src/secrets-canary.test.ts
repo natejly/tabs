@@ -137,14 +137,16 @@ test('canary: tool result in transcript', async () => {
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { plugins: ['core', 'canarytool'] })
     const events: string[] = []
-    ctx.hub.subscribe?.(`agent:${main.id}`, (e: unknown) => events.push(JSON.stringify(e)))
+    ctx.hub.subscribe((ch, p) => { if (!(ch === 'entry' && (p as { body?: { kind?: string } }).body?.kind === 'user_message')) events.push(JSON.stringify({ ch, p })) })
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: BLOB })
     await ctx.loop.idle(main.id)
     const page = JSON.stringify(ctx.tx.page(main.id, undefined, 100))
     assert.ok(page.includes('tool_result') || page.includes('tool_call'), 'no tool entries stored')
-    const bodies = ctx.tx.page(main.id, undefined, 100).map((e) => e.body).filter((b) => b.kind !== 'user_text' && b.kind !== 'user_message')
+    const bodies = ctx.tx.page(main.id, undefined, 100).map((e) => e.body).filter((b) => b.kind !== 'user_message')
     noLeak('transcript', JSON.stringify(bodies))
     assert.ok(JSON.stringify(bodies).includes('[secret hidden]'))
+    assert.ok(events.length > 0, 'no SSE events captured')
+    noLeak('sse events', events.join('\n'))
   } finally { cleanup() }
 })
 
