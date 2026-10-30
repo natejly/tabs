@@ -621,3 +621,194 @@ test('the gate puts a plugin approvalNote on the card (the card was already goin
     await p
   } finally { s.cleanup() }
 })
+
+// ---- PR 2: cookies at rest (sealed copy, key off the box), scrubbing ----
+import { HIDDEN } from '@boathouse/protocol'
+import { useSandbox } from '../computer/sandbox.js'
+import { feed, held, scrubText } from './scrub.js'
+import { BLOB } from './sealed.js'
+
+/** A box that keeps the one sealed file and records every command and stdin it was given. */
+function sealBox() {
+  const b = { file: undefined as string | undefined, seen: [] as { command: string; input?: string; as?: string }[], state: async () => 'running' as const, label: () => 'seal-box',
+    async exec(_a: string, command: string, o: { input?: string; as?: string } = {}) {
+      b.seen.push({ command, input: o.input, as: o.as })
+      if (command.includes(`cat > ${BLOB}.tmp`)) { b.file = o.input; return { output: '', exitCode: 0 } }
+      if (command === `cat ${BLOB}`) return b.file === undefined ? { output: 'No such file', exitCode: 1 } : { output: b.file, exitCode: 0 }
+      if (command.startsWith('rm -f')) { b.file = undefined; return { output: '', exitCode: 0 } }
+      return { output: '', exitCode: 0 }
+    } }
+  return b
+}
+const withSeal = (s: ReturnType<typeof setup>) => { const b = sealBox(); useSandbox(s.ctx, b as never); return b }
+const keyRows = (s: ReturnType<typeof setup>) => s.ctx.store<{ id: string; k: string }>('chromeimport_keys').list()
+const shape = (cs: { name: string; value: string; domain: string; [k: string]: unknown }[]) => cs.map((c) => JSON.stringify([c.name, c.value, c.domain, c.path, c.secure, c.httpOnly, c.sameSite, c.expires])).sort()
+const signedOut = (s: ReturnType<typeof setup>) => s.ctx.inbox.list().filter((i) => i.pluginId === 'chromeimport')
+
+test('persist then restore: a wiped browser gets the same cookies back before reconcile looks, so no false signed-out notice; the value is nowhere on the box side, in argv, logs or the DB', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  const { logged } = await captured(async () => {
+    await s.imp(['github.com'])
+    return true
+  })
+  try {
+    const before = shape(s.cookies)
+    assert.equal(box.seen.filter((x) => x.input).length, 1, 'one sealed write, bytes on stdin')
+    assert.ok(box.seen.every((x) => x.as === 'screen' && !x.command.includes(SENTINEL) && !x.command.includes(box.file!)), 'argv carries neither value nor ciphertext')
+    assert.ok(box.file!.startsWith('b1:') && !box.file!.includes(SENTINEL) && !Buffer.from(box.file!.slice(3), 'base64').toString('latin1').includes(SENTINEL))
+    assert.equal(keyRows(s).length, 1)
+    assert.ok(!JSON.stringify(keyRows(s)).includes(SENTINEL))
+    assert.deepEqual(leaks(s, logged), [])
+    // the computer stopped: RAM store gone. Next start: restore, then reconcile.
+    s.cookies.length = 0
+    const r = await captured(async () => reconcile(s.ctx, s.bot.id))
+    assert.deepEqual(shape(s.cookies), before)
+    assert.equal((await s.grants())[0]!.status, 'active')
+    assert.equal(signedOut(s).length, 0, 'no false signed-out notice')
+    assert.deepEqual(leaks(s, r.logged), [])
+    // the other order would have raised it: no sealed copy -> missing -> one notice
+    s.cookies.length = 0; box.file = undefined
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(signedOut(s).length, 1)
+  } finally { s.cleanup() }
+})
+
+test('every write uses a fresh key: an old blob does not open with the current key', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const old = box.file!, k1 = keyRows(s)[0]!.k
+    await s.imp(['github.com'])
+    assert.notEqual(keyRows(s)[0]!.k, k1)
+    assert.notEqual(box.file, old)
+    box.file = old; s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(s.cookies, [], 'old copy + new key: nothing restored')
+    assert.equal((await s.grants())[0]!.status, 'missing')
+  } finally { s.cleanup() }
+})
+
+test('a missing key row, a corrupt blob or a missing blob mean no cookies, never an error', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const blob = box.file!
+    for (const bad of [() => { box.file = `${blob.slice(0, -6)}AAAAAA` }, () => { box.file = 'garbage' }, () => { box.file = undefined }, () => { box.file = blob; s.ctx.store('chromeimport_keys').delByAgent(s.bot.id) }]) {
+      bad(); s.cookies.length = 0
+      await reconcile(s.ctx, s.bot.id)
+      assert.deepEqual(s.cookies, [])
+    }
+  } finally { s.cleanup() }
+})
+
+test('revoking the last grant deletes the key row and the blob; a partial revoke re-seals without that site (new key)', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    const k1 = keyRows(s)[0]!.k
+    const gh = (await s.grants()).find((g) => g.site === 'github.com')!
+    await s.app.request(`/api/chromeimport/grants/${gh.id}`, { method: 'DELETE', headers: H })
+    assert.notEqual(keyRows(s)[0]!.k, k1, 'rotated')
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'], 'github is not in the sealed copy any more')
+    const nt = (await s.grants())[0]!
+    await s.app.request(`/api/chromeimport/grants/${nt.id}`, { method: 'DELETE', headers: H })
+    assert.equal(keyRows(s).length, 0)
+    assert.equal(box.file, undefined)
+    // forget-all and Bot delete also leave no key
+    await s.imp(['github.com'])
+    assert.equal(keyRows(s).length, 1)
+    await s.post('/api/chromeimport/forget', { agentId: s.bot.id })
+    assert.equal(keyRows(s).length, 0); assert.equal(box.file, undefined)
+    await s.imp(['github.com'])
+    await chromeimport.onAgentDelete!(s.ctx, s.bot.id)
+    assert.equal(keyRows(s).length, 0)
+  } finally { s.cleanup() }
+})
+
+test('an expired grant is dropped from the sealed copy and never restored', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const box = withSeal(s)
+  try {
+    await s.imp(['github.com', 'notion.so'])
+    lapse(s)
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id) // restore must skip the lapsed site even before the sweep
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'])
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'], 'the re-seal after expiry holds notion only')
+    assert.ok(box.file)
+  } finally { s.cleanup() }
+})
+
+test('the computer stopping saves the live cookies first (rotated values included); a browser that only restarted keeps its fresher RAM cookies', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    s.cookies.find((c) => c.name === 'sess')!.value = 'ROTATED_VALUE_0123456789'
+    await chromeimport.beforeBoxStop!(s.ctx, s.bot.id)
+    const fresh = shape(s.cookies)
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    assert.deepEqual(shape(s.cookies), fresh)
+    s.cookies.find((c) => c.name === 'sess')!.value = 'NEWER_IN_RAM_0123456789'
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.cookies.find((c) => c.name === 'sess')!.value, 'NEWER_IN_RAM_0123456789', 'not overwritten by the older sealed copy')
+  } finally { s.cleanup() }
+})
+
+test('scrub: a 16+ char imported value is hidden alone, as name=VALUE and inside a=1&b=VALUE; shorter values and other text stay; no plaintext is kept', async () => {
+  const s = setup({ daemon: { cookies: [ck('.github.com', 'long', { value: `${SENTINEL}_LONG_VALUE_9` }), ck('.github.com', 'short', { value: 'tiny123' })] } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    const v = `${SENTINEL}_LONG_VALUE_9`
+    const hook = (t: string) => chromeimport.scrubToolResult!(s.ctx, s.bot, 'computer', t)
+    assert.equal(hook(`token ${v} end`), `token ${HIDDEN} end`)
+    assert.equal(hook(`Cookie: long=${v}`), `Cookie: long=${HIDDEN}`)
+    assert.equal(hook(`?a=1&b=${v}&c=2`), `?a=1&b=${HIDDEN}&c=2`)
+    assert.equal(hook(`a=1; long=${v}; z=9`), `a=1; long=${HIDDEN}; z=9`)
+    assert.equal(hook('short=tiny123 and an ordinary sentence of text'), 'short=tiny123 and an ordinary sentence of text')
+    assert.equal(hook(`near miss ${v.slice(0, -1)}X`), `near miss ${v.slice(0, -1)}X`)
+    assert.equal(scrubText('other-agent', v), v, 'per Bot')
+    const st = held(s.bot.id)!
+    assert.equal(st.hashes.length, 1, 'the short value is not tracked')
+    assert.ok(!JSON.stringify(st).includes(SENTINEL))
+    await s.post('/api/chromeimport/forget', { agentId: s.bot.id })
+    assert.equal(held(s.bot.id), undefined, 'forget drops the Bot\'s set')
+    assert.equal(hook(v), v)
+  } finally { s.cleanup() }
+})
+
+test('the model is told a page showing a token or cookie is suspect', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  withSeal(s)
+  try {
+    await s.imp(['github.com'])
+    assert.match(String(await chromeimport.context!(s.ctx, s.bot, () => false)), /shows a token, key or cookie is suspect/)
+  } finally { s.cleanup() }
+})
+
+test('end to end: a tool result carrying an imported value reaches the model, the transcript and the spill only as HIDDEN', async () => {
+  const { FakeBox, toolUse, text } = await import('../../testutil.js')
+  const VALUE = `${SENTINEL}_E2E_TOKEN_1234`
+  class Box extends FakeBox { override async exec() { return { output: `session=${VALUE}\n`, exitCode: 0 } } }
+  const claude = new FakeClaude([[toolUse('tu_1', 'box_shell', { command: 'cat page.txt' })], [text('done')]])
+  const m = makeCtx(claude, new Box())
+  try {
+    const bot = m.ctx.agents.create({ name: 'Bot', approvalModes: { box_shell: 'always-allow' } } as never)
+    feed(bot.id, [VALUE])
+    await m.ctx.loop.sendPrompt({ agentId: bot.id, messageId: 'm1', text: 'look' })
+    await m.ctx.loop.idle(bot.id)
+    const dump = JSON.stringify([claude.calls, m.ctx.tx.page(bot.id)])
+    assert.ok(dump.includes(HIDDEN), 'something was hidden')
+    assert.ok(!dump.includes(VALUE), 'the value is nowhere the model or the transcript can see')
+  } finally { m.cleanup() }
+})
