@@ -25,7 +25,9 @@ const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => {
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
 const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   const raw = backend.kind === 'apple-container' ? containerCli : dockerCli
-  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind), limits: boxLimits(ctx) })
+  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind), limits: boxLimits(ctx),
+    onBlocked: (agentId, tool, path) => ctx.audit.log('chrome_exfil_blocked', agentId, { agentId, tool, path }), // tool and path only
+    beforeStop: async (agentId) => { for (const m of ctx.plugins.list()) try { await m.beforeBoxStop?.(ctx, agentId) } catch { /* best effort */ } } })
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin, onReady: reapplyDock(ctx, box) })
   void box.adoptRunning?.().catch(() => {})

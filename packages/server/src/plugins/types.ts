@@ -104,6 +104,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   } | undefined
   /** A muted info line for an approval card of `toolName` for this Bot (e.g. which accounts it is signed in to). Info only: it never changes whether a card is shown. Errors are ignored. */
   approvalNote?(ctx: Ctx, agent: Agent, toolName: string): string | undefined
+  /** Last step before any tool result (or tool error, or live output tail) for `agent` enters the model's context: return the text with anything this plugin must keep from the model removed. Sync and cheap (it runs on every result); errors are ignored. */
+  scrubToolResult?(ctx: Ctx, agent: Agent, toolName: string, text: string): string
+  /** A Bot's computer is about to stop (idle, owner, snapshot): save what lives only in its memory. Best effort; bounded to ~20 s. */
+  beforeBoxStop?(ctx: Ctx, agentId: string): Promise<void>
   /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
   injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */

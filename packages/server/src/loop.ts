@@ -1294,7 +1294,11 @@ export class Loop {
     let closed = false
     let full: Snapshot | undefined
     let used: string[] = []
-    const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
+    const scrub = (s: string) => {
+      if (used.length && ctx.vault) s = ctx.vault.scrub(s, used)
+      for (const m of ctx.plugins.list()) if (m.scrubToolResult) try { s = m.scrubToolResult(ctx, t.agent, u.name, s) } catch { /* a plugin's scrub never fails a tool */ }
+      return s
+    }
     let authorizedBy: AuthorizedBy | undefined
     const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
     let thumb: Thumb | undefined
@@ -1435,8 +1439,9 @@ export class Loop {
         try {
           out = scrub(await this.locked(lock, call))
         } catch (e2) {
-          const blocked = this.failStep(t, turn, errMsg(e2))
-          throw new Error(`${errMsg(e2)}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
+          const why = scrub(errMsg(e2)) // the stored plan note and the thrown text both reach the model
+          const blocked = this.failStep(t, turn, why)
+          throw new Error(`${why}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
         }
       }
       this.taint(snap, turn, u.name)
