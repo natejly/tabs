@@ -9,7 +9,7 @@ import type { PluginManifest } from '../types.js'
 import { hostMatches, inject, liveFor, removeSites } from './cookies.js'
 import { chromeMacos, LoginsError } from './logins.js'
 import { drop, scrubText } from './scrub.js'
-import { persist, prune, restore, wipe } from './sealed.js'
+import { persist, prune, restore, SealedUnreadable, wipe } from './sealed.js'
 import { sandboxFor } from '../computer/sandbox.js'
 
 /** Chrome login import: the owner copies the logins of sites they pick from their Mac's Chrome into one Bot's browser. No tools: the Bot cannot start or read an import. */
@@ -32,6 +32,8 @@ const body = z.object({ agentId: z.string().min(1).max(100), profile: z.string()
 const lapsed = (g: ChromeGrant, now = Date.now()) => g.expiresAt !== undefined && g.expiresAt <= now
 /** The sites this Bot is signed in on right now: active and not lapsed. The only source for what the model or an approval card is told. */
 const liveSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => g.status === 'active' && !lapsed(g)).map((g) => g.site)
+/** The sites whose logins the sealed copy keeps: active and `missing` ones (a failed pass must never shrink the copy), not lapsed or being revoked. */
+const sealSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => (g.status === 'active' || g.status === 'missing') && !lapsed(g)).map((g) => g.site)
 const idBody = z.object({ agentId: z.string().min(1).max(100) })
 
 const CODES: Record<string, { status: 400 | 404 | 409 | 502 | 504; message: string }> = {
@@ -71,6 +73,8 @@ const logins = (ctx: Ctx) => {
 
 /** Run `fn` with a CDP client to the Bot's browser; null when there is none (Chromium not running, or no browser provider). */
 async function withBrowser<T>(ctx: Ctx, agentId: string, fn: (cdp: NonNullable<Awaited<ReturnType<ReturnType<typeof browserFor>['cdp']>>>) => Promise<T>): Promise<T | null> {
+  // Never start a stopped computer just to look at its browser.
+  try { if ((await sandboxFor(ctx, agentId).state(agentId)) !== 'running') return null } catch { /* no state: try the browser */ }
   let cdp
   try { cdp = await browserFor(ctx, agentId).cdp(agentId) } catch { return null }
   if (!cdp) return null
@@ -88,7 +92,7 @@ function watch(ctx: Ctx, agentId: string): void {
 async function expire(ctx: Ctx, g: ChromeGrant, cdp?: Parameters<typeof removeSites>[0]): Promise<void> {
   grants(ctx).put({ ...g, status: 'expired' })
   ctx.audit.log('chrome_grant_expired', g.agentId, { agentId: g.agentId, sites: [g.site] }) // sites only
-  await prune(ctx, g.agentId, liveSites(ctx, g.agentId)).catch(() => {}) // the sealed copy loses the site now, browser up or not
+  await prune(ctx, g.agentId, () => sealSites(ctx, g.agentId)).catch(() => {}) // the sealed copy loses the site now, browser up or not
   const ok = cdp ? await removeSites(cdp, [g.site]).then(() => true, () => false) : await withBrowser(ctx, g.agentId, (c) => removeSites(c, [g.site])).then((n) => n !== null, () => false)
   if (!ok) watch(ctx, g.agentId) // browser down: reconcile() removes an expired site's cookies at its next start
 }
@@ -97,19 +101,29 @@ export async function sweep(ctx: Ctx): Promise<void> {
   for (const g of grants(ctx).list()) if (g.status === 'active' && lapsed(g)) await expire(ctx, g).catch(() => {})
 }
 
-export async function reconcile(ctx: Ctx, agentId: string): Promise<void> {
+const retrying = new Set<string>()
+export async function reconcile(ctx: Ctx, agentId: string, attempt = 0): Promise<void> {
   for (let i = 0; i < 4; i++) {
+    let unread = false
     const done = await withBrowser(ctx, agentId, async (cdp) => {
       // A fresh browser has an empty RAM store: put the sealed logins back FIRST, or every grant would look signed out.
-      await restore(ctx, agentId, cdp, liveSites(ctx, agentId)).catch(() => 0)
+      // Couldn't read the sealed copy (box slow, Keychain locked): say nothing about the logins this pass, try again shortly.
+      await restore(ctx, agentId, cdp, () => sealSites(ctx, agentId)).catch((e) => { unread = true; if (!(e instanceof SealedUnreadable)) log.warn('chromeimport', '[chromeimport] restore failed') })
       for (const g of forBot(ctx, agentId)) {
         if (g.status === 'revoking') { await removeSites(cdp, [g.site]); grants(ctx).del(g.id) }
         else if (g.status === 'active' && lapsed(g)) await expire(ctx, g, cdp)
         else if (g.status === 'expired') await removeSites(cdp, [g.site]) // an expiry that found the browser down
+        else if (unread) continue
+        else if (g.status === 'missing' && (await liveFor(cdp, [g.site])).length) grants(ctx).put({ ...g, status: 'active' }) // restored after all
         else if (!(await liveFor(cdp, [g.site])).length) {
           grants(ctx).put({ ...g, status: 'missing' })
           if (g.status === 'active') loggedOut(ctx, g) // once: only the active -> missing transition
         }
+      }
+      if (unread && attempt < 3 && !retrying.has(agentId)) {
+        retrying.add(agentId)
+        const t = setTimeout(() => { retrying.delete(agentId); void reconcile(ctx, agentId, attempt + 1).catch(() => {}) }, 15_000)
+        t.unref()
       }
       return true
     }).catch(() => null)
@@ -131,11 +145,11 @@ async function revoke(ctx: Ctx, agentId: string, list: ChromeGrant[]): Promise<'
   if (ok === null) {
     for (const g of list) grants(ctx).put({ ...g, status: 'revoking' })
     watch(ctx, agentId)
-    await prune(ctx, agentId, liveSites(ctx, agentId)).catch(() => {})
+    await prune(ctx, agentId, () => sealSites(ctx, agentId)).catch(() => {})
     return 'pending'
   }
   for (const g of list) grants(ctx).del(g.id)
-  await prune(ctx, agentId, liveSites(ctx, agentId)).catch(() => {}) // last grant gone: key and blob deleted
+  await prune(ctx, agentId, () => sealSites(ctx, agentId)).catch(() => {}) // last grant gone: key and blob deleted
   return 'removed'
 }
 
@@ -180,7 +194,7 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
     }
     watch(ctx, agent.id)
     // The sealed copy, so these logins survive the computer stopping (the RAM store does not). The import itself already worked if this fails.
-    await persist(ctx, agent.id, cdp, liveSites(ctx, agent.id)).catch(() => log.warn('chromeimport', '[chromeimport] sealed copy not written'))
+    await persist(ctx, agent.id, cdp, () => sealSites(ctx, agent.id)).catch(() => log.warn('chromeimport', '[chromeimport] sealed copy not written'))
     // Imported logins are the owner's real accounts: whatever the Bot does on its screen, and every shell command it runs (the Bot now browses
     // logged-in sites, and a shell can reach the network), asks first, whatever the mode was. The owner can set either back per Bot in its settings.
     // Only on a Bot's first import: an owner who then turns this off for that Bot is not overruled by the next import.
@@ -246,7 +260,7 @@ const chromeimport: PluginManifest = {
   // The cookie store is RAM only; capture it (rotated cookies included) while the computer is still up. ponytail: a crash or `docker kill` loses cookies rotated since the last stop or import; a periodic persist would keep an idle box awake, so add one only if that bites.
   async beforeBoxStop(ctx, agentId) {
     const sites = liveSites(ctx, agentId)
-    if (sites.length) await withBrowser(ctx, agentId, (cdp) => persist(ctx, agentId, cdp, sites))
+    if (sites.length) await withBrowser(ctx, agentId, (cdp) => persist(ctx, agentId, cdp, () => sealSites(ctx, agentId)))
   },
   // Info on the Bot's screen and shell approval cards; it never decides whether a card is shown.
   approvalNote(ctx, agent, toolName) {

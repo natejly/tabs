@@ -375,8 +375,15 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
    * (today's plaintext store) is deleted before a browser can start. Idempotent; a failure exits non-zero and fails the whole provision (closed).
    */
   const RAMSTORE = String.raw`P=/home/chrome/.chrome-profile/Default; R=/dev/shm/chrome-net; install -d -o chrome -g chrome -m 700 /home/chrome/.chrome-profile "$P" "$R" && for f in Cookies Cookies-journal Cookies-wal Cookies-shm Network; do t="$R/$f"; [ "$f" = Network ] && t="$R"; [ "$(readlink "$P/$f")" = "$t" ] || { rm -rf "$P/$f" && ln -sfn "$t" "$P/$f" && chown -h chrome:chrome "$P/$f"; } || exit 1; done`
+  /**
+   * The Bot drives the box browser's GUI, so keep it from opening the cookie DB or the profile as a page (file://, view-source:, DevTools). A root-owned
+   * managed policy (Debian's path) that the chrome user cannot edit; rewritten on every start, a failure fails the provision. CDP over the pipe is unaffected.
+   */
+  const POLICY_FILE = '/etc/chromium/policies/managed/boathouse.json'
+  const POLICY = JSON.stringify({ URLBlocklist: ['file://*', 'devtools://*', 'chrome://settings/*'] }) // not DeveloperToolsAvailability: it blocks our own CDP (Target.attachToTarget)
+  const POLICY_CMD = `install -d -m 755 -o root -g root /etc/chromium/policies/managed && printf '%s' '${POLICY}' > ${POLICY_FILE}.tmp && chown root:root ${POLICY_FILE}.tmp && chmod 644 ${POLICY_FILE}.tmp && mv -f ${POLICY_FILE}.tmp ${POLICY_FILE}`
   /** Chown /home/box ourselves (mount points pruned) before box-provision: images in the wild chown host-folder mounts, which Apple containers refuse. */
-  const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && echo isolated`
+  const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && ${POLICY_CMD} && echo isolated`
 
   /** Hand the volumes to the right users (as root, once per container start). Only an image with `box-provision` is isolated; failing to prepare one fails closed. */
   async function start(agentId: string): Promise<void> {
