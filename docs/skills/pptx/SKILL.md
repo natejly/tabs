@@ -32,10 +32,11 @@ Keep one script and re-run it after every fix with `deck_build` (script, lang `p
 - Speaker notes on every slide: `slide.notes_slide.notes_text_frame.text = "..."`.
 - Only .pptx or .potx. Never macro files. Embed images (no linked or remote media). Do not download fonts or templates from the web without asking the owner.
 - Leave about 10% slack in text boxes: LibreOffice and PowerPoint break lines slightly differently.
+- Turn off auto-fit on every text box and give it explicit x/y/w/h. python-pptx: `tf.auto_size = MSO_AUTO_SIZE.NONE; tf.word_wrap = True` (`from pptx.enum.text import MSO_AUTO_SIZE`; `add_textbox` defaults to grow-to-fit with no wrap). pptxgenjs: `fit: 'none'`, never `fit: 'shrink'`/`'resize'`, `shrinkText` or `autoFit`. If text doesn't fit, cut words, split the slide or enlarge the box; PowerPoint shrinks on overflow and LibreOffice doesn't, so renders lie.
 
 ## 4. Verify loop (mandatory, never skip)
 Repeat until it passes:
-1. `deck_check` on `decks/<job>/deck.pptx` returns JSON `{ok, errors, warnings, issues:[{slide, level, kind, message, shape}]}`. Fix every error. Read the warnings and fix the real ones (sparse, small text, density, fonts).
+1. `deck_check` on `decks/<job>/deck.pptx` returns JSON `{ok, errors, warnings, issues:[{slide, level, kind, message, shape}]}`. Fix every error. Read the warnings and fix the real ones (sparse, small text, density, fonts, `autofit` boxes).
 2. `deck_render` on the same file writes one PNG per slide plus a contact grid (the last page it lists), under `decks/<job>/render-deck/`.
 3. `deck_view` the contact grid first, then every slide PNG, at least once each on the final pass.
 4. For each slide check: text overflow or clipping, overlap (captions vs footer, labels vs shapes), contrast, stretched or blurry images, empty placeholders ("Click to add text"), alignment and spacing, same style across slides, the headline reads as a takeaway.
