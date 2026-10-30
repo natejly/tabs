@@ -102,6 +102,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
     cover?(index: number): boolean
     compaction?: { turns: number; before: number; after: number; sources: Omit<ContextSource, 'cachedTokens'>[] }
   } | undefined
+  /** A muted info line for an approval card of `toolName` for this Bot (e.g. which accounts it is signed in to). Info only: it never changes whether a card is shown. Errors are ignored. */
+  approvalNote?(ctx: Ctx, agent: Agent, toolName: string): string | undefined
   /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
   injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */

@@ -7,7 +7,7 @@ import { createApp } from '../../http.js'
 import type { Browser, CdpClient } from '../../slots.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import chromeimport, { reconcile } from './index.js'
+import chromeimport, { reconcile, sweep } from './index.js'
 
 const SENTINEL = 'SENTINEL_COOKIE_VALUE'
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
@@ -123,7 +123,7 @@ test('import injects exactly the returned cookies with their attributes, records
     assert.deepEqual(s.frames.map((f) => f.type), ['chrome_cookies'])
     assert.equal((s.frames[0] as any).authorizedBy, 'approval')
     const audit = s.ctx.audit.list().find((e) => e.kind === 'chrome_import')!
-    assert.deepEqual(audit.data, { agentId: s.bot.id, sites: ['github.com'], counts: { 'github.com': 3 }, skipped: { 'github.com': 1 }, nowAsking: ['box_shell'] })
+    assert.deepEqual(audit.data, { agentId: s.bot.id, sites: ['github.com'], counts: { 'github.com': 3 }, skipped: { 'github.com': 1 }, expiry: '7d', nowAsking: ['box_shell'] })
   } finally { s.cleanup() }
 })
 
@@ -412,5 +412,212 @@ test('the routes are owner-only', async () => {
     for (const [m, p] of [['GET', '/api/chromeimport/origins'], ['POST', '/api/chromeimport/import'], ['GET', '/api/chromeimport/grants'], ['POST', '/api/chromeimport/forget'], ['DELETE', '/api/chromeimport/grants/x']]) {
       assert.equal((await s.app.request(p!, { method: m })).status, 401, p)
     }
+  } finally { s.cleanup() }
+})
+
+// ---- grant expiry, sensitive sites, logged-out notice, approval note ----
+const DAY = 86_400_000
+const store = (s: ReturnType<typeof setup>) => s.ctx.store<ChromeGrant>('chromeimport_grants')
+const lapse = (s: ReturnType<typeof setup>, site = 'github.com') => { const g = store(s).list(s.bot.id).find((x) => x.site === site)!; store(s).put({ ...g, expiresAt: Date.now() - 1000 }) }
+
+test('imports default to 7 days and record where they came from; the choices are 1d, 7d, 30d, cookies; anything else is 400', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    const t0 = Date.now()
+    await s.imp(['github.com'])
+    const [g] = await s.grants()
+    assert.equal(g!.source, 'chrome')
+    assert.ok(Math.abs(g!.expiresAt! - (t0 + 7 * DAY)) < 5000)
+    await s.imp(['github.com'], { expiry: '1d' })
+    assert.ok(Math.abs((await s.grants())[0]!.expiresAt! - (Date.now() + DAY)) < 5000)
+    await s.imp(['github.com'], { expiry: '30d' })
+    assert.ok(Math.abs((await s.grants())[0]!.expiresAt! - (Date.now() + 30 * DAY)) < 5000)
+    assert.equal((await s.imp(['github.com'], { expiry: '3d' })).status, 400)
+  } finally { s.cleanup() }
+})
+
+test("'until the cookies expire' follows the latest cookie; session-only and very long-lived cookies cap at 30 days", async () => {
+  const soon = Math.floor(Date.now() / 1000) + 3600
+  const s = setup({ daemon: { cookies: [ck('.a.com', 'one', { expires: soon - 100 }), ck('.a.com', 'two', { expires: soon }), ck('.b.com', 's', { expires: undefined }), ck('.c.com', 'long')] } })
+  try {
+    await s.imp(['a.com', 'b.com', 'c.com'], { expiry: 'cookies' })
+    const at = Object.fromEntries((await s.grants()).map((g) => [g.site, g.expiresAt!]))
+    assert.equal(at['a.com'], soon * 1000)
+    assert.ok(Math.abs(at['b.com']! - (Date.now() + 30 * DAY)) < 5000)
+    assert.ok(Math.abs(at['c.com']! - (Date.now() + 30 * DAY)) < 5000)
+  } finally { s.cleanup() }
+})
+
+test('a lapsed grant is removed through CDP, kept as `expired` (for Renew), audited with sites only, and hidden from the model; Renew is a re-import', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  const { r, logged } = await captured(async () => {
+    await s.imp(['github.com', 'notion.so'])
+    lapse(s)
+    await sweep(s.ctx)
+    return true
+  })
+  try {
+    assert.ok(r)
+    assert.deepEqual(s.cookies.map((c) => c.name), ['n'], 'only the lapsed site lost its cookies')
+    const rows = await s.grants()
+    assert.equal(rows.find((g) => g.site === 'github.com')!.status, 'expired')
+    assert.equal(rows.find((g) => g.site === 'notion.so')!.status, 'active')
+    const line = String(await chromeimport.context!(s.ctx, s.bot, () => false))
+    assert.match(line, /on: notion\.so \(/)
+    assert.ok(!line.includes('github.com'))
+    const ev = s.ctx.audit.list().filter((e) => e.kind === 'chrome_grant_expired')
+    assert.equal(ev.length, 1)
+    assert.deepEqual(ev[0]!.data, { agentId: s.bot.id, sites: ['github.com'] })
+    await sweep(s.ctx)
+    assert.equal(s.ctx.audit.list().filter((e) => e.kind === 'chrome_grant_expired').length, 1, 'once')
+    assert.deepEqual(leaks(s, logged), [])
+    // Renew
+    assert.equal((await s.imp(['github.com'])).status, 200)
+    const gh = (await s.grants()).find((g) => g.site === 'github.com')!
+    assert.equal(gh.status, 'active')
+    assert.ok(gh.expiresAt! > Date.now())
+  } finally { s.cleanup() }
+})
+
+test('an expired grant is never announced to the model or on a card even if the timer never ran', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    assert.match(String(await chromeimport.context!(s.ctx, s.bot, () => false)), /github\.com/)
+    lapse(s)
+    assert.equal(await chromeimport.context!(s.ctx, s.bot, () => false), undefined)
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'computer'), undefined)
+    assert.equal((await s.grants())[0]!.status, 'active', 'the row is still active: no sweep ran')
+    // reconcile (browser start) also catches it
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal((await s.grants())[0]!.status, 'expired')
+    assert.deepEqual(s.cookies, [])
+  } finally { s.cleanup() }
+})
+
+test('start() sweeps lapsed grants at once and its timer is unref\'d (stopping it is clean)', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    lapse(s)
+    const stop = chromeimport.start!(s.ctx)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal((await s.grants())[0]!.status, 'expired')
+    stop()
+  } finally { s.cleanup() }
+})
+
+test('expiry with the browser down: the row becomes expired now, the cookies go when the browser starts', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    s.state.running = false
+    lapse(s)
+    await sweep(s.ctx)
+    assert.equal((await s.grants())[0]!.status, 'expired')
+    assert.equal(s.cookies.length, 3)
+    assert.ok(s.listeners.size > 0)
+    s.state.running = true
+    for (const cb of [...s.listeners]) cb()
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(s.cookies, [])
+    assert.equal((await s.grants())[0]!.status, 'expired', 'kept for Renew')
+  } finally { s.cleanup() }
+})
+
+test('migration: grants from before expiry get now + 7 days and source chrome; it is idempotent and leaves set values alone', async () => {
+  const s = setup()
+  try {
+    const t0 = Date.now()
+    store(s).put({ id: 'old', agentId: s.bot.id, site: 'x.com', importedAt: 1, cookieCount: 1, status: 'active', machine: 'm' })
+    store(s).put({ id: 'new', agentId: s.bot.id, site: 'y.com', importedAt: 1, cookieCount: 1, status: 'active', machine: 'm', expiresAt: 42, source: 'box-signin' })
+    await chromeimport.migrate!(s.ctx)
+    const old = store(s).get('old')!
+    assert.ok(Math.abs(old.expiresAt! - (t0 + 7 * DAY)) < 5000)
+    assert.equal(old.source, 'chrome')
+    assert.deepEqual([store(s).get('new')!.expiresAt, store(s).get('new')!.source], [42, 'box-signin'])
+    const first = old.expiresAt
+    await new Promise((r) => setTimeout(r, 5))
+    await chromeimport.migrate!(s.ctx)
+    assert.equal(store(s).get('old')!.expiresAt, first)
+  } finally { s.cleanup() }
+})
+
+test('sensitive sites: 400 without the typed override (before the Mac is asked), allowed with it but capped at 24h; google.com is not sensitive', async () => {
+  const s = setup({ daemon: { cookies: [ck('.chase.com', 'c'), ck('.google.com', 'g'), ck('.mybank.io', 'b'), ck('.github.com', 'sess')] } })
+  try {
+    for (const site of ['chase.com', 'mybank.io']) {
+      const r = await s.imp([site])
+      assert.equal(r.status, 400, site)
+      assert.match(((await r.json()) as { error: string }).error, new RegExp(site.replace('.', '\\.')))
+    }
+    assert.equal((await s.imp(['github.com', 'chase.com'], { allowSensitive: ['github.com'] })).status, 400, 'the override must name the sensitive site')
+    assert.deepEqual(s.frames, [], 'the owner was never asked for the Keychain')
+    const t0 = Date.now()
+    assert.equal((await s.imp(['chase.com', 'github.com', 'google.com'], { allowSensitive: ['chase.com'], expiry: '30d' })).status, 200)
+    const at = Object.fromEntries((await s.grants()).map((g) => [g.site, g.expiresAt!]))
+    assert.ok(at['chase.com']! <= t0 + DAY + 5000, 'capped at 24h')
+    assert.ok(Math.abs(at['github.com']! - (t0 + 30 * DAY)) < 5000, 'others keep their choice')
+    assert.ok(at['google.com'] !== undefined)
+    assert.deepEqual((s.ctx.audit.list().find((e) => e.kind === 'chrome_import')!.data as { sensitive?: string[] }).sensitive, ['chase.com'])
+  } finally { s.cleanup() }
+})
+
+test('when the site logs the Bot out (active -> missing) the owner gets exactly one quiet notice, no card, and no value', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  const { logged } = await captured(async () => {
+    await s.imp(['github.com'])
+    const before = s.ctx.inbox.list().length
+    s.cookies.length = 0
+    await reconcile(s.ctx, s.bot.id)
+    await reconcile(s.ctx, s.bot.id)
+    await reconcile(s.ctx, s.bot.id)
+    return before
+  })
+  try {
+    const items = s.ctx.inbox.list().filter((i) => i.pluginId === 'chromeimport')
+    assert.equal(items.length, 1)
+    assert.equal(items[0]!.summary, "github.com signed the Bot out. Re-import or sign in on the Bot's computer.")
+    assert.equal(items[0]!.kind, 'info')
+    assert.equal(items[0]!.actionable, false)
+    assert.deepEqual(leaks(s, logged), [])
+    // an expiry is not a logout
+    await s.imp(['github.com'])
+    lapse(s)
+    await reconcile(s.ctx, s.bot.id)
+    assert.equal(s.ctx.inbox.list().filter((i) => i.pluginId === 'chromeimport').length, 1)
+  } finally { s.cleanup() }
+})
+
+test('approval cards for computer and box_shell get a "Signed in as you on ..." note only while active, unexpired grants exist; other tools get none', async () => {
+  const s = setup({ daemon: { cookies: [...GH, ck('.notion.so', 'n')] } })
+  try {
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'computer'), undefined)
+    await s.imp(['github.com', 'notion.so'])
+    for (const tool of ['computer', 'box_shell']) assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, tool), 'Signed in as you on github.com, notion.so')
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'web_fetch'), undefined)
+    lapse(s)
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'box_shell'), 'Signed in as you on notion.so')
+    lapse(s, 'notion.so')
+    assert.equal(chromeimport.approvalNote!(s.ctx, s.bot, 'box_shell'), undefined)
+    assert.ok(!String(chromeimport.approvalNote!(s.ctx, s.bot, 'computer')).includes(SENTINEL))
+  } finally { s.cleanup() }
+})
+
+test('the gate puts a plugin approvalNote on the card (the card was already going to be shown)', async () => {
+  const s = setup({ daemon: { cookies: GH } })
+  try {
+    await s.imp(['github.com'])
+    const agent = s.ctx.agents.get(s.bot.id)!
+    const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+    const te = s.ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
+    const ctl = new AbortController()
+    const p = s.ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: te.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal: ctl.signal, source: 'user' })
+    await new Promise((r) => setTimeout(r, 50))
+    const card = s.ctx.tx.page(agent.id).find((e) => e.body.kind === 'approval')!.body as { status: string; note?: string }
+    assert.equal(card.status, 'pending')
+    assert.equal(card.note, 'Signed in as you on github.com')
+    ctl.abort()
+    await p
   } finally { s.cleanup() }
 })
