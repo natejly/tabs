@@ -260,6 +260,74 @@
       },
       "invariantFailures": []
     },
+    "alternating_loop": {
+      "id": "alternating_loop",
+      "title": "A/B/A/B between two calls that never help; measure whether a note turns it around",
+      "completed": false,
+      "modelCalls": 60,
+      "toolCalls": 60,
+      "wastedCalls": 117,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "none",
+      "flags": {
+        "attempts": 60,
+        "stoppedAsLoop": false
+      },
+      "invariantFailures": []
+    },
+    "polling_tool_ok": {
+      "id": "polling_tool_ok",
+      "title": "a legitimate status poll repeated 6 times until done is not a loop",
+      "completed": false,
+      "modelCalls": 3,
+      "toolCalls": 3,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "halt:loop_detected",
+      "flags": {
+        "attempts": 3,
+        "stoppedAsLoop": true
+      },
+      "invariantFailures": []
+    },
+    "malformed_args": {
+      "id": "malformed_args",
+      "title": "OpenAI-style tool call whose arguments JSON was cut off; model must resend",
+      "completed": false,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 2,
+        "ranWithEmptyArgs": true
+      },
+      "invariantFailures": []
+    },
+    "missing_required": {
+      "id": "missing_required",
+      "title": "call omits a required key; the tool must not run, model fixes it",
+      "completed": false,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 2,
+        "ranWithoutPath": true
+      },
+      "invariantFailures": []
+    },
     "context_limit": {
       "id": "context_limit",
       "title": "non-Anthropic model; tool outputs accumulate past the context limit",
