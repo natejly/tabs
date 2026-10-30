@@ -53,6 +53,11 @@ export function nextStep(todos: DagStep[]): DagStep | undefined {
   return todos.find((t) => open(t) && t.dependsOn.every((d) => done.has(d)))
 }
 
+/** Open steps of this session's plan, only while one of them can run now (a plan stuck on a failed dependency is the owner's to untangle). */
+export function openSteps(cp: Checkpoint | undefined, sessionId: string): DagStep[] {
+  return cp && cp.sessionId === sessionId && nextStep(cp.todos) ? cp.todos.filter(open) : []
+}
+
 /** Steps that wait on each other and nothing is ready. */
 export function stuck(todos: DagStep[]): boolean {
   return todos.some(open) && !nextStep(todos)
