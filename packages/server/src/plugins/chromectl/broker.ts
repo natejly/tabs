@@ -1,10 +1,12 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer } from 'ws'
+import { ZodError } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { verifyCaptureToken } from '../capture/index.js'
-import { getSites, setSites } from './policy.js'
+import { allowedOrigins } from './pair.js'
+import { getSites, setSites, sitesSchema } from './policy.js'
 
 /** What the broker needs from a socket: a `ws` WebSocket, or a fake in tests. */
 export interface Sock {
@@ -69,9 +71,9 @@ export class Broker {
     // The extension popup manages the allowlist through the socket.
     if (m.type === 'sites:get' || m.type === 'sites:set') {
       try {
-        const sites = m.type === 'sites:set' && Array.isArray(m.sites) ? setSites(this.ctx, m.sites.filter((s: unknown) => typeof s === 'string')) : getSites(this.ctx)
+        const sites = m.type === 'sites:set' ? setSites(this.ctx, sitesSchema.parse(m.sites)) : getSites(this.ctx) // parse throws before anything is applied
         ws.send(JSON.stringify({ id: m.id, ok: true, result: sites }))
-      } catch (e) { ws.send(JSON.stringify({ id: m.id, ok: false, error: errMsg(e) })) }
+      } catch (e) { ws.send(JSON.stringify({ id: m.id, ok: false, error: e instanceof ZodError ? 'Invalid site list' : errMsg(e) })) }
       return
     }
     const p = typeof m.id === 'string' ? this.pending.get(m.id) : undefined
@@ -111,7 +113,8 @@ export function chromeUpgrades(ctx: Ctx) {
     pattern: /^\/ext\/chrome$/,
     handle(req: IncomingMessage, socket: Duplex, head: Buffer) {
       const origin = req.headers.origin
-      if (origin && !origin.startsWith('chrome-extension://')) {
+      // No Origin = a non-browser local client (the hello token is still required). Browsers always send one: only our extension's, never a web page or another extension.
+      if (origin && !allowedOrigins().has(origin)) {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
         return void socket.destroy()
       }

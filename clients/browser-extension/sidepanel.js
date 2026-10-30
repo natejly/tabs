@@ -325,7 +325,7 @@ $('on').onchange = async () => {
   try {
     if (!want) await ctl({ type: 'control:disable' });
     else {
-      if (!(await api.permissions.request({ origins: ['<all_urls>'] }))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on.');
+      if (!(await api.permissions.request(BH_CTL_PERMS))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on.');
       const st = await ctl({ type: 'control:status' });
       if (st.local || !st.hasToken) await ctl({ type: 'control:pair' });
       else await ctl({ type: 'control:enable' });
@@ -359,7 +359,7 @@ async function drawChrome() {
   if (!st.enabled) return;
   $('stop').textContent = st.stopped ? 'Resume' : 'Stop';
   $('stop').onclick = async () => { await ctl({ type: 'control:stop', on: !st.stopped }); drawChrome(); };
-  const [g] = await api.tabGroups.query({ title: 'Boathouse' });
+  const [g] = api.tabGroups ? await api.tabGroups.query({ title: 'Boathouse' }) : []; // absent until the owner grants Chrome control
   const tabs = g ? await api.tabs.query({ groupId: g.id }) : [];
   const rows = tabRows(tabs, st);
   $('tabs').replaceChildren(...(rows.length ? rows.map((t) => h('li', { className: t.current ? 'cur' : '' }, h('button', { title: t.host, onclick: () => { api.tabs.update(t.id, { active: true }); api.windows.update(t.windowId, { focused: true }); } },
