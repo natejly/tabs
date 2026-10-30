@@ -130,7 +130,7 @@ const computer: PluginManifest = {
     app.post('/api/agents/:id/box/stop', async (c) => c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
-  guide: "Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
+  guide: "Your files folder is also /home/box/files (~/files) in your computer, so shell and code see what the file tools see; crew files are not there, use the file tools. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
   /** Quiet card for files the Bot made but did not deliver. One find, no daemon; skipped when the box is not running. */
   async turnEnd(ctx, t, turn, { finalText, startedAt, signal }) {
     const id = t.agent.id
