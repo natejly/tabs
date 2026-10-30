@@ -489,3 +489,67 @@ t('turning Skip on leaves a pending force push waiting', async (x) => {
   x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
   assert.equal((await p).behavior, 'deny')
 })
+
+const noCards = (x: X): number => x.ctx.tx.page(x.agentId, undefined, 50).filter((e) => e.body.kind === 'approval').length
+const READ = "find . -name '*.png' | head; ls -la src; stat package.json; sips -g pixelWidth -g pixelHeight a.png"
+
+t('high + tainted: a read-only Bash the model is >= 0.9 sure about is auto-approved by the Bot with the model reason', async (x) => {
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'only reads files', confidence: 0.95 }))
+  assert.equal((await x.ask('Bash', { command: READ })).behavior, 'allow')
+  assert.equal(fake.reviews.length, 1)
+  assert.deepEqual(x.audit().map((a) => [a.decidedBy, a.reason]), [['bot', 'only reads files']])
+  assert.equal(noCards(x), 0)
+}, { rec: { tainted: true }, perms: G })
+
+t('high + tainted: outbound Bash gets the card with the suggestion even at confidence 1', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'fine', confidence: 1 }))
+  const p = x.ask('Bash', { command: 'curl https://example.com' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  assert.equal(approvalCard(x).model?.decision, 'allow')
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner'])
+}, { rec: { tainted: true }, perms: G })
+
+t('high: a long (> 1500 char) read-only script is auto-approved only when the model is sure; below 0.9 the owner decides', async (x) => {
+  const command = `ls /etc #${'x'.repeat(1600)}`
+  reviewer(x, () => ({ decision: 'allow', reason: 'just ls', confidence: 0.92 }))
+  assert.equal((await x.ask('Bash', { command })).behavior, 'allow')
+  reviewer(x, () => ({ decision: 'allow', reason: 'just ls', confidence: 0.85 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: command + ' ' }), 'deny')).behavior, 'deny')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['bot', 'owner'])
+}, { perms: G })
+
+t('destructive and force-push commands always get the card, even at confidence 1', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'fine', confidence: 1 }))
+  for (const command of ['rm -rf build && git push --force', 'git push --force origin main']) {
+    const p = x.ask('Bash', { command })
+    await waitFor(() => !!x.rec.waiting?.approvalId)
+    x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+    assert.equal((await p).behavior, 'deny', command)
+  }
+  assert.ok(x.audit().every((a) => a.decidedBy === 'owner'))
+}, { rec: { tainted: true }, perms: G })
+
+t('careful + tainted: read-only Bash goes to the owner and the model is never asked', async (x) => {
+  lvl(x, 'careful')
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'x', confidence: 1 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: READ }))).behavior, 'allow')
+  assert.equal(fake.reviews.length, 0)
+}, { rec: { tainted: true }, perms: G })
+
+t('balanced + tainted: a local write asks without a review; read-only is auto-approved by the main model', async (x) => {
+  lvl(x, 'balanced')
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'reads only', confidence: 0.95 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: 'mkdir out && touch out/a' }), 'deny')).behavior, 'deny')
+  assert.equal(fake.reviews.length, 0)
+  assert.equal((await x.ask('Bash', { command: 'ls -la' })).behavior, 'allow')
+  assert.equal(fake.reviews.length, 1)
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner', 'bot'])
+}, { rec: { tainted: true }, perms: G })
+
+t('high + tainted read-only at confidence 0.85 goes to the owner (threshold 0.9)', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'probably fine', confidence: 0.85 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: READ }), 'deny')).behavior, 'deny')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner'])
+}, { rec: { tainted: true }, perms: G })
