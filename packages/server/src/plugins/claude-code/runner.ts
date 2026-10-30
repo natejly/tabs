@@ -127,11 +127,18 @@ export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx,
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
+/** Hook-driven sessions never pump SDK messages, so the job's log only grows when we say so. waiting/idle = alive, not stalled. */
+function beat(ctx: Ctx, s: Rec): void {
+  const idle = s.state === 'waiting' || s.state === 'idle'
+  const line = s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
+  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle }) } catch { /* not registered */ }
+}
 export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
   if (state === 'running' && pendingAsks.get(s)?.length) state = 'waiting'
   if (s.state !== state) {
     s.state = state
     addEvent(ctx, s.id, { kind: 'status', state })
+    beat(ctx, s)
     if (state === 'stopped' || state === 'failed') for (const id of s.decidedCards?.splice(0) ?? []) ctx.tx.update(id, { state: 'done', note: 'Session ended' })
   }
   save(ctx, s, true)
@@ -535,7 +542,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
       let h: Record<string, unknown>
       try { h = JSON.parse(ln) } catch { continue }
       if (h.hook_event_name === 'SessionStart') (ready = true, startup && clearTimeout(startup))
-      try { onHook(ctx, l, h) } catch (err) { log.error('claude-code', '[claude-code] hook failed:', { extra: errMsg(err) }) }
+      try { onHook(ctx, l, h); beat(ctx, l.rec) } catch (err) { log.error('claude-code', '[claude-code] hook failed:', { extra: errMsg(err) }) }
     }
   }, timing.pollMs)
   poll.unref()
