@@ -184,6 +184,17 @@ describe('wired failure paths', { concurrency: 1 }, () => {
     } finally { gnet.fetch = real; cleanup() }
   })
 
+  test('a long-overdue iMessage (stale, "Not sent") is recorded as a failed send', async () => {
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    try {
+      const t = Date.now() - 3_600_000
+      iOutbox(ctx).put({ id: 'i2', agentId: 'bot', tAgentId: 'bot', entryId: 'none', to: '+15550001', text: 'hi', createdAt: t, dueAt: t, status: 'held' })
+      await iSweep(ctx)
+      assert.equal(iOutbox(ctx).get('i2')!.status, 'stale')
+      assert.ok(recentErrors().some((x) => x.surface === 'send' && x.level === 'loud' && /Not sent/.test(x.msg)))
+    } finally { cleanup() }
+  })
+
   test('a failed heartbeat is recorded as a soft wake failure; the spend-limit stop is not', async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try {

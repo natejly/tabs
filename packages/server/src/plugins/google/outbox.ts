@@ -44,7 +44,7 @@ export const outbox = (ctx: Ctx) => ctx.store<Held>('google_outbox')
 const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string, url?: string): void => {
   const cur = outbox(ctx).get(h.id)
   if (status !== 'held') ctx.inbox.retract(`held:${h.id}`)
-  if (status === 'failed') recordError(new Error(error ?? 'send failed'), { source: 'google', scope: 'send', botId: h.agentId }) // every path that marks a send failed shows up in Health
+  if (status === 'failed' || status === 'stale') recordError(new Error(error ?? (status === 'stale' ? 'Not sent: it was overdue when the app came back' : 'send failed')), { source: 'google', scope: 'send', botId: h.agentId }) // every path that marks a send failed shows up in Health
   if (cur) outbox(ctx).put({ ...cur, status }) // never re-create a row that was removed meanwhile (account removed during a send)
   ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}), ...(url ? { url } : {}) } as never)
 }
