@@ -5,7 +5,7 @@ import type {
   Agent, AgentInput, AppRow, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
-import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './lib/vault'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
@@ -511,6 +511,9 @@ export const api = {
   chromeOrigins: (profile?: string) => req<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>('GET', `/api/chromeimport/origins${q({ profile })}`),
   chromeImport: (b: { agentId: string; sites: string[]; profile?: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<ChromeImportResult>('POST', '/api/chromeimport/import', b),
   chromeGrants: (agentId: string) => req<ChromeGrant[]>('GET', `/api/chromeimport/grants${q({ agentId })}`),
+  chromeGrantsAll: () => req<ChromeLogin[]>('GET', '/api/chromeimport/grants/all'),
+  chromeSignin: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ opened: true; site: string }>('POST', '/api/chromeimport/signin', b),
+  chromeSigninDone: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ imported: Record<string, number> }>('POST', '/api/chromeimport/signin/done', b),
   chromeRevoke: (id: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/chromeimport/grants/${encodeURIComponent(id)}`),
   chromeForget: (agentId: string) => req<{ status: 'removed' | 'pending'; count: number }>('POST', '/api/chromeimport/forget', { agentId }),
   // live view (the `computer` plugin)

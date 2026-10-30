@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ChromeGrant, ChromeOrigin } from '@boathouse/protocol'
-import { expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
+import type { ChromeGrant, ChromeLogin, ChromeOrigin } from '@boathouse/protocol'
+import { consumeRenew, groupByBot, loginLine, loginStatus, needsRenew, requestRenew, signinNeedsName, sourceLabel, expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
 
 const NOW = 1_800_000_000_000
 const O: ChromeOrigin[] = [
@@ -80,4 +80,32 @@ test('sensitive sites stay out of the picker, are flagged in the preview, and ar
   assert.ok(![...offered(o, [], NOW).siteOf.values()].includes('chase.com'))
   assert.deepEqual(previewOf(o, ['chase.com', 'notion.so'], []).map((r) => [r.site, r.sensitive]), [['chase.com', true], ['notion.so', false]])
   assert.deepEqual(reimportSites([{ site: 'chase.com', status: 'expired' }, { site: 'a.com', status: 'expired' }]), ['a.com'])
+})
+
+const L = (over: Partial<ChromeLogin> = {}): ChromeLogin => ({ id: 'l', agentId: 'a', agentName: 'Ada', site: 'github.com', source: 'chrome', status: 'active', importedAt: NOW, expiresAt: NOW + 6.5 * 86_400_000, cookieCount: 3, ...over })
+
+test('Logins rows: source label, then Expires in N days / Expired / Signed out; only expired and signed-out rows get Renew', () => {
+  assert.equal(loginLine(L(), NOW), 'From your Mac · Expires in 6 days')
+  assert.equal(loginLine(L({ source: 'box-signin' }), NOW), "Signed in on the Bot's computer · Expires in 6 days")
+  assert.equal(loginStatus(L({ status: 'expired' }), NOW), 'Expired')
+  assert.equal(loginStatus(L({ status: 'missing' }), NOW), 'Signed out')
+  assert.equal(loginStatus(L({ expiresAt: undefined }), NOW), 'No expiry')
+  assert.deepEqual(['active', 'expired', 'missing', 'revoking'].map((status) => needsRenew({ status } as never)), [false, true, true, false])
+  assert.equal(sourceLabel(undefined), 'From your Mac')
+})
+
+test('Logins are grouped by Bot (A-Z), sites A-Z within', () => {
+  const g = groupByBot([L({ id: '1', agentId: 'b', agentName: 'Bo', site: 'z.com' }), L({ id: '2' }), L({ id: '3', site: 'a.com' }), L({ id: '4', agentId: 'b', agentName: 'Bo', site: 'm.com' })])
+  assert.deepEqual(g.map((x) => [x.agentName, x.rows.map((r) => r.site)]), [['Ada', ['a.com', 'github.com']], ['Bo', ['m.com', 'z.com']]])
+})
+
+test('sign-in on the Bot\'s computer: a grant made that way reads as such, a sensitive site needs its name typed, Renew is handed to that Bot once', () => {
+  assert.match(grantLine(G({ source: 'box-signin' }), NOW), /^Signed in on the Bot's computer 3m ago · 14 cookies/)
+  assert.equal(grantLine(G(), NOW), 'imported 3m ago · 14 cookies')
+  assert.equal(signinNeedsName('chase.com'), true)
+  assert.equal(signinNeedsName('github.com'), false)
+  requestRenew('a', 'github.com')
+  assert.equal(consumeRenew('other'), null)
+  assert.equal(consumeRenew('a'), 'github.com')
+  assert.equal(consumeRenew('a'), null)
 })
