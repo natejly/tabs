@@ -543,29 +543,43 @@ export class Approvals {
     const rec = this.coll.get(approvalId)
     const edited = edit?.keys.length ? { edited: edit.keys } : {}
     if (rec) {
-      this.coll.put({ ...rec, status })
-      this.ctx.tx.update(rec.entryId, { status, decidedBy, ...(reason ? { reason } : {}), ...edited })
-      this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(reason ? { reason } : {}), ...(edit?.keys.length ? { edited: edit.keys, proposed: this.waiters.get(approvalId)?.audited(this.waiters.get(approvalId)!.input), input: this.waiters.get(approvalId)?.audited(edit.input) ?? edit.input } : {}) })
+      // One commit: a crash can't leave the record settled and the card pending (or the reverse). Waiter settles only after commit.
+      this.ctx.db.transaction(() => {
+        this.coll.put({ ...rec, status })
+        this.ctx.tx.update(rec.entryId, { status, decidedBy, ...(reason ? { reason } : {}), ...edited })
+        this.ctx.audit.log('approval_decided', rec.agentId, { approvalId, surface: rec.surface, status, decidedBy, ...(reason ? { reason } : {}), ...(edit?.keys.length ? { edited: edit.keys, proposed: this.waiters.get(approvalId)?.audited(this.waiters.get(approvalId)!.input), input: this.waiters.get(approvalId)?.audited(edit.input) ?? edit.input } : {}) })
+      })()
     }
     this.waiters.get(approvalId)?.settle(status, reason, edit?.keys.length ? edit.input : undefined)
     return true
   }
 
-  /** After a restart nothing is waiting: deny what was pending and cancel the tool calls it gated. */
+  /**
+   * After a restart nothing is waiting: deny what was pending and cancel the tool calls it gated. Also reconciles a crash between finish()'s writes
+   * (older builds committed them separately): a pending card whose record is settled takes the record's status, and a record that says "approved"
+   * for a tool that never ran is denied, never replayed. Scans by status, not the last-200 page, so old stuck cards are caught too.
+   */
   recover(): void {
-    for (const rec of this.coll.list()) {
-      if (rec.status !== 'pending') continue
+    const now = Date.now()
+    const deny = (rec: ApprovalRec) => {
       this.coll.put({ ...rec, status: 'denied' })
       this.ctx.inbox.retract(`approval:${rec.id}`)
       this.ctx.tx.update(rec.entryId, { status: 'denied', decidedBy: 'mode', reason: 'server restarted' })
-      this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: Date.now() })
+      this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
+    }
+    for (const rec of this.coll.list()) if (rec.status === 'pending' || rec.status === 'approved') {
+      const e = this.ctx.tx.get(rec.entryId)
+      if (rec.status === 'pending' || (e?.body.kind === 'approval' && e.body.status === 'pending')) deny(rec)
+    }
+    // Pending cards with no record (or a settled one): the record wins, otherwise deny.
+    for (const e of this.ctx.tx.byStatus('approval', ['pending'])) {
+      if (e.body.kind !== 'approval') continue
+      const rec = this.coll.get(e.body.approvalId)
+      const st = rec && ['denied', 'expired', 'skipped', 'auto_blocked'].includes(rec.status) ? rec.status : 'denied'
+      this.ctx.tx.update(e.entryId, { status: st, decidedBy: 'mode', reason: 'server restarted' })
+      if (rec?.toolEntryId) this.ctx.tx.update(rec.toolEntryId, { status: 'cancelled', endedAt: now })
     }
     // Tool calls that were mid-run when the process died.
-    for (const a of this.ctx.agents.list()) {
-      for (const e of this.ctx.tx.page(a.id, undefined, 200)) {
-        if (e.body.kind === 'tool_call' && (e.body.status === 'running' || e.body.status === 'pending_approval'))
-          this.ctx.tx.update(e.entryId, { status: 'cancelled', endedAt: Date.now() })
-      }
-    }
+    for (const e of this.ctx.tx.byStatus('tool_call', ['running', 'pending_approval'])) this.ctx.tx.update(e.entryId, { status: 'cancelled', endedAt: now })
   }
 }

@@ -49,6 +49,11 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
+  /** Every entry of `kind` whose body.status is one of `statuses`, any age (boot reconcile; no paging window). */
+  byStatus(kind: string, statuses: string[]): Entry[] {
+    return this.db.prepare(`SELECT data FROM entries WHERE kind=? AND json_extract(data,'$.body.status') IN (${statuses.map(() => '?').join(',')})`).all(kind, ...statuses).map(row)
+  }
+
   /** Widget entries of one plugin still waiting on the owner (boot reconcile). */
   activeWidgets(pluginId: string): Entry[] {
     return this.db.prepare("SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.state')='active' AND json_extract(data,'$.body.pluginId')=?").all(pluginId).map(row)
