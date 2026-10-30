@@ -18,6 +18,8 @@ import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
 import { FAST, heardNote, routeVoiceModel, spokenPreface } from './voiceRoute.js'
 import { providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
+import { guardContext, isContextOverflow } from './contextguard.js'
+import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
@@ -1160,11 +1162,18 @@ export class Loop {
       let msg: BetaMessage
       let paid: TurnRequest['paid']
       try {
+        let overflow: unknown // the context-length error, set for the one retry after it
         const call = () => {
           const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native))
           const model = o.model ?? ctx.settings.modelFor(t.agent)
           let messages = foldMessages(ctx, t.agent, t.mSessionId, lastRound ? withFinalNote(history) : history)
-          if (providerOf(model) === 'anthropic') messages = stampHistoryCache(messages)
+          // Providers without native context editing get request-time clearing; Anthropic only on an overflow retry (and re-applying earlier clears), so its requests stay byte-identical otherwise.
+          const anthropic = providerOf(model) === 'anthropic'
+          const g = guardContext(messages, { sessionId: t.mSessionId, mode: overflow !== undefined ? 'overflow' : anthropic ? 'off' : 'pressure', window: contextWindow(model), trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast, overhead: Math.ceil((JSON.stringify(system).length + JSON.stringify(snap.params).length) / 4) })
+          if (overflow !== undefined && !g.cleared) throw overflow // nothing left to drop: the same request would fail the same way
+          messages = g.messages
+          if (g.reason) ctx.trace.event({ type: 'context_clear', reason: g.reason, estTokens: g.est, cleared: g.cleared, keptTools: g.kept, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
+          if (anthropic) messages = stampHistoryCache(messages)
           const request: TurnRequest = {
               model, system, messages, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, sessionId: t.mSessionId, source,
@@ -1175,13 +1184,19 @@ export class Loop {
           if (!quiet && !o.child) notifyRequest(ctx, { agentId: t.agent.id, sessionId: t.tSessionId, request })
           return ctx.claude.stream(request, streams).then((msg) => { paid = request.paid; return msg })
         }
+        // Context too long: clear old tool results harder in the request view and retry once; a second failure ends with the usual error card.
+        const attempt = () => call().catch((e) => {
+          if (signal.aborted || overflow !== undefined || !isContextOverflow(e)) throw e
+          overflow = e
+          return call()
+        })
         try {
-          msg = await call()
+          msg = await attempt()
         } catch (e) {
           // An oversized/unreadable image in the history would fail every later turn too: drop the images, tell the owner, retry once.
           if (signal.aborted || !isImageError(e) || !ctx.msgs.stripImages(t.mSessionId)) throw e
           if (!quiet) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: 'An image was too large and was removed from this conversation.' }, t.author)
-          msg = await call()
+          msg = await attempt()
         }
       } catch (e) {
         streams.close()

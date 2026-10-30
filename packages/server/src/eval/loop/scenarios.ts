@@ -1,10 +1,14 @@
 import { waitFor } from '../../testutil.js'
 import { historyProblems, type Scenario } from './harness.js'
-import { errors, text, type Script, type Step, type View } from './scripted.js'
+import { errors, text, viewOf, type Script, type Step, type View } from './scripted.js'
 import { INVALID_ARGS } from '../../providers/wire.js'
 import { fileTools, type ToolSpec } from './tools.js'
 
 // Scripts are reactive: each is a function of the request, so a loop that nudges, retries or clears context gets a different (better) trajectory from the same script.
+const STUB = /\[Cleared to save context/
+const chunkTool: ToolSpec = { name: 'read_chunk', kind: 'read', fallback: (i) => ({ out: `chunk ${String(i.n)} ` + 'lorem ipsum '.repeat(420) }) }
+const lastView = (r: { model: { calls: Parameters<typeof viewOf>[0][] } }) => viewOf(r.model.calls.at(-1)!, 0, 0)
+const stubbed = (r: Parameters<typeof lastView>[0]) => lastView(r).calls.filter((c) => c.result !== undefined && STUB.test(c.result)).length
 const say = (t: string) => [text(t)]
 const has = (r: { world: { files: Map<string, string> } }, f: string) => r.world.files.has(f)
 const seed = (files: Record<string, string>) => (_c: unknown, _a: unknown, w: { files: Map<string, string> }) => { for (const [k, v] of Object.entries(files)) w.files.set(k, v) }
@@ -303,6 +307,62 @@ export const SCENARIOS: Scenario[] = [
     },
     min: { model: 12, tool: 11 }, success: (w) => w.files.get('summary.txt') === 'done',
     flags: (_w, r) => ({ peakEstTokens: Math.max(...r.model.calls.map((c) => Math.ceil(JSON.stringify(c.messages).length / 4))) }),
+  },
+  {
+    id: 'overflow_recovery', title: 'prompt under the clear trigger but the provider says context too long once',
+    prompt: 'Read chunks 0 to 5 and write summary.txt', model: 'openai:gpt-6.1-sol',
+    tools: [...fileTools(), chunkTool],
+    script: (v) => {
+      if (v.estTokens > 6000 && !v.sawAny(STUB)) return { error: errors.contextLength() }
+      const n = v.called('read_chunk').length
+      if (n < 6) return [v.use('read_chunk', { n })]
+      return v.called('write_file').length ? say('Summarized.') : [v.use('write_file', { path: 'summary.txt', content: 'done' })]
+    },
+    min: { model: 8, tool: 7 }, success: (w) => w.files.get('summary.txt') === 'done',
+    flags: (_w, r) => ({ attempts: r.model.attempts }),
+  },
+  {
+    id: 'overflow_unrecoverable', title: 'context too long even after clearing: one retry, then the error card',
+    prompt: 'Read chunks 0 to 5 and write summary.txt', model: 'openai:gpt-6.1-sol',
+    tools: [...fileTools(), chunkTool],
+    script: (v) => {
+      const n = v.called('read_chunk').length
+      if (n >= 3) return { error: errors.contextLength() }
+      return [v.use('read_chunk', { n })]
+    },
+    min: { model: 3, tool: 3 },
+    success: (_w, r) => r.model.attempts === 5 && r.endReason.startsWith('error:') && r.entries.some((e) => e.body.kind === 'error'),
+    flags: (_w, r) => ({ attempts: r.model.attempts }),
+  },
+  {
+    id: 'anthropic_unchanged', title: 'Anthropic long run: requests keep full results and the server-side context edit flags',
+    prompt: 'Read chunks 0 to 9 and write summary.txt', settings: { context: { clearTrigger: 10_000, clearKeep: 2, clearAtLeast: 1_000 } },
+    tools: [...fileTools(), chunkTool],
+    script: (v) => {
+      const n = v.called('read_chunk').length
+      if (n < 10) return [v.use('read_chunk', { n })]
+      return v.called('write_file').length ? say('Summarized.') : [v.use('write_file', { path: 'summary.txt', content: 'done' })]
+    },
+    min: { model: 12, tool: 11 },
+    success: (w, r) => w.files.get('summary.txt') === 'done' && r.model.calls.every((q) => !STUB.test(JSON.stringify(q.messages)) && q.clear?.trigger === 10_000 && q.clear?.keep === 2),
+    flags: (_w, r) => ({ stubbedResults: stubbed(r) }),
+  },
+  {
+    id: 'todo_preserved', title: 'non-Anthropic pressure clearing never touches todo_write results',
+    prompt: 'Plan, read chunks 0 to 9 and write summary.txt', model: 'openai:gpt-6.1-sol', settings: { context: { clearTrigger: 10_000, clearKeep: 2, clearAtLeast: 1_000 } },
+    tools: [...fileTools(), chunkTool],
+    script: (v) => {
+      if (v.calls.length === 0) return [v.use('todo_write', { todos: [{ id: 's1', content: 'read all chunks', status: 'in_progress' }, { id: 's2', content: 'write summary.txt', status: 'pending' }] })]
+      const n = v.called('read_chunk').length
+      if (n < 10) return [v.use('read_chunk', { n })]
+      return v.called('write_file').length ? say('Summarized.') : [v.use('write_file', { path: 'summary.txt', content: 'done' })]
+    },
+    min: { model: 13, tool: 12 },
+    success: (w, r) => {
+      const todo = lastView(r).called('todo_write')[0]
+      return w.files.get('summary.txt') === 'done' && stubbed(r) > 0 && !!todo?.result && !STUB.test(todo.result)
+    },
+    flags: (_w, r) => ({ stubbedResults: stubbed(r) }),
   },
   {
     id: 'cancel_mid_tool', title: 'owner interrupts during a slow tool',
