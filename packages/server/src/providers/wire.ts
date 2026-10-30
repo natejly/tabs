@@ -13,6 +13,11 @@ export class ProviderError extends Error {
   constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string; resetsInSeconds?: number; resetsAt?: number; retryAfter?: number }) { super(message); this.code = o?.code; this.requestId = o?.requestId; this.resetsInSeconds = o?.resetsInSeconds; this.resetsAt = o?.resetsAt; this.retryAfter = o?.retryAfter }
 }
 
+/** The idle watchdog fired: no bytes for a while. A marked type so the retry policy can tell it from other plain Errors. */
+export class StreamStall extends Error {
+  constructor(idleMs: number) { super(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`); this.name = 'StreamStall' }
+}
+
 export const requestIdOf = (res: Response): string | undefined => res.headers?.get('x-request-id') ?? res.headers?.get('request-id') ?? undefined
 /** A mid-stream `error` event (OpenAI Responses / chat-completions shapes) as a ProviderError; the raw event is the message when it carries none. */
 export function streamError(provider: string, d: any, res: Response): ProviderError {
@@ -117,7 +122,7 @@ export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ eve
   try {
     for (;;) {
       let t: ReturnType<typeof setTimeout> | undefined
-      const stall = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`)), idleMs) })
+      const stall = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new StreamStall(idleMs)), idleMs) })
       const r = await Promise.race([it.next(), stall]).finally(() => clearTimeout(t))
       if (r.done) break
       buf += dec.decode(r.value, { stream: true })

@@ -52,32 +52,116 @@
     "rate_limited": {
       "id": "rate_limited",
       "title": "429 with retry-after once",
-      "completed": false,
-      "modelCalls": 0,
-      "toolCalls": 0,
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
       "wastedCalls": 0,
-      "recovered": false,
+      "recovered": true,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "error:rate_limited",
+      "endReason": "text",
       "flags": {
-        "attempts": 1
+        "attempts": 3
       },
       "invariantFailures": []
     },
     "stream_stall": {
       "id": "stream_stall",
-      "title": "OpenAI-style stall mid-stream, then fine",
-      "completed": false,
+      "title": "OpenAI-style stall before any output, then fine",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "overloaded_thrice": {
+      "id": "overloaded_thrice",
+      "title": "529 three times in a row, then fine",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": true,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 5
+      },
+      "invariantFailures": []
+    },
+    "retry_exhausted": {
+      "id": "retry_exhausted",
+      "title": "529 forever: bounded attempts, then an error",
+      "completed": true,
       "modelCalls": 0,
       "toolCalls": 0,
       "wastedCalls": 0,
-      "recovered": false,
+      "recovered": null,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "error:internal",
+      "endReason": "error:overloaded",
       "flags": {
-        "attempts": 1
+        "attempts": 5,
+        "attemptsAtMost5": true
+      },
+      "invariantFailures": []
+    },
+    "auth_error_no_retry": {
+      "id": "auth_error_no_retry",
+      "title": "401 invalid key: exactly one attempt",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:auth",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
+    "context_length_no_retry": {
+      "id": "context_length_no_retry",
+      "title": "context-length 400: no blind retry at this layer",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:api_error",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
+      },
+      "invariantFailures": []
+    },
+    "usage_limit_no_retry": {
+      "id": "usage_limit_no_retry",
+      "title": "ChatGPT-style usage limit: no blind retry",
+      "completed": true,
+      "modelCalls": 0,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:rate_limited",
+      "flags": {
+        "attempts": 1,
+        "singleAttempt": true
       },
       "invariantFailures": []
     },
