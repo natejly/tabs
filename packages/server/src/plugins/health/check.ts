@@ -58,6 +58,28 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const macs = ctx.bridge.listMachines().filter((m) => (m.platform ?? 'darwin') === 'darwin')
   if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Boathouse app on this Mac.' })
   else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Boathouse on the Mac.' })
+  out.push(...tampered(ctx))
+  return out
+}
+
+const flagged = new WeakMap<Ctx, Set<string>>()
+/** Pinned things that no longer match what the owner approved. They are already refused silently; this is the warning. */
+function tampered(ctx: Ctx): Finding[] {
+  const out: Finding[] = []
+  for (const m of ctx.plugins.list()) {
+    if (ctx.plugins.status(m).state !== 'needs_review') continue // packages: files off their sha256; MCP servers: tool list changed
+    out.push({ id: `review:${m.id}`, title: `${m.name} changed since you approved it`, summary: 'It is switched off until you review it. Fix: open Settings > Plugins (or Apps) and review the changes, or remove it.' })
+  }
+  ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)) // re-pins so a changed folder shows as such
+  const seen = flagged.get(ctx) ?? new Set<string>()
+  flagged.set(ctx, seen)
+  const now = new Set<string>()
+  for (const s of ctx.skills.list().filter((x) => x.status === 'changed')) {
+    now.add(s.name)
+    if (!seen.has(s.name)) ctx.audit.log('skill_integrity_failed', undefined, { name: s.name })
+    out.push({ id: `skill:${s.name}`, title: `Skill ${s.name} changed since you approved it`, summary: 'It is not used until you review it. Fix: open Settings > Skills and review the changes, or remove it.' })
+  }
+  flagged.set(ctx, now)
   return out
 }
 
