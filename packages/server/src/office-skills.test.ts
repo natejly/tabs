@@ -49,3 +49,11 @@ test('shipped deck skills have valid frontmatter, short descriptions and stay un
     assert.ok(src.split('\n').length <= 120, `${s} is ${src.split('\n').length} lines`)
   }
 })
+
+test('deck skills use the deck_* tools only, never the box', () => {
+  for (const s of OFFICE_SKILLS) {
+    const src = fs.readFileSync(new URL(`../../../docs/skills/${s}/SKILL.md`, import.meta.url), 'utf8')
+    for (const t of ['deck_build', 'deck_render', 'deck_check', 'deck_view']) assert.ok(src.includes(t), `${s} lacks ${t}`)
+    assert.ok(!/home\/box|box_shell|box_view_image|soffice|`deliver`/.test(src), `${s} mentions the box`)
+  }
+})

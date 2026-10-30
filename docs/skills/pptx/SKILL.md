@@ -1,15 +1,14 @@
 ---
 name: pptx
-description: Use when asked to make, build or generate a PowerPoint deck or slides (.pptx). Builds with python-pptx on your own computer and requires a render, look, fix loop before delivering. Editing an existing deck is pptx-edit.
+description: Use when asked to make, build or generate a PowerPoint deck or slides (.pptx). Builds with deck_build (python-pptx or pptxgenjs) and requires a check, render, view, fix loop before delivering. Editing an existing deck is pptx-edit.
 ---
 
 # Making a new deck
 
-You are the designer and the QA. A deck you never looked at is not done. Work in your own turn on your own computer (box_shell); never hand the build to a sub-task routed as writing or summarizing.
+You are the designer and the QA. A deck you never looked at is not done. Work in your own turn with the deck_* tools (deck_build, deck_check, deck_render, deck_view); they run in a private no-network sandbox and need no computer. Never hand the build to a sub-task routed as writing or summarizing.
 
-## 0. Check the tools first
-No box_shell tool means this Bot has no computer: tell the owner to turn on the Computer plugin for this Bot (Bot settings > Plugins), then update the computer in Settings > Computer. Do not write a build script you cannot run, and do not ask Claude Code sessions to run it for you unless the owner says so.
-Run `soffice --version && python3 -c "import pptx"` in box_shell. If either fails, tell the owner to update the computer in Settings > Computer (the image needs the office tools) and stop. Do not write the deck blind.
+## 0. Tools
+Use only the deck_* tools, whether or not you have a computer. If deck_render says LibreOffice or Poppler is missing, tell the owner what it says and stop; do not ship an unrendered deck. The sandbox has no network: no downloading fonts, images or templates inside the script.
 
 ## 1. Plan before code
 - Audience, the one message, how long the talk is.
@@ -21,12 +20,12 @@ Run `soffice --version && python3 -c "import pptx"` in box_shell. If either fail
 - Owner gave a .potx/.pptx template: use its layouts and theme (see pptx-edit for how to read one). Otherwise:
 - 16:9, 13.333 x 7.5 in. Margins 0.5 in. Think in a 12-column grid; align left edges.
 - One dominant colour, one accent, neutrals. Hex colours without '#' in python-pptx (`RGBColor.from_string('1F2937')`).
-- Safe fonts: Arial, Calibri, Georgia, Times New Roman, Cambria (metric-compatible copies are installed). Avoid fonts not installed (Roboto, Aptos, Segoe) because they get substituted and reflow.
+- Safe fonts: Arial, Calibri, Georgia, Times New Roman, Cambria (metric-compatible copies are used when rendering). Avoid fonts not installed (Roboto, Aptos, Segoe) because they get substituted and reflow.
 - Sizes: titles 32-40 pt, body 18 pt or more, captions 12 pt or more. At most 6 bullets and about 40 words per slide.
 - Every slide has a visual (figure, native chart, table, diagram) or a stated reason not to. A slide of 3 small bullets in a corner is a failed slide.
 
 ## 3. Build with one script
-Keep one script in the box, e.g. `~/decks/<slug>/build.py`, and re-run it after every fix (never patch the .pptx by hand).
+Keep one script and re-run it after every fix with `deck_build` (script, lang `python` for python-pptx or `js` for pptxgenjs CommonJS, and the same `job` name each time so the deck stays in `decks/<job>/`). Save into the current directory (`prs.save("deck.pptx")`). Never patch the .pptx by hand. The script cannot read the web or other paths than your files folder (see pptx-edit to open an existing file).
 - Use the template's layouts and placeholders when there is one (`prs.slide_layouts[i]`, fill `slide.placeholders[idx]`). If you use Blank, size and place boxes on the grid yourself and leave no empty placeholders.
 - Native charts: `CategoryChartData` + `slide.shapes.add_chart`. Direct data labels, no 3D, no gridline clutter, value axis from zero unless the owner says otherwise, one series colour plus an accent for the point you make.
 - Pictures: fit inside the target box keeping aspect. Compute `s = min(box_w / img_w, box_h / img_h)`, size = img * s, centre in the box. Never pass both width and height unless they already match the image ratio.
@@ -35,14 +34,14 @@ Keep one script in the box, e.g. `~/decks/<slug>/build.py`, and re-run it after 
 - Leave about 10% slack in text boxes: LibreOffice and PowerPoint break lines slightly differently.
 
 ## 4. Verify loop (mandatory, never skip)
-Repeat until both pass:
-1. `python3 /usr/local/share/boathouse/pptx/check.py deck.pptx` prints `slide N: LEVEL kind: message`. Fix every `error`. Read the warnings and fix the ones that are real (sparse, small text, density, fonts).
-2. `python3 /usr/local/share/boathouse/pptx/render.py deck.pptx` writes slide-01.png ... and grid.png next to the deck (`deck-render/`).
-3. `box_view_image` the grid.png first. Then `box_view_image` every slide PNG that looks off, and every slide at least once on the final pass.
+Repeat until it passes:
+1. `deck_check` on `decks/<job>/deck.pptx` returns JSON `{ok, errors, warnings, issues:[{slide, level, kind, message, shape}]}`. Fix every error. Read the warnings and fix the real ones (sparse, small text, density, fonts).
+2. `deck_render` on the same file writes one PNG per slide plus a contact grid (the last page it lists), under `decks/<job>/render-deck/`.
+3. `deck_view` the contact grid first, then every slide PNG, at least once each on the final pass.
 4. For each slide check: text overflow or clipping, overlap (captions vs footer, labels vs shapes), contrast, stretched or blurry images, empty placeholders ("Click to add text"), alignment and spacing, same style across slides, the headline reads as a takeaway.
-5. Fix in build.py, rebuild, run check and render again.
+5. Fix the script, `deck_build` again, then `deck_check` and `deck_render` again and re-view. Do not finish on a build you did not re-check and re-render.
 
-check.py is a linter, not a proof: it can miss things and can flag harmless ones. The renders are what you trust.
+deck_check is a linter, not a proof: it can miss things and can flag harmless ones. The renders are what you trust. Never deliver a deck with deck_check errors or slides you did not view.
 
 ## 5. Deliver
-`deliver` the .pptx (and a PDF export if useful: `soffice --headless --convert-to pdf`). In your message say what you checked: number of render passes, which slides you fixed, and any warnings left on purpose. Never say "verified" unless you looked at the renders. If something could not be checked (fonts differ, animations), say so.
+The deck is already in your files at `decks/<job>/<name>.pptx`, where the owner opens or downloads it; name that file in your reply. In your message say what you checked: number of render passes, which slides you fixed, and any warnings left on purpose. Never say "verified" unless you looked at the renders. If something could not be checked (fonts differ, animations), say so.

@@ -266,6 +266,7 @@ export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread
     guides: mods.flatMap((m) => (m.guide && (owners.has(m.id) || (m.suggestable === true && !m.tools.length && active.has(m.id))) ? [m.guide] : [])),
     context: (await contextParts(ctx, agent, snap, thread)).map((p) => p.text),
     skills,
+    computer: active.has('computer'),
     taskLocation: ctx.settings.get().taskLocation,
     notEnabled: ctx.plugins.notEnabled(agent),
     needsConnect: ctx.plugins.needsConnect(agent),
