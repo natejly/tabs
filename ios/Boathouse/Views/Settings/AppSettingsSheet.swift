@@ -19,6 +19,7 @@ struct AppSettingsSheet: View {
 
                 Section {
                     NavigationLink { ServersView() } label: { LabeledContent("Server", value: state.creds?.url.host ?? "-") }
+                    NavigationLink { DevicesView() } label: { Text("Devices") }
                     if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text("Connected").foregroundStyle(Theme.ok) }
                 }
 

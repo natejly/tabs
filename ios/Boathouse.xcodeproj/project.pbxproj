@@ -39,6 +39,7 @@
 		A0C3F2EBCB033FDED0B70797 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B6972135E9E9AA1725F38B /* InboxView.swift */; };
 		B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5968314C02991CBD649758C3 /* AppSettingsSheet.swift */; };
 		E0A1C0DE00000000000000B2 /* ServersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE00000000000000B1 /* ServersView.swift */; };
+		E0A1C0DE00000000000000D2 /* DevicesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE00000000000000D1 /* DevicesView.swift */; };
 		BA02952511CC6B05CA58B82E /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17EB783CE44B740BD4387381 /* PairingView.swift */; };
 		E0A1C0DE00000000000000A2 /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE00000000000000A1 /* QRScannerView.swift */; };
 		C9BCD1EFB4EEE1CF5FDB5A93 /* AppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5141832205748EA8E95495E2 /* AppsView.swift */; };
@@ -87,6 +88,7 @@
 		AA11000000000000000000A2 /* ThumbnailCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailCache.swift; sourceTree = "<group>"; };
 		AA11000000000000000000B2 /* AttachmentPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentPreview.swift; sourceTree = "<group>"; };
 		E0A1C0DE00000000000000B1 /* ServersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServersView.swift; sourceTree = "<group>"; };
+		E0A1C0DE00000000000000D1 /* DevicesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicesView.swift; sourceTree = "<group>"; };
 		6B87701408791CDE01F28539 /* CameraPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPicker.swift; sourceTree = "<group>"; };
 		6EA841B151029260F95F8E3E /* BoathouseApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoathouseApp.swift; sourceTree = "<group>"; };
 		7DC1ED4E6C779A73084F41AA /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -180,6 +182,7 @@
 			children = (
 				5968314C02991CBD649758C3 /* AppSettingsSheet.swift */,
 				E0A1C0DE00000000000000B1 /* ServersView.swift */,
+				E0A1C0DE00000000000000D1 /* DevicesView.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -493,6 +496,7 @@
 			files = (
 				B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */,
 				E0A1C0DE00000000000000B2 /* ServersView.swift in Sources */,
+				E0A1C0DE00000000000000D2 /* DevicesView.swift in Sources */,
 				F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */,
 				F11E0004A1B2C3D4E5F60718 /* VoiceSession.swift in Sources */,
 				A1TALK000000000000000002 /* HandsFree.swift in Sources */,
