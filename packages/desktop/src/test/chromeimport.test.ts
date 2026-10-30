@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChromeGrant, ChromeOrigin } from '@boathouse/protocol'
-import { confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
+import { expiryText, confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, siteLabel, totalCookies, WARNING } from '../renderer/src/lib/chromeimport'
 
 const NOW = 1_800_000_000_000
 const O: ChromeOrigin[] = [
@@ -63,4 +63,21 @@ test('fixed copy keeps its points: acts as you, can do anything, choose carefull
   assert.match(confirmForget(2), /all 2 imported logins/)
   assert.equal(profileLabel({ dir: 'Profile 1', name: 'Work' }), 'Work (Profile 1)')
   assert.equal(profileLabel({ dir: 'Default', name: 'Default' }), 'Default')
+})
+
+test('expiry reads days, hours or minutes; an expired grant says so and keeps its Renew state', () => {
+  assert.equal(expiryText(NOW + 6.5 * 86_400_000, NOW), 'Expires in 6 days')
+  assert.equal(expiryText(NOW + 86_400_000, NOW), 'Expires in 1 day')
+  assert.equal(expiryText(NOW + 3 * 3_600_000, NOW), 'Expires in 3 hours')
+  assert.equal(expiryText(NOW + 10_000, NOW), 'Expires in 1 minute')
+  assert.equal(expiryText(NOW - 1, NOW), 'Expired')
+  assert.equal(grantLine(G({ expiresAt: NOW + 6.5 * 86_400_000 }), NOW), 'imported 3m ago · 14 cookies · Expires in 6 days')
+  assert.match(grantLine(G({ status: 'expired' }), NOW), /^Expired · removed/)
+})
+
+test('sensitive sites stay out of the picker, are flagged in the preview, and are not bulk re-imported', () => {
+  const o: ChromeOrigin[] = [...O, { site: 'chase.com', cookies: 4, lastUsed: 0, hosts: ['chase.com'] }]
+  assert.ok(![...offered(o, [], NOW).siteOf.values()].includes('chase.com'))
+  assert.deepEqual(previewOf(o, ['chase.com', 'notion.so'], []).map((r) => [r.site, r.sensitive]), [['chase.com', true], ['notion.so', false]])
+  assert.deepEqual(reimportSites([{ site: 'chase.com', status: 'expired' }, { site: 'a.com', status: 'expired' }]), ['a.com'])
 })

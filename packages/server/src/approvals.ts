@@ -337,7 +337,9 @@ export class Approvals {
     const haveIntent = !!(p.intent?.trim() || reviewIntent || (typeof p.input.description === 'string' && p.input.description.trim()))
     let explicit = haveIntent
     let intent = p.intent?.trim() ? sanitizeText(p.intent.trim(), 160) : reviewIntent || deterministicIntent(p.toolName, p.input)
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
+    let note: string | undefined
+    for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; review?: { type: string; data: unknown } }, approvalId = uid()) => {
