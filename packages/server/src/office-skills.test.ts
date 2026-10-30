@@ -50,6 +50,11 @@ test('shipped deck skills have valid frontmatter, short descriptions and stay un
   }
 })
 
+test('pptx skill tells Bots to turn off auto-fit', () => {
+  const src = fs.readFileSync(new URL('../../../docs/skills/pptx/SKILL.md', import.meta.url), 'utf8')
+  assert.ok(src.includes('MSO_AUTO_SIZE.NONE') && src.includes("fit: 'none'"))
+})
+
 test('deck skills use the deck_* tools only, never the box', () => {
   for (const s of OFFICE_SKILLS) {
     const src = fs.readFileSync(new URL(`../../../docs/skills/${s}/SKILL.md`, import.meta.url), 'utf8')

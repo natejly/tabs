@@ -104,7 +104,7 @@ const render: ToolDef = {
 const check: ToolDef = {
   name: 'deck_check',
   write: true,
-  description: 'Lint a built deck for layout defects (text overflow, overlapping shapes, stretched images, small fonts, low contrast). Returns JSON: {ok, errors, warnings, issues:[{slide, level, kind, message, shape}]}. Fix errors and rebuild.',
+  description: 'Lint a built deck for layout defects (text overflow, overlapping shapes, stretched images, small fonts, low contrast, auto-fit text boxes). Returns JSON: {ok, errors, warnings, issues:[{slide, level, kind, message, shape}]}. Fix errors and rebuild.',
   properties: { file: S('The deck, e.g. decks/<job>/deck.pptx') },
   required: ['file'],
   summary: (i) => `Check ${i.file}`,

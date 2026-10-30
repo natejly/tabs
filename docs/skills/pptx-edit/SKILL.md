@@ -33,6 +33,7 @@ Also note theme fonts and colours (open `ppt/theme/theme1.xml` with `zipfile`) s
 
 ## 2. Make the change
 - Replace text through placeholders and existing shapes. Keep formatting: set the text of the first run and delete the other runs, instead of `text_frame.clear()` or assigning `.text` (which drops run formatting).
+- New text boxes follow the pptx skill's rule: `auto_size = MSO_AUTO_SIZE.NONE`, `word_wrap = True`, explicit size. Never rely on shrink-on-overflow.
 - New slides come from the deck's own layouts: `prs.slides.add_slide(prs.slide_layouts[i])`. Never the Blank layout plus hand-placed boxes when a fitting layout exists. Fill every placeholder or delete the unused one (empty placeholders show "Click to add text").
 - Delete a slide: drop its id from `prs.slides._sldIdLst` and the relationship (`prs.part.drop_rel(rId)`). Reorder by moving `sldId` elements in `_sldIdLst`. Do it carefully and reopen the file to confirm.
 - Swap an image: keep the old picture's box and the new image's aspect. In a picture placeholder, crop to fill (`crop_left/right/top/bottom`). Elsewhere fit inside the box and centre. Never stretch. New images must already be in your files folder (read them from `../../...`); the sandbox cannot download them.

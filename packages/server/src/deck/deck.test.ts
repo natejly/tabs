@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -246,4 +246,28 @@ test('DECK_E2E: real install, python-pptx, pptxgenjs, soffice', { skip: !process
     const c = await run('/bin/sh', ['-c', 'exec "$0" --headless --norestore -env:UserInstallation=file://$TMPDIR/lo --convert-to pdf --outdir "$1" "$1/py.pptx"', lock.soffice.path, out])
     assert.ok(fs.existsSync(path.join(out, 'py.pdf')), JSON.stringify(c))
   }
+})
+
+const pyPptx = process.env.DECK_PY || 'python3'
+let hasPptx = true
+try { execFileSync(pyPptx, ['-c', 'import pptx, PIL, lxml'], { stdio: 'ignore' }) } catch { hasPptx = false }
+test('check.py warns on auto-fit text boxes only', { skip: !hasPptx }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autofit-'))
+  const f = path.join(dir, 'a.pptx')
+  const gen = `import sys
+from pptx import Presentation
+from pptx.util import Inches
+from pptx.enum.text import MSO_AUTO_SIZE
+A='{http://schemas.openxmlformats.org/drawingml/2006/main}'
+p=Presentation(); s=p.slides.add_slide(p.slide_layouts[6])
+for i,m in enumerate(['sp',MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE,MSO_AUTO_SIZE.NONE]):
+    tf=s.shapes.add_textbox(Inches(1),Inches(.8+i*1.5),Inches(6),Inches(1)).text_frame; tf.word_wrap=True; tf.text='Box %d'%i
+    if m=='sp': tf._txBody.bodyPr.append(tf._txBody.bodyPr.makeelement(A+'spAutoFit',{}))
+    else: tf.auto_size=m
+p.save(sys.argv[1])`
+  execFileSync(pyPptx, ['-c', gen, f])
+  const r = spawnSync(pyPptx, [path.join(import.meta.dirname, 'py', 'check.py'), f, '--json'], { encoding: 'utf8' })
+  const af = (JSON.parse(r.stdout) as { kind: string; level: string; shape: string }[]).filter((i) => i.kind === 'autofit')
+  assert.deepEqual(af.map((i) => [i.level, i.shape]), [['warn', 'TextBox 1'], ['warn', 'TextBox 2']])
+  fs.rmSync(dir, { recursive: true, force: true })
 })
