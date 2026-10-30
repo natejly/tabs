@@ -263,10 +263,18 @@ export function remindAt(line: string, now = Date.now(), tz = 'UTC'): number | u
   return at
 }
 
+const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+export const POINTER_PROMPT_ERROR = 'The prompt only points back at the conversation ("that", "it", or the owner\'s message copied word for word). When it fires you will have no context. Write a self-contained task from context, e.g. "Search LinkedIn for new-grad SWE roles in NYC; send the new ones".'
+/** A routine prompt that only points back at the chat ("make that daily") or repeats the owner's words: it would run with no context. */
+export function pointerOnlyPrompt(prompt: string, latestUser?: string): boolean {
+  const p = flat(prompt)
+  return (!!latestUser && p === flat(latestUser)) || (p.split(' ').length <= 8 && /\b(that|this|it|same)\b/.test(p))
+}
+
 /** Recurring / watch / remind phrasing. A question that is not a watch is ignored. */
 export function routineIntent(text: string, now = Date.now(), tz = 'UTC'): RoutineIntent | null {
   const line = text.trim().split('\n')[0]?.trim() ?? ''
-  if (!line || line.length > 400) return null
+  if (!line || line.length > 400 || pointerOnlyPrompt(line)) return null
   const watch = WATCH.exec(line)
   const recurring = EVERY_MORNING.test(line) || EVERY_DAY.test(line) || EVERY_WEEK.test(line)
   const rem = !watch && !recurring ? REMIND.exec(line) : null

@@ -7,7 +7,7 @@ import { mem } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import {
   CHECKIN_MS, claimsDone, clearCheckin, dangerHit, feedbackLine, GAP_MS, isNarration, loadMemo, openerOf,
-planBlocked, planNudge, promisesAction, repeatedStockOpeners, resumeBlock, rollMemo, routineIntent, saveMemo, scheduleCheckin,
+planBlocked, planNudge, promisesAction, repeatedStockOpeners, resumeBlock, rollMemo, routineIntent, pointerOnlyPrompt, saveMemo, scheduleCheckin,
 } from './feel.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
@@ -241,4 +241,12 @@ test('planBlocked and planNudge', () => {
   const n = planNudge(['write b.txt', 'write c.txt'])
   assert.match(n, /"write b.txt"; "write c.txt"/)
   assert.match(n, /todo_write/)
+})
+
+test('pointerOnlyPrompt: back-references and copied owner words are pointers, real tasks are not', () => {
+  for (const p of ['Make that a daily routine plz', 'do it', 'Same as this']) assert.ok(pointerOnlyPrompt(p), p)
+  assert.ok(pointerOnlyPrompt('Check my email every morning!', 'check my email, every morning'))
+  for (const p of ['hi', 'Summarize overnight.', 'Check the deploy.', '[prompt]', 'Search LinkedIn for new-grad SWE roles in NYC; send the new ones', 'Check whether this happened: the deploy went green. If it did, call routine_report and stop the watch with done:true. If not, reply NO_REPLY.']) assert.ok(!pointerOnlyPrompt(p), p)
+  assert.equal(routineIntent('Make that a daily routine plz'), null)
+  assert.ok(routineIntent('Check my email every morning'))
 })
