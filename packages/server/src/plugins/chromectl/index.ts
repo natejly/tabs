@@ -6,7 +6,7 @@ import { extensionPaired } from '../capture/index.js'
 import { brokerFor, chromeUpgrades } from './broker.js'
 import { mcpRoute } from './mcp.js'
 import { pairRoutes } from './pair.js'
-import { getSites, setSites } from './policy.js'
+import { getSites, setSites, sitesSchema } from './policy.js'
 import { browseTool } from './decisions-browser.js'
 import { chromeTool } from './tool.js'
 
@@ -28,7 +28,7 @@ const chromectl: PluginManifest = {
   routes(app, ctx) {
     app.use('/api/chromectl/*', ownerOnly)
     app.get('/api/chromectl/status', (c) => c.json({ connected: brokerFor(ctx).connected, active: brokerFor(ctx).active, stopped: brokerFor(ctx).stopped, extensionPaired: extensionPaired(ctx), sites: getSites(ctx) }))
-    app.put('/api/chromectl/sites', async (c) => c.json({ sites: setSites(ctx, z.object({ sites: z.array(z.string().max(255)).max(500) }).parse(await c.req.json()).sites) }))
+    app.put('/api/chromectl/sites', async (c) => c.json({ sites: setSites(ctx, z.object({ sites: sitesSchema }).parse(await c.req.json()).sites) }))
     mcpRoute(app, ctx)
   },
 }
