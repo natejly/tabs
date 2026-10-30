@@ -60,3 +60,107 @@ test('error nudge reaches the model in the failed tool_result', async () => {
   assert.match(res, /Reason: no such file/)
   assert.match(res, /Try an alternative/)
 })
+
+// ---- turn end: promise-without-action, open plan, round limit, trace ----
+
+type Ev = Record<string, unknown>
+const turn = async (script: ConstructorParameters<typeof FakeClaude>[0], o: { persistence?: 'low' | 'normal' | 'high'; maxRounds?: number; deny?: boolean } = {}) => {
+  const claude = new FakeClaude(script)
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  const events: Ev[] = []
+  ctx.trace.event = (d) => void events.push(d)
+  try {
+    ctx.settings.put({ loop: { persistence: o.persistence ?? 'high', ...(o.maxRounds ? { maxRounds: o.maxRounds } : {}) } })
+    const main = ctx.agents.ensureMain()
+    if (o.deny) ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'do it' })
+    await ctx.loop.idle(main.id)
+    const entries = ctx.tx.page(main.id, undefined, 200)
+    return { claude, events, entries, history: JSON.stringify(ctx.msgs.load(ctx.agents.get(main.id)!.currentSessionId)) }
+  } finally { cleanup() }
+}
+const promise = () => [text("I'll create the file now.")]
+const kinds = (events: Ev[]) => events.filter((e) => e.type === 'nudge').map((e) => e.kind)
+const ended = (events: Ev[]) => events.filter((e) => e.type === 'turn_end')
+
+test('promise nudge: sent back at most twice on high, once on low, then the turn ends', async () => {
+  const hi = await turn([promise(), promise(), promise(), [text('final')]])
+  assert.equal(hi.claude.calls.length, 3)
+  assert.match(JSON.stringify(hi.claude.calls[1].messages.at(-1)), /made no tool call/)
+  assert.deepEqual(kinds(hi.events), ['promise', 'promise'])
+  const lo = await turn([promise(), promise(), promise()], { persistence: 'low' })
+  assert.equal(lo.claude.calls.length, 2)
+  assert.deepEqual(kinds(lo.events), ['promise'])
+})
+
+test('promise nudge: not for waiting on the owner, a later commitment, or a plain answer', async () => {
+  for (const t of ["Want me to send it? Let me know and I'll send it.", "I'll remind you tomorrow at 9.", 'Created hello.txt.']) {
+    const r = await turn([[text(t)], promise()])
+    assert.equal(r.claude.calls.length, 1, t)
+    assert.deepEqual(kinds(r.events), [])
+  }
+})
+
+test('promise nudge: never after a denial', async () => {
+  const r = await turn([[toolUse('d1', 'box_shell', { command: 'echo 1' })], promise(), promise()], { deny: true })
+  assert.equal(r.claude.calls.length, 2)
+  assert.deepEqual(kinds(r.events), [])
+})
+
+test('promise nudge: never on the last round', async () => {
+  const r = await turn([[toolUse('t1', 'memory_recall', { regex: 'a' })], promise()], { maxRounds: 2 })
+  assert.equal(r.claude.calls.length, 2)
+  assert.deepEqual(kinds(r.events), [])
+})
+
+test('promise nudge: applies to a quiet child run too', async () => {
+  const claude = new FakeClaude([promise(), [text('did it')]])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.msgs.append('sub:y', { role: 'user', content: 'job' })
+    const out = await ctx.loop.runConversation({ t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'sub:y' }, signal: new AbortController().signal, child: true, quiet: true, source: 'task' })
+    assert.equal(out, 'did it')
+    assert.equal(claude.calls.length, 2)
+  } finally { cleanup() }
+})
+
+const plan = (id: string, ...status: string[]) => [toolUse(id, 'todo_write', { todos: status.map((s, i) => ({ id: `s${i + 1}`, content: `step ${i + 1}`, status: s })) })]
+
+test('plan nudge: open steps of this turn\'s plan send the turn back once, listing their titles', async () => {
+  const r = await turn([plan('p1', 'in_progress', 'pending'), [text('All finished.')], plan('p2', 'completed', 'completed'), [text('Done for real.')]])
+  assert.equal(r.claude.calls.length, 4)
+  assert.match(JSON.stringify(r.claude.calls[2].messages.at(-1)), /open steps: .{0,2}"?step 1.{0,3}; .{0,2}"?step 2/)
+  assert.deepEqual(kinds(r.events), ['plan'])
+  const again = await turn([plan('p1', 'pending'), [text('Finished.')], [text('Finished again.')]])
+  assert.equal(again.claude.calls.length, 3) // bounded to one
+})
+
+test('plan nudge: a finished plan, or a reply that says why it stopped, is left alone', async () => {
+  assert.equal((await turn([plan('p1', 'completed'), [text('Done.')]])).claude.calls.length, 2)
+  assert.equal((await turn([plan('p1', 'pending'), [text('Step 1 is blocked: which account should I use?')]])).claude.calls.length, 2)
+})
+
+test('round limit: ends with a notice card and no error, history stays valid', async () => {
+  const r = await turn(Array.from({ length: 5 }, (_, i) => [toolUse(`c${i}`, 'memory_recall', { regex: `n${i}` })]), { maxRounds: 3 })
+  assert.equal(r.entries.some((e) => e.body.kind === 'error'), false)
+  assert.equal(r.entries.some((e) => e.body.kind === 'notice' && /continue/.test(e.body.text)), true)
+  assert.match(r.history, /Not run: out of tool rounds/)
+  assert.equal(ended(r.events)[0]?.reason, 'round_limit')
+})
+
+test('trace: one turn_end per run with rounds, tool calls and nudges; nudge and step events carry turnId', async () => {
+  const r = await turn([[toolUse('t1', 'memory_recall', { regex: 'a' })], promise(), [text('ok')]])
+  const e = ended(r.events)
+  assert.equal(e.length, 1)
+  assert.deepEqual({ reason: e[0].reason, rounds: e[0].rounds, toolCalls: e[0].toolCalls, nudges: e[0].nudges }, { reason: 'text', rounds: 3, toolCalls: 1, nudges: 1 })
+  const id = e[0].turnId
+  assert.ok(id)
+  assert.ok(r.events.filter((x) => ['step', 'tool', 'nudge'].includes(x.type as string)).every((x) => x.turnId === id))
+  assert.equal(r.events.find((x) => x.type === 'nudge')?.round, 1)
+})
+
+test('trace: the done and give-up nudges are traced too', async () => {
+  const r = await turn([[text("I can't do that.")], [text('Still no.')]])
+  assert.deepEqual(kinds(r.events), ['giveup'])
+})

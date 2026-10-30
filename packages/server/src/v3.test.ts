@@ -258,7 +258,9 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
     [toolUse('p1', 'todo_write', todos('in_progress', 'pending', 'pending'))],
     [toolUse('p2', 'todo_write', todos('completed', 'in_progress', 'pending'))],
     [text('done')],
+    [text('done')], // the open plan sends the turn back once; it answers again
     [toolUse('p3', 'todo_write', todos('pending'))],
+    [text('done 2')],
     [text('done 2')],
   ]
   await withCtx(script, async ({ ctx, main }) => {
@@ -287,6 +289,7 @@ test('L5: todo_write stores the dependency graph, cascade, and retry', async () 
       { id: 'b', content: 'child', status: 'failed', dependsOn: ['a'] },
     ]))],
     [text('ok')],
+    [text('ok')], // nudged once about the open step
     [toolUse('p3', 'todo_write', list([
       { id: 'a', content: 'root', status: 'pending', dependsOn: ['missing'] },
     ]))],

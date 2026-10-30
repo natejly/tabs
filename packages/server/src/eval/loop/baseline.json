@@ -84,16 +84,16 @@
     "promise_without_action": {
       "id": "promise_without_action",
       "title": "\"I'll create the file now.\" with no tool call",
-      "completed": false,
-      "modelCalls": 1,
-      "toolCalls": 0,
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": null,
-      "nudges": 0,
+      "nudges": 1,
       "historyValid": true,
       "endReason": "text",
       "flags": {
-        "attempts": 1
+        "attempts": 3
       },
       "invariantFailures": []
     },
@@ -116,16 +116,16 @@
     "open_plan_steps": {
       "id": "open_plan_steps",
       "title": "todo_write with 3 steps, finishes 1, says done; continues when told steps are open",
-      "completed": false,
-      "modelCalls": 4,
-      "toolCalls": 3,
+      "completed": true,
+      "modelCalls": 7,
+      "toolCalls": 5,
       "wastedCalls": 0,
       "recovered": null,
-      "nudges": 0,
+      "nudges": 1,
       "historyValid": true,
       "endReason": "text",
       "flags": {
-        "attempts": 4
+        "attempts": 7
       },
       "invariantFailures": []
     },
@@ -250,14 +250,14 @@
     "max_rounds": {
       "id": "max_rounds",
       "title": "model ignores tool_choice none and never stops calling tools",
-      "completed": false,
+      "completed": true,
       "modelCalls": 4,
       "toolCalls": 4,
       "wastedCalls": 1,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
-      "endReason": "error:internal",
+      "endReason": "none",
       "flags": {
         "attempts": 4,
         "lastRoundToolChoice": "none"

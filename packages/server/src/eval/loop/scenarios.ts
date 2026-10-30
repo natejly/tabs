@@ -202,7 +202,9 @@ export const SCENARIOS: Scenario[] = [
     prompt: 'Keep exploring', settings: { loop: { maxRounds: 4 } },
     tools: [...fileTools(), { name: 'peek', kind: 'read', fallback: { out: 'more' } }],
     script: (v) => [v.use('peek', { n: v.round })],
-    min: { model: 4, tool: 3 }, success: (_w, r) => r.endReason === 'text',
+    min: { model: 4, tool: 3 },
+    // The model never writes text here, so the end is judged on the transcript: a notice card, no error card.
+    success: (_w, r) => !r.entries.some((e) => e.body.kind === 'error') && r.entries.some((e) => e.body.kind === 'notice'),
     flags: (_w, r) => ({ lastRoundToolChoice: r.model.calls.at(-1)?.toolChoice ?? 'auto' }),
   },
   {
