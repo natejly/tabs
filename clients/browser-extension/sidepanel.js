@@ -273,10 +273,11 @@ function approvalEl(r) {
     className: a.primary ? 'primary' : '', textContent: a.label, title: a.hint || '',
     onclick: async () => {
       btns.forEach((b) => (b.disabled = true));
-      try { await call('POST', `/api/approvals/${encodeURIComponent(r.approvalId)}/resolve`, { resolution: a.resolution }); } catch (e) { err.textContent = shortError(e.message); btns.forEach((b) => (b.disabled = false)); }
+      // The hash binds the click to the card as shown: the server answers 409 if what would run changed, 410 if it expired.
+      try { await call('POST', `/api/approvals/${encodeURIComponent(r.approvalId)}/resolve`, { resolution: a.resolution, actionHash: r.actionHash }); } catch (e) { err.textContent = shortError(e.message); btns.forEach((b) => (b.disabled = false)); }
     },
   }));
-  const hint = r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
+  const hint = r.stale ? 'This card is out of date. Reopen it in the Boathouse app.' : r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
   return h('div', { className: 'approval pending', role: 'group', ariaLabel: 'Permission request' },
     head(APPROVAL_WAITING),
     r.intent ? h('div', { className: 'intent', textContent: r.intent }) : null,

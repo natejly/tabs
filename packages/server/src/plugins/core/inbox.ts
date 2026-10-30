@@ -36,7 +36,7 @@ export const coreInbox: NonNullable<PluginManifest['inbox']> = {
     const id = rest.join(':')
     if (kind === 'approval') {
       if (!ctx.approvals.inlineSafe(id)) throw new HttpError(409, 'Open the card to answer this one')
-      if (!ctx.approvals.resolve(id, action.id === 'deny' ? 'deny' : action.id === 'always-chat' ? 'always-chat' : 'allow-once')) throw new HttpError(409, 'No longer waiting')
+      if (!ctx.approvals.resolve(id, action.id === 'deny' ? 'deny' : action.id === 'always-chat' ? 'always-chat' : 'allow-once', undefined, undefined, item.actionHash)) throw new HttpError(409, 'No longer waiting')
     } else if (kind === 'widget') {
       try { await runWidgetAction(ctx, id, action.id.split(':')[0]!, action.input) } catch (e) {
         if (!(e instanceof HttpError && e.status === 409 && e.message === WIDGET_DONE)) throw e // answered on the card a moment ago: same result

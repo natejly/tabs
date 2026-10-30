@@ -22,17 +22,18 @@ const ok: TouchIdProvider = { available: () => true, prompt: async () => {} }
 
 test('approve: enrolls once, prompts, posts an HMAC proof of the nonce', async () => {
   const s = setup(ok)
-  await s.t.approve('a1', 'nonce1', 'Use gh')
-  await s.t.approve('a2', 'nonce2', 'Use gh')
+  await s.t.approve('a1', 'nonce1', 'Use gh', 'h1')
+  await s.t.approve('a2', 'nonce2', 'Use gh', 'h2')
   assert.equal(s.posts.filter((p) => p.path.endsWith('/enroll')).length, 1)
   const r = s.posts.find((p) => p.path === '/api/approvals/a1/resolve')!
   assert.equal(r.body.resolution, 'allow-once')
+  assert.equal(r.body.actionHash, 'h1') // the server re-verifies the card it was shown
   assert.equal(r.body.proof, createHmac('sha256', Buffer.from(s.key()!, 'base64')).update('nonce1').digest('hex'))
 })
 
 test('unavailable (no sensor or remote server) fails closed with the Mac message, posting nothing', async () => {
   for (const s of [setup({ available: () => false, prompt: async () => {} }), setup(ok, false)]) {
-    await assert.rejects(s.t.approve('a', 'n', 'r'), new RegExp(UNAVAILABLE))
+    await assert.rejects(s.t.approve('a', 'n', 'r', 'h'), new RegExp(UNAVAILABLE))
     assert.equal(s.t.available(), false)
     assert.deepEqual(s.posts, [])
   }
@@ -40,7 +41,7 @@ test('unavailable (no sensor or remote server) fails closed with the Mac message
 
 test('cancelled prompt posts no proof', async () => {
   const s = setup({ available: () => true, prompt: async () => { throw new Error('Cancelled') } })
-  await assert.rejects(s.t.approve('a', 'n', 'r'), /Cancelled/)
+  await assert.rejects(s.t.approve('a', 'n', 'r', 'h'), /Cancelled/)
   assert.ok(!s.posts.some((p) => p.path.endsWith('/resolve')))
 })
 

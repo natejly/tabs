@@ -600,17 +600,20 @@ final class AppState {
     }
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
-        guard let api else { return }
-        do { try await api.resolveApproval(a.approvalId, r); Haptics.nudge() }
+        guard let api, let h = a.actionHash else { return }
+        do { try await api.resolveApproval(a.approvalId, r, actionHash: h); Haptics.nudge() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
+        catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }
+        catch APIError.server(410, _) { show("This request expired; the action did not run."); await loadTranscript(agentId) }
         catch APIError.server(400, _) where r == .always { show("This can't be always allowed. Approve it once instead.") }
         catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {
-        guard let api else { return }
-        do { _ = try await api.makeRule(approvalId: a.approvalId); show("Rule saved."); await loadTranscript(agentId) }
+        guard let api, let h = a.actionHash else { return }
+        do { _ = try await api.makeRule(approvalId: a.approvalId, actionHash: h); show("Rule saved."); await loadTranscript(agentId) }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
+        catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }
         catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 

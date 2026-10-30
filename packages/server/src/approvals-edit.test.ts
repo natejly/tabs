@@ -36,7 +36,7 @@ const setup = async (input: Record<string, unknown> = { to: 'a@x.com', body: 'he
   await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' })
   const ap = () => m.ctx.tx.page(main.id, undefined, 100).find((e): e is Entry => e.body.kind === 'approval')!.body as Extract<Entry['body'], { kind: 'approval' }>
   await waitFor(() => m.ctx.tx.page(main.id).some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
-  const resolve = (b: object) => app.request(`/api/approvals/${ap().approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify(b) })
+  const resolve = (b: object) => app.request(`/api/approvals/${ap().approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ actionHash: ap().actionHash, ...b }) })
   const audit = () => m.ctx.audit.list({ limit: 100 })
   return { ...m, main, claude, ap, resolve, audit }
 }

@@ -166,7 +166,8 @@ struct AutonomySettingsView: View {
     }
 
     private func answer(_ r: PendingApproval, _ res: ApprovalResolution) {
-        act { try await state.api?.resolveApproval(r.approvalId, res) }
+        guard let h = r.actionHash else { return }
+        act { try await state.api?.resolveApproval(r.approvalId, res, actionHash: h) }
     }
 
     private func act(_ f: @escaping () async throws -> Void) {

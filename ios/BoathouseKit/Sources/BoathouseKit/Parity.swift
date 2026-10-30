@@ -300,6 +300,7 @@ public struct SkillRow: Codable, Equatable, Sendable, Identifiable {
 /// One row of GET /api/approvals (`PendingApproval` in the protocol).
 public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
     public var approvalId: String; public var botId: String; public var title: String; public var summary: String; public var inline: Bool
+    public var actionHash: String?; public var expiresAt: Double?
     public var id: String { approvalId }
 }
 

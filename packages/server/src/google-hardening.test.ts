@@ -375,7 +375,7 @@ test('isolation (composer From): the model cannot name B; the refusal comes befo
   await waitFor(() => approvals().some((e) => (e.body as any).status === 'pending'))
   const ap = approvals()[0]!.body as any
   assert.deepEqual(ap.review.data.accounts.map((x: any) => x.email).sort(), ['a@x.com', 'b@x.com']) // the owner's select only
-  const res = await app.request(`/api/approvals/${ap.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', edits: { account: 'b@x.com' } }) })
+  const res = await app.request(`/api/approvals/${ap.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', actionHash: ap.actionHash, edits: { account: 'b@x.com' } }) })
   assert.equal(res.status, 200)
   await m.ctx.loop.idle(main.id)
   assert.equal(outbox(m.ctx).list()[0]!.accountId, 'b')
