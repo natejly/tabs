@@ -76,6 +76,26 @@ export const boxTools: ToolDef[] = [
     run: async (i, c) => cap(await c.ctx.slots.get('sandbox', { agent: c.t.agent }).readFile(c.t.agent.id, str(i.path, 'path'))),
   },
   {
+    name: 'box_view_image',
+    description: 'Look at an image file on your own computer (a rendered slide, chart, screenshot). Use it to check your own visual work.',
+    properties: { path: S('Absolute path, or relative to /home/box (.png, .jpg or .jpeg, up to 5 MB)') },
+    required: ['path'],
+    summary: (i) => `View ${i.path}`,
+    async run(i, c) {
+      const path = str(i.path, 'path')
+      const mediaType = /\.png$/i.test(path) ? 'image/png' : /\.jpe?g$/i.test(path) ? 'image/jpeg' : undefined
+      if (!mediaType) throw new Error('Only .png, .jpg and .jpeg files can be viewed')
+      if (!c.attach) throw new Error('Images cannot be shown in this context')
+      const box = c.ctx.slots.get('sandbox', { agent: c.t.agent })
+      if (!box.copyOut) throw new Error('This sandbox cannot read images')
+      const buf = await box.copyOut(c.t.agent.id, path, { maxBytes: 5 * 1024 * 1024, signal: c.signal })
+      const magic = mediaType === 'image/png' ? [0x89, 0x50, 0x4e, 0x47] : [0xff, 0xd8, 0xff]
+      if (!magic.every((b, k) => buf[k] === b)) throw new Error(`${path} is not a real ${mediaType === 'image/png' ? 'PNG' : 'JPEG'} image`)
+      c.attach([{ mediaType, dataBase64: buf.toString('base64') }])
+      return `Showing ${path}`
+    },
+  },
+  {
     name: 'box_write_file',
     description: 'Write (create or overwrite) a text file on your own computer. Parent directories are created.',
     properties: { path: S('Absolute path, or relative to /home/box'), content: S('Full file contents') },
