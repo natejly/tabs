@@ -749,8 +749,11 @@ public struct AuditEvent: Codable, Equatable, Sendable, Identifiable {
 // MARK: - Misc request/response shapes
 
 public struct PairCompleteRequest: Codable, Sendable { public var code: String; public var label: String; public var platform: String }
-public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String }
-public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String? }
+/// `expiresAt` (ms since epoch, sliding 30 days) is absent from older servers.
+public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
+public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String?; public var expiresAt: Double? }
+/// POST /api/devices/me/refresh: the rotated token (the old one dies in ~60s).
+public struct DeviceRefreshResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
 
 public enum ApprovalResolution: String, Codable, Sendable { case allowOnce = "allow-once", deny, always, alwaysChat = "always-chat" }
 public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution; public var actionHash: String }
