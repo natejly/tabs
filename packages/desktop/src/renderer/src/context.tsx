@@ -234,6 +234,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
   const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
+  useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
 
   // Opening a crew: fetch its floor once; the 'crewfloor' channel keeps it current after that.
   const openCrewId = crews.crews.some((c) => c.id === selectedId) ? selectedId : null

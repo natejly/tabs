@@ -1108,6 +1108,8 @@ button.sysline:hover { color: var(--text-2); }
 .sec { display: flex; flex-direction: column; gap: var(--s-5); scroll-margin-top: var(--s-6); }
 .sec-title { font-size: var(--fs-4); line-height: var(--lh-4); font-weight: 600; letter-spacing: -0.01em; }
 .rail-dot { position: absolute; right: 6px; top: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--st-waiting); box-shadow: 0 0 0 2px var(--surface); }
+.rail-dot.needs-you { background: var(--accent); }
+.badge.rail-badge.needs-you { background: var(--accent); color: var(--accent-fg); }
 .rail-dot.live { background: var(--st-working); }
 .proactive-why { cursor: pointer; }
 .chat-head { border-bottom: 0; position: relative; z-index: 3; background: var(--bg); } /* opaque so the transcript never reads through it; z 3 sits under chat-float (5) */

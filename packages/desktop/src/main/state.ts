@@ -9,6 +9,8 @@ export const state = {
   notify: true,
   agents: new Map<string, { name: string; status: AgentStatus }>(),
   approvals: new Set<string>(), // pending approvalIds
+  /** Bot whose chat the renderer is showing, or null (other view / hidden). */
+  visibleChat: null as string | null,
 }
 
 const listeners = new Set<() => void>()

@@ -1,7 +1,7 @@
 import type { InboxItem } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyInbox, filterInbox, inboxCrews, parseHref, splitSections, unreadCount } from '../renderer/src/lib/inbox'
+import { applyInbox, botNeedsYou, pendingApprovals, filterInbox, inboxCrews, parseHref, splitSections, unreadCount } from '../renderer/src/lib/inbox'
 
 const item = (id: string, o: Partial<InboxItem> = {}): InboxItem => ({
   id, pluginId: 'p', agentId: 'a1', kind: 'result', title: id, summary: '', createdAt: 1, actionable: false, href: `chat/a1?entry=${id}`, read: false, archived: false, ...o,
@@ -44,4 +44,16 @@ test('parseHref', () => {
   assert.deepEqual(parseHref('chat/a1?entry=e9'), { agentId: 'a1', entryId: 'e9' })
   assert.deepEqual(parseHref('chat/a1'), { agentId: 'a1' })
   assert.equal(parseHref('settings'), null)
+})
+
+test('pendingApprovals counts pending (read too), not archived or other kinds', () => {
+  const l = [item('a', { kind: 'approval', actionable: true }), item('b', { kind: 'approval', actionable: true, read: true }), item('c', { kind: 'approval', actionable: true, archived: true }), item('d', { kind: 'approval', actionable: false }), item('e', { kind: 'question', actionable: true })]
+  assert.deepEqual(pendingApprovals(l).map((i) => i.id), ['a', 'b'])
+})
+
+test('botNeedsYou: waiting status or a pending approval for that Bot', () => {
+  const l = [item('a', { kind: 'approval', actionable: true, agentId: 'a2' })]
+  assert.equal(botNeedsYou({ id: 'a1', status: 'idle' }, l), false)
+  assert.equal(botNeedsYou({ id: 'a2', status: 'idle' }, l), true)
+  assert.equal(botNeedsYou({ id: 'a1', status: 'waiting' }, []), true)
 })
