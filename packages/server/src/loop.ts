@@ -1439,8 +1439,9 @@ export class Loop {
         try {
           out = scrub(await this.locked(lock, call))
         } catch (e2) {
-          const blocked = this.failStep(t, turn, errMsg(e2))
-          throw new Error(`${errMsg(e2)}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
+          const why = scrub(errMsg(e2)) // the stored plan note and the thrown text both reach the model
+          const blocked = this.failStep(t, turn, why)
+          throw new Error(`${why}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
         }
       }
       this.taint(snap, turn, u.name)
