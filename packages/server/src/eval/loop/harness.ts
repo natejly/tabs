@@ -95,9 +95,10 @@ const TURN_TIMEOUT_MS = 20_000
 export async function runScenario(s: Scenario): Promise<Result> {
   const world = new World()
   const model = new ScriptedModel(s.script)
-  const saved = { fetch: globalThis.fetch, err: console.error, warn: console.warn, retry: guardTiming.retryMs, level: process.env.BOATHOUSE_LOG_LEVEL, keys: KEYS.map((k) => process.env[k]) }
+  const saved = { fetch: globalThis.fetch, err: console.error, warn: console.warn, retry: guardTiming.retryMs, scale: guardTiming.scale, level: process.env.BOATHOUSE_LOG_LEVEL, keys: KEYS.map((k) => process.env[k]) }
   globalThis.fetch = ((input: unknown) => { world.net.push(String((input as { url?: string })?.url ?? input)); return Promise.reject(new Error('eval: network is disabled')) }) as typeof fetch
   guardTiming.retryMs = 1
+  guardTiming.scale = 0.001
   console.error = console.warn = () => {} // the loop logs every injected failure; the table is the output here
   process.env.BOATHOUSE_LOG_LEVEL = 'error'
   for (const k of KEYS) delete process.env[k]
@@ -145,6 +146,7 @@ export async function runScenario(s: Scenario): Promise<Result> {
     globalThis.fetch = saved.fetch
     console.error = saved.err; console.warn = saved.warn
     guardTiming.retryMs = saved.retry
+    guardTiming.scale = saved.scale
     if (saved.level === undefined) delete process.env.BOATHOUSE_LOG_LEVEL; else process.env.BOATHOUSE_LOG_LEVEL = saved.level
     KEYS.forEach((k, i) => { if (saved.keys[i] !== undefined) process.env[k] = saved.keys[i] })
   }

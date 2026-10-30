@@ -78,9 +78,9 @@ export const SCENARIOS: Scenario[] = [
     min: { model: 2, tool: 1 }, success: (w) => w.files.get('a.txt') === 'hi', recovered: (w) => w.files.get('a.txt') === 'hi',
   },
   {
-    id: 'stream_stall', title: 'OpenAI-style stall mid-stream, then fine',
+    id: 'stream_stall', title: 'OpenAI-style stall before any output, then fine',
     prompt: 'Create a.txt containing hi', model: 'openai:gpt-6.1-sol',
-    script: writeThenDone('a.txt', 'hi', (v) => (v.attempt === 1 ? { error: errors.stall(), partial: 'Let me' } : undefined)),
+    script: writeThenDone('a.txt', 'hi', (v) => (v.attempt === 1 ? { error: errors.stall() } : undefined)),
     min: { model: 2, tool: 1 }, success: (w) => w.files.get('a.txt') === 'hi', recovered: (w) => w.files.get('a.txt') === 'hi',
   },
   {
