@@ -114,6 +114,7 @@ export function jobWake(o: {
   logTail?: string
   commits?: string[]
   result?: string
+  retryable?: boolean
 }): string {
   const verb = o.status === 'done' ? 'finished' : o.status === 'stalled' ? 'stalled' : o.status === 'failed' ? 'failed' : 'cancelled'
   const head = o.kind === 'subagent'
@@ -128,6 +129,7 @@ export function jobWake(o: {
     o.result?.trim() ?? '',
   ].filter((s) => s !== '').join('\n')
   if (o.status === 'stalled') return `${body}\n\nThe log has not grown. Check the job and tell the owner. Do not claim it is still making progress.`
+  if (o.retryable) return `${body}\n\nNothing ran, so nothing changed. The owner has a Retry button for this job. Tell the owner it failed and can be retried. Do NOT start it again yourself and do not retry it.`
   if (o.kind === 'subagent' && o.status === 'failed') return `${body}\n\nTry one other approach first: follow up with task {worker: "${o.worker}"}, use a different worker or tool, or do it yourself. If that also fails, tell the owner what was tried and the blocker.`
   if (o.kind === 'subagent') return `${body}\n\nReply to the owner with this. Your message ends the turn. To follow up on this work: task {worker: "${o.worker}"}`
   return body

@@ -581,6 +581,12 @@ export interface Task {
   idleAt?: number
   /** Newest commit the supervisor saw in `cwd` since the job started (`%h %s`). */
   commit?: string
+  /** Failed because of a config error (no tools ran): the owner can tap Retry. Never retried automatically. */
+  retryable?: boolean
+  /** Set when the owner tapped Retry. */
+  retriedAt?: number
+  /** How Retry re-runs it: the original tool call, sent through the Bot's normal turn. `sources` = taint the first call carried. */
+  retry?: { tool: string; input: Record<string, unknown>; sources?: string[] }
 }
 export type RoutineTrigger =
   | { kind: 'cron'; cron: string }
