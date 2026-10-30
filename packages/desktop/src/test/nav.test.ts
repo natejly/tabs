@@ -25,7 +25,7 @@ test('retired page ids alias to their new home', () => {
     assert.equal(resolvePage(old), now)
   }
   assert.equal(resolvePage('apps'), 'apps')
-  assert.deepEqual([...ADVANCED_PAGES], ['context', 'limits', 'loop'])
+  assert.deepEqual([...ADVANCED_PAGES], ['context', 'limits', 'loop', 'health'])
   assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
   assert.ok(visibleSettingsPages(true).includes('computer'))
   assert.ok(visibleSettingsPages(true).includes('memory'))
