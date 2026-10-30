@@ -690,6 +690,12 @@ public struct TaskItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var result: String?
     public var startedAt: Double?
     public var endedAt: Double?
+    public var retryable: Bool?
+    public var retriedAt: Double?
+}
+extension TaskItem {
+    /// Failed, retryable and not yet retried: the same gate as desktop `canRetry`.
+    public var canRetry: Bool { status == "failed" && retryable == true && retriedAt == nil }
 }
 
 public struct RoutineResult: Codable, Equatable, Hashable, Sendable { public var at: Double; public var outcome: String; public var text: String? }
