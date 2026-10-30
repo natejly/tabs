@@ -42,6 +42,34 @@ test('a file rewritten from outside after it was captured mid-write is served fr
   } finally { cleanup() }
 })
 
+test('a blob-backed file rewritten on disk never 404s on /blob while it is re-extracted', { timeout: 30_000 }, async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain().id, ref = { id: a, shared: false }, app = createApp(ctx, 'tok')
+    const dir = filesDir(ctx.cfg.dataRoot, ref), abs = path.join(dir, 'deck.pptx'), full = pptx()
+    ctx.plugins.start()
+    diskFiles(ctx).ensure(ref)
+    fs.writeFileSync(abs, full)
+    const f = await adoptDelivered(ctx, a, 'deck.pptx')
+    const old = files(ctx).get(f.id)!.blobId
+    assert.ok(old)
+    const next = Buffer.concat([full, Buffer.from('x')]) // new bytes, same name
+    fs.writeFileSync(abs, next)
+    const seen: number[] = []
+    for (let i = 0; i < 150; i++) {
+      diskFiles(ctx).reconcile(ref)
+      const r = await get(app, `/api/files/${f.id}/blob`)
+      seen.push(r.status)
+      if (files(ctx).get(f.id)?.blobId !== old) break
+      await sleep(30)
+    }
+    assert.notEqual(files(ctx).get(f.id)?.blobId, old, 're-extracted into a fresh blob')
+    assert.ok(seen.every((s) => s === 200), `statuses: ${seen.join(',')}`)
+    const r = await get(app, `/api/files/${f.id}/blob`)
+    assert.ok(Buffer.from(await r.arrayBuffer()).equals(next))
+  } finally { cleanup() }
+})
+
 test('a 0-byte blob whose row says size > 0 is refused as still being written', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
