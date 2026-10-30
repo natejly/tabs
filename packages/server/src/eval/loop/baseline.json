@@ -414,17 +414,83 @@
     "context_limit": {
       "id": "context_limit",
       "title": "non-Anthropic model; tool outputs accumulate past the context limit",
-      "completed": false,
-      "modelCalls": 7,
+      "completed": true,
+      "modelCalls": 12,
+      "toolCalls": 11,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 13,
+        "peakEstTokens": 9301
+      },
+      "invariantFailures": []
+    },
+    "overflow_recovery": {
+      "id": "overflow_recovery",
+      "title": "prompt under the clear trigger but the provider says context too long once",
+      "completed": true,
+      "modelCalls": 8,
       "toolCalls": 7,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 9
+      },
+      "invariantFailures": []
+    },
+    "overflow_unrecoverable": {
+      "id": "overflow_unrecoverable",
+      "title": "context too long even after clearing: one retry, then the error card",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 3,
       "wastedCalls": 0,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
       "endReason": "error:api_error",
       "flags": {
-        "attempts": 8,
-        "peakEstTokens": 9301
+        "attempts": 5
+      },
+      "invariantFailures": []
+    },
+    "anthropic_unchanged": {
+      "id": "anthropic_unchanged",
+      "title": "Anthropic long run: requests keep full results and the server-side context edit flags",
+      "completed": true,
+      "modelCalls": 12,
+      "toolCalls": 11,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 12,
+        "stubbedResults": 0
+      },
+      "invariantFailures": []
+    },
+    "todo_preserved": {
+      "id": "todo_preserved",
+      "title": "non-Anthropic pressure clearing never touches todo_write results",
+      "completed": true,
+      "modelCalls": 14,
+      "toolCalls": 12,
+      "wastedCalls": 1,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 14,
+        "stubbedResults": 7
       },
       "invariantFailures": []
     },

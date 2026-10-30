@@ -33,4 +33,4 @@ Append to `SCENARIOS`: `prompt`, a reactive `script`, optional `tools` / `setup`
 - `msToEnd`: wall time, informational, never compared.
 - flags: scenario-specific (`modelWarned`, `approvalAsked`, ...). Invariant failures are hard test failures.
 
-Unmodelled: Anthropic server-side context editing and compaction (the request carries the flags; the scripted model does not act on them).
+Unmodelled: Anthropic server-side context editing and compaction (the request carries the flags; the scripted model does not act on them). Non-Anthropic request-time clearing (`contextguard.ts`) is real and measured by `context_limit`, `overflow_*`, `todo_preserved`; `anthropic_unchanged` pins that Anthropic requests stay untouched.
