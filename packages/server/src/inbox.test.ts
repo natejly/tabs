@@ -52,6 +52,15 @@ test('publish keeps an https action url and drops any other', () => {
   } finally { s.cleanup() }
 })
 
+test('publish keeps a strict in-app navigate and drops anything else', () => {
+  const s = mk()
+  try {
+    const nav = ['connect:google', 'connect:google:a%40x.com', 'javascript:alert(1)', 'connect:google:../x', 'connect:google:a b', 'connect:google:' + 'a'.repeat(201)]
+    const it = s.ctx.inbox.publish(pub('x:n', { actions: nav.map((navigate, i) => ({ id: `n${i}`, label: 'N', navigate })) }))
+    assert.deepEqual(it.actions!.map((x) => x.navigate), ['connect:google', 'connect:google:a%40x.com', undefined, undefined, undefined, undefined])
+  } finally { s.cleanup() }
+})
+
 test('publish, republish keeps state, retract, unread, archive, read-all, hub events', () => {
   const s = mk()
   try {

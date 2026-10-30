@@ -11,7 +11,7 @@ import { VaultView } from './VaultView'
 
 /** Per-app detail views, keyed by plugin id. AppDetail renders one above the generic tool list when present; other streams register theirs here. */
 /** A view with `showWhenNotReady` also renders before the app is ready (e.g. a permissions fix-it card). */
-export const appViews: Record<string, ComponentType<{ plugin: AppRow; onChanged(): void }> & { showWhenNotReady?: boolean }> = {
+export const appViews: Record<string, ComponentType<{ plugin: AppRow; onChanged(): void; reconnect?: string }> & { showWhenNotReady?: boolean }> = {
   vault: VaultView,
   imessage: MessagesView,
   google: GoogleAccounts,

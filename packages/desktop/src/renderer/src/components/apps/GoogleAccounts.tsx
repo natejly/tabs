@@ -178,7 +178,7 @@ function BotRow({ agent, accounts, prefs, onSave }: { agent: { id: string; name:
 }
 
 /** Apps > Google Workspace: the connected accounts and what each Bot may use. Everything saves as soon as it changes. */
-export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): void }) {
+export function GoogleAccounts({ onChanged, reconnect }: { plugin: AppRow; onChanged(): void; reconnect?: string }) {
   const { agents } = useApp()
   const { accounts, error: loadErr, refresh } = useGoogleAccounts()
   const [err, setErr] = useState<unknown>(null)
@@ -201,6 +201,11 @@ export function GoogleAccounts({ onChanged }: { plugin: AppRow; onChanged(): voi
 
   useEffect(() => { api.googleClient().then(setClient).catch((e) => setErr(e)) }, [])
   const ready = client?.configured === true
+  const asked = useRef(false)
+  useEffect(() => { // an inbox "Reconnect": run that account's sign-in once, when the account and OAuth client are known (else just show the page)
+    const a = reconnect && !asked.current ? accounts?.find((x) => x.id === reconnect) : undefined
+    if (a && ready) { asked.current = true; void act(() => signIn('google', a.email, a.id)) }
+  }) // eslint-disable-line react-hooks/exhaustive-deps
   const save: Save = async (fn) => {
     setErr(null)
     try { await fn(); await refresh(); onChanged() } catch (e) { setErr(e) }

@@ -9,6 +9,9 @@ import { HttpError } from './util.js'
  * "Everything waiting on the owner". Core only owns the collection, the hook and the SSE channel:
  * plugins publish/retract their own items (`ctx.inbox.publish/retract`) and run inline actions in `manifest.inbox.act`.
  */
+/** The only in-app links an action may carry: connect an app, optionally one account (percent-encoded). */
+export const NAVIGATE = /^connect:[a-z0-9-]+(:[A-Za-z0-9._@+%-]{1,200})?$/
+
 /** Text from untrusted sources (email subjects, page titles) lands here: one line, no control or bidi characters, capped. */
 export const clean = (s: string, max: number): string => {
   const t = s.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -43,7 +46,7 @@ export class Inbox {
       title: clean(redactSecrets(p.title), 120),
       summary: clean(redactSecrets(p.summary), 300),
       href: HREF.test(p.href) ? p.href : `chat/${p.agentId}`,
-      ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}) })) } : {}),
+      ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate } : {}) })) } : {}),
       ...(crewId ? { crewId } : {}),
       createdAt: prev?.createdAt ?? p.createdAt ?? Date.now(),
       read: prev?.read ?? false,
