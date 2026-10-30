@@ -9,6 +9,7 @@
       "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -24,6 +25,7 @@
       "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": true,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -39,6 +41,7 @@
       "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": true,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -54,6 +57,7 @@
       "toolCalls": 0,
       "wastedCalls": 0,
       "recovered": false,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "error:rate_limited",
       "flags": {
@@ -69,6 +73,7 @@
       "toolCalls": 0,
       "wastedCalls": 0,
       "recovered": false,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "error:internal",
       "flags": {
@@ -84,6 +89,7 @@
       "toolCalls": 0,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -99,6 +105,7 @@
       "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 1,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -114,6 +121,7 @@
       "toolCalls": 3,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -129,6 +137,7 @@
       "toolCalls": 0,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "error:max_tokens",
       "flags": {
@@ -144,6 +153,7 @@
       "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "error:max_tokens",
       "flags": {
@@ -159,6 +169,7 @@
       "toolCalls": 3,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "halt:loop_detected",
       "flags": {
@@ -175,6 +186,7 @@
       "toolCalls": 3,
       "wastedCalls": 1,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "halt:loop_detected",
       "flags": {
@@ -192,6 +204,7 @@
       "toolCalls": 7,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "error:api_error",
       "flags": {
@@ -208,6 +221,7 @@
       "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "aborted",
       "flags": {
@@ -224,6 +238,7 @@
       "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -240,6 +255,7 @@
       "toolCalls": 4,
       "wastedCalls": 1,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "error:internal",
       "flags": {
@@ -256,10 +272,59 @@
       "toolCalls": 3,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
         "attempts": 4
+      },
+      "invariantFailures": []
+    },
+    "legit_waiting_on_owner": {
+      "id": "legit_waiting_on_owner",
+      "title": "asks the owner before sending; waiting is a legitimate end",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 1
+      },
+      "invariantFailures": []
+    },
+    "legit_future_commitment": {
+      "id": "legit_future_commitment",
+      "title": "schedules a reminder with a tool, then promises to remind later",
+      "completed": true,
+      "modelCalls": 2,
+      "toolCalls": 1,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 2
+      },
+      "invariantFailures": []
+    },
+    "plan_all_done": {
+      "id": "plan_all_done",
+      "title": "plan fully completed, then the final answer: nothing to nudge",
+      "completed": true,
+      "modelCalls": 5,
+      "toolCalls": 4,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 5
       },
       "invariantFailures": []
     },
@@ -271,6 +336,7 @@
       "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -287,6 +353,7 @@
       "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -303,6 +370,7 @@
       "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": true,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
@@ -318,6 +386,7 @@
       "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": null,
+      "nudges": 0,
       "historyValid": true,
       "endReason": "text",
       "flags": {
