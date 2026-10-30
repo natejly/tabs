@@ -7,7 +7,7 @@ import { mem } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import {
   CHECKIN_MS, claimsDone, clearCheckin, dangerHit, feedbackLine, GAP_MS, isNarration, loadMemo, openerOf,
-repeatedStockOpeners, resumeBlock, rollMemo, routineIntent, saveMemo, scheduleCheckin,
+planBlocked, planNudge, promisesAction, repeatedStockOpeners, resumeBlock, rollMemo, routineIntent, saveMemo, scheduleCheckin,
 } from './feel.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
@@ -224,4 +224,21 @@ test('feedback: thumbs-down with a note is a bot correction; thumbs-up confirms;
 test('errorNudge: a tool error is not called a permission denial', async () => {
   const { errorNudge } = await import('./feel.js')
   assert.match(errorNudge('routine_list', 'Unknown tool', 0, 'high', []), /error, not a permission denial/)
+})
+
+test('promisesAction: announces work it would do now', () => {
+  for (const t of ["I'll create the file now.", "Let me run the tests.", 'Found the bug. Next I\'ll patch it.', "Now I'm going to write the report.", "I will send the draft to the folder.", "Here are the steps I'll take:", "I\u2019ll check the logs.", "Wrote a.txt.\nNow I\u2019ll write b.txt."]) assert.equal(promisesAction(t), true, t)
+})
+
+test('promisesAction: questions, waiting, later commitments and plain answers are not promises', () => {
+  for (const t of ['Want me to send it? Let me know and I\'ll send it.', "I'll send it once you confirm.", "If you'd like, I'll run the tests.", 'Shall I create the file?', "I'll need your approval before I send it.", "I'll remind you tomorrow at 9.", "I'll keep an eye on the build.", "I'll check back in 10 minutes.", "I'll be here if you need anything else.", 'Created hello.txt.', 'The build passed: 3 tests.', "I'll let you know when it finishes.", 'Which one should I use? I will wait for you to pick.', '']) assert.equal(promisesAction(t), false, t)
+})
+
+test('planBlocked and planNudge', () => {
+  assert.equal(planBlocked('Which of these should I do next?'), true)
+  assert.equal(planBlocked('Step 2 failed because the file is missing.'), true)
+  assert.equal(planBlocked('All finished.'), false)
+  const n = planNudge(['write b.txt', 'write c.txt'])
+  assert.match(n, /"write b.txt"; "write c.txt"/)
+  assert.match(n, /todo_write/)
 })

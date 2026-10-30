@@ -439,10 +439,9 @@ test('H2: subagents are capped at 4 running per Bot and 30 rounds', async () => 
   await withCtx(rounds, async ({ ctx, claude, main }) => {
     const mSessionId = 'sub:x'
     ctx.msgs.append(mSessionId, { role: 'user', content: 'job' })
-    await assert.rejects(
-      ctx.loop.runConversation({ t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId }, signal: new AbortController().signal, child: true, quiet: true, source: 'task' }),
-      /Stopped after 30 tool rounds/,
-    )
+    // Out of rounds ends the worker with a result its parent can read, not a thrown error.
+    const out = await ctx.loop.runConversation({ t: { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId }, signal: new AbortController().signal, child: true, quiet: true, source: 'task' })
+    assert.match(out, /Stopped at the limit of 30 tool rounds/)
     assert.equal(claude.calls.length, 30)
   })
 })

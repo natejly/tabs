@@ -26,6 +26,7 @@ Append to `SCENARIOS`: `prompt`, a reactive `script`, optional `tools` / `setup`
 - `completed`: `success()` on the world.
 - `modelCalls` / `toolCalls`: model replies delivered / tool_use blocks requested (including cut-off ones the loop dropped).
 - `wastedCalls`: model calls and tool calls beyond the scenario's `min` (a scenario may override).
+- `nudges`: user notes the loop added after a text-only reply (done / give-up / promise / plan). The negative-control scenarios (`legit_*`, `plan_all_done`) must stay at 0.
 - `recovered`: only for injected failures: did the run get past it.
 - `historyValid`: every tool_use answered by a tool_result in the next message, no orphans, roles alternate.
 - `endReason`: `text`, `halt:<code>`, `error:<code>`, `aborted`.

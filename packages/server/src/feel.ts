@@ -105,6 +105,39 @@ export function errorNudge(tool: string, reason: string, priorFails: number, per
   return `<system-note>Tool failed: ${tool}. Reason: ${why}. Do not end the turn on this. This is an error, not a permission denial.${alt} Do not guess a result. If you end up stopping, say which step failed and that it is not done.</system-note>`
 }
 
+/** Promise-without-action nudges per run, by persistence. */
+export const PROMISE_NUDGES: Record<Persistence, number> = { low: 1, normal: 2, high: 2 }
+
+// The last sentence says the model itself will act now ("I'll create it", "Let me run", "Next I'll", "Now I'm going to"), or the reply ends on a colon.
+const ANNOUNCE = /\b(?:i(?:'|\u2019)ll|i will|i(?:'|\u2019)m going to|i am going to|i(?:'|\u2019)m about to|let me|next,? i(?:'|\u2019)ll|now,? i(?:'|\u2019)ll)\s+(?!be\b|keep\b|remind\b|ping\b|let you\b|tell you\b|wait\b|stand by\b|get back\b|follow up\b|check back\b|know\b|also (?:be|keep|remind))/i
+// Waiting on the owner: a question, an offer, or a request for approval.
+const WAITING = /\b(?:once you|when you|after you|if you(?:'|\u2019)?d|if you would|if you want|if you like|if you prefer|let me know|want me to|would you like|shall i|should i|do you want|your (?:ok|okay|go-ahead|approval|confirmation|call|decision)|approv|permission|confirm|before i (?:send|proceed|go ahead))/i
+// A commitment for later or for the background, not for right now.
+const LATER = /\b(?:tomorrow|tonight|later|next (?:week|month|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this (?:evening|afternoon|weekend)|at \d{1,2}(?::\d{2})?\s*(?:am|pm)?|in (?:\d+|a few|an?) (?:minutes?|hours?|days?|weeks?)|remind you|keep an eye|monitor|check back|whenever|every (?:day|morning|week|hour))\b/i
+
+const lastSentence = (text: string): string => {
+  const t = text.trim()
+  const parts = t.split(/(?<=[.!?:])\s+|\n+/).filter(Boolean)
+  return parts[parts.length - 1] ?? t
+}
+
+/** The reply announces an action the model would do now but made no tool call. Not a question, not waiting on the owner, not a later commitment. */
+export function promisesAction(text: string): boolean {
+  const t = text.trim()
+  if (!t || /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || LATER.test(lastSentence(t))) return false
+  return ANNOUNCE.test(lastSentence(t)) || t.endsWith(':')
+}
+
+/** Appended as a user note when a reply announced an action and made no call. */
+export const PROMISE_NUDGE = '<system-note>You said you would act but made no tool call, so nothing happened. If you meant to act, make the call now. If you are waiting on the owner, say so plainly.</system-note>'
+
+/** The reply says why the plan stopped (waiting, blocked, failed, asking), so open steps are not a surprise. */
+export const planBlocked = (text: string): boolean => /\?["')\]]*\s*$/.test(text.trim()) || WAITING.test(text) || /\b(?:blocked|waiting on|failed|can(?:'|\u2019)t|cannot|unable|stopped|cancel)/i.test(text)
+
+/** Appended when a reply ended the turn while this turn's own plan still had runnable open steps. */
+export const planNudge = (titles: string[]): string =>
+  `<system-note>Your plan still has open steps: ${titles.map((t) => `"${t.slice(0, 80)}"`).join('; ')}. Continue them. If a step no longer applies, or cannot be done, mark it cancelled or failed with a reason using todo_write. If you need the owner, ask plainly.</system-note>`
+
 const GIVEUP = /\b(i can(?:'|\u2019)?t|i cannot|i(?:'|\u2019)m unable to|i am unable to|i(?:'|\u2019)m not able to|i wasn(?:'|\u2019)t able to|i was not able to|not possible for me|i (?:don(?:'|\u2019)t|do not) have (?:access|a way|the ability)|no way for me to|you(?:'|\u2019)ll need to (?:do|handle) (?:this|it) yourself)\b/i
 const STOP = /\b(approv|permission|denied|declined|need your ok|your ok|can(?:'|\u2019)?t wait|cannot wait)/i
 
