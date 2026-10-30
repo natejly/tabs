@@ -208,3 +208,18 @@ test('migration: the verbose "Reminder for Nate: it is now time to find jobs (..
   const p = 'Reminder for Nate: it is now time to find jobs (he asked for this 5 minutes ago at 1:52 AM on Oct 21, 2026). Send him a short message telling him it\'s time to look for jobs, and offer to help.'
   assert.equal(reminderFrom({ name: 'Reminder: find jobs', prompt: p, until: false }), 'Time to find jobs.')
 })
+
+test('routine_create / routine_update reject pointer-only prompts', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    const create = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_create')!
+    const update = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_update')!
+    const e = ctx.tx.add(main, ctx.agents.get(main)!.currentSessionId, { kind: 'user_message', text: 'Check the weather forecast every day' } as never)
+    const c = { ctx, t: { tAgentId: main, agent: ctx.agents.get(main)! }, turn: { tainted: false, messageId: e.entryId } } as unknown as ToolCtx
+    await assert.rejects(create.run({ name: 'x', prompt: 'Make that a daily routine plz', cron: '0 9 * * *' }, c), /self-contained/)
+    await assert.rejects(create.run({ name: 'x', prompt: 'check the weather forecast, every day.', cron: '0 9 * * *' }, c), /self-contained/)
+    await create.run({ name: 'Weather', prompt: 'Fetch the forecast for NYC and send a one-line summary', cron: '0 9 * * *' }, c)
+    const r = ctx.scheduler.list(main).find((x) => x.name === 'Weather')!
+    await create.run({ name: 'Rem', reminder: 'Call mom.', trigger: { kind: 'once', at: Date.now() + HOUR } }, c)
+    await assert.rejects(update.run({ id: r.id, prompt: 'do it' }, c), /self-contained/)
+  })
+})
