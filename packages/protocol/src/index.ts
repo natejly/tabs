@@ -956,6 +956,8 @@ export type EntryBody =
       remember?: string
       /** What "Always approve in this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
       chatScope?: string
+      /** A muted info line from a plugin (e.g. which accounts the Bot is signed in to). Never changes whether the card is shown. */
+      note?: string
       /** "Always allow" on this card grants the tool to the Bot (`Agent.allowTools`). */
       grant?: boolean
       /** The tool a `grant` card would allow. */
@@ -1294,8 +1296,9 @@ export interface ChromeProfile { dir: string; name: string }
 export interface ChromeOrigin { site: string; cookies: number; /** ms since epoch; 0 = unknown. */ lastUsed: number; hosts: string[] }
 export interface ChromeCookie { host: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; sameSite: 'Strict' | 'Lax' | 'None' | 'unspecified'; /** unix seconds; absent = session */ expires?: number }
 
-/** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or they expired). */
-export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing'; machine: string }
+/** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or the site logged it out). `expired`: the grant lapsed and its cookies were removed; re-import renews it. */
+export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' }
+export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 
 // ---- iMessage (plugin `imessage`; daemon `imsg.ts` is the only code that touches chat.db or osascript) ----
@@ -2075,6 +2078,7 @@ export interface SearchHit {
 }
 
 export { isPublicSuffix, registrableDomain } from './psl.js'
+export { isSensitiveSite } from './sensitive.js'
 export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
 export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'

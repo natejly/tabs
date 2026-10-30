@@ -32,6 +32,7 @@ struct ApprovalCardView: View {
                     Text("Expires in \(ApprovalRules.countdown(ms: exp - nowMs))").font(.caption.monospacedDigit()).foregroundStyle(Theme.text3)
                 }
                 if let r = approval.reason, ui.status != .pending { Text(r).font(.caption).foregroundStyle(Theme.text3) }
+                if let n = approval.note, !n.isEmpty { Text(n).font(.caption).foregroundStyle(Theme.text3) }
                 if let n = ui.note { Text(n).font(.footnote).foregroundStyle(Theme.text3) }
                 if !ui.buttons.isEmpty { buttons(ui.buttons) }
             }
