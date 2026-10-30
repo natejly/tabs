@@ -27,7 +27,7 @@ test('detect: fake files and unsupported types get clear messages', () => {
   assert.throws(() => detectKind('fake.xlsx', docx()), /isn't a real xlsx/)
   assert.throws(() => detectKind('a.txt', png()), /isn't a real txt/)
   assert.throws(() => detectKind('a.txt', Buffer.from('a\0b')), /isn't a real txt/)
-  for (const n of ['a.pptx', 'a.exe', 'a.doc', 'noext']) assert.throws(() => detectKind(n, Buffer.from('x')), (e: Error) => e.message.includes(SUPPORTED_TYPES))
+  for (const n of ['a.pptm', 'a.exe', 'a.doc', 'noext']) assert.throws(() => detectKind(n, Buffer.from('x')), (e: Error) => e.message.includes(SUPPORTED_TYPES))
 })
 
 test('zip bombs: entry count and unpacked/packed ratio (never absolute size)', () => {
@@ -75,7 +75,7 @@ test('extract xlsx: sheets, 200-row markdown table, more-rows line, cached formu
   assert.match(r.text, /\| 200 \| row200 \|/)
   assert.doesNotMatch(r.text, /row201/)
   assert.match(r.text, /\[Showing the first 200 rows of this sheet; the full file is attached\]/)
-  assert.match(r.text, /## Calc[\s\S]*\| 3 \|/)
+  assert.match(r.text, /## Calc[\s\S]*\| 3 \(=A1\+A2\) \|/)
 })
 
 test('grid: capped rows, sheet list, sheet choice, csv', async () => {

@@ -17,9 +17,12 @@ export const EXTRACT_TIMEOUT_MS = 60_000
 /** Anthropic caps a request at 32 MB and base64 adds a third: native PDFs together stay under this many raw bytes, else the text goes instead. */
 export const NATIVE_PDF_BYTES = 20 * MB
 export const SHEET = { sheets: 20, rows: 50_000, cols: 100, textRows: 200 }
-export const SUPPORTED_TYPES = 'PDF, DOCX, XLSX, XLS, CSV, PNG, JPEG, GIF, WEBP, MD, TXT or JSON'
+export const SLIDES = { slides: 300 }
+/** Real inflated bytes allowed per zip entry (declared sizes are never trusted) when parsing office packages. */
+export const ZIP_ENTRY_MAX = 32 * MB, ZIP_TOTAL_MAX = 128 * MB
+export const SUPPORTED_TYPES = 'PDF, DOCX, XLSX, XLS, PPTX, CSV, PNG, JPEG, GIF, WEBP, MD, TXT or JSON'
 export const UNSUPPORTED = `That file type isn't supported. Supported: ${SUPPORTED_TYPES}.`
-export const KIND_LABEL: Record<UploadKind, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Spreadsheet', csv: 'CSV', image: 'Image', text: 'Text file' }
+export const KIND_LABEL: Record<UploadKind, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Spreadsheet', pptx: 'Slides', csv: 'CSV', image: 'Image', text: 'Text file' }
 /** Large files give partial text plus this note; the original is always kept whole. */
 export const partialNote = (what: string) => `[Showing ${what}; the full file is attached]`
 /** attachment_read: the most text one call returns, the whole-file extraction cap (chars; pages are cut at a boundary with a note), and its time budget (a 1 GB PDF is minutes, not seconds). */
