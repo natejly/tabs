@@ -19,16 +19,16 @@ function fake() {
   return { calls, inputs, docker }
 }
 
-test('provision puts the cookie store in RAM before any browser starts: stale stores deleted, Default/Network linked to /dev/shm, closed on failure', async () => {
+test('provision puts the cookie store in RAM before any browser starts: stale stores deleted, Default/Cookies* and Network linked to /dev/shm, closed on failure', async () => {
   const f = fake()
   const box = createDockerBox(DISPLAY_BOX_IMAGE, { docker: f.docker })
   await box.exec('a1', 'true')
   const prov = f.calls.find((c) => c[0] === 'exec' && c.at(-1)!.includes('box-provision'))!.at(-1)!
-  assert.ok(prov.includes('install -d -o chrome -g chrome -m 700') && prov.includes('/dev/shm/chrome-net'), 'private RAM dir for chrome only')
-  assert.ok(prov.includes('rm -f "$P"/Cookies "$P"/Cookies-journal'), 'legacy store removed')
-  assert.ok(prov.includes('rm -rf "$P/Network" && ln -s /dev/shm/chrome-net "$P/Network"'), 'on-disk Network dir replaced by the link')
-  assert.ok(prov.includes('[ "$(readlink "$P/Network")" = /dev/shm/chrome-net ] ||'), 'idempotent')
-  assert.ok(prov.indexOf('box-provision &&') < prov.indexOf('/dev/shm/chrome-net') && prov.endsWith('&& echo isolated'), 'chained: a failed step fails the provision, nothing is reported isolated')
+  assert.ok(prov.includes('install -d -o chrome -g chrome -m 700') && prov.includes('R=/dev/shm/chrome-net'), 'private RAM dir for chrome only')
+  assert.ok(prov.includes('for f in Cookies Cookies-journal Cookies-wal Cookies-shm Network;'), 'each store file is covered')
+  assert.ok(prov.includes('rm -rf "$P/$f" && ln -sfn "$t" "$P/$f" && chown -h chrome:chrome "$P/$f"'), 'a real file is replaced by a link into RAM')
+  assert.ok(prov.includes('[ "$(readlink "$P/$f")" = "$t" ] ||') && prov.includes('|| exit 1'), 'idempotent, fails closed')
+  assert.ok(prov.indexOf('box-provision &&') < prov.indexOf('R=/dev/shm/chrome-net') && prov.endsWith('&& echo isolated'), 'chained: a failed step fails the provision, nothing is reported isolated')
 })
 
 test('snapshot: the -snap copy of the browser volume loses the sealed copy and every cookie store; the home volume is copied as is', async () => {
