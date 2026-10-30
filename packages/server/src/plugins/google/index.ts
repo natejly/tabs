@@ -44,7 +44,7 @@ const google: PluginManifest = {
   triggers: gmailTriggers,
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
-  inbox: { act: async (ctx, item) => cancelHeld(ctx, item.id.slice('held:'.length)), reconcile: heldInbox },
+  inbox: { act: async (ctx, item) => { if (item.id.startsWith('held:')) cancelHeld(ctx, item.id.slice('held:'.length)) }, reconcile: heldInbox }, // act: other rows (sign-in-again) only navigate, so they are a no-op here
   connectVia: (ctx) => (creds(ctx) ? { kind: 'oauth' } : { kind: 'open', target: 'app', label: 'Add Google credentials' }),
   status: (ctx) => {
     if (!creds(ctx)) return { state: 'needs_connection', hint: NEED_CREDS }

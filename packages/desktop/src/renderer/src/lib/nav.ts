@@ -46,6 +46,15 @@ export const viewTarget = (target: string): string =>
   : target === 'tasks' || target === 'routines' ? 'settings:routines'
   : target
 
+/** `connect:<app>[:<account id>]` (without the prefix → pass the rest): the app, and the account to reconnect when the link names one. */
+export function parseConnect(rest: string): { id: string; account?: string } {
+  const i = rest.indexOf(':')
+  if (i < 0) return { id: rest }
+  let account = rest.slice(i + 1)
+  try { account = decodeURIComponent(account) } catch { /* keep as given */ }
+  return { id: rest.slice(0, i), ...(account ? { account } : {}) }
+}
+
 /** The level shown on Settings > Autonomy: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
 export function displayedAutonomy(s: { autonomy: Autonomy; autonomyOverride?: boolean; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean }; autoReview?: { isEnabled: boolean } }): Autonomy | 'custom' {
   if (!s.autonomyOverride) return s.autonomy
