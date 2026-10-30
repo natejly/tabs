@@ -1,3 +1,4 @@
+import { redactSecrets } from '../../redact.js'
 import { wakeFailed } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
@@ -291,7 +292,7 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
     finish(ctx, l, 'failed', 'The Claude Code process ended unexpectedly')
   } catch (e) {
     const err = `${cliError(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
-    finish(ctx, l, 'failed', ctx.vault?.scrubAll?.(err) ?? err)
+    finish(ctx, l, 'failed', redactSecrets(ctx.vault?.scrubAll?.(err) ?? err))
   }
 }
 

@@ -1,7 +1,7 @@
 import { log } from './log.js';
 import fs from 'node:fs'
 import path from 'node:path'
-import { redactSecrets, redactValue } from './redact.js'
+import { redact, redactDeep } from './redact.js'
 import type { Ctx } from './ctx.js'
 
 /** Plug a service in later (`setErrorReporter`). The default does nothing. */
@@ -36,8 +36,8 @@ export function initErrors(dataRoot: string): void {
       try {
         const o = JSON.parse(lines[i]) as ErrorRecord & { fields?: { stack?: unknown } }
         if (typeof o?.ts !== 'string' || typeof o.msg !== 'string') continue
-        const stack = typeof o.fields?.stack === 'string' ? redactSecrets(o.fields.stack) : undefined
-        seeded.push({ ts: o.ts, source: String(o.source), scope: String(o.scope), msg: redactSecrets(o.msg), ...(o.botId ? { botId: o.botId } : {}), ...(stack ? { stack } : {}) })
+        const stack = typeof o.fields?.stack === 'string' ? redact(o.fields.stack) : undefined
+        seeded.push({ ts: o.ts, source: String(o.source), scope: String(o.scope), msg: redact(o.msg), ...(o.botId ? { botId: o.botId } : {}), ...(stack ? { stack } : {}) })
       } catch { /* skip bad line */ }
     }
     recent.splice(0, recent.length, ...seeded)
@@ -59,10 +59,10 @@ export function recordError(err: unknown, ctx: { source: string; scope?: string;
     ts: new Date().toISOString(),
     source: ctx.source,
     scope: ctx.scope ?? 'error',
-    msg: redactSecrets(text(err)),
+    msg: redact(text(err)),
     ...(ctx.botId ? { botId: ctx.botId } : {}),
   }
-  const fields = redactValue({ ...(err instanceof Error && err.stack ? { stack: err.stack } : {}), ...ctx.fields }) as Record<string, unknown>
+  const fields = redactDeep({ ...(err instanceof Error && err.stack ? { stack: err.stack } : {}), ...ctx.fields }) as Record<string, unknown>
   if (typeof fields.stack === 'string') rec.stack = fields.stack
   recent.unshift(rec)
   if (recent.length > MAX) recent.pop()

@@ -1,3 +1,4 @@
+import { redact } from '../../redact.js'
 import { notifyFailure } from '../../errors.js'
 import { log } from '../../log.js';
 import type { InboxPublish } from '@boathouse/protocol'
@@ -85,9 +86,9 @@ async function deliver(ctx: Ctx, h: Held): Promise<{ status: 'sent' | 'failed'; 
     setVerify(ctx, h, await verifyOf(ctx, h, id))
     return { status: 'sent', ...(url ? { url } : {}) }
   } catch (e) {
-    setStatus(ctx, h, 'failed', errMsg(e))
-    ctx.audit.log('google_send_failed', h.agentId, { id: h.id, error: errMsg(e) })
-    return { status: 'failed', error: errMsg(e) }
+    setStatus(ctx, h, 'failed', redact(errMsg(e)))
+    ctx.audit.log('google_send_failed', h.agentId, { id: h.id, error: redact(errMsg(e)) })
+    return { status: 'failed', error: redact(errMsg(e)) }
   } finally {
     inflight.delete(h.id)
   }
@@ -125,7 +126,7 @@ export async function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { t
     const { url, id: sentId } = await transmit(ctx, row)
     result = { status: 'sent', url, verify: await verifyOf(ctx, row, sentId) }
   } catch (e) {
-    result = { status: 'failed', error: errMsg(e) }
+    result = { status: 'failed', error: redact(errMsg(e)) }
   } finally {
     inflight.delete(id)
   }

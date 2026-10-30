@@ -170,3 +170,11 @@ test('post: an image goes up as a PUT with Filename and the text in Message; no 
   assert.equal(calls[0]!.init.body, 'x')
   assert.equal((calls[0]!.init.headers as Record<string, string>).Filename, undefined)
 })
+
+test('post redacts secrets and home paths from title and message', async () => {
+  await post('https://ntfy.sh', 'topic', { title: 'key sk-abcdefghijklmnopqrstuvwxyz12', message: 'failed at /Users/alice/x with sk-abcdefghijklmnopqrstuvwxyz12' })
+  const h = calls[0]!.init.headers as Record<string, string>
+  assert.ok(!h.Title!.includes('sk-abcdefgh'))
+  const body = String(calls[0]!.init.body)
+  assert.ok(!body.includes('sk-abcdefgh') && !body.includes('/Users/alice'))
+})
