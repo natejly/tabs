@@ -7,11 +7,22 @@ import { byExt, cleanName } from '../../uploads/detect.js'
 import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
 import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize } from './attach.js'
+import { diskFiles } from './disk.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
 
 /** `prepare` already stored the blob; when the row is then refused (file cap, image attachment) the blob must not linger. */
 const guard = <T>(ctx: Ctx, fn: () => T): T => { try { return fn() } catch (e) { sweep(ctx); throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) } }
 
+/** Direct opens can't run anything: nosniff + sandbox. Only PDFs and the four image types may render in the frame; html, svg and everything else is a download with no active type. */
+const safe = (bytes: Buffer, name: string, mediaType?: string, cache = 'private, max-age=3600') => new Response(new Uint8Array(bytes), {
+  headers: {
+    'content-type': mediaType ?? 'application/octet-stream',
+    'content-disposition': `${mediaType ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+    'x-content-type-options': 'nosniff',
+    'content-security-policy': 'sandbox',
+    'cache-control': cache,
+  },
+})
 /** Uploads, the blob route, grids and the composer's attachments. Mounted by the files plugin. */
 export function uploadRoutes(app: Hono, ctx: Ctx): void {
   /** The multipart body is streamed to a temp file (no body limit, bounded memory); the caller must `discardStaged` it. */
@@ -53,7 +64,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const f = file(c.req.param('id'))
     const to = blobUrl(f.blobId, f.name)
     if (!to) throw new HttpError(404, 'No original for this file')
-    return c.redirect(to)
+    const fresh = diskFiles(ctx).freshBytes(f.id) // rewritten on disk since it was indexed: the blob is stale
+    return fresh?.length ? safe(fresh, cleanName(f.name), undefined, 'no-store') : c.redirect(to)
   })
   app.get('/api/files/:id/grid', async (c) => {
     const f = file(c.req.param('id'))
@@ -107,14 +119,7 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const name = cleanName(c.req.query('name') ?? row?.name ?? 'file')
     // Only PDFs and the four image types may render in the frame; html, svg and everything else is a download with no active type.
     const mediaType = row?.mediaType && /^(application\/pdf|image\/(png|jpeg|gif|webp))$/.test(row.mediaType) ? row.mediaType : undefined
-    return new Response(new Uint8Array(bytes), {
-      headers: {
-        'content-type': mediaType ?? 'application/octet-stream',
-        'content-disposition': `${mediaType ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
-        'x-content-type-options': 'nosniff',
-        'content-security-policy': 'sandbox',
-        'cache-control': 'private, max-age=3600',
-      },
-    })
+    if (!bytes.length && row?.size) throw new HttpError(409, 'This file is still being written; try again')
+    return safe(bytes, name, mediaType)
   })
 }
