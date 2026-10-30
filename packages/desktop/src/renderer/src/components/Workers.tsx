@@ -16,7 +16,9 @@ export function elapsed(started: number, now: number): string {
   return `${s}s`
 }
 
-export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onStop, onLog }: {
+export const canRetry = (t: Task): boolean => t.status === 'failed' && !!t.retryable && !t.retriedAt
+
+export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onStop, onLog, onRetry }: {
   tasks: Task[]
   now: number
   dev: boolean
@@ -26,15 +28,27 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
   onOpen?: (t: Task) => void
   onStop: (id: string) => void
   onLog: (id: string) => void
+  onRetry: (id: string) => void
 }) {
-  const rows = tasks.filter((t) => t.status === 'running' && (variant === 'chat' || t.kind !== 'subagent'))
+  const rows = tasks.filter((t) => (t.status === 'running' || canRetry(t)) && (variant === 'chat' || t.kind !== 'subagent'))
   if (variant === 'pane') {
     if (rows.length === 0) return null
     return (
       <section className="pane-section">
         <h3 className="pane-title">Background workers</h3>
         <div className="stack gap-3">
-          {rows.map((t) => (
+          {rows.map((t) => canRetry(t) ? (
+            <div key={t.id} className="session-card">
+              <div className="row gap">
+                <span className="grow truncate item-title" title={t.title}>{t.title}</span>
+                <span className="badge">{KIND[t.kind]}</span>
+              </div>
+              <div className="row gap">
+                <span className="hint">Failed</span>
+                <button type="button" className="btn sm" onClick={() => onRetry(t.id)}>Retry</button>
+              </div>
+            </div>
+          ) : (
             <button key={t.id} type="button" className="session-card" onClick={() => onOpen?.(t)}>
               <div className="row gap">
                 <span className="grow truncate item-title" title={t.title}>{t.title}</span>
@@ -55,7 +69,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
   const body = (
     <ul className="list compact workers">
       {rows.map((t) => {
-        const status = t.stalledAt ? 'stalled' : t.status
+        const status = canRetry(t) ? 'failed' : t.stalledAt ? 'stalled' : t.status
         const open = logId === t.id
         return (
           <li key={t.id} className="stack gap-1">
@@ -64,7 +78,9 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
             {open && <pre className="worker-log">{tails[t.id] ?? '(empty)'}</pre>}
             <span className="row gap">
               <button type="button" className="btn sm" onClick={() => onLog(t.id)}>{open ? 'Hide log' : 'View log'}</button>
-              <button type="button" className="btn sm" onClick={() => onStop(t.id)}>Stop</button>
+              {canRetry(t)
+                ? <button type="button" className="btn sm" onClick={() => onRetry(t.id)}>Retry</button>
+                : <button type="button" className="btn sm" onClick={() => onStop(t.id)}>Stop</button>}
             </span>
           </li>
         )
@@ -105,6 +121,7 @@ export function BackgroundWorkers({ agentId, variant, onOpen }: { agentId: strin
       onOpen={onOpen}
       onStop={(id) => { api.cancelTask(id).catch(notifyError) }}
       onLog={(id) => setLogId((cur) => (cur === id ? null : id))}
+      onRetry={(id) => { api.retryTask(id).catch(notifyError) }}
     />
   )
 }
