@@ -117,6 +117,13 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func health() async throws { _ = try await perform(request("GET", "/health", timeout: 6)) }
     /// DELETE /api/devices/me: revokes this phone's own token. Best effort; the caller ignores failures.
     public func forgetMe() async { _ = try? await perform(request("DELETE", "/api/devices/me", timeout: 4)) }
+    /// GET /api/devices: paired devices and computers (a paired phone may list).
+    public func devices() async throws -> [Device] { try await call("GET", "/api/devices") }
+    /// DELETE /api/devices/:id: revokes another device; the server refuses the home device (403).
+    public func revokeDevice(_ id: String) async throws {
+        let e = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let _: Empty = try await call("DELETE", "/api/devices/\(e)")
+    }
     /// GET /api/devices/me -> {deviceId, label}; validates the token at launch.
     public func me() async throws -> DeviceMe { try await call("GET", "/api/devices/me") }
 

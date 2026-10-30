@@ -42,6 +42,24 @@ final class DeviceRefreshTests: XCTestCase {
         XCTAssertEqual(Stub.last?.value(forHTTPHeaderField: "Authorization"), "Bearer fake-token")
     }
 
+    func testRevokeDeviceRequest() async throws {
+        Stub.status = 200; Stub.body = "{}"
+        try await api().revokeDevice("d-b")
+        XCTAssertEqual(Stub.last?.httpMethod, "DELETE")
+        XCTAssertEqual(Stub.last?.url?.path, "/api/devices/d-b")
+        XCTAssertEqual(Stub.last?.value(forHTTPHeaderField: "Authorization"), "Bearer fake-token")
+    }
+
+    func testDevicesDecodes() async throws {
+        Stub.status = 200
+        Stub.body = #"[{"id":"d","label":"Phone","platform":"ios","kind":"phone","online":false,"lastSeen":5,"canRunAgents":false,"revocable":true,"expiresAt":9},{"id":"home","label":"Mac","platform":"darwin","kind":"home","online":true,"lastSeen":6,"canRunAgents":true,"revocable":false}]"#
+        let l = try await api().devices()
+        XCTAssertEqual(l.map(\.id), ["d", "home"])
+        XCTAssertEqual(Stub.last?.url?.path, "/api/devices")
+        XCTAssertEqual(l[0].expiresAt, 9)
+        XCTAssertNil(l[1].expiresAt)
+    }
+
     func testRefresh404MeansNotSupported() async throws {
         Stub.status = 404; Stub.body = "{}"
         let r = try await api().refreshDevice()
