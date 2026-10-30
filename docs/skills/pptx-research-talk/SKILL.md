@@ -5,7 +5,7 @@ description: Use for research or academic talk decks (progress report, thesis or
 
 # Research talk deck
 
-Read the pptx skill first: its tool check, theme rules and render/look/fix loop (check.py, render.py, box_view_image) are mandatory here too. This skill only adds what a research talk needs.
+Read the pptx skill first: its tools note, theme rules and check/render/view/fix loop (deck_build, deck_check, deck_render, deck_view) are mandatory here too. This skill only adds what a research talk needs.
 
 ## Structure
 Title, problem/motivation, research questions, method overview (one diagram), results (one claim per slide), status per research question, next steps/timeline, backup. Short talks: merge, do not drop the research-question and status slides. Put full tables, extra ablations and details in backup after a "Backup" divider.
@@ -16,11 +16,11 @@ Title, problem/motivation, research questions, method overview (one diagram), re
 - Name the number that matters in the headline or a callout.
 
 ## Figures from a folder
-1. Inventory the folder first: list image files with pixel sizes (`python3 -c "from PIL import Image; ..."`). Ask the owner, or match against the paper/Overleaf figure list, which figure supports which claim.
-2. PDFs and SVGs: render to PNG at 200 dpi or more (`pdftoppm -r 200 -png fig.pdf fig`; `rsvg-convert` or `soffice --convert-to png` for SVG). Crop whitespace (`PIL.ImageChops`) before placing.
+1. Inventory the folder first: list image files and their pixel sizes (a deck_build script can read your files folder at `../../<path>` and print them with PIL). Ask the owner, or match against the paper/Overleaf figure list, which figure supports which claim.
+2. PDFs and SVGs: convert to PNG at 200 dpi or more before placing; the sandbox has no network and no converters, so if you cannot, ask the owner for PNGs. Crop whitespace (`PIL.ImageChops`) in the script.
 3. One main figure per slide, at least 60% of the slide area, aspect preserved (fit inside the box, never stretch). Low resolution (under about 150 dpi at placed size) means regenerate or say so.
 4. Caption at least 12 pt with source/dataset/n ("Nutrition5k test split, n = 507").
-5. Never write a caption or claim for a figure you have not looked at: `box_view_image` it first, and read its axes and legend.
+5. Never write a caption or claim for a figure you have not looked at: open it first (put it on a test slide with deck_build, deck_render and deck_view), and read its axes and legend.
 6. If a figure's labels would be unreadable at slide size (axis text under about 14 pt equivalent), recreate the chart natively with python-pptx from the numbers (ask for or read the underlying data; do not eyeball values).
 7. Tables: at most 6 rows by 5 columns on a slide, with the winner bolded; the full table goes to backup.
 
@@ -31,4 +31,4 @@ Same metric, same data split, same n across what you compare. Flag pilot and n =
 Speaker notes on every slide: 3-5 sentences of what to say, plus the transition. Budget about one minute per slide and put a running time in the notes ("~7:30"). Offer a speaker-notes or outline export (markdown or PDF notes page) when you deliver.
 
 ## Finish
-Run the verify loop from the pptx skill: check.py, render.py, look at the grid and every slide at least once. In your message say how many render passes you did and which warnings remain. Do not call it verified unless you looked at the renders.
+Run the verify loop from the pptx skill: deck_check, deck_render, deck_view the grid and every slide at least once. In your message say how many render passes you did and which warnings remain. Do not call it verified unless you looked at the renders.
