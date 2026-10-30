@@ -49,7 +49,7 @@ struct GeneralSettingsView: View {
             error = nil
             notify = s["budget"]?["ntfy"]?.boolValue ?? false
             loaded = true
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = Visibility.errorText(error.localizedDescription) }
     }
 }
 
@@ -178,6 +178,6 @@ struct AutonomySettingsView: View {
             waiting = try await api.pendingApprovals()
             if case .array(let l)? = try await api.settings()["trustedDomains"] { domains = l.compactMap { if case .string(let s) = $0 { return s } else { return nil } } }
             error = nil; loaded = true
-        } catch { self.error = error.localizedDescription }
+        } catch { self.error = Visibility.errorText(error.localizedDescription) }
     }
 }

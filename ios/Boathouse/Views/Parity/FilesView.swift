@@ -156,7 +156,7 @@ private struct FileActions: ViewModifier {
     private func run<T>(_ op: @escaping (BoathouseAPI) async throws -> T) {
         Task {
             guard let api = state.api else { return }
-            do { _ = try await op(api); onChange() } catch { state.show(error.localizedDescription) }
+            do { _ = try await op(api); onChange() } catch { state.show(Visibility.errorText(error.localizedDescription)) }
         }
     }
 
@@ -171,7 +171,7 @@ private struct FileActions: ViewModifier {
             let url = dir.appendingPathComponent(f.name.replacingOccurrences(of: "/", with: "_"))
             try data.write(to: url)
             shared = SharedFile(url: url)
-        } catch { state.show(error.localizedDescription) }
+        } catch { state.show(Visibility.errorText(error.localizedDescription)) }
     }
 }
 
@@ -205,7 +205,7 @@ private struct MoveTargets: View {
     private func go(_ target: String, crew: Bool) {
         Task {
             do { try await state.api?.transferFile(fileId, to: target, crew: crew); dismiss(); onDone() }
-            catch { state.show(error.localizedDescription) }
+            catch { state.show(Visibility.errorText(error.localizedDescription)) }
         }
     }
 }

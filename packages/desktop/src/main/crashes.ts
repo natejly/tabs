@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { redact } from '@boathouse/protocol/redact'
 import electron from 'electron' // default import: named exports don't exist outside Electron (unit tests)
 
 export interface CrashDeps {
@@ -28,6 +29,8 @@ const seen = new Map<string, number>()
 /** Best effort, never throws. Falls back to the server's errors.jsonl (same shape) when the server can't take the POST, so it shows after the next start. Same msg within 10 s is dropped. */
 export async function reportCrash(source: 'main' | 'server-exit', msg: string, stack?: string, deps: CrashDeps = realDeps): Promise<void> {
   try {
+    msg = redact(msg)
+    if (stack) stack = redact(stack)
     const t = deps.now()
     if (t - (seen.get(msg) ?? 0) < 10_000) return
     seen.set(msg, t)
@@ -41,7 +44,7 @@ const asError = (e: unknown) => (e instanceof Error ? e : new Error(typeof e ===
 
 /** Dialog body: a fixed sentence, plus the stack only in Dev mode. */
 export const crashDialogText = (err: Error, dev: boolean): string =>
-  dev ? err.stack ?? err.message : 'Boathouse hit an unexpected error. It keeps running; if something looks wrong, quit and reopen it.'
+  dev ? redact(err.stack ?? err.message) : 'Boathouse hit an unexpected error. It keeps running; if something looks wrong, quit and reopen it.'
 
 let dialogShown = false
 /** At most one dialog per run. Returns the text to show, or null when one was already shown. */

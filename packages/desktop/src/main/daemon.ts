@@ -1,4 +1,5 @@
 import type { CredentialIpcMessage } from '@boathouse/protocol'
+import { redact } from '@boathouse/protocol/redact'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
@@ -74,7 +75,7 @@ export function startDaemon(): void {
       const child = await spawnOnce()
       child.once('exit', again)
     } catch (e) {
-      console.error('[desktop] daemon:', e)
+      console.error('[desktop] daemon:', redact(String((e as Error)?.stack ?? e)))
       again(null)
     }
   }

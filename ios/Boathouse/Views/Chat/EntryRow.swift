@@ -715,7 +715,7 @@ struct SuggestionCard: View {
     }
     private func run(_ f: @escaping () async throws -> Void) {
         busy = true
-        Task { defer { busy = false }; do { try await f() } catch { state.show(error.localizedDescription) } }
+        Task { defer { busy = false }; do { try await f() } catch { state.show(Visibility.errorText(error.localizedDescription)) } }
     }
 }
 

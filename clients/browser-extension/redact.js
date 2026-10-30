@@ -1,4 +1,4 @@
-// Plain-JS copy of packages/protocol/src/redact.ts redact() (no KNOWN set). Keep in sync; redact.fixtures.json is checked by both tests. ES module: import it from module pages; the classic service worker needs `import()`.
+// Plain-JS copy of packages/protocol/src/redact.ts redact() (no KNOWN set). Keep in sync; redact.fixtures.json is checked by both tests. Classic script (works in importScripts, <script src>, and vm): sets globalThis.bhRedact.
 const HIDDEN = '[secret hidden]';
 const HIDDEN_ID = '[request id hidden]';
 const WHOLE = [
@@ -20,7 +20,7 @@ const WHOLE = [
   /fc-[A-Za-z0-9]{20,}/g,
 ];
 
-export function redact(text) {
+function redact(text) {
   let out = String(text ?? '');
   for (const re of WHOLE) out = out.replace(re, HIDDEN);
   out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}/g, `$1${HIDDEN}`);
@@ -33,3 +33,4 @@ export function redact(text) {
     .replace(/(?:x-)?request[-_ ]?id["']?\s*[:=]\s*["']?[^\s"',;]+/gi, HIDDEN_ID)
     .replace(/\breq_[A-Za-z0-9]{8,}/g, HIDDEN_ID);
 }
+globalThis.bhRedact = redact;

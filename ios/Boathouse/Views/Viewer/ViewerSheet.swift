@@ -199,7 +199,7 @@ struct ViewerSheet: View {
             saved = text
             return true
         } catch {
-            if FileSaveRules.isConflict(error) { conflict = true } else { state.show(error.localizedDescription) }
+            if FileSaveRules.isConflict(error) { conflict = true } else { state.show(Visibility.errorText(error.localizedDescription)) }
             return false
         }
     }
@@ -209,7 +209,7 @@ struct ViewerSheet: View {
         guard changed else { return }
         guard await saveDraft(), let fileId else { return }
         changed = false
-        do { self.version = try await state.api?.commitFile(fileId).version ?? version } catch { changed = true; state.show(error.localizedDescription) }
+        do { self.version = try await state.api?.commitFile(fileId).version ?? version } catch { changed = true; state.show(Visibility.errorText(error.localizedDescription)) }
     }
 
     private func save() {
@@ -228,7 +228,7 @@ struct ViewerSheet: View {
                 saved = draft
             } catch {
                 if FileSaveRules.isConflict(error) { conflict = true }
-                else { state.show(error.localizedDescription) }
+                else { state.show(Visibility.errorText(error.localizedDescription)) }
             }
         }
     }
