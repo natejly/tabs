@@ -27,6 +27,21 @@ export function cleanUrl(url: string): string {
   return u.toString()
 }
 
+const EMAIL = /[\w.+%-]+@(?!\d+x\.)[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}/i
+const PHONE = /(?<![\w.+-])(\+\d{1,3}[ .-]?\(?\d{1,4}\)?([ .-]?\d{2,4}){2,4}|\(\d{3}\)\s?\d{3}[-. ]\d{4}|\d{3}[-. ]\d{3}[-. ]\d{4})(?![\w-]|\.\d)/
+const SSN = /(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/
+const CARD = /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g
+const CARD_PREFIX = /^(4|5[1-5]|222[1-9]|22[3-9]|2[3-6]|27[01]|2720|3[47]|6011|65)/
+const luhn = (d: string): boolean => { let n = 0; for (let i = 0; i < d.length; i++) { let x = +d[d.length - 1 - i]!; if (i % 2) { x *= 2; if (x > 9) x -= 9 } n += x } return n % 10 === 0 }
+/** Does the text contain personal info: an email, a formatted phone number, an SSN, or a card number (real prefix, Luhn-valid, not inside a longer digit run)? */
+export const pii = (s: string): boolean =>
+  EMAIL.test(s) || PHONE.test(s) || SSN.test(s) || (s.match(CARD) ?? []).some((m) => { const d = m.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && CARD_PREFIX.test(d) && luhn(d) })
+
+/** The decoded places a URL can carry data: each path segment and each query key and value (tracking params already removed). */
+export function urlParts(url: string): string[] {
+  try { const u = new URL(cleanUrl(url)); return [...u.pathname.split('/').map(dec), ...[...u.searchParams].flat()] } catch { return [url] }
+}
+
 const TRIVIAL_WORDS = new Set(['true', 'false', 'yes', 'no', 'on', 'off', 'asc', 'desc', 'all', 'new', 'top', 'hot', 'en', 'json'])
 const TRIVIAL_KEYS = new Set(['ref', 'ref_src', 'source', 'src', 'lang', 'hl', 'locale'])
 const trivial = (k: string, v: string): boolean => !v || /^\d{1,4}$/.test(v) || TRIVIAL_WORDS.has(v.toLowerCase()) || (TRIVIAL_KEYS.has(k.toLowerCase()) && /^[a-z0-9_-]{1,16}$/i.test(v))
