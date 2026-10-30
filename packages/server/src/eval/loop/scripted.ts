@@ -1,6 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { BetaMessage, Block, Msg, StreamHandlers, TurnRequest } from '../../claude.js'
-import { ProviderError } from '../../providers/wire.js'
+import { ProviderError, StreamStall } from '../../providers/wire.js'
 import { FakeClaude, text, toolUse } from '../../testutil.js'
 
 /** One tool_use the model made, with its result once the harness answered it. */
@@ -70,7 +70,10 @@ export const errors = {
   overloaded: () => Anthropic.APIError.generate(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, 'Overloaded', new Headers()),
   rateLimited: (retryAfterSec = 1) => Anthropic.APIError.generate(429, { type: 'error', error: { type: 'rate_limit_error', message: 'rate limited' } }, 'rate limited', new Headers({ 'retry-after': String(retryAfterSec) })),
   /** OpenAI-style stall: a plain Error from the idle watchdog in providers/wire.ts. */
-  stall: () => new Error('stream stalled: no data for 90s'),
+  stall: () => new StreamStall(90_000),
+  unauthorized: () => Anthropic.APIError.generate(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 'invalid x-api-key', new Headers()),
+  /** ChatGPT-subscription style: 429 with a usage-limit code; plan fallback (pay.ts) owns it, the retry layer must not. */
+  usageLimit: () => new ProviderError('openai', 429, 'You have hit your ChatGPT usage limit', { code: 'usage_limit_reached', resetsInSeconds: 3600 }),
   contextLength: () => new ProviderError('openai', 400, "This model's maximum context length is exceeded", { code: 'context_length_exceeded' }),
 }
 
