@@ -208,3 +208,30 @@ test('a failing completion wake records an error and tells the owner', async () 
     assert.doesNotMatch(it.summary, /sk-abc|blew/)
   } finally { cleanup() }
 })
+
+test('touched handle jobs do not stall; idle ones never stall until a normal touch', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const wakes: string[] = []
+  ctx.loop.sendPrompt = async (req) => (wakes.push(req.text), { dispatched: true, mode: 'queued' } as SendPromptResponse)
+  const agent = ctx.agents.ensureMain().id
+  const log = path.join(ctx.cfg.dataRoot, 'jobs', 'handle.log')
+  try {
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    fs.writeFileSync(log, '')
+    const { task } = ctx.tasks.start(agent, 'cli', 'live', undefined, { handle: 'h:1', logPath: log, watchPid: false, where: 'host' })
+    const t0 = Date.now()
+    await ctx.tasks.tick(t0)
+    ctx.tasks.touchHandle('h:1', 'Turn finished', { idle: true })
+    assert.ok(ctx.tasks.get(task.id)?.idleAt)
+    assert.match(jobContext([ctx.tasks.get(task.id)!]), /status=idle/)
+    await ctx.tasks.tick(t0 + 30 * 60_000)
+    assert.equal(ctx.tasks.get(task.id)?.stalledAt, undefined)
+    assert.equal(wakes.length, 0)
+    ctx.tasks.touchHandle('h:1', 'Running tests')
+    assert.equal(ctx.tasks.get(task.id)?.idleAt, undefined)
+    await ctx.tasks.tick(t0 + 60 * 60_000)
+    assert.ok(ctx.tasks.get(task.id)?.stalledAt)
+  } finally {
+    cleanup()
+  }
+})

@@ -130,13 +130,13 @@ export function jobWake(o: {
   return body
 }
 
-type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stalledAt?: number; pid?: number; logBytes?: number }
+type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stalledAt?: number; idleAt?: number; pid?: number; logBytes?: number }
 
 /** Facts the model may repeat. No progress sentence is added here. */
 export function jobContext(tasks: JobRow[]): string {
   const live = tasks.filter((t) => t.status === 'running')
   if (!live.length) return ''
-  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stalledAt ? 'stalled' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
+  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
   return `<jobs>\n${lines.join('\n')}\nA progress claim needs a job event, log growth, or a git commit from this list. Do not add any.\n</jobs>`
 }
 

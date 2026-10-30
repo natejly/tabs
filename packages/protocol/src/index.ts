@@ -577,6 +577,8 @@ export interface Task {
   logAt?: number
   /** Set while a stall notice is outstanding. Cleared when the log grows. */
   stalledAt?: number
+  /** Set while the job is alive but waiting on the owner or between turns: not a stall. A normal touch clears it. */
+  idleAt?: number
   /** Newest commit the supervisor saw in `cwd` since the job started (`%h %s`). */
   commit?: string
 }
