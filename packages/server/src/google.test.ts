@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { AppRow, Entry } from '@boathouse/protocol'
 import { createApp } from './http.js'
-import { accounts, FULL_PERMS, LEGACY_SCOPES, net } from './plugins/google/client.js'
+import { accounts, FULL_PERMS, LEGACY_SCOPES, net, saveAccount } from './plugins/google/client.js'
 import { HOLD_MS, outbox, STALE_MS, sweep } from './plugins/google/outbox.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
@@ -192,6 +192,30 @@ test('invalid_grant sets needs_connection, adds a transcript notice and the tool
   assert.equal(row.state, 'needs_connection')
   assert.equal(row.account?.label, 'me@example.com') // the card offers "Sign in again"
   assert.ok(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'notice' && /sign in again/i.test(e.body.text)))
+  s.cleanup()
+})
+
+test('invalid_grant notifies once per account (inbox row), a repeat adds nothing, a reconnect clears it', async () => {
+  const s = mk()
+  await signIn(s)
+  const real = Date.now
+  handler = (r) => (r.body?.grant_type === 'refresh_token' ? { status: 400, json: { error: 'invalid_grant' } } : undefined)
+  Date.now = () => real() + 4000_000
+  try {
+    await assert.rejects(s.run('tasks_list', {}), /sign in again/i)
+    const id = `google-invalid:${accounts(s.ctx).list()[0]!.id}`
+    const row = s.ctx.inbox.get(id)!
+    assert.equal(row.pluginId, 'google')
+    assert.match(row.summary, /me@example\.com/)
+    s.ctx.inbox.markRead(id, true)
+    await assert.rejects(s.run('tasks_list', {}), /sign in again/i) // already invalid: no refresh, no second notice
+    assert.equal(s.ctx.inbox.list().filter((i) => i.id === id).length, 1)
+    assert.equal(s.ctx.inbox.get(id)!.read, true)
+    assert.equal(s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'notice' && /sign in again/i.test(e.body.text)).length, 1)
+    const a = accounts(s.ctx).list()[0]!
+    saveAccount(s.ctx, { sub: a.sub, email: a.email, refresh: 'new-refresh' })
+    assert.equal(s.ctx.inbox.get(id), undefined)
+  } finally { Date.now = real }
   s.cleanup()
 })
 

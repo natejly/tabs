@@ -14,6 +14,7 @@ export interface HealthSummary {
   failedPushes: number
   stuckJobs: { kind: 'task' | 'merge'; id: string; title: string; since: number }[]
   reconnects: number
+  googleInvalid?: string[]
 }
 
 const RANK: Record<HealthLevel, number> = { loud: 2, soft: 1, silent: 0 }
