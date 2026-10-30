@@ -686,7 +686,7 @@ export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx
 /** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
   const s = need(ctx, id)
-  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running')
+  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with claude_code_steer')
   const ask = admit(ctx, confirm, s.agentId)
   if (ask) return ask
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)
