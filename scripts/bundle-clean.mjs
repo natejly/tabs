@@ -15,3 +15,6 @@ export function findJunk(dir, rel = '') {
   }
   return out
 }
+
+// Deck runtime inputs (packages/server/src/deck): staged to Resources/deck, where the packaged server reads them (DECK_FILES in runtime.ts).
+export const DECK_FILES = ['requirements.lock.txt', 'package.json', 'package-lock.json', 'py']
