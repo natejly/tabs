@@ -38,14 +38,14 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…'
 const needsUser = (message: string): boolean => /fail|limit/i.test(message)
 
 /** What (if anything) to notify for an entry. Approvals, failures, and finished background jobs. `key` dedupes. */
-export function notificationFor(entry: Entry, agentName: string, dev = false): { title: string; body: string; key: string } | null {
+export function notificationFor(entry: Entry, agentName: string, dev = false): { title: string; body: string; key: string; approvalId?: string } | null {
   const n = rawNotificationFor(entry, agentName, dev) // lock screen: no secrets or home paths
   return n && { ...n, title: redact(n.title), body: redact(n.body) }
 }
-function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { title: string; body: string; key: string } | null {
+function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { title: string; body: string; key: string; approvalId?: string } | null {
   const b = entry.body
   if (b.kind === 'approval' && b.status === 'pending')
-    return { title: `${agentName} needs approval`, body: clip(b.intent ? `${b.title}: ${b.intent}` : b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending` }
+    return { title: `${agentName} needs approval`, body: clip(b.intent ? `${b.title}: ${b.intent}` : b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending`, approvalId: b.approvalId }
   if (b.kind === 'task_event' && b.event === 'failed')
     return { title: `${agentName}: ${b.title} failed`, body: dev ? clip(b.result ?? b.title, 140) : "Didn't finish. Open the chat for details.", key: `${entry.entryId}:failed` }
   if (b.kind === 'task_event' && b.event === 'finished' && b.taskKind === 'subagent')
@@ -57,15 +57,36 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   return null
 }
 
-export interface DeskNote { agentId: string; agentName: string; title: string; body: string }
+export interface DeskNote { agentId: string; agentName: string; title: string; body: string; approvalId?: string }
 
-/** One notification per chat. Several notes for the same Bot become a single grouped one. */
-export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string }[] {
+/** One notification per chat; several notes for the same Bot become a grouped one. Approvals are never grouped: each must be seen. */
+export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; approvalId?: string }[] {
   const groups = new Map<string, DeskNote[]>()
-  for (const n of notes) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
-  return [...groups].map(([agentId, g]) => g.length === 1
-    ? { agentId, title: g[0]!.title, body: g[0]!.body }
-    : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180) })
+  for (const n of notes) if (!n.approvalId) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
+  return [
+    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, title: n.title, body: n.body, approvalId: n.approvalId })),
+    ...[...groups].map(([agentId, g]) => g.length === 1
+      ? { agentId, title: g[0]!.title, body: g[0]!.body }
+      : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180) }),
+  ]
+}
+
+/** Where clicking a notification goes: the approval card itself, else the chat. */
+export const clickTarget = (n: { agentId: string; approvalId?: string }): string => (n.approvalId ? `inbox/approval:${n.approvalId}` : `chat:${n.agentId}`)
+
+/** Approvals notify unless the owner is already looking at that exact chat; everything else only while unfocused. */
+export function shouldNotify(o: { enabled?: boolean; approval: boolean; focused: boolean; visible: boolean; visibleChat: string | null; agentId: string }): boolean {
+  if (o.enabled === false) return false
+  if (!o.approval) return !o.focused
+  return !o.focused || !o.visible || o.visibleChat !== o.agentId
+}
+
+/** Dock badge text: pending approval count, empty when none or stopped. */
+export const badgeLabel = (pending: number, halted: boolean): string => (pending > 0 && !halted ? String(pending) : '')
+
+/** Ids out of a `GET /api/approvals` body; null when the shape is wrong (keep the old set). */
+export function parseApprovals(body: unknown): string[] | null {
+  return Array.isArray(body) ? body.map((a) => (a as { approvalId?: unknown })?.approvalId).filter((x): x is string => typeof x === 'string') : null
 }
 
 /** Daemon respawn delay: 2 s doubling to 60 s. */

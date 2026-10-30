@@ -4,6 +4,7 @@ import Network
 import Observation
 import os
 import UIKit
+import UserNotifications
 
 struct PendingFile: Identifiable, Equatable {
     var id = UUID()
@@ -33,6 +34,11 @@ final class AppState {
     var activity: [String: String] = [:]
     var halted = false
     var inboxUnread = 0
+    /// GET /api/approvals: the source for the Inbox badge, the Bot-row mark and the app icon badge.
+    var pendingList: [PendingApproval] = []
+    private var inboxItems: [InboxItem] = []
+    var inboxBadge: Int { ApprovalBadge.count(pending: pendingList, items: inboxItems) }
+    var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
     /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
     var canvasPush = CanvasPush()
     var unreadAgents: Set<String> = []
@@ -364,7 +370,23 @@ final class AppState {
 
     private func applyInbox(_ l: InboxList) {
         inboxUnread = l.unread
+        inboxItems = l.items
+        Task { await refreshApprovals() }
         unreadAgents = Set(l.items.filter { !$0.read && !$0.archived }.map(\.agentId))
+    }
+
+    /// Re-read the pending approvals (also after the inbox changes, so resolving clears the count) and mirror the count on the app icon.
+    func refreshApprovals() async {
+        guard let api, let p = try? await api.pendingApprovals() else { return }
+        pendingList = p
+        let n = inboxBadge
+        let c = UNUserNotificationCenter.current()
+        // No other notification prompt exists; ask for .badge once, at the first pending approval.
+        if n > 0, !UserDefaults.standard.bool(forKey: "badge-asked") {
+            UserDefaults.standard.set(true, forKey: "badge-asked")
+            _ = try? await c.requestAuthorization(options: [.badge])
+        }
+        try? await c.setBadgeCount(n)
     }
 
     func loadTranscript(_ id: String) async {
