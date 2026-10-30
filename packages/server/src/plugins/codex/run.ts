@@ -16,8 +16,8 @@ export type { Sink }
 /** 'bypass' is --dangerously-bypass-approvals-and-sandbox. Only `sandboxFor` may produce it, and only for the owner's explicit skipPermissions switch. */
 export type CodexSandbox = 'read-only' | 'workspace-write' | 'danger-full-access' | 'bypass'
 
-/** Boathouse code permissions -> Codex sandbox. Default (ask/auto/allowed) is workspace-write; only the owner-only skipPermissions switch bypasses. */
-export const sandboxFor = (p: Pick<CodePermissions, 'skipPermissions'>): CodexSandbox => (p.skipPermissions ? 'bypass' : 'workspace-write')
+/** Boathouse code permissions -> Codex sandbox. Default (ask/auto/allowed) is workspace-write; only the owner-only skipPermissions switch (Coding config, or the owning Bot's own) bypasses. */
+export const sandboxFor = (p: Pick<CodePermissions, 'skipPermissions'>, agent?: { skipPermissions?: boolean }): CodexSandbox => (p.skipPermissions || agent?.skipPermissions ? 'bypass' : 'workspace-write')
 
 const BYPASS = '--dangerously-bypass-approvals-and-sandbox'
 

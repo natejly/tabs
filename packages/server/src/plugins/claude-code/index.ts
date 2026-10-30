@@ -8,7 +8,7 @@ import { codeRoutes } from './routes.js'
 import { liveRec, recoverSessions, resume, steer, stop, tick } from './runner.js'
 import { config, merges, sessions } from './store.js'
 import { pickRepoWidget } from './pickrepo.js'
-import { questionsWidget } from './prompts.js'
+import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
 import { termUpgrades } from './termroutes.js'
 
@@ -79,7 +79,8 @@ const plugin: PluginManifest = {
   start: (ctx) => {
     const t = setInterval(() => tick(ctx), 15_000)
     t.unref()
-    return () => clearInterval(t)
+    const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
+    return () => (clearInterval(t), off())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
