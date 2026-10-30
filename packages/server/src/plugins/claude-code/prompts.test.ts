@@ -6,7 +6,7 @@ import type { WidgetEntry } from '../types.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { init, installFake, newRec, setup } from './fakesdk.js'
-import { allowKeys, ask, callKey, type Verdict } from './prompts.js'
+import { allowKeys, approveSkipped, ask, callKey, type Verdict } from './prompts.js'
 import { policyEnv } from './policy.js'
 import os from 'node:os'
 import path from 'node:path'
@@ -415,4 +415,77 @@ t('a failed push for a question falls back to an inbox row; an approval already 
   assert.match(x.ctx.inbox.list().find((i) => i.id.startsWith('push-failed:'))!.summary, /needs your answer/)
   await runWidgetAction(x.ctx, c.entryId, 'dismiss')
   await p
+})
+
+const skipOn = (x: X): void => void x.ctx.agents.update(x.agentId, { skipPermissions: true })
+const asks = async (x: X, command: string, tool = 'Bash', input: Record<string, unknown> = { command }): Promise<void> => {
+  const p = x.ask(tool, input)
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny', command)
+}
+
+t('Bot Skip permissions: read-only Bash after a cd outside, and ordinary Bash/Edit outside the worktree, are allowed with no card', async (x) => {
+  skipOn(x)
+  for (const [tool, input] of [['Bash', { command: "cd /tmp/x && find . -name '*.png' | xargs stat" }], ['Bash', { command: 'touch /tmp/outside.txt' }], ['Edit', { file_path: '/tmp/outside.txt', old_string: 'a', new_string: 'b' }]] as const) {
+    assert.equal((await x.ask(tool, { ...input })).behavior, 'allow', tool)
+  }
+  assert.equal(x.rec.waiting, undefined)
+  assert.ok(x.audit().length === 3 && x.audit().every((a) => a.decidedBy === 'rule' && a.reason === 'skip permissions'))
+})
+
+t('Bot Skip permissions: force push, hard reset and sends/deletes still ask; a rule deny stays denied', async (x) => {
+  skipOn(x)
+  await asks(x, 'git push --force origin feat')
+  await asks(x, 'git reset --hard HEAD~1')
+  await asks(x, 'rm -rf ~/Documents/old', 'mcp__mail__send_email', {})
+  assert.equal((await x.ask('Bash', { command: 'rm -rf ~' })).behavior, 'deny')
+})
+
+t('Bot Skip permissions: a tainted session still asks before outbound Bash but allows local Bash; plain git push is allowed when clean', async (x) => {
+  skipOn(x)
+  await asks(x, 'curl https://x')
+  await asks(x, 'git push origin feat/x')
+  assert.equal((await x.ask('Bash', { command: 'ls' })).behavior, 'allow')
+}, { rec: { tainted: true } })
+
+t('Bot Skip permissions: untainted git push (non-force) is allowed', async (x) => {
+  skipOn(x)
+  assert.equal((await x.ask('Bash', { command: 'git push origin feat/x' })).behavior, 'allow')
+})
+
+t('Bot Skip permissions off: Bash after a cd outside the worktree goes through the normal flow', async (x) => {
+  await asks(x, "cd /tmp/x && find . -name '*.png' | xargs stat")
+})
+
+t('Bot Skip permissions needs an attended owner session', async (x) => {
+  skipOn(x)
+  await asks(x, 'touch /tmp/outside.txt')
+}, { rec: { source: 'routine' as never } })
+
+t('Allow in this chat does not bypass taint', async (x) => {
+  const p = x.ask('Bash', { command: 'pnpm test' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'always-chat')
+  assert.equal((await p).behavior, 'allow')
+  x.rec.tainted = true
+  await asks(x, 'pnpm test')
+})
+
+t('turning Skip on approves a pending card that now qualifies', async (x) => {
+  const p = x.ask('Bash', { command: 'touch /tmp/outside.txt' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  skipOn(x)
+  approveSkipped(x.ctx, x.agentId) // the plugin's hub listener calls this on an agent update
+  assert.equal((await p).behavior, 'allow')
+  assert.deepEqual(x.audit().map((a) => [a.decision, a.decidedBy, a.reason]), [['allow', 'rule', 'skip permissions']])
+})
+
+t('turning Skip on leaves a pending force push waiting', async (x) => {
+  const p = x.ask('Bash', { command: 'git push --force origin feat' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  skipOn(x)
+  approveSkipped(x.ctx, x.agentId)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
 })

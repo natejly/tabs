@@ -11,7 +11,7 @@ import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.
 import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
-import { brief, classify, judgeAnswers, judgePlan, judgeTool, policyEnv, policyInput, type Judged } from './policy.js'
+import { brief, classify, judgeAnswers, judgePlan, judgeTool, outbound, policyEnv, policyInput, type Judged } from './policy.js'
 import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -146,6 +146,29 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   return { behavior: 'deny', message: r === 'timeout' ? 'No answer in time; make a reasonable assumption and say so' : r === 'abort' ? 'Cancelled' : 'The owner dismissed the question without answering; make a reasonable assumption and say so' }
 }
 
+// ---- the Bot's Skip permissions ----
+/** approvalId -> the call behind a pending card, so turning Skip on can approve it. */
+const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
+/**
+ * The owner's Skip permissions on the Bot that owns this attended session: everything but rule denies, force-push/hard reset, sends/pays/deletes
+ * and (tainted session) Bash that sends data off the machine. WebFetch/WebSearch are 'outbound' to alwaysHuman, which only names sends/pays/deletes.
+ */
+function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
+  if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input)) return false
+  const pi = policyInput(ctx, rec, toolName, input)
+  return classify(pi).r !== 'deny' && !alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) && !(rec.tainted && outbound(pi))
+}
+/** Skip was just turned on: approve this Bot's pending cards that now qualify. */
+export function approveSkipped(ctx: Ctx, agentId: string): void {
+  for (const [id, e] of pending) {
+    if (e.rec.agentId !== agentId || !skipAllows(ctx, e.rec, e.toolName, e.input)) continue
+    e.skip = true
+    audit(ctx, e.rec, e.toolName, 'allow', 'rule', 'skip permissions')
+    note(ctx, e.rec, `Skip permissions: approved ${e.toolName}`)
+    ctx.approvals.resolve(id, 'allow-once')
+  }
+}
+
 // ---- the one entry point ----
 /**
  * Decide one prompt of a Claude Code session: AskUserQuestion -> the Bot's model (high autonomy) or a question card; rule denies; session allow
@@ -177,6 +200,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     save(ctx, rec)
     return allow('owner', 'approved on the resume card')
   }
+  if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   // ponytail: a tainted session's Bash always asks (read-only Bash included); upgrade to a read-only command check if that nags
   const noAuto = !!rec.tainted && toolName === 'Bash'
   if (!risky) {
@@ -219,15 +243,17 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const heading = plan ? 'Claude Code: approve plan' : `Claude Code: ${label}${risky ? ' (force-push/hard reset)' : ''}`
   let asked = false
   let mine: CodeWaiting | undefined
+  let pid = ''
   const g = await ctx.approvals.gate({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
     input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : detailOf(toolName, input)), title: heading, strict: true,
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     ...(m?.by === 'model' ? { card: { model: { decision: m.decision, reason: m.reason, by: m.by } } } : {}),
-    chatRule: !risky && !['ask', 'deny'].includes(rule.r),
+    chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     signal, source: rec.source,
     onAsk: (approvalId) => {
       asked = true
+      pending.set(pid = approvalId, { rec, toolName, input })
       mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: detailOf(toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
@@ -235,6 +261,9 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     },
   })
   if (mine) unwait(ctx, rec, mine, signal.aborted)
+  const viaSkip = pending.get(pid)?.skip
+  pending.delete(pid)
+  if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
     if (g.always) (rec.allow = [...new Set([...(rec.allow ?? []), ...keys])], save(ctx, rec))
     if (asked && rec.live) note(ctx, rec, `Approved: ${toolName}${g.always ? ' (always for this session)' : ''}`)
