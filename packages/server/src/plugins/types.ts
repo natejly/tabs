@@ -152,7 +152,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Model-ready content for a turn's attachments. `native` goes to the model request for this turn only (it may hold blocks, like a
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
    */
-  attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
+  attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean; computer?: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number; /** The steering message (absent when the caller has none). */ messageId?: string; text?: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>

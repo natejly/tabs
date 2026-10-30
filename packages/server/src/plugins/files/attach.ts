@@ -113,7 +113,7 @@ const where = (a: { kind: UploadKind; pages?: number; sheets?: string[] }) =>
   a.pages ? `${a.kind}, ${a.pages} page${a.pages === 1 ? '' : 's'}` : a.sheets?.length ? `${a.kind}, sheets: ${a.sheets.join(', ')}` : a.kind
 const kb = (n: number) => (n >= MB ? `${(n / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 /** Inline excerpt of at most `room` chars (also capped per file); the rest is pointed at, never dropped silently. */
-const textBlock = (a: Attachment, room: number, note = ''): { block: ContentBlock; used: number } => {
+const textBlock = (a: Attachment, room: number, note = '', box = true): { block: ContentBlock; used: number } => {
   const cap = Math.min(NATIVE_TEXT_CHARS, room)
   const t = a.text.trim()
   const body = t
@@ -121,7 +121,7 @@ const textBlock = (a: Attachment, room: number, note = ''): { block: ContentBloc
       ? `${t.slice(0, cap)}\n[${t.length - cap} more characters; read the rest with attachment_read {id: "${a.id}", from, to}; the full ${kb(a.size)} file is attached]`
       : t
     : a.kind === 'pdf' ? `(no extractable text: this PDF looks scanned or is made of images; view its pages with attachment_read {id: "${a.id}", page, image: true})` : '(no extractable text)'
-  return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}, id ${a.id}; in your computer at ${boxPath(a)}):${note}\n${body}` }, used: Math.min(t.length, cap) }
+  return { block: { type: 'text', text: `Attached file "${a.name}" (${where(a)}, id ${a.id}${box ? `; in your computer at ${boxPath(a)}` : ''}):${note}\n${body}` }, used: Math.min(t.length, cap) }
 }
 
 /**
@@ -130,7 +130,7 @@ const textBlock = (a: Attachment, room: number, note = ''): { block: ContentBloc
  * 32 MB incl. base64) -> extracted text (per file NATIVE_TEXT_CHARS, all files together MESSAGE_TEXT_CHARS) -> a line naming the
  * file in a closing note (attached, not inlined) so the Bot can open it on demand. History keeps the text blocks.
  */
-export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }> {
+export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean; computer?: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }> {
   const native: ContentBlock[] = [], history: ContentBlock[] = [], skipped: string[] = [], cut: string[] = []
   let nativeBytes = 0, room = MESSAGE_TEXT_CHARS
   for (const r of refs) {
@@ -147,7 +147,7 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
       skipped.push(`- id ${a.id}: "${a.name}" (${where(a)}, ${kb(a.size)}): not shown here (too much text for one message)`)
       continue
     }
-    const { block: t, used } = textBlock(a, room, note)
+    const { block: t, used } = textBlock(a, room, note, caps.computer !== false)
     if (a.text.trim().length > Math.min(NATIVE_TEXT_CHARS, room) || a.text.includes('; the full file is attached]')) cut.push(`- id ${a.id}: "${a.name}" (${where(a)}, ${kb(a.size)}): only part of the text is shown`)
     room -= used
     history.push(t)

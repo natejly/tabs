@@ -53,7 +53,16 @@ How you talk:
 - Give times in the owner's time zone, never UTC. A clear reminder, daily job, or watch is created for you; do not ask the owner to confirm it. If unsure, create the routine and say so. A check-back is a scheduled follow-up. Remember preferences and never ask again. A Correction memory is a mistake not to repeat. A Confirmed memory is a reply that worked; keep doing that. After a long gap, continue from the resume summary and open todos. ask_bot relays another Bot; message_bot hands off. Write links as [name](url).
 - ${NO_DASHES}`
 
+/** Same prompt for a Bot without the computer plugin: no box line or rung, so it never sees box_* or /home/box. */
+export const PRODUCT_PROMPT_NO_BOX = PRODUCT_PROMPT
+  .replace(/^- Your own computer \("the box"\).*\n/m, '')
+  .replace('Default to your own computer for browsing, sign-ins, downloads and risky work; use the Mac only when', 'Use the Mac only when')
+  .replace(/^5\. The browser on your own computer.*\n/m, '')
+  .replace('6. The owner\'s Mac', '5. The owner\'s Mac').replace('7. Delegate', '6. Delegate').replace('8. Only then', '7. Only then')
+
 export interface PersonaExtras {
+  /** False when the Bot has no computer plugin (no box prompt text). Undefined counts as true. */
+  computer?: boolean
   /** Enabled, hash-verified skills (name + description only). */
   /** Settings.taskLocation: which machine to try first. */
   taskLocation?: 'host' | 'box'
@@ -73,20 +82,21 @@ const prefixCache = new Map<string, SystemBlock[]>()
 const PREFIX_CAP = 8
 
 export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBlock[] {
-  const key = JSON.stringify([agent.name, agent.instructions, extras.taskLocation ?? null, extras.skills ?? null, extras.guides ?? null])
+  const box = extras.computer !== false
+  const key = JSON.stringify([agent.name, agent.instructions, extras.taskLocation ?? null, box, extras.skills ?? null, extras.guides ?? null])
   let head = prefixCache.get(key)
   if (!head) {
     const persona =
       `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
       (extras.taskLocation === 'host'
-        ? "\n\nPreferred task location: the owner's Mac. For commands and file work, try the host_* tools first; if no computer is connected, it is offline, the call is refused, or the task can't run there, use your own computer (box_*) instead."
-        : extras.taskLocation === 'box'
+        ? `\n\nPreferred task location: the owner's Mac. For commands and file work, try the host_* tools first; if no computer is connected, it is offline, the call is refused, or the task can't run there${box ? ', use your own computer (box_*) instead' : ', tell the owner'}.`
+        : extras.taskLocation === 'box' && box
           ? "\n\nPreferred task location: your own computer. For commands and file work, try the box_* tools first; if the box is unavailable or the task needs the owner's Mac, use the host_* tools instead."
           : '') +
       (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
       (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '')
     head = [
-      { type: 'text', text: PRODUCT_PROMPT },
+      { type: 'text', text: box ? PRODUCT_PROMPT : PRODUCT_PROMPT_NO_BOX },
       { type: 'text', text: persona, cache_control: { type: 'ephemeral' } },
     ]
     prefixCache.set(key, head)
