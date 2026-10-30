@@ -183,7 +183,11 @@ function routes(app: Hono, ctx: Ctx): void {
     }
     return c.json({ ok: true })
   })
+  // Only the owner or a paired phone (iOS) may list/revoke devices; other device tokens (e.g. the Chrome side panel) stay out.
+  const notPhone = (p: Principal | undefined) => p?.kind === 'device' && rows(ctx).get(p.deviceId)?.platform !== 'ios'
+  const PHONE_ONLY = { error: 'Only the home device or a paired phone can do that' }
   app.get('/api/devices', (c) => {
+    if (notPhone(c.get('principal' as never) as Principal | undefined)) return c.json(PHONE_ONLY, 403)
     const machines = new Map(ctx.bridge.listMachines().map((m) => [m.machineId, m]))
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
@@ -199,6 +203,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.delete('/api/devices/:id', (c) => {
     const id = c.req.param('id')
     const p = c.get('principal' as never) as Principal | undefined
+    if (notPhone(p)) return c.json(PHONE_ONLY, 403)
     if (p?.kind === 'device' && ctx.bridge.machines.get(id)?.home === true) return c.json({ error: 'Only the home device can do that' }, 403)
     const d = rows(ctx).get(id)
     if (!d || d.revokedAt) throw new HttpError(404, 'No such device')
