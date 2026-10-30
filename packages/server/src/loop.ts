@@ -1294,7 +1294,11 @@ export class Loop {
     let closed = false
     let full: Snapshot | undefined
     let used: string[] = []
-    const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
+    const scrub = (s: string) => {
+      if (used.length && ctx.vault) s = ctx.vault.scrub(s, used)
+      for (const m of ctx.plugins.list()) if (m.scrubToolResult) try { s = m.scrubToolResult(ctx, t.agent, u.name, s) } catch { /* a plugin's scrub never fails a tool */ }
+      return s
+    }
     let authorizedBy: AuthorizedBy | undefined
     const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
     let thumb: Thumb | undefined

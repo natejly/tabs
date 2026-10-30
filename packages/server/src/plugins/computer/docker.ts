@@ -14,15 +14,23 @@ export interface BoxSpawnOpts {
 export const BOX_HOME = '/home/box'
 export const COPY_FILE_MAX = 100 * 1_048_576, COPY_CALL_MAX = 500 * 1_048_576
 
-/** Absolute, normalized path inside the box home or /tmp; `~/x` and relative paths mean the home. Throws an owner-readable Error otherwise. */
-export function boxPath(p: string): string {
+/** The browser user's private places: its home (profile, sealed login copy), the old in-home profile, and the RAM-backed cookie store. */
+const PRIVATE = ['/home/chrome', `${BOX_HOME}/.chrome-profile`, '/dev/shm/chrome-net']
+export class PrivatePathError extends Error {}
+const within = (abs: string, root: string) => abs === root || abs.startsWith(`${root}/`)
+const normBox = (p: string): string => {
   if (typeof p !== 'string' || !p.trim() || p.includes('\0')) throw new Error('Give a file path')
   const raw = p.trim()
-  const abs = path.posix.normalize(raw === '~' || raw.startsWith('~/') ? BOX_HOME + raw.slice(1) : raw.startsWith('/') ? raw : `${BOX_HOME}/${raw}`)
-  const within = (root: string) => abs === root || abs.startsWith(`${root}/`)
-  // The browser's profile lives in another user's home now; this also refuses the old in-home location (a profile with logins in it).
-  if (within(`${BOX_HOME}/.chrome-profile`) || within('/home/chrome')) throw new Error(`"${p}" is the browser's private data and cannot be copied out`)
-  if (!within(BOX_HOME) && !within('/tmp')) throw new Error(`"${p}" is outside the box home (${BOX_HOME}) and /tmp, so it cannot be copied out`)
+  return path.posix.normalize(raw === '~' || raw.startsWith('~/') ? BOX_HOME + raw.slice(1) : raw.startsWith('/') ? raw : `${BOX_HOME}/${raw}`)
+}
+/** Is this the browser's private data? The ONE guard every path out of the box goes through (copyOut, deliver, file tools). */
+export const isPrivateBoxPath = (p: string): boolean => { try { const abs = normBox(p); return PRIVATE.some((r) => within(abs, r)) } catch { return false } }
+
+/** Absolute, normalized path inside the box home or /tmp; `~/x` and relative paths mean the home. Throws an owner-readable Error otherwise. */
+export function boxPath(p: string): string {
+  const abs = normBox(p)
+  if (PRIVATE.some((r) => within(abs, r))) throw new PrivatePathError(`"${p}" is the browser's private data and cannot be copied out`)
+  if (!within(abs, BOX_HOME) && !within(abs, '/tmp')) throw new Error(`"${p}" is outside the box home (${BOX_HOME}) and /tmp, so it cannot be copied out`)
   return abs.length > 1 && abs.endsWith('/') ? abs.slice(0, -1) : abs
 }
 
@@ -172,7 +180,7 @@ export function boxVolumeId(v: string): string | undefined {
   return p ? v.slice(p.length).replace(/-snap$/, '').replace(/-chrome$/, '') || undefined : undefined
 }
 
-export function createDockerBox(image: string, o: { /** Stop a box nothing has used for this long (30 min when omitted). */ idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number; /** Per-Bot limits read when a container is created (memoryGb: 1, 2, 4 or 8; default 2). */ limits?: (agentId: string) => { memoryGb?: number } } = {}): Sandbox {
+export function createDockerBox(image: string, o: { /** Stop a box nothing has used for this long (30 min when omitted). */ idleMs?: number; docker?: DockerFn; dockerBin?: DockerBinFn; /** Which CLI runs the box. Docker when omitted. */ backend?: ComputerBackend; /** Host folders to mount read-write into a Bot's box. */ mounts?: (agentId: string) => { host: string; dest: string }[]; /** A new box is about to start from the plain node image because the display image is missing. */ onFallback?: () => void; /** Most boxes running at once; unset means sized from the machine's memory. */ maxRunning?: number; /** Per-Bot limits read when a container is created (memoryGb: 1, 2, 4 or 8; default 2). */ limits?: (agentId: string) => { memoryGb?: number }; /** A path out of the box was refused because it is the browser's private data. */ onBlocked?: (agentId: string, tool: string, path: string) => void; /** The box is about to stop (idle, owner, snapshot); best effort, bounded. */ beforeStop?: (agentId: string) => Promise<void> } = {}): Sandbox {
   const backend = o.backend ?? dockerBackend
   const memGb = (id: string): number => { const g = o.limits?.(id).memoryGb; return g !== undefined && MEMORY_GB.includes(g) ? g : 2 }
   const raw: DockerFn = o.docker ?? (backend.kind === 'apple-container' ? containerCli : dockerCli)
@@ -216,6 +224,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     idle.set(agentId, t)
   }
   /** Stop a box only when nothing uses it: no call, untouched for idleMs, nothing but the sleep and the screen daemons inside (a viewer pipe's `socat`, tmux, claude, node all count). */
+  /** Let a plugin save what lives only in the box's RAM (the cookie store) before the box stops. Best effort, never blocks a stop for long. */
+  const preStop = async (agentId: string): Promise<void> => {
+    if (!o.beforeStop) return
+    await Promise.race([o.beforeStop(agentId).catch(() => {}), new Promise((r) => setTimeout(r, 20_000).unref())])
+  }
   async function idleStop(agentId: string): Promise<void> {
     idle.delete(agentId)
     const left = idleMs - (Date.now() - (lastTouch.get(agentId) ?? 0))
@@ -224,6 +237,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     try {
       if ((await state(agentId)) !== 'running') return
       if (await running(name)) return arm(agentId, idleMs)
+      await preStop(agentId)
       const r = await run(['stop', name])
       if (r.code !== 0) return log.warn('box', '[box] idle stop failed:', { extra: r.stderr.trim() })
       iso.delete(agentId)
@@ -340,6 +354,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
       for (const n of list.filter((n) => !inflight.get(idOf(n))).sort((a, b) => (lastTouch.get(idOf(a)) ?? 0) - (lastTouch.get(idOf(b)) ?? 0))) {
         if (await running(n)) continue
         lastTouch.delete(idOf(n)); clearTimeout(idle.get(idOf(n))); idle.delete(idOf(n))
+        await preStop(idOf(n))
         await run(['stop', n])
         if (list.length - ++evicted < cap) break
       }
@@ -354,8 +369,13 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (r.code !== 0) throw new Error(`Could not start the box: ${r.stderr.trim() || r.stdout.trim()}`)
   }
 
+  /**
+   * The cookie store lives in RAM: Chromium's Default/Network is a symlink into /dev/shm (wiped when the container stops), and any on-disk store
+   * (today's plaintext one, the legacy Default/Cookies*) is deleted before a browser can start. Idempotent; a failure fails the whole provision (closed).
+   */
+  const RAMSTORE = String.raw`P=/home/chrome/.chrome-profile/Default; install -d -o chrome -g chrome -m 700 /home/chrome/.chrome-profile "$P" /dev/shm/chrome-net && rm -f "$P"/Cookies "$P"/Cookies-journal && { [ "$(readlink "$P/Network")" = /dev/shm/chrome-net ] || { rm -rf "$P/Network" && ln -s /dev/shm/chrome-net "$P/Network" && chown -h chrome:chrome "$P/Network"; }; }`
   /** Chown /home/box ourselves (mount points pruned) before box-provision: images in the wild chown host-folder mounts, which Apple containers refuse. */
-  const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && echo isolated`
+  const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && echo isolated`
 
   /** Hand the volumes to the right users (as root, once per container start). Only an image with `box-provision` is isolated; failing to prepare one fails closed. */
   async function start(agentId: string): Promise<void> {
@@ -382,7 +402,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     await ensure(agentId)
     const sec = Math.max(1, Math.min(o.timeoutSec ?? 120, 3600))
     // `timeout` inside the container kills the command itself; the host-side kill is only a backstop.
-    const r = await execRun(agentId, ['exec', ...who(agentId, o.as), boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
+    const r = await execRun(agentId, ['exec', ...(o.input !== undefined ? ['-i'] : []), ...who(agentId, o.as), boxName(agentId), 'timeout', '-k', '5', String(sec), 'bash', '-lc', command], {
+      input: o.input,
       signal: o.signal,
       killAfterMs: (sec + 15) * 1000,
       onChunk: o.onChunk,
@@ -428,10 +449,17 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     return [[home, `${boxName(agentId)}-snap`], [chrome, `${chromeVolume(agentId)}-snap`]]
   }
   /** Replace the contents of `to` with `from` using a throwaway container as root (the box must not be using them). */
-  async function copyVol(from: string, to: string): Promise<void> {
+  async function copyVol(from: string, to: string, strip = ''): Promise<void> {
     await run(['volume', 'create', to])
-    const r = await run(['run', '--rm', '-u', 'root', '-v', `${from}:/from`, '-v', `${to}:/to`, await startImage(), 'sh', '-c', 'find /to -mindepth 1 -delete; cp -a /from/. /to/'])
+    const r = await run(['run', '--rm', '-u', 'root', '-v', `${from}:/from`, '-v', `${to}:/to`, await startImage(), 'sh', '-c', `find /to -mindepth 1 -delete; cp -a /from/. /to/${strip}`])
     if (r.code !== 0) throw new Error(`Could not copy the computer's files: ${(r.stderr || r.stdout).trim().slice(-300)}`)
+  }
+  /** A snapshot carries no logins: the sealed copy, and any cookie store (on disk or the dangling link to the RAM one). Restoring one leaves the grants "missing". */
+  const NO_COOKIES = '; rm -rf /to/.boathouse /to/.chrome-profile/Default/Network /to/.chrome-profile/Default/Cookies*'
+  /** The browser's private data is never read out, even though the Bot's user could not read it anyway: refuse, and tell the owner's audit trail. */
+  const deny = (agentId: string, tool: string, p: string): string => {
+    if (isPrivateBoxPath(p)) { o.onBlocked?.(agentId, tool, p); throw new PrivatePathError(`"${p}" is the browser's private data`) }
+    return p
   }
   const forget = (agentId: string) => { mounted.delete(agentId); stale.delete(agentId); iso.delete(agentId) }
   /** Stop the box, then copy its home and browser volumes into `<volume>-snap` volumes. */
@@ -440,8 +468,8 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     if (s === 'unavailable') throw new Error('Docker is not available')
     if (s === 'absent') throw new Error('This computer has not been started yet, so there is nothing to snapshot')
     clearTimeout(idle.get(agentId)); idle.delete(agentId)
-    if (s === 'running') { const r = await run(['stop', boxName(agentId)]); if (r.code !== 0) throw new Error(`Could not stop the box: ${r.stderr.trim()}`); iso.delete(agentId); lastTouch.delete(agentId) }
-    for (const [vol, snap] of await volumes(agentId)) await copyVol(vol, snap)
+    if (s === 'running') { await preStop(agentId); const r = await run(['stop', boxName(agentId)]); if (r.code !== 0) throw new Error(`Could not stop the box: ${r.stderr.trim()}`); iso.delete(agentId); lastTouch.delete(agentId) }
+    for (const [vol, snap] of await volumes(agentId)) await copyVol(vol, snap, snap.endsWith('-chrome-snap') ? NO_COOKIES : '')
   }
 
   return {
@@ -450,14 +478,15 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     label: boxName,
     exec,
     spawn: spawnProc,
-    readFile: (a, p) => mustRun(a, ['cat', '--', p]),
+    readFile: async (a, p) => mustRun(a, ['cat', '--', deny(a, 'readFile', p)]),
     writeFile: async (a, p, c) => {
       await mustRun(a, ['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1"', 'sh', p], c)
     },
-    list: (a, p) => mustRun(a, ['ls', '-la', '--', p]),
+    list: async (a, p) => mustRun(a, ['ls', '-la', '--', deny(a, 'list', p)]),
     copyOut: (agentId, p, co = {}) =>
       busy(agentId, async () => {
-        const abs = boxPath(p)
+        let abs: string
+        try { abs = boxPath(p) } catch (e) { if (e instanceof PrivatePathError) o.onBlocked?.(agentId, 'copyOut', p); throw e }
         const max = co.maxBytes ?? COPY_FILE_MAX
         await ensure(agentId)
         const probe = await execRun(agentId, ['exec', ...who(agentId), boxName(agentId), 'sh', '-c', PROBE, 'sh', abs])
@@ -481,6 +510,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     async stop(agentId) {
       clearTimeout(idle.get(agentId))
       idle.delete(agentId)
+      if ((await state(agentId)) === 'running') await preStop(agentId)
       const r = await run(['stop', boxName(agentId)])
       if (r.code !== 0 && !/no such (object|container)/i.test(r.stderr)) throw new Error(`Could not stop the box: ${r.stderr.trim()}`)
       iso.delete(agentId)

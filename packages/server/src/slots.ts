@@ -22,6 +22,8 @@ export interface ExecOpts {
   timeoutSec?: number; signal?: AbortSignal; onChunk?: (s: string) => void
   /** Server code only (never set from tool input): run as the sandbox's screen-and-browser user instead of the Bot's unprivileged one. */
   as?: 'screen'
+  /** Server code only: text fed to the command's stdin (keeps bytes out of argv and logs). */
+  input?: string
 }
 export interface ExecResult { output: string; exitCode: number | null }
 export type DisplayAction =

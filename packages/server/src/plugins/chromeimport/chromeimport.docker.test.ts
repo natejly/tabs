@@ -60,3 +60,18 @@ test('real box browser: fixture cookies are injected over CDP, read back by CDP,
     cleanup()
   }
 })
+
+test('real box: the cookie store is a link into RAM, no cookie file is on the disk, and the sealed-copy dir is out of the Bot\'s reach', { skip: !process.env.BOATHOUSE_DOCKER_TESTS, timeout: 300_000 }, async () => {
+  const box = createDockerBox(IMAGE)
+  const display = createDockerDisplay({ box, run: dockerCli, name: boxName, image: IMAGE })
+  Object.assign(box, { display, pipe: display.openPipe })
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), box)
+  const bot = ctx.agents.create({ name: 'Ram' })
+  try {
+    await browserFor(ctx, bot).ensure(bot.id)
+    const net = await box.exec(bot.id, 'readlink /home/chrome/.chrome-profile/Default/Network; ls /home/chrome/.chrome-profile/Default/Cookies* 2>&1 | head -1', { as: 'screen' })
+    assert.match(net.output, /^\/dev\/shm\/chrome-net\n/)
+    assert.match(net.output, /No such file/)
+    assert.notEqual((await box.exec(bot.id, 'ls /home/chrome /dev/shm/chrome-net')).exitCode, 0, 'the Bot user cannot list them')
+  } finally { await box.reset(bot.id); cleanup() }
+})
