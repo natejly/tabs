@@ -91,8 +91,9 @@ test('devices: pairing, device-token scope, revoke, no secrets in audit', async 
     assert.equal((await fetch(`${base}/events`, { headers: dev, signal: hdr.signal })).status, 200)
     hdr.abort()
     assert.equal((await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: dev, body: j({ url: 'http://x.io' }) })).status, 403)
+    // only a paired phone (or the owner) may list and revoke others; a paired computer may not (see 'a paired phone can revoke')
     assert.equal((await fetch(base + '/api/devices', { headers: dev })).status, 403)
-    assert.equal((await fetch(base + '/api/devices/m-work', { method: 'DELETE', headers: dev })).status, 403)
+    assert.equal((await fetch(base + '/api/devices/m-nope', { method: 'DELETE', headers: dev })).status, 403)
     assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: dev, body: j({ machineId: 'm-other', label: 'x' }) })).status, 403)
     assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: dev, body: j({ machineId: 'm-work', label: 'Work Mac' }) })).status, 200)
 
@@ -199,7 +200,8 @@ test('devices: ios pairs, /me is open to a device token only for itself, phone t
     assert.deepEqual(await (await fetch(base + '/api/devices/me', { headers: owner })).json(), { kind: 'owner' })
     assert.equal((await fetch(base + '/api/devices/me')).status, 401)
     assert.equal(((await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]).find((x) => x.id === deviceId)?.kind, 'phone')
-    for (const p of ['/api/devices', '/api/devices/phone']) assert.equal((await fetch(base + p, { headers: d })).status, 403, p)
+    assert.equal((await fetch(base + '/api/devices', { headers: d })).status, 200)
+    assert.equal((await fetch(base + '/api/devices/phone', { headers: d })).status, 403)
 
     const ph = (await (await fetch(base + '/api/devices/phone', { headers: owner })).json()) as { topic: string; ntfyUrl: string }
     assert.match(ph.topic, /^[a-z2-7]{52}$/)
@@ -437,7 +439,7 @@ test('devices: refresh rotates the token; the old one lives for the grace window
     assert.ok(s.ctx.db.prepare("SELECT 1 FROM audit WHERE kind='device_token_refreshed'").get())
     assert.ok(!JSON.stringify(s.ctx.db.prepare('SELECT data FROM audit').all()).includes(fresh.deviceToken))
     // a device still cannot reach the owner-only device routes
-    assert.equal((await fetch(s.base + '/api/devices', { headers: s.dev(fresh.deviceToken) })).status, 403)
+    assert.equal((await fetch(s.base + '/api/devices/phone', { headers: s.dev(fresh.deviceToken) })).status, 403)
   } finally { s.close() }
 })
 
@@ -469,6 +471,52 @@ test('devices: revoke ends live sessions now (SSE, websocket, /uc/watch), not at
     // the machine credential is a separate revoke path
     s.ctx.bridge.revokeCredential('m-live')
     assert.equal(await within(watchEnded, 1500, 'uc watch'), true)
+  } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; s.close() }
+})
+
+test('devices: a paired phone can revoke other devices, never the host', async () => {
+  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '60000'
+  const s = await liveServer()
+  try {
+    const a = mintLocalDevice(s.ctx, 'd-a', 'Phone A', 'ios')!.deviceToken
+    const b = mintLocalDevice(s.ctx, 'd-b', 'Phone B', 'ios')!.deviceToken
+    const evB = await fetch(s.base + '/events', { headers: s.dev(b) })
+    assert.equal(evB.status, 200)
+    const rb = evB.body!.getReader()
+    const endedB = (async () => { for (;;) { const { done } = await rb.read(); if (done) return true } })().catch(() => true)
+    s.ctx.bridge.hello('home', { label: 'Home', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, true)
+    const del = (id: string, t: string) => fetch(s.base + '/api/devices/' + id, { method: 'DELETE', headers: s.dev(t) })
+
+    assert.equal((await fetch(s.base + '/api/devices', { headers: s.dev(a) })).status, 200)
+    // the host is refused explicitly and untouched
+    const hostTry = await del('home', a)
+    assert.equal(hostTry.status, 403)
+    assert.deepEqual(await hostTry.json(), { error: 'Only the home device can do that' })
+    assert.equal(s.ctx.bridge.machines.get('home')?.home, true)
+    // owner-only routes stay closed to devices
+    assert.equal((await fetch(s.base + '/api/devices/phone', { headers: s.dev(a) })).status, 403)
+    assert.equal((await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.dev(a), body: JSON.stringify({ url: 'http://x.io' }) })).status, 403)
+    assert.equal((await fetch(s.base + '/api/bind', { method: 'PUT', headers: s.dev(a), body: JSON.stringify({ host: null }) })).status, 403)
+
+    // expired caller cannot revoke
+    const rowA = s.rows.get('d-a')!
+    s.rows.put({ ...rowA, expiresAt: Date.now() - 1 })
+    assert.equal((await del('d-b', a)).status, 401)
+    assert.equal((s.rows.get('d-b') as any).revokedAt, undefined)
+    s.rows.put({ ...rowA, expiresAt: Date.now() + TOKEN_TTL_MS })
+    // revoked caller cannot revoke
+    const c = mintLocalDevice(s.ctx, 'd-c', 'Phone C', 'ios')!.deviceToken
+    assert.equal((await fetch(s.base + '/api/devices/d-c', { method: 'DELETE', headers: s.owner })).status, 200)
+    assert.equal((await del('d-b', c)).status, 401)
+    assert.equal((s.rows.get('d-b') as any).revokedAt, undefined)
+
+    // A revokes B: token dead, stream closed, audited with A as the actor
+    assert.equal((await del('d-b', a)).status, 200)
+    assert.equal((await fetch(s.base + '/api/agents', { headers: s.dev(b) })).status, 401)
+    assert.equal(await within(endedB, 1500, 'sse'), true)
+    const audit = s.ctx.db.prepare("SELECT data FROM audit WHERE kind='device_revoked'").all() as { data: string }[]
+    assert.ok(audit.some((r) => JSON.parse(r.data).deviceId === 'd-b' && JSON.parse(r.data).by === 'd-a'))
+    assert.equal((await fetch(s.base + '/api/agents', { headers: s.dev(a) })).status, 200)
   } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; s.close() }
 })
 
