@@ -2,7 +2,7 @@ import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
-import { addSite, cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl } from './gate.js'
+import { addSite, cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl, trustedUrl } from './gate.js'
 import { urlItem } from './present.js'
 import { domainTrusted } from '../../trusted.js'
 import type { Ctx } from '../../ctx.js'
@@ -115,7 +115,6 @@ export async function braveSearch(query: string, key: string, f: typeof fetch = 
   return rs.length ? rs.map((r) => `${r.title}\n${r.url}\n${htmlToText(r.description ?? '')}`).join('\n\n') : 'No results'
 }
 
-const trustedUrl = (url: string, list: readonly string[]): boolean => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password && domainTrusted(u.hostname, list) } catch { return false } }
 export const BRAVE_HOST = 'api.search.brave.com'
 
 export const webFetchTool: ToolDef = {

@@ -10,6 +10,8 @@ import { dangerous, inside } from './perms.js'
 import { ask } from './prompts.js'
 import { liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
+import { redactSecrets } from '../../redact.js'
+import { fetchNeedsAsk, suspicious, trustedUrl } from '../web/gate.js'
 import { triage } from '../../decisions.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
@@ -266,6 +268,16 @@ export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
 
 /** Does this call send data off the machine (curl, ssh, deploys, git push, outward gh, remote rsync)? Wrappers (sudo, env, sh -c) are seen through like in `classify`. */
 export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!classify(i).out
+
+/**
+ * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token or known secret always leaks; otherwise
+ * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: a suspicious query). No PII detector exists to add.
+ */
+export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
+  if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return TOKEN.test(u) || redactSecrets(u) !== u || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
+  if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || suspicious(q, undefined) }
+  return false
+}
 
 /** Rules only. Gray means no rule decided; `decide` then asks the judge. */
 export function classify(i: PolicyInput): R {

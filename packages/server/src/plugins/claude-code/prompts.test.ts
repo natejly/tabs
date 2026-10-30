@@ -553,3 +553,22 @@ t('high + tainted read-only at confidence 0.85 goes to the owner (threshold 0.9)
   assert.equal((await owner(x, x.ask('Bash', { command: READ }), 'deny')).behavior, 'deny')
   assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner'])
 }, { rec: { tainted: true }, perms: G })
+
+const LEAK = 'https://unknown.example.net/p?d=aGVsbG8gd29ybGQgdGhpcyBpcyBwcml2YXRlIGRhdGE9PQ0123456789abcdef'
+const CLEAN = 'https://docs.example.org/guide/intro'
+
+t('tainted: a clean WebFetch is still allowed with no card', async (x) => {
+  assert.equal((await x.ask('WebFetch', { url: CLEAN })).behavior, 'allow')
+  assert.equal(x.rec.waiting, undefined)
+}, { rec: { tainted: true }, perms: { mode: 'allowed', allowedTools: ['WebFetch'] } })
+
+t('tainted: a leaky WebFetch asks even with an allowed-tool grant', async (x) => { await asks(x, '', 'WebFetch', { url: LEAK }) }, { rec: { tainted: true }, perms: { mode: 'allowed', allowedTools: ['WebFetch'] } })
+
+t('tainted: a leaky WebFetch asks even with Bot Skip permissions', async (x) => { skipOn(x); await asks(x, '', 'WebFetch', { url: LEAK }) }, { rec: { tainted: true } })
+
+t('tainted: a leaky WebSearch asks', async (x) => { await asks(x, '', 'WebSearch', { query: 'sk-abcdefghijklmnopqrstuvwxyz123456' }) }, { rec: { tainted: true } })
+
+t('untainted: the same leaky WebFetch is allowed as before', async (x) => {
+  assert.equal((await x.ask('WebFetch', { url: LEAK })).behavior, 'allow')
+  assert.equal(x.rec.waiting, undefined)
+}, { perms: { mode: 'allowed', allowedTools: ['WebFetch'] } })
