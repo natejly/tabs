@@ -2,6 +2,7 @@ import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { VoiceAdvanced, VoiceSection } from '../pages/SettingsVoice'
+import { ChromeLogins } from './ChromeLogins'
 import { CodeDockHost } from './code/CodeDockHost'
 import { MeetingHost } from './meetings/MeetingHost'
 import { TalkProvider } from './TalkProvider'
@@ -21,6 +22,7 @@ const PANEL: Record<string, Record<string, FC<{ agentId?: string }>>> = {
 const SETTING: Record<string, Record<string, FC>> = {
   voice: { voice: VoiceSection, engines: VoiceAdvanced },
   notch: { notch: NotchSettings },
+  chromeimport: { logins: ChromeLogins },
 }
 
 /** Wraps the shell so voice can mount and unmount without remounting the chat. */
