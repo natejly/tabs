@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Msg, TurnRequest } from '../claude.js'
+import { INVALID_ARGS } from './wire.js'
 import { createOpenAI, fromResponse, listOpenAI, toResponsesRequest } from './openai.js'
 
 // Hand-built from the Responses API reference (no network in tests).
@@ -83,7 +84,10 @@ test('response: blocks, usage with cached split, stop reason', () => {
   assert.deepEqual(m.usage, { input_tokens: 600, output_tokens: 50, cache_read_input_tokens: 400, cache_creation_input_tokens: 0, server_tool_use: { web_search_requests: 1, web_fetch_requests: 0 } })
   assert.equal((fromResponse({ output: [{ type: 'message', content: [{ type: 'refusal', refusal: 'no' }] }] }) as any).stop_reason, 'refusal')
   assert.equal((fromResponse({ output: [], incomplete_details: { reason: 'max_output_tokens' } }) as any).stop_reason, 'max_tokens')
-  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '{bad' }] }) as any).content[0].input, {})
+  // Malformed arguments are marked, not silently turned into {} (the loop asks the model to resend); empty arguments are a valid no-arg call.
+  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '{bad' }] }) as any).content[0].input, { [INVALID_ARGS]: '{bad' })
+  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '[1]' }] }) as any).content[0].input, { [INVALID_ARGS]: '[1]' })
+  assert.deepEqual((fromResponse({ output: [{ type: 'function_call', call_id: 'c', name: 'n', arguments: '' }] }) as any).content[0].input, {})
 })
 
 const ev = (type: string, o: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`
