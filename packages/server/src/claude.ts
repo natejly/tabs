@@ -126,6 +126,8 @@ export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Provid
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
 const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
 const REVIEW_TIMEOUT_MS = 120_000
+/** Pause before the one transient retry in `withGuards`. A field so the loop eval harness can shrink it; production never touches it. */
+export const guardTiming = { retryMs: 1000 }
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
@@ -324,7 +326,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
           log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...errorDetails(e, req.model) })
           // One retry on a transient failure before any output reached the caller (a retry after output would double it).
           if (attempt > 1 || req.signal?.aborted || ttftMs !== undefined || !isTransient(e)) throw e
-          await new Promise<void>((ok) => { const t = setTimeout(ok, 1000); req.signal?.addEventListener('abort', () => (clearTimeout(t), ok()), { once: true }) })
+          await new Promise<void>((ok) => { const t = setTimeout(ok, guardTiming.retryMs); req.signal?.addEventListener('abort', () => (clearTimeout(t), ok()), { once: true }) })
           if (req.signal?.aborted) throw e
         }
       }
