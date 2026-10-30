@@ -11,7 +11,8 @@ import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.
 import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
-import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, type Judged } from './policy.js'
+import { getSites } from '../web/gate.js'
+import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, webLeak, type Judged } from './policy.js'
 import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -151,12 +152,12 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
 const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
 /**
  * The owner's Skip permissions on the Bot that owns this attended session: everything but rule denies, force-push/hard reset, sends/pays/deletes
- * and (tainted session) Bash that sends data off the machine. WebFetch/WebSearch are 'outbound' to alwaysHuman, which only names sends/pays/deletes.
+ * and (tainted session) Bash that sends data off the machine or a WebFetch/WebSearch whose URL/query could (webLeak). WebFetch/WebSearch are 'outbound' to alwaysHuman, which only names sends/pays/deletes.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input)) return false
   const pi = policyInput(ctx, rec, toolName, input)
-  return classify(pi).r !== 'deny' && !alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) && !(rec.tainted && outbound(pi))
+  return classify(pi).r !== 'deny' && !alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) && !(rec.tainted && (outbound(pi) || webLeak(pi, getSites(ctx))))
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string): void {
@@ -201,7 +202,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return allow('owner', 'approved on the resume card')
   }
   if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
-  const noAuto = !!rec.tainted && toolName === 'Bash'
+  const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
+  const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   if (!risky) {
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
     if (!noAuto && (perms.skipPermissions || autoAllowed(perms, rec.cwd, toolName, input))) return allow('rule', perms.skipPermissions ? 'skip permissions' : 'allowed by the Coding permissions')
@@ -210,7 +212,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const level = ctx.settings.get().autonomy
   const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
-    || (!!rec.tainted && outbound(pi))
+    || (!!rec.tainted && outbound(pi)) || leak
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
   if (autoOn(ctx)) {
