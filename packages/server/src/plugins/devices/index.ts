@@ -169,7 +169,7 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('device_token_refreshed', undefined, { deviceId: d.id }) // never the token
     return c.json({ deviceId: d.id, deviceToken, expiresAt: now + TOKEN_TTL_MS } satisfies DeviceRefreshResponse)
   })
-  // A phone forgetting a server: revokes only its own token.
+  // A phone forgetting a server: revokes only its own token (revoking others is DELETE /api/devices/:id below).
   app.delete('/api/devices/me', (c) => {
     const p = c.get('principal' as never) as Principal | undefined
     if (p?.kind !== 'device') throw new HttpError(400, 'Only a paired device can forget itself')
@@ -178,20 +178,10 @@ function routes(app: Hono, ctx: Ctx): void {
       rows(ctx).put({ ...d, revokedAt: Date.now() })
       ctx.bridge.revokeCredential(p.deviceId)
       closeSessions(ctx, p.deviceId)
-      ctx.audit.log('device_revoked', undefined, { deviceId: p.deviceId, self: true })
+      ctx.audit.log('device_revoked', undefined, { deviceId: p.deviceId, by: p.deviceId, self: true })
       if (rotatePhoneTopic(ctx, d)) return c.json({ ok: true, phoneTopicReset: true })
     }
     return c.json({ ok: true })
-  })
-  app.use('/api/devices/*', ownerOnly) // also matches /api/devices itself
-  app.get('/api/devices/phone', (c) => {
-    const topic = phoneTopic(ctx)
-    return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
-  })
-  app.post('/api/devices/pair/start', async (c) => {
-    const { url } = z.object({ url: z.string().url().max(500) }).parse(await c.req.json())
-    rememberServe(ctx, url)
-    return c.json(pairing(ctx).start(url) satisfies PairStartResponse)
   })
   app.get('/api/devices', (c) => {
     const machines = new Map(ctx.bridge.listMachines().map((m) => [m.machineId, m]))
@@ -208,6 +198,8 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   app.delete('/api/devices/:id', (c) => {
     const id = c.req.param('id')
+    const p = c.get('principal' as never) as Principal | undefined
+    if (p?.kind === 'device' && ctx.bridge.machines.get(id)?.home === true) return c.json({ error: 'Only the home device can do that' }, 403)
     const d = rows(ctx).get(id)
     if (!d || d.revokedAt) throw new HttpError(404, 'No such device')
     rows(ctx).put({ ...d, revokedAt: Date.now() })
@@ -216,8 +208,18 @@ function routes(app: Hono, ctx: Ctx): void {
     if (ctx.settings.get().agentBox === id) ctx.settings.put({ agentBox: null })
     for (const a of ctx.agents.list()) if (a.agentBox === id) ctx.agents.update(a.id, { agentBox: null })
     closeSessions(ctx, id)
-    ctx.audit.log('device_revoked', undefined, { deviceId: id })
+    ctx.audit.log('device_revoked', undefined, { deviceId: id, by: p?.kind === 'device' ? p.deviceId : 'owner' })
     return c.json(rotatePhoneTopic(ctx, d) ? { ok: true, phoneTopicReset: true } : { ok: true })
+  })
+  app.use('/api/devices/*', ownerOnly) // phone + pair/start stay owner-only; list/revoke above are open to paired devices
+  app.get('/api/devices/phone', (c) => {
+    const topic = phoneTopic(ctx)
+    return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
+  })
+  app.post('/api/devices/pair/start', async (c) => {
+    const { url } = z.object({ url: z.string().url().max(500) }).parse(await c.req.json())
+    rememberServe(ctx, url)
+    return c.json(pairing(ctx).start(url) satisfies PairStartResponse)
   })
 }
 
