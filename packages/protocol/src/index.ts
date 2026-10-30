@@ -449,6 +449,8 @@ export const BROWSER_AGENTS = ['default', 'openai-decisions', 'model'] as const
 export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
+/** Attended (owner-turn) approval cards expire after this long too. */
+export const ATTENDED_APPROVAL_TTL_MS = 3_600_000
 /** Env var names whose values are secrets: scrubbed from spawn envs and redacted from chat text. One definition for daemon, desktop and server. */
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
@@ -945,6 +947,10 @@ export type EntryBody =
       reason?: string
       expiresAt?: number
       unattended?: boolean
+      /** sha256 hex of the exact action the card shows (tool, surface, Bot, chat, input); clients echo it when resolving. Absent only on pre-upgrade entries. */
+      actionHash?: string
+      /** The exact auto-review rule "Make rule" would add; set only on unattended cards. */
+      rule?: string
       strength?: ApprovalStrength
       /** Challenge for a touchid approval (the proof is an HMAC of it with the Mac's enrolled key). */
       nonce?: string
@@ -1053,8 +1059,8 @@ export type ApprovalResolution = 'allow-once' | 'deny' | 'always' | 'always-chat
 /** `GET /api/agents/:id/chat-rules`: something the owner chose to always approve in this chat (`DELETE .../:ruleId` revokes it). In memory on the server. */
 export interface ChatRule { id: string; botId: string; toolName: string; pattern?: string; label: string; createdAt: number }
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean }
-export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean; /** Echo this when resolving. */ actionHash: string; expiresAt?: number }
+export interface ResolveApprovalRequest { resolution: ApprovalResolution; /** The `actionHash` of the card the owner saw: a stale or tampered card is refused (409). */ actionHash: string; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 
 /** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
@@ -1208,6 +1214,8 @@ export interface InboxItem {
   href: string
   /** Inline actions that are safe without the full card. Absent: the row opens the card. */
   actions?: InboxAction[]
+  /** Approval items: the card's action hash, checked server-side when an inline action runs. */
+  actionHash?: string
   read: boolean
   archived: boolean
 }
@@ -1547,7 +1555,7 @@ export interface DesktopApi {
   touchid?: {
     available(): Promise<boolean>
     /** Prompt, then approve with a proof; the server verifies it. */
-    approve(approvalId: string, nonce: string, reason: string): Promise<void>
+    approve(approvalId: string, nonce: string, reason: string, actionHash: string): Promise<void>
     /** Prompt, then return the value (show it for 10 s at most). */
     reveal(secretId: string, reason: string): Promise<string>
     /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */

@@ -44,7 +44,7 @@ const api: DesktopApi = {
   resume: () => ipcRenderer.invoke('desktop:resume'),
   touchid: {
     available: () => ipcRenderer.invoke('desktop:touchidAvailable'),
-    approve: (id, nonce, reason) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason),
+    approve: (id, nonce, reason, actionHash) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason, actionHash),
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
     authorize: (id, reason) => ipcRenderer.invoke('desktop:touchidAuthorize', id, reason),
   },

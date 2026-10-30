@@ -15,9 +15,10 @@ public enum ApprovalRules {
     public static func ui(_ a: ApprovalBody, nowMs: Double) -> ApprovalUI {
         let touchid = a.strength == "touchid"
         var status = a.status
-        if status == .pending, let exp = a.expiresAt, (a.unattended == true || touchid), exp - nowMs <= 0 { status = .expired }
+        if status == .pending, let exp = a.expiresAt, exp - nowMs <= 0 { status = .expired }
         switch status {
         case .pending:
+            if a.actionHash == nil { return ApprovalUI(buttons: [], note: "Out of date. Reopen it in the Mac app", status: status) }
             if touchid { return ApprovalUI(buttons: [], note: "Needs your Mac", status: status) }
             if a.vault?.request != nil { return ApprovalUI(buttons: [], note: "Open Boathouse on your Mac to answer", status: status) }
             var b: [ApprovalButton] = [.approve, .deny]
@@ -26,7 +27,7 @@ public enum ApprovalRules {
             if a.unattended == true { b.append(.makeRule) } // the desktop offers a rule only on unattended cards
             return ApprovalUI(buttons: b, note: nil, status: status)
         case .expired:
-            return ApprovalUI(buttons: [.makeRule], note: nil, status: status)
+            return ApprovalUI(buttons: a.actionHash == nil ? [] : [.makeRule], note: nil, status: status)
         default:
             return ApprovalUI(buttons: [], note: nil, status: status)
         }

@@ -245,8 +245,8 @@ export const api = {
   undo: (entryId: string) => req<{ ok: true; result: string }>('POST', `/api/undo/${encodeURIComponent(entryId)}`),
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
-  resolveApproval: (approvalId: string, resolution: ApprovalResolution, edits?: Record<string, unknown>) =>
-    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
+  resolveApproval: (approvalId: string, resolution: ApprovalResolution, actionHash: string, edits?: Record<string, unknown>) =>
+    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
   chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
   revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
@@ -258,7 +258,7 @@ export const api = {
   },
   pendingApprovals: () => req<PendingApproval[]>('GET', '/api/approvals'),
   denyAllApprovals: () => req<{ denied: number }>('POST', '/api/approvals/deny-all'),
-  makeRule: (approvalId: string) => req<{ rule?: string }>('POST', `/api/approvals/${approvalId}/rule`),
+  makeRule: (approvalId: string, actionHash: string) => req<{ rule?: string }>('POST', `/api/approvals/${approvalId}/rule`, { actionHash }),
   // audit / usage / safety
   audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
     list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),

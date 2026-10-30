@@ -192,7 +192,7 @@ test('touchid: missing, bad, replayed proofs fail; valid HMAC works once; always
     const a = await s.asked()
     assert.equal(a.strength, 'touchid')
     assert.ok(a.nonce)
-    const resolve = (resolution: 'allow-once' | 'always' | 'deny', proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution, proof }) })
+    const resolve = (resolution: 'allow-once' | 'always' | 'deny', proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution, proof, actionHash: a.actionHash }) })
     assert.equal((await resolve('allow-once')).status, 403)
     assert.equal((await resolve('allow-once', 'f'.repeat(64))).status, 403)
     assert.equal((await resolve('always', proofFor(a.nonce!, key))).status, 400)
@@ -547,7 +547,7 @@ test('touchid approval: not enrolled fails closed; proof for another approval is
     const p = s.ctx.vault!.resolve(s.call(box, { command: '{{vault:visa}}' }))
     p.catch(() => {})
     const a = await s.asked()
-    const res = (r: string, proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: r, proof }) })
+    const res = (r: string, proof?: string) => app.request(`/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: r, proof, actionHash: a.actionHash }) })
     assert.equal((await res('allow-once', proofFor(a.nonce!, crypto.randomBytes(32).toString('base64')))).status, 403) // nothing enrolled
     assert.equal(s.pending().length, 1)
     assert.equal((await res('deny')).status, 200)

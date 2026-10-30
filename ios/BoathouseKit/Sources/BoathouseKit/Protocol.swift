@@ -209,6 +209,10 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var chatScope: String?
     /// A plugin's muted info line (e.g. accounts the Bot is signed in to); nil when none.
     public var note: String?
+    /// sha256 of what will run; nil on pre-upgrade cards (which can no longer be answered from here).
+    public var actionHash: String?
+    /// The exact auto-review rule "Make rule" would add (unattended cards only).
+    public var rule: String?
 }
 
 public struct ChatRule: Codable, Sendable, Identifiable, Equatable {
@@ -749,7 +753,8 @@ public struct PairCompleteResponse: Codable, Sendable { public var deviceId: Str
 public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String? }
 
 public enum ApprovalResolution: String, Codable, Sendable { case allowOnce = "allow-once", deny, always, alwaysChat = "always-chat" }
-public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution }
+public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution; public var actionHash: String }
+public struct MakeRuleRequest: Codable, Sendable { public var actionHash: String }
 
 public struct SendPromptResponse: Codable, Sendable { public var dispatched: Bool?; public var mode: String? }
 public struct InterruptResponse: Codable, Sendable { public var hadActiveRun: Bool? }

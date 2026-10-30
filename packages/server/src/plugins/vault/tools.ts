@@ -116,7 +116,7 @@ export const vaultToolDefs: ToolDef[] = [
       let id = ''
       const g = await c.ctx.approvals.gate({
         t: c.t, surface: 'outbound', toolName: 'vault_request', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId,
-        input: { name, kind, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
+        input: { name, kind, note, tools, sites }, summary: `Save "${name}"`, detail: `${note}\nTools: ${tools.join(', ') || 'none'}\nSites: ${sites.join(', ') || 'any'}\n(you type the value on this card; the Bot never sees it)`,
         signal: c.signal, source: c.source, strict: true, title: 'Bot wants to save a secret',
         card: { vault: { secret: name, request: { kind, note, tools, sites } } }, secret: true,
         onAsk: (a) => { id = a; requests.set(a, rec) },

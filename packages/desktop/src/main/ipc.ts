@@ -104,7 +104,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     },
   })
   handle('desktop:touchidAvailable', () => touchid.available())
-  handle('desktop:touchidApprove', (id, nonce, reason) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200)))
+  handle('desktop:touchidApprove', (id, nonce, reason, hash) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200), String(hash ?? '')))
   handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())

@@ -194,9 +194,9 @@ public final class BoathouseAPI: @unchecked Sendable {
 
     // MARK: approvals and suggestions
 
-    /// POST /api/approvals/:id/resolve {resolution}. A 404 (`APIError.notFound`) means someone else decided first.
-    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution) async throws {
-        let _: Empty = try await call("POST", "/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution))
+    /// POST /api/approvals/:id/resolve {resolution, actionHash}. A 409 = card out of date, 410 = expired, a 404 (`APIError.notFound`) means someone else decided first.
+    public func resolveApproval(_ id: String, _ resolution: ApprovalResolution, actionHash: String) async throws {
+        let _: Empty = try await call("POST", "/api/approvals/\(id)/resolve", body: ResolveApprovalRequest(resolution: resolution, actionHash: actionHash))
     }
     /// GET /api/approvals: everything still waiting on the owner.
     public func pendingApprovals() async throws -> [PendingApproval] { try await call("GET", "/api/approvals") }
@@ -204,7 +204,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func chatRules(agentId: String) async throws -> [ChatRule] { try await call("GET", "/api/agents/\(agentId)/chat-rules") }
     public func revokeChatRule(agentId: String, id: String) async throws { let _: Empty = try await call("DELETE", "/api/agents/\(agentId)/chat-rules/\(id)") }
     public func denyAllApprovals() async throws { let _: JSONValue = try await call("POST", "/api/approvals/deny-all") }
-    public func makeRule(approvalId: String) async throws -> JSONValue { try await call("POST", "/api/approvals/\(approvalId)/rule") }
+    public func makeRule(approvalId: String, actionHash: String) async throws -> JSONValue { try await call("POST", "/api/approvals/\(approvalId)/rule", body: MakeRuleRequest(actionHash: actionHash)) }
     public func acceptSuggestion(_ id: String) async throws -> JSONValue { try await call("POST", "/api/suggestions/\(id)/accept") }
     public func dismissSuggestion(_ id: String) async throws -> JSONValue { try await call("POST", "/api/suggestions/\(id)/dismiss") }
 

@@ -22,8 +22,11 @@ final class SendPromptBodyTests: XCTestCase {
         XCTAssertEqual(j["attachments"] as? [String], ["x1"])
     }
     func testResolveBody() throws {
-        let d = try JSONEncoder().encode(ResolveApprovalRequest(resolution: .allowOnce))
-        XCTAssertEqual(String(data: d, encoding: .utf8), #"{"resolution":"allow-once"}"#)
+        let d = try JSONEncoder().encode(ResolveApprovalRequest(resolution: .allowOnce, actionHash: "ab"))
+        let j = try JSONSerialization.jsonObject(with: d) as! [String: String]
+        XCTAssertEqual(j, ["resolution": "allow-once", "actionHash": "ab"])
+        let r = try JSONEncoder().encode(MakeRuleRequest(actionHash: "ab"))
+        XCTAssertEqual(String(data: r, encoding: .utf8), #"{"actionHash":"ab"}"#)
     }
     func testAgentPatchOmitsUnsetAndEncodesNullHours() throws {
         let p = AgentPatch(proactivity: Proactivity(heartbeat: .init(enabled: true, everyMinutes: 60), activeHours: nil, digestTime: nil))
