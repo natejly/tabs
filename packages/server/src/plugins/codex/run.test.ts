@@ -173,3 +173,9 @@ test('reportOf redacts secrets from run lines', async () => {
   const r = reportOf({ files: [], lines: ['token sk-abcdefghijklmnopqrstuvwxyz12'] } as never, 0, [])
   assert.ok(!r.includes('sk-abcdefgh'))
 })
+
+test('sandboxFor honors the owning Bot skipPermissions', () => {
+  assert.equal(sandboxFor({ skipPermissions: false }, { skipPermissions: true }), 'bypass')
+  assert.equal(sandboxFor({ skipPermissions: false }, {}), 'workspace-write')
+  assert.equal(sandboxFor({ skipPermissions: false }, undefined), 'workspace-write')
+})
