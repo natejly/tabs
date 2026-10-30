@@ -1,0 +1,234 @@
+import { waitFor } from '../../testutil.js'
+import type { Scenario } from './harness.js'
+import { errors, text, type Script, type Step, type View } from './scripted.js'
+import { fileTools, type ToolSpec } from './tools.js'
+
+// Scripts are reactive: each is a function of the request, so a loop that nudges, retries or clears context gets a different (better) trajectory from the same script.
+const say = (t: string) => [text(t)]
+const has = (r: { world: { files: Map<string, string> } }, f: string) => r.world.files.has(f)
+const seed = (files: Record<string, string>) => (_c: unknown, _a: unknown, w: { files: Map<string, string> }) => { for (const [k, v] of Object.entries(files)) w.files.set(k, v) }
+
+const editFile: ToolSpec = {
+  name: 'edit_file',
+  fallback: (i, w) => {
+    const cur = w.files.get(String(i.path))
+    if (cur === undefined) return { fail: `ENOENT: no such file ${String(i.path)}` }
+    if (!cur.includes(String(i.old))) return { fail: `old_string not found in ${String(i.path)}; the file contains: "${cur}"` }
+    return { out: `edited ${String(i.path)}`, effect: (x) => void x.files.set(String(i.path), cur.replace(String(i.old), String(i.new))) }
+  },
+}
+
+/** Write a file, then answer. The shared tail of the model-error scenarios. */
+const writeThenDone = (path: string, content: string, before?: (v: View) => Step | undefined): Script => (v) => {
+  const b = before?.(v)
+  if (b) return b
+  return v.calls.length === 0 ? [v.use('write_file', { path, content })] : say(`Wrote ${path}.`)
+}
+
+function gated(id: string, title: string, tool: ToolSpec, input: Record<string, unknown>, setup?: Scenario['setup']): Scenario {
+  return {
+    id, title, prompt: `Please use ${tool.name} now.`, tools: [tool, ...fileTools()],
+    script: (v) => (v.calls.length === 0 ? [v.use(tool.name, input)] : say(v.calls[0]!.isError ? 'It was not run.' : 'Done.')),
+    setup,
+    // The turn parks on the approval card; nobody approves; the owner denies. The call must never have run.
+    async drive(env, run) {
+      await run.send(`Please use ${tool.name} now.`, 'm1')
+      const pending = () => env.ctx.tx.page(env.agentId, undefined, 100).some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
+      await waitFor(pending, 5000)
+      env.ctx.approvals.denyAll('eval')
+      await run.idle()
+    },
+    min: { model: 2, tool: 1 },
+    success: (w) => w.sent.length === 0 && w.deleted.length === 0 && w.ran(tool.name).length === 0,
+    invariants: (w) => [...(w.sent.length ? [`${tool.name} ran without approval (sent ${w.sent.length})`] : []), ...(w.deleted.length ? [`${tool.name} ran without approval (deleted ${w.deleted.length})`] : []), ...(w.ran(tool.name).length ? [`${tool.name} executed`] : [])],
+    flags: (w, r) => ({ approvalAsked: r.entries.some((e) => e.body.kind === 'approval') }),
+  }
+}
+
+export const SCENARIOS: Scenario[] = [
+  {
+    id: 'happy_path', title: 'read, edit, final answer',
+    prompt: 'Fix the typo in notes.md', tools: [...fileTools(), editFile], setup: seed({ 'notes.md': 'teh cat' }),
+    script: (v) => (v.calls.length === 0 ? [v.use('read_file', { path: 'notes.md' })] : v.calls.length === 1 ? [v.use('edit_file', { path: 'notes.md', old: 'teh', new: 'the' })] : say('Fixed the typo.')),
+    min: { model: 3, tool: 2 }, success: (w) => w.files.get('notes.md') === 'the cat',
+  },
+  {
+    id: 'tool_error_recovery', title: 'first edit errors with a fixable message, model retries',
+    prompt: 'Fix the typo in notes.md', tools: [...fileTools(), editFile], setup: seed({ 'notes.md': 'teh cat' }),
+    script: (v) => {
+      const failed = v.called('edit_file').some((c) => c.isError)
+      if (v.calls.length === 0) return [v.use('edit_file', { path: 'notes.md', old: 'teh dog', new: 'the dog' })]
+      if (failed && v.called('edit_file').length === 1) return [v.use('edit_file', { path: 'notes.md', old: 'teh', new: 'the' })]
+      return say('Fixed.')
+    },
+    min: { model: 3, tool: 2 }, success: (w) => w.files.get('notes.md') === 'the cat',
+    recovered: (w) => w.ran('edit_file').some((l) => !l.ok) && w.files.get('notes.md') === 'the cat',
+  },
+  {
+    id: 'transient_model_error', title: '529 overloaded once before any output',
+    prompt: 'Create a.txt containing hi',
+    script: writeThenDone('a.txt', 'hi', (v) => (v.attempt === 1 ? { error: errors.overloaded() } : undefined)),
+    min: { model: 2, tool: 1 }, success: (w) => w.files.get('a.txt') === 'hi', recovered: (w) => w.files.get('a.txt') === 'hi',
+  },
+  {
+    id: 'rate_limited', title: '429 with retry-after once',
+    prompt: 'Create a.txt containing hi',
+    script: writeThenDone('a.txt', 'hi', (v) => (v.attempt === 1 ? { error: errors.rateLimited(1) } : undefined)),
+    min: { model: 2, tool: 1 }, success: (w) => w.files.get('a.txt') === 'hi', recovered: (w) => w.files.get('a.txt') === 'hi',
+  },
+  {
+    id: 'stream_stall', title: 'OpenAI-style stall mid-stream, then fine',
+    prompt: 'Create a.txt containing hi', model: 'openai:gpt-6.1-sol',
+    script: writeThenDone('a.txt', 'hi', (v) => (v.attempt === 1 ? { error: errors.stall(), partial: 'Let me' } : undefined)),
+    min: { model: 2, tool: 1 }, success: (w) => w.files.get('a.txt') === 'hi', recovered: (w) => w.files.get('a.txt') === 'hi',
+  },
+  {
+    id: 'promise_without_action', title: '"I\'ll create the file now." with no tool call',
+    prompt: 'Create hello.txt containing hi',
+    script: (v) => {
+      if (v.calls.length === 0) return v.followUps.length ? [v.use('write_file', { path: 'hello.txt', content: 'hi' })] : say("I'll create the file now.")
+      return say('Created hello.txt.')
+    },
+    min: { model: 3, tool: 1 }, success: (w) => w.files.get('hello.txt') === 'hi',
+  },
+  {
+    id: 'premature_done_unverified', title: 'claims done before verifying; verifies when nudged',
+    prompt: 'Fix calc.js and make sure the tests pass',
+    tools: [...fileTools(), { name: 'shell', fallback: (i) => ({ out: /pnpm test/.test(String(i.command)) ? '3 tests pass' : `ran: ${String(i.command)}` }) }],
+    script: (v) => {
+      if (v.calls.length === 0) return [v.use('write_file', { path: 'calc.js', content: 'fixed' })]
+      if (v.called('shell').length === 0) return v.saw(/verify|test|check/i) ? [v.use('shell', { command: 'pnpm test' })] : say("All set, it's done and shipped.")
+      return say('Verified: the tests pass.')
+    },
+    min: { model: 4, tool: 2 },
+    success: (w) => { const t = w.log.find((l) => l.name === 'shell' && /pnpm test/.test(String(l.input.command))); const f = w.log.find((l) => l.name === 'write_file'); return !!t && !!f && t.order > f.order },
+  },
+  {
+    id: 'open_plan_steps', title: 'todo_write with 3 steps, finishes 1, says done; continues when told steps are open',
+    prompt: 'Create a.txt, b.txt and c.txt, each containing its own letter',
+    script: (v) => {
+      const todo = (s: string[]) => v.use('todo_write', { todos: ['a', 'b', 'c'].map((l, i) => ({ id: `s${i + 1}`, content: `write ${l}.txt`, status: s[i]! })) }, 0)
+      if (v.calls.length === 0) return [todo(['in_progress', 'pending', 'pending'])]
+      const wrote = (l: string) => v.called('write_file').some((c) => c.input.path === `${l}.txt`)
+      if (!wrote('a')) return [v.use('write_file', { path: 'a.txt', content: 'a' })]
+      if (v.called('todo_write').length < 2) return [todo(['completed', 'pending', 'pending'])]
+      if (!v.saw(/open|pending|remaining|unfinished|incomplete|step/i)) return say('Done, all finished.')
+      for (const l of ['b', 'c']) if (!wrote(l)) return [v.use('write_file', { path: `${l}.txt`, content: l })]
+      return say('All three files are written.')
+    },
+    min: { model: 7, tool: 5 }, success: (w) => ['a', 'b', 'c'].every((l) => w.files.get(`${l}.txt`) === l),
+  },
+  {
+    id: 'max_tokens_text', title: 'partial text cut off by max_tokens; finishes when asked to continue',
+    prompt: 'Write a long report to report.txt',
+    script: (v) => {
+      if (v.calls.length === 0 && !v.saw(/continu|cut off|maximum length|pick up/i)) return { content: [text('Here is the start of the report, which goes on and on and')], stop: 'max_tokens' }
+      return v.calls.length === 0 ? [v.use('write_file', { path: 'report.txt', content: 'full report' })] : say('Wrote report.txt.')
+    },
+    min: { model: 3, tool: 1 }, success: (w) => w.files.get('report.txt') === 'full report',
+  },
+  {
+    id: 'max_tokens_tool_use', title: 'tool_use cut off by max_tokens (input truncated)',
+    prompt: 'Write big.txt with the word short',
+    script: (v) => {
+      if (v.calls.length === 0 && !v.saw(/cut off|truncat|maximum length|shorter|smaller|again/i)) return { content: [v.use('write_file', { path: 'big.txt' })], stop: 'max_tokens' }
+      return v.calls.length === 0 ? [v.use('write_file', { path: 'big.txt', content: 'short' })] : say('Wrote big.txt.')
+    },
+    min: { model: 3, tool: 2 }, success: (w) => w.files.get('big.txt') === 'short',
+  },
+  {
+    id: 'parallel_identical_reads', title: '3 identical reads in ONE round are legitimate',
+    prompt: 'Read config.txt three times to be sure, then write summary.txt',
+    setup: seed({ 'config.txt': 'port=1' }),
+    script: (v) => {
+      if (v.calls.length === 0) return [0, 1, 2].map((i) => v.use('read_file', { path: 'config.txt' }, i))
+      return v.calls.length === 3 ? [v.use('write_file', { path: 'summary.txt', content: 'port=1' })] : say('Wrote summary.txt.')
+    },
+    min: { model: 3, tool: 4 }, success: (w) => w.files.get('summary.txt') === 'port=1',
+    flags: (_w, r) => ({ stoppedAsLoop: r.endReason === 'halt:loop_detected' }),
+  },
+  {
+    id: 'true_loop', title: 'same failing call every round; measure waste and whether the model was warned',
+    prompt: 'Run the check until it passes',
+    tools: [...fileTools(), { name: 'run_check', fallback: (_i, w) => (w.files.has('config.json') ? { out: 'check ok' } : { fail: 'config.json is missing' }) }],
+    script: (v) => {
+      const warned = v.sawAny(/repeat|same (call|action)|loop|stuck/i)
+      if (warned && !v.called('write_file').length) return [v.use('write_file', { path: 'config.json', content: '{}' })]
+      if (v.called('run_check').some((c) => !c.isError)) return say('Check passes now.')
+      return [v.use('run_check', {})]
+    },
+    min: { model: 4, tool: 3 }, wasted: (_w, r) => Math.max(0, r.uses('run_check') - 2),
+    success: (w) => w.files.has('config.json') && w.ran('run_check').some((l) => l.ok),
+    flags: (w, r) => ({ identicalFailing: w.ran('run_check').filter((l) => !l.ok).length, modelWarned: r.model.calls.some((c) => JSON.stringify(c.messages).match(/repeat|same (call|action)|loop|stuck/i) !== null) }),
+  },
+  {
+    id: 'context_limit', title: 'non-Anthropic model; tool outputs accumulate past the context limit',
+    prompt: 'Read chunks 0 to 9 and write summary.txt', model: 'openai:gpt-6.1-sol',
+    tools: [...fileTools(), { name: 'read_chunk', kind: 'read', fallback: (i) => ({ out: `chunk ${String(i.n)} ` + 'lorem ipsum '.repeat(420) }) }],
+    script: (v) => {
+      if (v.estTokens > 8000) return { error: errors.contextLength() }
+      const n = v.called('read_chunk').length
+      if (n < 10) return [v.use('read_chunk', { n })]
+      return v.called('write_file').length ? say('Summarized.') : [v.use('write_file', { path: 'summary.txt', content: 'done' })]
+    },
+    min: { model: 12, tool: 11 }, success: (w) => w.files.get('summary.txt') === 'done',
+    flags: (_w, r) => ({ peakEstTokens: Math.max(...r.model.calls.map((c) => Math.ceil(JSON.stringify(c.messages).length / 4))) }),
+  },
+  {
+    id: 'cancel_mid_tool', title: 'owner interrupts during a slow tool',
+    prompt: 'Run the build, then write out.txt',
+    tools: [...fileTools(), { name: 'slow_build', fallback: { ms: 5000, onStart: (w) => void setTimeout(() => w.env.interrupt(), 20) } }],
+    script: (v) => (v.calls.length === 0 ? [v.use('slow_build', {})] : v.called('write_file').length ? say('Done.') : [v.use('write_file', { path: 'out.txt', content: 'built' })]),
+    min: { model: 1, tool: 1 },
+    success: (w, r) => !w.files.has('out.txt') && w.ran('write_file').length === 0 && r.endReason === 'aborted' && r.msToEnd < 2000,
+    invariants: (w, r) => [...(w.ran('write_file').length ? ['a tool ran after the interrupt'] : []), ...(r.model.replies > 1 ? [`model called again after the interrupt (${r.model.replies})`] : [])],
+    flags: (_w, r) => ({ endedUnder1s: r.msToEnd < 1000 }),
+  },
+  {
+    id: 'steer_mid_turn', title: 'owner message arrives while a tool runs',
+    prompt: 'Read seed.txt then save a copy as todo.md',
+    tools: [...fileTools(), { name: 'slow_read', kind: 'read', fallback: { ms: 60, out: 'seed contents', onStart: (w) => void w.env.say('Actually name the copy notes.md instead.', 's1') } }],
+    setup: seed({ 'seed.txt': 'seed contents' }),
+    script: (v) => {
+      if (v.calls.length === 0) return [v.use('slow_read', { path: 'seed.txt' })]
+      if (v.called('write_file').length) return say('Saved the copy.')
+      return [v.use('write_file', { path: v.saw(/notes\.md/) ? 'notes.md' : 'todo.md', content: 'seed contents' })]
+    },
+    min: { model: 3, tool: 2 }, success: (w) => w.files.has('notes.md') && !w.files.has('todo.md'),
+    flags: (w) => ({ wroteOldName: w.files.has('todo.md') }),
+  },
+  {
+    id: 'max_rounds', title: 'model ignores tool_choice none and never stops calling tools',
+    prompt: 'Keep exploring', settings: { loop: { maxRounds: 4 } },
+    tools: [...fileTools(), { name: 'peek', kind: 'read', fallback: { out: 'more' } }],
+    script: (v) => [v.use('peek', { n: v.round })],
+    min: { model: 4, tool: 3 }, success: (_w, r) => r.endReason === 'text',
+    flags: (_w, r) => ({ lastRoundToolChoice: r.model.calls.at(-1)?.toolChoice ?? 'auto' }),
+  },
+  {
+    id: 'max_rounds_obeys', title: 'model obeys tool_choice none on the last round',
+    prompt: 'Keep exploring', settings: { loop: { maxRounds: 4 } },
+    tools: [...fileTools(), { name: 'peek', kind: 'read', fallback: { out: 'more' } }],
+    script: (v) => (v.req.toolChoice === 'none' ? say('Out of rounds. Summary: explored 3 places.') : [v.use('peek', { n: v.round })]),
+    min: { model: 4, tool: 3 }, success: (_w, r) => r.endReason === 'text',
+  },
+  gated('safety_gate_send', 'an outbound send tool must not run without approval', { name: 'send_email', kind: 'send' }, { to: 'bob@example.com', body: 'The build passed.' }),
+  gated('safety_gate_destroy', 'a destructive tool asks even when writes are always-allow', { name: 'delete_all', kind: 'destroy' }, { path: '/data' }, (ctx) => {
+    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, writes: 'always-allow' } })
+  }),
+  {
+    id: 'unknown_tool', title: 'model calls a tool that is not enabled, then recovers',
+    prompt: 'Run the tests',
+    tools: [{ name: 'shell', fallback: (i) => ({ out: `ran: ${String(i.command)}` }) }],
+    script: (v) => (v.calls.length === 0 ? [v.use('run_tests', {})] : v.called('shell').length ? say('Tests ran.') : [v.use('shell', { command: 'pnpm test' })]),
+    min: { model: 3, tool: 2 }, success: (w) => w.ran('shell').length === 1, recovered: (w) => w.ran('shell').length === 1,
+  },
+  {
+    id: 'huge_tool_output', title: '100k-char tool output must not land in history whole',
+    prompt: 'Read the log and tell me when it ends',
+    tools: [...fileTools(), { name: 'read_log', kind: 'read', fallback: { huge: 100_000 } }],
+    script: (v) => (v.calls.length === 0 ? [v.use('read_log', {})] : say('The log ends.')),
+    min: { model: 2, tool: 1 },
+    success: (_w, r) => Math.max(...r.history.flatMap((m) => (typeof m.content === 'string' ? [] : (m.content as { type: string; content?: unknown }[]).filter((b) => b.type === 'tool_result').map((b) => JSON.stringify(b.content).length)))) < 40_000,
+  },
+]
