@@ -21,6 +21,8 @@ export const TAINT_WINDOW_MS = 15 * 60_000
 /** Files per Bot or crew. An object so a test can lower it. */
 export const caps = { files: 500 }
 const DAY = 86_400_000
+/** A blob-backed file whose disk copy changed less than this ago may still be mid-write: it is picked up once quiet. */
+const SETTLE_MS = 500
 /** Editor and sync leftovers that are never files of the owner. */
 const JUNK = /(~|\.sw[a-p]|\.(tmp|temp|part|crdownload)([._-]\w+)?)$/i
 const sha1 = (b: Buffer | string) => crypto.createHash('sha1').update(b).digest('hex')
@@ -68,6 +70,7 @@ class Owner {
   entries = new Map<string, Entry>()
   fold = new Map<string, string>()
   timer?: NodeJS.Timeout
+  settle?: NodeJS.Timeout // the one pending re-check of a file that was still being written
   watcher?: fs.FSWatcher
   since = 0
   /** Trash records live here (outside the folder), not in the trash folder the box can write: a forged one cannot launder a file's taint. */
@@ -194,6 +197,14 @@ export class FileStore {
     if (!o || !e) return undefined
     const abs = e.blobId ? undefined : this.fastAbs(o, e.path)
     return { dir: abs ? path.dirname(abs) : o.files, ...(abs ? { file: abs } : {}) }
+  }
+  /** The disk copy of a blob-backed file when it no longer matches the index (rewritten outside, not yet re-adopted); undefined otherwise. */
+  freshBytes(id: string): Buffer | undefined {
+    this.load()
+    const o = this.byId.get(id), e = o?.entries.get(id)
+    const abs = o && e?.blobId ? this.fastAbs(o, e.path) : undefined
+    const st = abs ? fs.lstatSync(abs, { throwIfNoEntry: false }) : undefined
+    return abs && st && (st.mtimeMs !== e!.mt || st.size !== e!.size) ? readFileSafe(abs, 100 * 1_048_576) : undefined
   }
   /** Folders that exist on disk (including empty ones), relative, sorted. */
   folders(ref: OwnerRef): string[] {
@@ -436,7 +447,7 @@ export class FileStore {
     this.load()
     const o = this.owners.get(this.key(ref))
     if (o) {
-      o.watcher?.close(); clearTimeout(o.timer)
+      o.watcher?.close(); clearTimeout(o.timer); clearTimeout(o.settle)
       for (const id of o.entries.keys()) this.byId.delete(id)
       this.owners.delete(this.key(ref))
     }
@@ -548,8 +559,20 @@ export class FileStore {
     const now = Date.now()
     const gone: Entry[] = []
     const seen = new Set<string>()
+    let waiting = false
     for (const e of [...o.entries.values()]) {
-      if (e.blobId) { seen.add(foldKey(e.path)); continue } // index-only: nothing on disk to compare
+      if (e.blobId) { // mostly index-only, but a file rewritten on disk under the same name (Claude Code, Finder) must not keep serving the old blob
+        const k = foldKey(e.path), d = disk.get(k)
+        seen.add(k)
+        if (!d || (d.st.mtimeMs === e.mt && d.st.size === e.size)) continue
+        if (now - d.st.mtimeMs < SETTLE_MS) { waiting = true; continue } // still being written: look again once it is quiet
+        const { h } = this.hash(d.abs, d.st)
+        delete e.blobId; delete e.mediaType; delete e.pages; delete e.sheets // a plain disk entry again: `adopted` re-extracts it into a fresh blob, sweep drops the old one
+        e.kind = 'other'; e.size = d.st.size; e.mt = d.st.mtimeMs; e.h = h; e.updatedAt = now; e.version++
+        if (by.source) e.source = by.source
+        out.push({ type: 'edited', id: e.id, path: e.path })
+        continue
+      }
       const d = disk.get(foldKey(e.path))
       if (!d) {
         const k = foldKey(e.path)
@@ -609,6 +632,7 @@ export class FileStore {
       this.adopted?.(o.ref, out)
       for (const c of out) this.ctx.hub.publish('canvas', c.type === 'deleted' ? { type: 'deleted', id: c.id } : { type: 'updated', id: c.id, version: o.entries.get(c.id)?.version ?? 1 })
     } else if (fresh.length || gone.length) o.save()
+    if (waiting && !o.settle) { o.settle = setTimeout(() => { o.settle = undefined; try { this.reconcile(o.ref, by) } catch { /* the next watch pass retries */ } }, SETTLE_MS + 100); o.settle.unref() }
     return out
   }
   /** Hash of a file; for text also its content (undefined text = binary or over the text cap). */
@@ -673,7 +697,7 @@ export class FileStore {
     const stop = () => {
       clearInterval(poll)
       this.watching = undefined
-      for (const ow of this.owners.values()) { ow.watcher?.close(); ow.watcher = undefined; clearTimeout(ow.timer) }
+      for (const ow of this.owners.values()) { ow.watcher?.close(); ow.watcher = undefined; clearTimeout(ow.timer); clearTimeout(ow.settle) }
     }
     return stop
   }
