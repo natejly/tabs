@@ -14,7 +14,7 @@ export interface BoxSpawnOpts {
 export const BOX_HOME = '/home/box'
 export const COPY_FILE_MAX = 100 * 1_048_576, COPY_CALL_MAX = 500 * 1_048_576
 
-/** The browser user's private places: its home (profile, sealed login copy), the old in-home profile, and the RAM-backed cookie store. */
+/** The browser user's private places: its home (profile, sealed login copy), the old in-home profile, and the RAM-backed cookie store (Default/Cookies* are links into it). */
 const PRIVATE = ['/home/chrome', `${BOX_HOME}/.chrome-profile`, '/dev/shm/chrome-net']
 export class PrivatePathError extends Error {}
 const within = (abs: string, root: string) => abs === root || abs.startsWith(`${root}/`)
@@ -370,10 +370,11 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
   }
 
   /**
-   * The cookie store lives in RAM: Chromium's Default/Network is a symlink into /dev/shm (wiped when the container stops), and any on-disk store
-   * (today's plaintext one, the legacy Default/Cookies*) is deleted before a browser can start. Idempotent; a failure fails the whole provision (closed).
+   * The cookie store lives in RAM: Chromium writes Default/Cookies{,-journal,-wal,-shm} directly (checked on Chromium 156), so each is a symlink into
+   * /dev/shm/chrome-net (wiped when the container stops); Default/Network is linked too in case a later Chromium moves the store there. A real file or dir
+   * (today's plaintext store) is deleted before a browser can start. Idempotent; a failure exits non-zero and fails the whole provision (closed).
    */
-  const RAMSTORE = String.raw`P=/home/chrome/.chrome-profile/Default; install -d -o chrome -g chrome -m 700 /home/chrome/.chrome-profile "$P" /dev/shm/chrome-net && rm -f "$P"/Cookies "$P"/Cookies-journal && { [ "$(readlink "$P/Network")" = /dev/shm/chrome-net ] || { rm -rf "$P/Network" && ln -s /dev/shm/chrome-net "$P/Network" && chown -h chrome:chrome "$P/Network"; }; }`
+  const RAMSTORE = String.raw`P=/home/chrome/.chrome-profile/Default; R=/dev/shm/chrome-net; install -d -o chrome -g chrome -m 700 /home/chrome/.chrome-profile "$P" "$R" && for f in Cookies Cookies-journal Cookies-wal Cookies-shm Network; do t="$R/$f"; [ "$f" = Network ] && t="$R"; [ "$(readlink "$P/$f")" = "$t" ] || { rm -rf "$P/$f" && ln -sfn "$t" "$P/$f" && chown -h chrome:chrome "$P/$f"; } || exit 1; done`
   /** Chown /home/box ourselves (mount points pruned) before box-provision: images in the wild chown host-folder mounts, which Apple containers refuse. */
   const PROVISION = String.raw`command -v box-provision >/dev/null || exit 3; [ -e /root/.box-owned ] || { find /home/box -xdev -mindepth 1 -type d -exec mountpoint -q {} \; -prune -o -exec chown -h box:box {} + ; touch /root/.box-owned; }; box-provision && ${RAMSTORE} && echo isolated`
 
