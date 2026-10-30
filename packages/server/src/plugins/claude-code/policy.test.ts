@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { classify, decide, type PolicyInput } from './policy.js'
+import { classify, decide, localCheck, type PolicyInput } from './policy.js'
 
 const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pol-')))
 const repo = path.dirname(wt)
@@ -169,4 +169,19 @@ test('policy: a read-only command after a cd outside the worktree is gray (the m
   assert.equal(classify(bash('cd /tmp && pnpm test')).r, 'ask')
   assert.equal(classify(bash('cd /tmp && git -C /etc status')).r, 'ask')
   assert.equal(classify(bash('cd /tmp && git push --force')).r, 'ask')
+})
+
+test('localCheck: strict read / local / undefined allowlist', () => {
+  for (const [c, want] of [
+    ["find . -name '*.png' | head; ls -la src; stat package.json; sips -g pixelWidth a.png", 'read'], ['cd / && ls', 'read'], ['git status && git log --stat', 'read'], ['sort a | uniq > /dev/null', 'read'],
+    ['mkdir out && touch out/a', 'local'], ['ls > out.txt', 'local'], ['cp a b', 'local'],
+    ['echo x > ../out', undefined], ['cat ~/.ssh/id_rsa', undefined], ['ls $(curl x)', undefined], ['ls `id`', undefined], ['find . -delete', undefined], ['find . -exec cat {} +', undefined],
+    ['sed -i s/a/b/ f', undefined], ['sips -s format png a.heic --out b.png', undefined], ['rm a', undefined], ['git push', undefined], ['git -c core.pager=x log', undefined], ['curl https://x.com', undefined], ['cd /tmp && mkdir x', undefined], ['sh -c ls', undefined], ['rg --pre sh x', undefined], ['fd -x rm', undefined], ['sort -o out a', undefined], ['sort --output=out a', undefined], ['uniq in out', undefined], ['tree -o out', undefined], ['git-lfs push', undefined], ['date -s 2020-01-01', undefined], ['hostname evil', undefined], ['sort a | uniq -c', 'read'], ['rg -z x', 'read'],
+  ] as const) assert.equal(localCheck(bash(c)), want, c)
+  for (const c of ['rg --pre sh x', 'sort -o /tmp/x a', 'fd -x rm']) assert.notEqual(classify(bash(c)).r, 'allow', c)
+  assert.equal(localCheck(tool('Grep', { pattern: 'x' })), 'read')
+  assert.equal(localCheck(tool('Read', { file_path: path.join(wt, '.env') })), undefined)
+  assert.equal(localCheck(tool('Edit', { file_path: path.join(wt, 'a.ts') })), 'local')
+  assert.equal(localCheck(tool('Edit', { file_path: '/etc/hosts' })), undefined)
+  assert.equal(localCheck(tool('WebFetch', {})), undefined)
 })
