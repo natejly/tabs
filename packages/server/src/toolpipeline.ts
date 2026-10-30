@@ -31,8 +31,8 @@ export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boole
 
 /** The deck plugin's sandboxed tools: exact names, and only when the built-in `deck` plugin owns the call (a same-named tool from another plugin is not covered). */
 export const DECK_AUTO = new Set(['deck_build', 'deck_render', 'deck_check', 'deck_view'])
-export const deckAutoAllow = (tool: string, ownerPlugin: string | undefined, f: { outbound: boolean; destructive: boolean; policy: string; blocked: boolean }): boolean =>
-  ownerPlugin === 'deck' && DECK_AUTO.has(tool) && !f.blocked && !f.outbound && !f.destructive && f.policy !== 'ask' && f.policy !== 'block'
+export const deckAutoAllow = (tool: string, ownerPlugin: string | undefined, f: { outbound: boolean; destructive: boolean; policy: string; blocked: boolean; hit?: boolean; hard?: boolean }): boolean =>
+  ownerPlugin === 'deck' && DECK_AUTO.has(tool) && !f.blocked && !f.hit && !f.hard && !f.outbound && !f.destructive && f.policy !== 'ask' && f.policy !== 'block'
 
 /** The surface a tool_call card shows: its own, outbound, or writes. */
 export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: string, input: Record<string, unknown> = {}): Surface | undefined =>

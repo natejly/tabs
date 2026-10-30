@@ -92,6 +92,8 @@ test('the rule is exact name + owning plugin; Ask, outbound and other plugins\' 
   assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: true, destructive: false, policy: 'allow', blocked: false }), false)
   assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: true, policy: 'allow', blocked: false }), false)
   assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: true }), false, 'a blocked surface stays blocked')
+  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hit: true }), false, 'a danger-pattern hit still cards')
+  assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false, hard: true }), false)
   assert.equal(deckAutoAllow('deck_build', 'deck', { outbound: false, destructive: false, policy: 'allow', blocked: false }), true)
 })
 
