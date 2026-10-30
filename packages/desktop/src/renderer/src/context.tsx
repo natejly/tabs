@@ -7,6 +7,7 @@ import { openAppNext } from './lib/tour'
 import { upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
 import { applyLook } from './lib/appearance'
+import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
@@ -47,10 +48,9 @@ interface AppState {
   routines: Routine[]
   machines: Machine[]
   settings: Settings
-  saveSettings(s: Settings): Promise<void>
   /** Re-read settings from the server without writing. */
   reloadSettings(): Promise<void>
-  /** Shallow-merges onto the latest settings and saves (PUT whole object). */
+  /** Merges onto the latest settings locally and sends only the patch (the server merges; nested records one level deep). */
   patchSettings(patch: Partial<Settings>): Promise<void>
   /** Desktop-local display preference (main/local-settings.ts). */
   /** Desktop-local: reveals the advanced Settings crews. */
@@ -167,6 +167,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const startedAt = useRef(Date.now())
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
+  const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
   agentsRef.current = agents
   const viewRef = useRef({ view, selectedId })
@@ -215,7 +217,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshSettings = useCallback(async () => {
     const s = await api.settings()
-    setSettings((cur) => { const n = { ...DEFAULT_SETTINGS, ...s }; return JSON.stringify(n) === JSON.stringify(cur) ? cur : n })
+    if (patching.current) { missed.current = true; return } // the patch response is newer
+    setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...s }))
   }, [])
   // Pick up changes made elsewhere (theme/accent from the phone) when the window comes back.
   useEffect(() => {
@@ -225,13 +228,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     document.addEventListener('visibilitychange', back)
     return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }
   }, [ready, refreshSettings])
-  // While halted, poll so the banner clears if resumed from elsewhere.
-  useEffect(() => {
-    if (!ready || !settings.halted) return
-    const t = setInterval(() => { void refreshSettings().catch(() => {}) }, 20_000)
-    return () => clearInterval(t)
-  }, [ready, settings.halted, refreshSettings])
-
   const markRead = useCallback((id: string) => {
     setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
     if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
@@ -368,6 +364,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
+      else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])
 
@@ -375,12 +372,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toast: (m) => { setToastMs(2000); setToast(m) },
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     reloadSettings: refreshSettings,
-    saveSettings: async (s) => { setSettings(s); setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(s)) }) },
-    patchSettings: async (patch) => {
-      const cur = settingsRef.current
-      const next = { ...cur, ...patch, ...(patch.budget ? { budget: { ...cur.budget, ...patch.budget } } : {}) } // budget callers may send just the changed keys
-      setSettings(next)
-      setSettings({ ...DEFAULT_SETTINGS, ...(await api.saveSettings(next)) })
+    patchSettings: async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
+      setSettings(mergeSettingsPatch(settingsRef.current, patch))
+      patching.current++
+      try {
+        const s = await api.patchSettings(patch)
+        if (patching.current === 1) setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...s })) // the last in flight carries every earlier patch
+      } catch (e) { missed.current = true; throw e } // optimistic state may be wrong: resync below, callers still see the failure
+      finally {
+        if (!--patching.current && missed.current) { missed.current = false; void refreshSettings().catch(() => {}) }
+      }
     },
     activity, devMode, setDevMode, page, setPage,
     inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
