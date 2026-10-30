@@ -36,3 +36,9 @@ test('dictateShortcut: toggle and cancel', () => {
   assert.equal(dictateShortcut(k({ key: 'Escape', code: 'Escape' }), true, true), 'cancel')
   assert.equal(dictateShortcut(k({ key: 'Escape', code: 'Escape' }), true, false), null)
 })
+
+test('settings copy names the composer dictation keys', async () => {
+  const { dictateLabel } = await import('../renderer/src/lib/dictateHold')
+  assert.equal(dictateLabel(true), '⌘D in the composer · Esc cancels')
+  assert.equal(dictateLabel(false), 'Ctrl+D in the composer · Esc cancels')
+})

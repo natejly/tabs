@@ -121,7 +121,7 @@ export interface Settings {
   disabledPlugins: string[]
   /** Plugin catalog source: `owner/repo[@ref][/path]` on GitHub; '' = none. */
   pluginCatalog: string
-  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). Off by default. */
+  /** Owner switch for the one unauthenticated route (`POST /hooks/:id`). On by default; the owner can turn it off. */
   allowWebhooks: boolean
   /** v3 L8. Model + effort stay at the top level (above). */
   loop: LoopSettings
@@ -135,7 +135,7 @@ export interface Settings {
   assistant: AssistantSettings
   /** Cheap yes/no helper for review, routing and gates. Off: those go straight to the regular reviewer or the owner. */
   quickChecks: QuickCheckSettings
-  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default off. */
+  /** When the ChatGPT plan limit is hit, use the OpenAI API key. Default on. */
   planFallback: boolean
   /** Never bill the API key while signed in to the ChatGPT plan; stop with a message instead. Default off. */
   planOnly: boolean
@@ -449,8 +449,11 @@ export const BROWSER_AGENTS = ['default', 'openai-decisions', 'model'] as const
 export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
+/** Env var names whose values are secrets: scrubbed from spawn envs and redacted from chat text. One definition for daemon, desktop and server. */
+// AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
+export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----

@@ -5,6 +5,7 @@ import {
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
 import { notifyError, useApp } from '../context'
+import { MORNING_OFF, morningValue, withMorningChoice } from '../lib/briefing'
 import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
@@ -321,7 +322,7 @@ function Webhooks({ save }: { save: Save }) {
 const QUARTER_HOURS = Array.from({ length: 96 }, (_, i) => `${String(i >> 2).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
 const clock = (t: string) => new Date(2000, 0, 1, +t.slice(0, 2), +t.slice(3)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
-/** Morning note time. Shown on General only while Dev mode is on. */
+/** Morning note time. Off, or a time; changing the time while on leaves it on. */
 function MorningNote() {
   type Cfg = { agentId: string | null; morning: { enabled: boolean; time: string; weekdaysOnly: boolean; notify: boolean; sections: Record<string, boolean> }; meetings: { enabled: boolean; leadMinutes: number; notify: boolean; related: boolean } }
   const [cfg, setCfg] = useState<Cfg | null>(null)
@@ -329,19 +330,20 @@ function MorningNote() {
   const load = useCallback(() => { setErr(null); req<Cfg>('GET', '/api/briefings/config').then(setCfg).catch(setErr) }, [])
   useEffect(() => { load() }, [load])
   if (!cfg) return <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-  const saveTime = (time: string) => {
+  const saveChoice = (choice: string) => {
     const prev = cfg
-    const next = { ...cfg, morning: { ...cfg.morning, enabled: true, time } }
+    const next = withMorningChoice(cfg, choice)
     setCfg(next); setErr(null)
     req<Cfg>('PUT', '/api/briefings/config', next).then(setCfg).catch((e) => { setCfg(prev); setErr(e) })
   }
   const times = QUARTER_HOURS.includes(cfg.morning.time) ? QUARTER_HOURS : [cfg.morning.time, ...QUARTER_HOURS]
   return (
     <>
-      <ErrorBanner error={err} onRetry={() => saveTime(cfg.morning.time)} onDismiss={() => setErr(null)} />
+      <ErrorBanner error={err} onRetry={() => saveChoice(morningValue(cfg.morning))} onDismiss={() => setErr(null)} />
       <SettingRow label={PLAIN.morningLabel} desc={PLAIN.morningHint}>
         {(id) => (
-          <select id={id} aria-label={PLAIN.morningLabel} value={cfg.morning.time} onChange={(e) => saveTime(e.target.value)}>
+          <select id={id} aria-label={PLAIN.morningLabel} value={morningValue(cfg.morning)} onChange={(e) => saveChoice(e.target.value)}>
+            <option value={MORNING_OFF}>Off</option>
             {times.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
           </select>
         )}
@@ -675,7 +677,7 @@ function ApprovalSection({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <>
-      <p className="hint">How each kind of action is handled, with per-tool choices on the Apps tab.</p>
+      <p className="hint">How each kind of action is handled, with per-tool choices on the Apps tab.{!settings.autonomyOverride && ' Your autonomy level sets these; the danger list and rules below still apply.'}</p>
       {SURFACES.map((s: Surface) => (
         <SettingRow key={s} label={SURFACE_TITLES[s]}>
           {(id) => (

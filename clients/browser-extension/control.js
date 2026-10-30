@@ -25,7 +25,7 @@ function updateBadge() {
 // On by default once Chrome has granted all sites (that needs a user gesture, so the first run is onboarding.html). An explicit false (popup switch off) always wins.
 async function isEnabled() {
   const { controlEnabled } = await store('controlEnabled');
-  return controlEnabled ?? (await chrome.permissions.contains({ origins: ['<all_urls>'] }));
+  return effectiveControlEnabled(controlEnabled, await chrome.permissions.contains({ origins: ['<all_urls>'] }));
 }
 
 let pairing = false;
