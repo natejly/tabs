@@ -160,3 +160,22 @@ test('embed model: downloaded to the models dir with progress before the server 
     assert.ok(!fs.existsSync(path.join(dir, MODEL_FILE.name)) && !fs.existsSync(path.join(dir, `${MODEL_FILE.name}.part`)))
   } finally { globalThis.fetch = realFetch; setModelsDir(undefined); if (prev !== undefined) process.env.BOATHOUSE_LLAMA_MODEL = prev; embedServer.error = undefined }
 })
+
+test('embed model: the managed GGUF is hash-checked before start; the BOATHOUSE_LLAMA_MODEL override is not', async () => {
+  const { setModelsDir, checkEmbedModel, MODEL_FILE } = await import('./llama.js')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'models-'))
+  const prev = process.env.BOATHOUSE_LLAMA_MODEL
+  delete process.env.BOATHOUSE_LLAMA_MODEL
+  setModelsDir(dir)
+  try {
+    const f = path.join(dir, MODEL_FILE.name)
+    await checkEmbedModel() // no file: nothing to check
+    fs.writeFileSync(f, 'not the model')
+    process.env.BOATHOUSE_LLAMA_MODEL = '/some/user/model.gguf'
+    await checkEmbedModel() // override: left alone
+    assert.ok(fs.existsSync(f))
+    delete process.env.BOATHOUSE_LLAMA_MODEL
+    await assert.rejects(checkEmbedModel(), /integrity check/)
+    assert.ok(!fs.existsSync(f) && fs.existsSync(`${f}.bad`)) // gone, so the next start downloads it again
+  } finally { setModelsDir(undefined); if (prev !== undefined) process.env.BOATHOUSE_LLAMA_MODEL = prev; fs.rmSync(dir, { recursive: true }) }
+})
