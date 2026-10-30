@@ -164,3 +164,70 @@ test('trace: the done and give-up nudges are traced too', async () => {
   const r = await turn([[text("I can't do that.")], [text('Still no.')]])
   assert.deepEqual(kinds(r.events), ['giveup'])
 })
+
+// Cut-offs: a model reply that stopped at the output limit, or never finished, is not lost.
+class CutClaude extends FakeClaude {
+  n = 0
+  constructor(script: ConstructorParameters<typeof FakeClaude>[0], private cut: number[] = [], private fail: Record<number, string> = {}) { super(script) }
+  async stream(req: Parameters<FakeClaude['stream']>[0], h: Parameters<FakeClaude['stream']>[1]) {
+    const i = this.n++
+    if (this.fail[i]) { h.start('text'); h.delta('text', this.fail[i]); this.calls.push(req); throw new Error('upstream exploded') }
+    const m = await super.stream(req, h)
+    return this.cut.includes(i) ? { ...m, stop_reason: 'max_tokens' } as typeof m : m
+  }
+}
+const cutTurn = async (claude: CutClaude) => {
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  const events: Ev[] = []
+  ctx.trace.event = (d) => void events.push(d)
+  try {
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'do it' })
+    await ctx.loop.idle(main.id)
+    return { events, entries: ctx.tx.page(main.id, undefined, 200), history: ctx.msgs.load(ctx.agents.get(main.id)!.currentSessionId), ctx, main }
+  } finally { cleanup() }
+}
+
+test('cut-off text: kept and continued, traced as a cutoff nudge', async () => {
+  const claude = new CutClaude([[text('first half')], [text(' second half')]], [0])
+  const r = await cutTurn(claude)
+  assert.equal(claude.calls.length, 2)
+  assert.match(JSON.stringify(claude.calls[1].messages), /first half.*Continue exactly where it stopped/)
+  assert.deepEqual(kinds(r.events), ['cutoff'])
+  assert.equal(r.entries.some((e) => e.body.kind === 'error'), false)
+  assert.deepEqual(r.entries.filter((e) => e.body.kind === 'assistant_text').map((e) => (e.body as { text: string }).text), ['first half', ' second half'])
+})
+
+test('cut-off: at most two continuations, then the max_tokens error card', async () => {
+  const claude = new CutClaude(Array.from({ length: 5 }, () => [text('more')]), [0, 1, 2, 3, 4])
+  const r = await cutTurn(claude)
+  assert.equal(claude.calls.length, 3)
+  assert.equal(r.entries.some((e) => e.body.kind === 'error' && e.body.code === 'max_tokens'), true)
+  assert.equal(ended(r.events)[0]?.reason, 'max_tokens')
+})
+
+test('cut-off tool_use: answered "not run", never executed', async () => {
+  const claude = new CutClaude([[toolUse('c1', 'box_shell', { command: 'echo CUT' })], [text('ok, smaller')]], [0])
+  const r = await cutTurn(claude)
+  assert.equal(claude.calls.length, 2)
+  assert.match(JSON.stringify(claude.calls[1].messages.at(-1)), /Not run: this call was cut off/)
+  assert.equal(r.entries.some((e) => e.body.kind === 'tool_call'), false)
+  assert.deepEqual(r.history.map((m) => m.role), ['user', 'assistant', 'user', 'assistant'])
+})
+
+test('stream failure after output: the shown text joins the history before the error card', async () => {
+  const claude = new CutClaude([[text('unused')]], [], { 0: 'SHOWN-TEXT' })
+  const r = await cutTurn(claude)
+  assert.equal(r.entries.some((e) => e.body.kind === 'error'), true)
+  assert.match(JSON.stringify(r.history), /SHOWN-TEXT.*connection error/)
+  assert.deepEqual(r.history.map((m) => m.role), ['user', 'assistant'])
+})
+
+test('refusal stays terminal', async () => {
+  const claude = new CutClaude([[text('no')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => ({ ...(await orig(req, h)), stop_reason: 'refusal' }) as never
+  const r = await cutTurn(claude)
+  assert.equal(claude.calls.length, 1)
+  assert.equal(ended(r.events)[0]?.reason, 'refusal')
+})
