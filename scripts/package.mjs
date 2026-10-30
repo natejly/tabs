@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
-import { findJunk, keepFile } from './bundle-clean.mjs'
+import { DECK_FILES, findJunk, keepFile } from './bundle-clean.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stage = resolve(root, '.stage')
@@ -44,6 +44,7 @@ cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.wo
 cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
 cpSync(resolve(root, 'clients/browser-extension'), `${stage}/browser-extension`, { recursive: true }) // Apps > Your Chrome copies it to ~/Boathouse-extension
 cpSync(resolve(root, 'docs/skills'), `${stage}/docs/skills`, { recursive: true })
+for (const f of DECK_FILES) cpSync(resolve(root, 'packages/server/src/deck', f), `${stage}/deck/${f}`, { recursive: true, filter: keepFile }) // pinned toolchain locks + vendored render/check scripts for the deck plugin
 cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box-display`, { recursive: true, filter: keepFile }) // the Bot computer image is built in-app from this
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
