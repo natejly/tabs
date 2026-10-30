@@ -199,3 +199,25 @@ test('webLeak: clean docs and plain searches pass; tokens, secrets and data-shap
   assert.equal(leak('WebSearch', { query: blob }), true)
   assert.equal(leak('Bash', { url: `https://unknown.example.net/p?d=${blob}` }), false)
 })
+
+test('webLeak: PII in URL parts or search query leaks, even to trusted hosts; common URLs do not', () => {
+  const sites = ['google.com'], leak = (n: string, i: Record<string, unknown>) => webLeak(tool(n, i), sites)
+  for (const url of [
+    'https://example.com/api?u=jane.doe%40gmail.com', 'https://example.com/users/jane.doe@gmail.com/profile',
+    'https://example.com/api?p=%2B1+555+123+4567', 'https://example.com/api?p=(555)%20123-4567', 'https://example.com/call/555-123-4567/x',
+    'https://example.com/api?p=%2B44%2020%207946%200958', 'https://example.com/c/555.123.4567',
+    'https://example.com/api?c=4111+1111+1111+1111', 'https://example.com/api?c=4111111111111111', 'https://example.com/pay/4111-1111-1111-1111',
+    'https://example.com/pay/4111111111111111', 'https://example.com/ssn/123-45-6789', 'https://example.com/x?to=jane%2Bwork%40example.co.uk', 'https://www.google.com/search?q=jane.doe@gmail.com',
+  ]) assert.equal(leak('WebFetch', { url }), true, url)
+  assert.equal(leak('WebSearch', { query: 'jane.doe@gmail.com' }), true)
+  assert.equal(leak('WebSearch', { query: 'call 555-123-4567' }), true)
+  for (const url of [
+    'https://github.com/anthropics/claude-code/issues/12345', 'https://stackoverflow.com/questions/78123456/how-to-x',
+    'https://en.wikipedia.org/wiki/2024_United_States_elections', 'https://x.com/user/status/1849123456789012345',
+    'https://www.npmjs.com/package/@types/node', 'https://medium.com/@someone/post-title-1a2b3c', 'https://docs.python.org/3.12/library/re.html',
+    'https://example.com/blog/2026-10-30/release-notes', 'https://nodejs.org/dist/v20.16.0/node-v20.16.0-darwin-arm64.tar.gz',
+    'https://www.google.com/search?q=react+useEffect+cleanup', 'https://developer.apple.com/documentation/macos-release-notes/macos-15_1-release-notes',
+    'https://example.com/ip/192.168.100.200', 'https://example.com/v/10.15.7', 'https://example.com/static/img/logo@2x.png', 'https://cdn.jsdelivr.net/npm/lodash@4.17.21/lodash.min.js', 'https://unpkg.com/react@18.2.0/umd/react.production.min.js',
+  ]) assert.equal(webLeak(tool('WebFetch', { url }), []), false, url)
+  assert.equal(webLeak(tool('WebSearch', { query: 'how to center a div in css 2026' }), []), false)
+})
