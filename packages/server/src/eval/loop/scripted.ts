@@ -71,6 +71,9 @@ export const errors = {
   rateLimited: (retryAfterSec = 1) => Anthropic.APIError.generate(429, { type: 'error', error: { type: 'rate_limit_error', message: 'rate limited' } }, 'rate limited', new Headers({ 'retry-after': String(retryAfterSec) })),
   /** OpenAI-style stall: a plain Error from the idle watchdog in providers/wire.ts. */
   stall: () => new Error('stream stalled: no data for 90s'),
+  unauthorized: () => Anthropic.APIError.generate(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 'invalid x-api-key', new Headers()),
+  /** ChatGPT-subscription style: 429 with a usage-limit code; plan fallback (pay.ts) owns it, the retry layer must not. */
+  usageLimit: () => new ProviderError('openai', 429, 'You have hit your ChatGPT usage limit', { code: 'usage_limit_reached', resetsInSeconds: 3600 }),
   contextLength: () => new ProviderError('openai', 400, "This model's maximum context length is exceeded", { code: 'context_length_exceeded' }),
 }
 
