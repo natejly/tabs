@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { PassThrough } from 'node:stream'
-import type { CodeEvent } from '@boathouse/protocol'
+import { SECRET_ENV_NAME, type CodeEvent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /** A copy of the environment for an agent CLI child: no Anthropic keys, nothing credential-named, and none of a parent Claude Code session's identity (CLAUDE_CODE_CHILD_SESSION stops the child persisting its transcript, so --resume fails). */
@@ -161,13 +161,16 @@ function loadNodePty(): NodePty | null {
   return nodePty
 }
 
+/** Scrubbed env for a node-pty child. */
+export const ptyEnv = (): Record<string, string> => ({ ...childEnv(), TERM: 'xterm-256color' }) as Record<string, string>
+
 /** A real pty via node-pty (N-API, so one binary serves Node and Electron). Null when it will not load or spawn; callers fall back to tmux. */
-export function spawnNodePty(cmd: string, args: string[], cwd: string, cols = 120, rows = 40): PtyProc | null {
+export function spawnNodePty(cmd: string, args: string[], cwd: string, cols = 120, rows = 40, env?: Record<string, string>): PtyProc | null {
   const np = loadNodePty()
   if (!np) return null
   let p: import('node-pty').IPty
   try {
-    p = np.spawn(cmd, args, { name: 'xterm-256color', cols, rows, cwd, env: { ...process.env, TERM: 'xterm-256color' } as Record<string, string> })
+    p = np.spawn(cmd, args, { name: 'xterm-256color', cols, rows, cwd, env: env ? { ...env, TERM: 'xterm-256color' } : ptyEnv() })
   } catch { return null }
   const stdout = new PassThrough()
   const stderr = new PassThrough()
@@ -192,9 +195,16 @@ export function spawnNodePty(cmd: string, args: string[], cwd: string, cols = 12
   }
 }
 
-/** node-pty first, tmux when it is unavailable. */
-export const spawnPtyAny = (cmd: string, args: string[], cwd: string, cols?: number, rows?: number): PtyProc | null =>
-  spawnNodePty(cmd, args, cwd, cols, rows) ?? spawnTmux(cmd, args, cwd, cols, rows)
+/** tmux argv wrapper: `env -i` + the given vars, never secrets (argv is visible in `ps`). Tmux fallback relies on cursor-agent login. */
+export function tmuxEnvCmd(cmd: string, args: string[], env: Record<string, string | undefined>): [string, string[]] {
+  const pairs = Object.entries(env).flatMap(([k, v]) => (v === undefined || SECRET_ENV_NAME.test(k) ? [] : [`${k}=${v}`]))
+  return ['env', ['-i', ...pairs, cmd, ...args]]
+}
+
+/** node-pty first (env passed privately), tmux when it is unavailable. Without env, cmd runs as given. */
+export const spawnPtyAny = (cmd: string, args: string[], cwd: string, cols?: number, rows?: number, env?: Record<string, string | undefined>): PtyProc | null =>
+  spawnNodePty(cmd, args, cwd, cols, rows, env && (Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined)) as Record<string, string>))
+  ?? (env ? spawnTmux(...tmuxEnvCmd(cmd, args, env), cwd, cols, rows) : spawnTmux(cmd, args, cwd, cols, rows))
 
 /**
  * Spawn under tmux when it is installed. Null falls back to a plain pipe (the caller tees that to the log).

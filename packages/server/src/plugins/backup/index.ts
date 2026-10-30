@@ -6,7 +6,7 @@ import path from 'node:path'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
-import { rememberSecret } from '../../redact.js'
+import { redact, rememberSecret } from '../../redact.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { checkOf, deriveKey, keychain, newKdf, type Kdf, type KeyStore } from './crypto.js'
@@ -90,7 +90,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
         else quarantine(repo, res.snapshot, v.errors)
         const fullAt = v.ok && full ? at : lastFull
         r.targets[t] = v.ok ? { at, status: 'ok', snapshot: res.snapshot, files: res.files, newObjects: res.newObjects, ...(fullAt ? { fullAt } : {}) } : { at, status: 'error', message: `Verify failed for ${v.errors.length} file(s)`, snapshot: res.snapshot, ...(fullAt ? { fullAt } : {}) }
-      } catch (e) { r.targets[t] = { at, status: 'error', message: errMsg(e) } }
+      } catch (e) { r.targets[t] = { at, status: 'error', message: redact(errMsg(e)) } }
     }
   } finally {
     if (tmp) fs.rmSync(tmp, { recursive: true, force: true })
