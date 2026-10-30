@@ -75,13 +75,15 @@ export function fnTools(tools: ToolParam[]): { fns: { name: string; description:
   return { fns, server }
 }
 
+/** Input key that carries tool-call arguments that were not valid JSON; the loop answers the call with a resend request instead of running it with `{}`. */
+export const INVALID_ARGS = '__invalid_args'
+
 export const safeJson = (s: string): Record<string, unknown> => {
   try {
     const v = JSON.parse(s || '{}')
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-  } catch {
-    return {}
-  }
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v
+  } catch { /* falls through */ }
+  return { [INVALID_ARGS]: s.slice(0, 2000) }
 }
 
 export const zeroTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
