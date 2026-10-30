@@ -8,7 +8,7 @@ import { installCrashReporting } from './crashes'
 import { startDaemon, stopDaemon, stopHeartbeat } from './daemon'
 import { startEvents, startHaltedPoll } from './events'
 import { registerIpc } from './ipc'
-import { notifyEntry } from './notify'
+import { clearBounces, notifyEntry } from './notify'
 import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parseChatLink, parsePairLink } from './remote'
@@ -126,6 +126,7 @@ function showMain() {
   if (!mainWindow) return void open()
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
+  if (process.platform === 'darwin') app.focus({ steal: true }) // come to front from another app
   mainWindow.focus()
 }
 
@@ -222,6 +223,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
         .finally(() => { if (process.env.BOATHOUSE_SCREENSHOT_QUIT === '1') quit() })
     }
     app.on('activate', showMain)
+    app.on('browser-window-focus', clearBounces)
     startUpdater()
   })
 

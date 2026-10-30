@@ -97,6 +97,14 @@ struct SidebarView: View {
                 }
             }.accessibilityLabel("Settings")
             Spacer()
+            // One tap from the Bot list to the waiting approvals.
+            if !state.pendingList.isEmpty {
+                Button { state.path.append(.inbox) } label: {
+                    HStack(spacing: 6) { BHIcon(name: "bell", size: 18); Text("\(state.pendingList.count) need\(state.pendingList.count == 1 ? "s" : "") your OK").font(.system(size: 15, weight: .medium)) }
+                        .foregroundStyle(Theme.text).padding(.horizontal, 14).frame(height: 44)
+                        .background(Theme.surface2, in: Capsule()).overlay(Capsule().strokeBorder(Theme.accent, lineWidth: 1))
+                }
+            }
             Menu {
                 Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
                 Button {
@@ -116,6 +124,7 @@ struct SidebarView: View {
             Button { showApps = true } label: {
                 BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).frame(width: 48, height: 48)
                     .background(Theme.surface, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                    .overlay(alignment: .topTrailing) { if state.inboxBadge > 0 { CountDot(n: state.inboxBadge).offset(x: 4, y: -2) } }
             }.accessibilityLabel("Apps")
             HStack(spacing: 8) {
                 BHIcon(name: "search", size: 20).foregroundStyle(Theme.text3)
@@ -150,7 +159,7 @@ struct AppsGridSheet: View {
                         VStack(spacing: 8) {
                             BHIcon(name: t.icon, size: 26).foregroundStyle(Theme.text2)
                                 .overlay(alignment: .topTrailing) {
-                                    if t.id == "inbox", state.inboxUnread > 0 { Circle().fill(Theme.accent).frame(width: 9, height: 9).offset(x: 6, y: -4) }
+                                    if t.id == "inbox", state.inboxBadge > 0 { CountDot(n: state.inboxBadge).offset(x: 10, y: -6) }
                                 }
                             Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
                         }
@@ -219,6 +228,7 @@ struct ChatRow<Avatar: View>: View {
     let subtitle: String
     var waiting: AgentStatus? = nil
     var unread = false
+    var needsOK = false
     @ViewBuilder let avatar: Avatar
     var body: some View {
         rowLink {
@@ -232,7 +242,7 @@ struct ChatRow<Avatar: View>: View {
                     }
                     HStack(spacing: 8) {
                         if let waiting { StatusDot(status: waiting) } // other states are Dev-only; the chat shows the working mark
-                        Text(subtitle).font(.system(size: 15)).foregroundStyle(Theme.text3).lineLimit(1)
+                        Text(needsOK ? "Needs your OK" : subtitle).font(.system(size: 15, weight: needsOK ? .medium : .regular)).foregroundStyle(needsOK ? Theme.accent : Theme.text3).lineLimit(1)
                         Spacer(minLength: 0)
                         if unread { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
                     }
@@ -260,7 +270,7 @@ struct BotRow: View {
     var body: some View {
         ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
                 waiting: agent.status == .waiting ? agent.status : nil,
-                unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true) { BotAvatar(agent: agent, size: 54) }
+                unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true, needsOK: state.approvalBotIds.contains(agent.id)) { BotAvatar(agent: agent, size: 54) }
             .opacity(agent.hidden == true || agent.archived == true ? 0.6 : 1)
             // Tapping a hidden/archived Bot opens it and puts it back.
             .simultaneousGesture(TapGesture().onEnded { if agent.archived == true { restore(archived: true) } else if agent.hidden == true { restore(archived: false) } })
@@ -455,5 +465,16 @@ struct NewCrewSheet: View {
                 }
             }
         }
+    }
+}
+
+
+/// Small count pill for badges.
+struct CountDot: View {
+    let n: Int
+    var body: some View {
+        Text(n > 99 ? "99+" : "\(n)").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Theme.accent, in: Capsule())
+            .accessibilityLabel("\(n) waiting")
     }
 }
