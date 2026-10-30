@@ -10,7 +10,9 @@ import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
-import { displayName, fmtSize } from '../../lib/uploads'
+import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
+import { hasQuickLook, kindIcon } from '../../lib/thumb'
+import { FileThumb } from '../FileThumb'
 import { openEventLine } from '../../lib/eventline'
 import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
@@ -114,9 +116,11 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
 function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: () => void }) {
   const live = useLiveFile(b.type, b.id, b.title)
   const gone = live.deleted
+  const kind = b.type === 'file' ? kindOfName(live.name) : undefined
   return (
     <div className={`quiet-card${flash ? ' flash' : ''}`}>
-      <span className="quiet-label"><Icon name="file" size={13} /> {gone ? 'Deleted' : b.type === 'file' ? 'File' : 'Document'}</span>
+      {!gone && hasQuickLook(kind) && <FileThumb type="file" id={b.id} version={b.version} kind={kind} title={live.name} />}
+      <span className="quiet-label"><Icon name={kindIcon(kind)} size={13} /> {gone ? 'Deleted' : b.type === 'file' ? 'File' : 'Document'}</span>
       <strong className="truncate" style={gone ? { textDecoration: 'line-through' } : undefined}>{live.name}</strong>
       <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
       <span className="spacer" />
@@ -236,7 +240,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
               <div className="doc-chips">
                 {b.attachments.map((a) => (
                   <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
-                    <Icon name={a.kind === 'xlsx' || a.kind === 'csv' ? 'sheet' : 'file'} size={14} />
+                    {hasQuickLook(a.kind) ? <FileThumb type="attachment" id={a.id} kind={a.kind} title={a.name} /> : <Icon name={kindIcon(a.kind)} size={14} />}
                     <span className="truncate">{displayName(a.name)}</span>
                     <span className="hint tnum">{a.pages ? `${a.pages} p` : fmtSize(a.size)}</span>
                   </button>
