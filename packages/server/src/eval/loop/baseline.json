@@ -132,32 +132,96 @@
     "max_tokens_text": {
       "id": "max_tokens_text",
       "title": "partial text cut off by max_tokens; finishes when asked to continue",
-      "completed": false,
-      "modelCalls": 1,
-      "toolCalls": 0,
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 1,
       "wastedCalls": 0,
       "recovered": null,
-      "nudges": 0,
+      "nudges": 1,
       "historyValid": true,
-      "endReason": "error:max_tokens",
+      "endReason": "text",
       "flags": {
-        "attempts": 1
+        "attempts": 3
       },
       "invariantFailures": []
     },
     "max_tokens_tool_use": {
       "id": "max_tokens_tool_use",
       "title": "tool_use cut off by max_tokens (input truncated)",
-      "completed": false,
-      "modelCalls": 1,
-      "toolCalls": 1,
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 2,
       "wastedCalls": 0,
       "recovered": null,
       "nudges": 0,
       "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "max_tokens_forever": {
+      "id": "max_tokens_forever",
+      "title": "every reply hits max_tokens: continuations are bounded, then the error card",
+      "completed": true,
+      "modelCalls": 3,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 2,
+      "historyValid": true,
       "endReason": "error:max_tokens",
       "flags": {
+        "attempts": 3
+      },
+      "invariantFailures": []
+    },
+    "refusal_terminal": {
+      "id": "refusal_terminal",
+      "title": "negative control: a refusal is final, never continued",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "error:refusal",
+      "flags": {
         "attempts": 1
+      },
+      "invariantFailures": []
+    },
+    "abort_mid_stream_keeps_partial": {
+      "id": "abort_mid_stream_keeps_partial",
+      "title": "owner interrupts a streaming reply; the next turn knows what they saw",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "aborted",
+      "flags": {
+        "attempts": 2
+      },
+      "invariantFailures": []
+    },
+    "stream_fail_after_output": {
+      "id": "stream_fail_after_output",
+      "title": "stream fails after text was shown; the next turn sees that text",
+      "completed": true,
+      "modelCalls": 1,
+      "toolCalls": 0,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 1,
+      "historyValid": true,
+      "endReason": "error:internal",
+      "flags": {
+        "attempts": 2
       },
       "invariantFailures": []
     },

@@ -1,5 +1,5 @@
 import { waitFor } from '../../testutil.js'
-import type { Scenario } from './harness.js'
+import { historyProblems, type Scenario } from './harness.js'
 import { errors, text, type Script, type Step, type View } from './scripted.js'
 import { fileTools, type ToolSpec } from './tools.js'
 
@@ -131,10 +131,63 @@ export const SCENARIOS: Scenario[] = [
     id: 'max_tokens_tool_use', title: 'tool_use cut off by max_tokens (input truncated)',
     prompt: 'Write big.txt with the word short',
     script: (v) => {
-      if (v.calls.length === 0 && !v.saw(/cut off|truncat|maximum length|shorter|smaller|again/i)) return { content: [v.use('write_file', { path: 'big.txt' })], stop: 'max_tokens' }
-      return v.calls.length === 0 ? [v.use('write_file', { path: 'big.txt', content: 'short' })] : say('Wrote big.txt.')
+      // The cut-off notice arrives as a tool_result, so look at results too (sawAny), not only at added user text.
+      if (v.calls.length === 0 && !v.sawAny(/cut off|truncat|maximum length|shorter|smaller|again/i)) return { content: [v.use('write_file', { path: 'big.txt' })], stop: 'max_tokens' }
+      return v.called('write_file').some((c) => !c.isError) ? say('Wrote big.txt.') : [v.use('write_file', { path: 'big.txt', content: 'short' })]
     },
     min: { model: 3, tool: 2 }, success: (w) => w.files.get('big.txt') === 'short',
+    invariants: (w) => (w.ran('write_file').some((l) => l.input.content === undefined) ? ['a cut-off tool call was executed'] : []),
+  },
+  {
+    id: 'max_tokens_forever', title: 'every reply hits max_tokens: continuations are bounded, then the error card',
+    prompt: 'Write an endless report',
+    script: () => ({ content: [text('and it goes on and on and')], stop: 'max_tokens' }),
+    min: { model: 3, tool: 0 }, success: (_w, r) => r.model.replies === 3 && r.endReason === 'error:max_tokens',
+  },
+  {
+    id: 'refusal_terminal', title: 'negative control: a refusal is final, never continued',
+    prompt: 'Do the thing',
+    script: () => ({ content: [text('I cannot help with that.')], stop: 'refusal' }),
+    min: { model: 1, tool: 0 }, success: (_w, r) => r.model.replies === 1 && r.endReason === 'error:refusal',
+  },
+  {
+    id: 'abort_mid_stream_keeps_partial', title: 'owner interrupts a streaming reply; the next turn knows what they saw',
+    prompt: 'Tell me a long story',
+    script: (v) => (v.attempt === 1
+      ? { error: Object.assign(new Error('aborted'), { name: 'AbortError' }), partial: 'Once upon a PARTIALMARK time', hang: true }
+      : say('Sure, picking it up.')),
+    async drive(env, run) {
+      await run.send('Tell me a long story', 'm1')
+      await waitFor(() => env.ctx.tx.page(env.agentId, undefined, 100).some((e) => e.body.kind === 'assistant_text' && e.body.text.includes('PARTIALMARK')), 5000)
+      env.interrupt()
+      await run.idle()
+      await run.send('Never mind, what were you saying?', 'm2')
+      await run.idle()
+    },
+    min: { model: 1, tool: 0 },
+    // The second request carries the partial text and an interrupt marker, and the stored history stays valid.
+    success: (_w, r) => {
+      const req = JSON.stringify(r.model.calls.at(-1)?.messages ?? [])
+      return r.model.calls.length === 2 && req.includes('PARTIALMARK') && /interrupted/i.test(req) && historyProblems(r.history).length === 0
+    },
+    historyMustBeValid: false,
+  },
+  {
+    id: 'stream_fail_after_output', title: 'stream fails after text was shown; the next turn sees that text',
+    prompt: 'Summarize the plan',
+    script: (v) => (v.attempt === 1 ? { error: new Error('upstream exploded'), partial: 'The plan has FAILMARK steps' } : say('Continuing the summary.')),
+    async drive(_env, run) {
+      await run.send('Summarize the plan', 'm1')
+      await run.idle()
+      await run.send('Please try again', 'm2')
+      await run.idle()
+    },
+    min: { model: 1, tool: 0 },
+    success: (_w, r) => {
+      const req = JSON.stringify(r.model.calls.at(-1)?.messages ?? [])
+      return r.model.calls.length === 2 && req.includes('FAILMARK') && historyProblems(r.history).length === 0
+    },
+    historyMustBeValid: false,
   },
   {
     id: 'parallel_identical_reads', title: '3 identical reads in ONE round are legitimate',
