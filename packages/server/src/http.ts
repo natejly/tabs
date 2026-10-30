@@ -340,6 +340,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ tail: ctx.tasks.tail(t.id) })
   })
   app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+  app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
 
 
   // ---- plugins (P3) / skills (K) / suggestions (S) ----

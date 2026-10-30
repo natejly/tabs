@@ -5,7 +5,7 @@ import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
-import { useApp } from '../../context'
+import { notifyError, useApp } from '../../context'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
@@ -60,6 +60,14 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
       {long && <button type="button" className="btn sm ghost" onClick={() => setOpen((v) => !v)}>{open ? 'Show less' : 'Show more'}</button>}
     </div>
   )
+}
+
+/** One-tap Retry for a job that failed on a config error; the owner decides, never automatic. */
+function RetryTask({ id }: { id: string }) {
+  const { tasks } = useApp()
+  const t = tasks.find((x) => x.id === id)
+  if (!t?.retryable || t.retriedAt) return null
+  return <button type="button" className="btn sm" onClick={() => { api.retryTask(id).catch(notifyError) }}>Retry</button>
 }
 
 export function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
@@ -307,6 +315,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
           <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
           <strong className="truncate">{b.title}</strong>
           {b.result && <details className="quiet-more"><summary>Result</summary><pre>{b.result}</pre></details>}
+          {b.event === 'failed' && <RetryTask id={b.taskId} />}
         </div>
       )
     case 'document':
