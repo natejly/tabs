@@ -215,3 +215,11 @@ test('isModeKey: plain Shift+Tab only', () => {
   assert.equal(isModeKey(k({})), true);
   for (const o of [{ shiftKey: false }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { key: 'a' }]) assert.equal(isModeKey(k(o)), false, JSON.stringify(o));
 });
+
+test('toRows: attachments become chips with kind and size or pages, not "(attachment)"', () => {
+  const [r] = toRows([e('1', 1, 1, { kind: 'user_message', text: '', attachments: [{ id: 'a1', name: 'deck.pptx', kind: 'pptx', size: 5000, pages: 12 }, { id: 'a2', name: 'x.csv', kind: 'csv', size: 2048 }] })]);
+  assert.equal(r.text, '');
+  assert.deepEqual(r.files, [{ id: 'a1', name: 'deck.pptx', label: 'Slides · 12 p', office: true }, { id: 'a2', name: 'x.csv', label: 'CSV · 2.0 KB', office: false }]);
+  const [im] = toRows([e('2', 2, 2, { kind: 'user_message', text: '', images: [{}] })]);
+  assert.equal(im.text, '(attachment)');
+});

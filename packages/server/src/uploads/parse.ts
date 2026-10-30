@@ -5,8 +5,9 @@ import { definePDFJSModule, extractText, getDocumentProxy } from 'unpdf'
 import * as XLSX from 'xlsx'
 import { ExtractError } from './errors.js'
 import path from 'node:path'
-import { MAX_EXTRACT_CHARS, partialNote, SHEET, SLIDES, ZIP_ENTRY_MAX, ZIP_TOTAL_MAX } from './limits.js'
+import { DOCX_HTML_MAX, MAX_EXTRACT_CHARS, partialNote, SHEET, SLIDES, ZIP_ENTRY_MAX, ZIP_TOTAL_MAX } from './limits.js'
 import { checkZip } from './detect.js'
+import { sanitizeHtml } from './sanitize.js'
 import { readZip } from './zip.js'
 
 export interface Extracted { text: string; pages?: number; sheets?: string[]; warnings: string[] }
@@ -56,6 +57,17 @@ async function docx(b: Buffer): Promise<Extracted> {
       .replace(/<\/td><td>/g, '\t').replace(/<\/tr>/g, '\n').replace(/<\/(p|h\d|li)>/g, '\n\n').replace(/<\/table>/g, '\n')
       .replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ENT[e]!).replace(/\n{3,}/g, '\n\n').trim()
     return { text, warnings: [...macroWarning(b), ...messages.filter((m) => m.type === 'warning').map((m) => m.message).slice(0, 5)] }
+  } catch {
+    throw new ExtractError('corrupt', "Couldn't read that DOCX")
+  }
+}
+
+/** Sanitized HTML of a docx for the viewer. Past DOCX_HTML_MAX the HTML is dropped (`truncated`) and the viewer shows the text instead. */
+export async function docxHtml(b: Buffer): Promise<{ html: string; truncated: boolean; warnings: string[] }> {
+  try {
+    const { value, messages } = await mammoth.convertToHtml({ buffer: b })
+    const html = sanitizeHtml(value)
+    return { html: html.length > DOCX_HTML_MAX ? '' : html, truncated: html.length > DOCX_HTML_MAX, warnings: [...macroWarning(b), ...messages.filter((m) => m.type === 'warning').map((m) => m.message).slice(0, 5)] }
   } catch {
     throw new ExtractError('corrupt', "Couldn't read that DOCX")
   }

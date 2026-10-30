@@ -4,7 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { assertRoom, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'
 import { readUpload } from '../../uploads/multipart.js'
 import { byExt, cleanName } from '../../uploads/detect.js'
-import { grid } from '../../uploads/extract.js'
+import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
 import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize } from './attach.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
@@ -36,6 +36,13 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     if (!bytes) throw new HttpError(404, 'The original is gone')
     try { return await grid(kind, bytes, name) } catch (e) { throw new HttpError(400, (e as Error).message) }
   }
+  /** Office previews: parsed in the extract worker like grids; a bad file is a readable 400, never a 500. */
+  const office = async <T>(kind: string, want: string, r: { blobId?: string }, run: (b: Buffer) => Promise<T>) => {
+    if (kind !== want) throw new HttpError(400, `Not a ${want} file`)
+    const bytes = r.blobId ? readBlob(ctx.cfg.dataRoot, r.blobId) : undefined
+    if (!bytes) throw new HttpError(404, 'The original is gone')
+    try { return await run(bytes) } catch (e) { throw new HttpError(400, (e as Error).message) }
+  }
   const blobUrl = (blobId: string | undefined, name: string) => (blobId ? `/api/blobs/${blobId}?name=${encodeURIComponent(name)}` : undefined)
 
   app.post('/api/files/upload', async (c) => {
@@ -52,6 +59,9 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const f = file(c.req.param('id'))
     return c.json(await sheet(f.kind === 'xlsx' ? 'xlsx' : f.kind === 'csv' ? 'csv' : 'text', f, c.req.query('sheet')))
   })
+
+  app.get('/api/files/:id/slides', async (c) => { const f = file(c.req.param('id')); return c.json(await office(f.kind, 'pptx', f, slides)) })
+  app.get('/api/files/:id/docx', async (c) => { const f = file(c.req.param('id')); return c.json(await office(f.kind, 'docx', f, docxView)) })
 
   app.post('/api/attachments', async (c) => {
     const { agentId, name, staged } = await form(c)
@@ -76,6 +86,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
     const a = att(c.req.param('id'))
     return c.json(await sheet(a.kind, a, c.req.query('sheet')))
   })
+  app.get('/api/attachments/:id/slides', async (c) => { const a = att(c.req.param('id')); return c.json(await office(a.kind, 'pptx', a, slides)) })
+  app.get('/api/attachments/:id/docx', async (c) => { const a = att(c.req.param('id')); return c.json(await office(a.kind, 'docx', a, docxView)) })
   /** "Add to Files": the file row points at the same blob, nothing is re-uploaded. */
   app.post('/api/attachments/:id/save', (c) => {
     const a = att(c.req.param('id'))
