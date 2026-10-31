@@ -35,6 +35,7 @@ const fixtures: Record<string, unknown[]> = {
   ],
   'core.choice': [{ title: 'Pick', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }, { title: long, options: [] }, { title: evil, body: rtl, options: [{ id: 'x', label: evil }] }],
   'core.confirm': [{ title: 'Go?', label: 'Do it' }, { title: rtl, label: evil }],
+  'core.form': [{ title: 'Path?', fields: [{ id: 'path', label: 'Repo path', placeholder: '/Users/…' }] }, { title: long, fields: [] }, { title: evil, body: rtl, fields: [{ id: 'x', label: evil, placeholder: rtl }] }],
   'google.email': [email(), email({ subject: long, snippet: long, from: { email: long } }), email({ subject: evil, snippet: rtl, url: 'javascript:alert(1)' }), email({ snippet: '' })],
   'google.thread': [{ threadId: 't', subject: 'S', count: 3, messages: [{ id: 'm', from: { email: 'a@b.c' }, date: 1, snippet: 'hey' }] }, { threadId: 't', subject: evil, count: 0, messages: [] }],
   'google.draft': [{ draftId: 'd', to: ['a@b.c'], subject: 'S', body: 'hello' }, { draftId: 'd', to: [long], subject: evil, body: long }],
@@ -63,6 +64,15 @@ test('hostile strings render as text: no raw tags, no links, no javascript: urls
     }
   }
   assert.match(html('google.email', email({ subject: evil })), /&lt;script&gt;/)
+})
+
+test('core.form renders labelled inputs, not yes/no', () => {
+  const out = html('core.form', { title: 'Path?', fields: [{ id: 'path', label: 'Repo path', placeholder: '/Users/…' }] })
+  assert.match(out, /type="text"/)
+  assert.match(out, /placeholder="\/Users\/…"/)
+  assert.match(out, /Repo path/)
+  assert.doesNotMatch(out, />Yes<|>Not now</)
+  assert.doesNotMatch(html('core.form', { title: 'Path?', fields: [] }, 'done'), /type="text"/)
 })
 
 test('actions: email has Reply/Archive/Open; done and failed states hide them', () => {

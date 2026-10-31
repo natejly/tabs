@@ -291,7 +291,7 @@ test('ToolCtx.widget: the 16 KB limit counts bytes, fallback is capped at 600', 
   s.cleanup()
 })
 
-test('ask_owner: bad options throw to the model, a quiet turn does not claim it asked, confirm defaults to Yes', async () => {
+test('ask_owner: bad options throw to the model, a quiet turn does not claim it asked, a title-only question is a fill-in', async () => {
   const s = mk()
   const { c, turn } = s.toolCtx()
   const tool = s.ctx.plugins.get('core')!.tools.find((x) => x.name === 'ask_owner')!
@@ -303,7 +303,12 @@ test('ask_owner: bad options throw to the model, a quiet turn does not claim it 
   assert.equal(s.ctx.tx.page(s.main.id).filter((x) => x.body.kind === 'widget').length, 0)
   assert.match(await run({ title: 'Go on?' }), /^Asked/)
   const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!
-  assert.equal(entryText(w), 'Go on? (Yes / No). Reply to answer.')
+  assert.ok(w.body.kind === 'widget' && w.body.type === 'core.form')
+  assert.equal(entryText(w), 'Go on? Reply with the answer.')
+  assert.match(await run({ title: 'Ship it?', confirm: { label: 'Ship' } }), /^Asked/)
+  const yes = s.ctx.tx.page(s.main.id).filter((x) => x.body.kind === 'widget').at(-1)!
+  assert.ok(yes.body.kind === 'widget' && yes.body.type === 'core.confirm')
+  assert.equal(entryText(yes), 'Ship it? (Ship / No). Reply to answer.')
   s.cleanup()
 })
 
@@ -385,5 +390,24 @@ test('ask_owner: multi and other reach the card data', async () => {
   await tool.run({ title: 'Pick', multi: true, other: false, options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] }, { ...c, widget: widgetPoster(s.ctx, 'core', s.t, c.turn, 'tu') })
   const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!.body
   assert.ok(w.kind === 'widget' && (w.data as { multi: boolean }).multi === true && (w.data as { other: boolean }).other === false)
+  s.cleanup()
+})
+
+test('core.form: fill-in answers, missing field, and explicit fields', async () => {
+  const s = mk()
+  const sent: string[] = []
+  s.ctx.loop.sendPrompt = (async (r: { text: string }) => (sent.push(r.text), { dispatched: true, mode: 'queued' })) as never
+  const { c } = s.toolCtx()
+  const tool = s.ctx.plugins.get('core')!.tools.find((x) => x.name === 'ask_owner')!
+  await tool.run({ title: "What's the repo path?", fields: [{ id: 'path', label: 'Repo path', placeholder: '/Users/natejly/…' }] }, { ...c, widget: widgetPoster(s.ctx, 'core', s.t, c.turn, 'tu') })
+  const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!
+  assert.ok(w.body.kind === 'widget' && w.body.type === 'core.form')
+  assert.deepEqual((w.body.data as { fields: { id: string; placeholder: string }[] }).fields[0], { id: 'path', label: 'Repo path', placeholder: '/Users/natejly/…' })
+  assert.equal((await s.post(w.entryId, 'answer', { answers: '{}' })).status, 400)
+  assert.equal((await s.post(w.entryId, 'answer', { answers: JSON.stringify({ path: '/Users/natejly/boathouse' }) })).status, 200)
+  assert.deepEqual(sent, ['[Answered "What\'s the repo path?"] /Users/natejly/boathouse'])
+  const parse = s.ctx.plugins.get('core')!.widgets!['core.form']!.parse
+  assert.throws(() => parse({ title: 't', fields: [] }))
+  assert.throws(() => parse({ title: 't', fields: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] }))
   s.cleanup()
 })

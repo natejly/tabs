@@ -46,6 +46,16 @@ export function ReactionBar({ entry, reactions, quote }: { entry: Entry; reactio
   const [open, setOpen] = useState<'emoji' | 'more' | null>(null)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    const host = box.current?.parentElement
+    if (!host) return
+    let t = 0
+    const show = () => { clearTimeout(t); host.classList.add('bar-on') }
+    const hide = () => { t = window.setTimeout(() => host.classList.remove('bar-on'), 180) }
+    host.addEventListener('pointerenter', show)
+    host.addEventListener('pointerleave', hide)
+    return () => { clearTimeout(t); host.classList.remove('bar-on'); host.removeEventListener('pointerenter', show); host.removeEventListener('pointerleave', hide) }
+  }, [])
+  useEffect(() => {
     if (!open) return
     const down = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(null) }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(null) }

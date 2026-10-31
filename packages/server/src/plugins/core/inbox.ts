@@ -6,9 +6,11 @@ import { runWidgetAction, WIDGET_DONE } from './widgets.js'
 
 const widgetItem = (w: WidgetEntry): InboxPublish => {
   const d = w.body.data as { title: string; body?: string; options?: { id: string; label: string }[]; label?: string }
-  const actions: InboxAction[] = d.options
+  const actions: InboxAction[] = w.body.type === 'core.choice' && d.options
     ? d.options.map((o) => ({ id: `answer:${o.id}`, label: o.label, input: { option: o.id } }))
-    : [{ id: 'confirm', label: d.label ?? 'Yes', style: 'primary' }, { id: 'decline', label: 'No' }]
+    : w.body.type === 'core.confirm'
+      ? [{ id: 'confirm', label: d.label ?? 'Yes', style: 'primary' }, { id: 'decline', label: 'No' }]
+      : [{ id: 'dismiss', label: 'Dismiss' }] // fill-in cards need the chat
   return {
     id: `widget:${w.entryId}`, pluginId: 'core', agentId: w.authorAgentId ?? w.agentId, kind: 'question', title: d.title, summary: d.body ?? '',
     actionable: true, href: `chat/${w.agentId}?entry=${w.entryId}`, actions, createdAt: w.createdAt,

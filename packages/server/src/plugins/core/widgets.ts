@@ -17,9 +17,11 @@ const rec = (v: unknown): Record<string, unknown> => {
   return v as Record<string, unknown>
 }
 
-// ---- core.confirm / core.choice ----
+// ---- core.confirm / core.choice / core.form ----
 interface Choice { title: string; body?: string; options: { id: string; label: string }[]; multi: boolean; other: boolean }
 interface Confirm { title: string; body?: string; label: string }
+interface Field { id: string; label: string; placeholder?: string }
+interface Form { title: string; body?: string; fields: Field[] }
 const head = (d: Record<string, unknown>) => ({ title: clip(d.title, 'title', 200), ...(d.body ? { body: clip(d.body, 'body', 2000) } : {}) })
 const parseChoice = (v: unknown): Choice => {
   const d = rec(v)
@@ -30,6 +32,18 @@ const parseChoice = (v: unknown): Choice => {
   return { ...head(d), options, multi: d.multi === true, other: d.other !== false }
 }
 const parseConfirm = (v: unknown): Confirm => ({ ...head(rec(v)), label: clip(rec(v).label, 'label', 40) })
+const parseField = (x: unknown): Field => {
+  const r = rec(x)
+  return { id: clip(r.id, 'id', 40), label: clip(r.label, 'label', 80), ...(r.placeholder ? { placeholder: clip(r.placeholder, 'placeholder', 80) } : {}) }
+}
+const parseForm = (v: unknown): Form => {
+  const d = rec(v)
+  const f = d.fields
+  if (!Array.isArray(f) || f.length < 1 || f.length > 6) throw new Error('"fields" must list 1-6 text fields')
+  const fields = f.map(parseField)
+  if (new Set(fields.map((x) => x.id)).size !== fields.length) throw new Error('field ids must be unique')
+  return { ...head(d), fields }
+}
 
 /** The owner's answer goes back to the Bot as a normal message in the conversation the question was asked in. */
 async function answer(ctx: Ctx, w: WidgetEntry, label: string): Promise<{ state: 'done'; note: string }> {
@@ -78,9 +92,34 @@ export const coreWidgets: Record<string, WidgetType> = {
       dismiss,
     },
   },
+  'core.form': {
+    parse: parseForm,
+    actions: {
+      answer: {
+        input: { answers: { type: 'string', max: 4000 } },
+        async run(ctx, w, input) {
+          const d = w.body.data as Form
+          let obj: unknown
+          try { obj = JSON.parse(typeof input.answers === 'string' ? input.answers : '') } catch { throw new HttpError(400, 'answers must be JSON') }
+          if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new HttpError(400, 'answers must be an object')
+          const vals = obj as Record<string, unknown>
+          const lines: string[] = []
+          for (const f of d.fields) {
+            const raw = vals[f.id]
+            const v = typeof raw === 'string' ? raw.trim() : ''
+            if (!v) throw new HttpError(400, `Fill in "${f.label}"`)
+            if (v.length > 500) throw new HttpError(400, `"${f.label}" is too long`)
+            lines.push(d.fields.length === 1 ? v : `${f.label}: ${v}`)
+          }
+          return answer(ctx, w, lines.join('\n'))
+        },
+      },
+      dismiss,
+    },
+  },
 }
 
-/** The owner answered in chat instead: open confirm/choice cards of the steered turn are closed (the reply is the answer; nothing is chosen for them). */
+/** The owner answered in chat instead: open confirm/choice/form cards of the steered turn are closed (the reply is the answer; nothing is chosen for them). */
 export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; since: number }): void {
   for (const e of ctx.tx.page(t.agentId, undefined, 100, t.sessionId))
     if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
@@ -88,24 +127,27 @@ export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; sin
 
 export const askOwner: ToolDef = {
   name: 'ask_owner',
-  description: 'Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Don\'t ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.',
+  description: 'Ask the owner a question as a card. Use options (2-6) for a choice (multi: true lets them tick several), confirm for a yes/no, or fields (1-6 text boxes with label and optional placeholder) for a fill-in. With only a title (an open-ended question like a path or name), they get a text box — not yes/no. Choices also offer a free-text "Other" unless other is false. Use only when you genuinely can\'t tell what the owner wants and the answer changes what you do. Don\'t ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
-    options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Button text') }, required: ['id', 'label'] }, description: '2-6 choices (omit for yes/no)' },
+    options: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Button text') }, required: ['id', 'label'] }, description: '2-6 choices' },
     multi: { type: 'boolean', description: 'Options become checkboxes (several may be picked)' },
     other: { type: 'boolean', description: 'Offer a free-text "Other" answer on a choice (default true)' },
     confirm: { type: 'object', properties: { label: S('Button text, e.g. "Go ahead"') }, description: 'Yes/no card with this affirmative label' },
+    fields: { type: 'array', items: { type: 'object', properties: { id: S('Short id'), label: S('Field label'), placeholder: S('Hint in the box') }, required: ['id', 'label'] }, description: '1-6 text fields. Omit for a single Answer box. Do not combine with options or confirm.' },
   },
   required: ['title'],
   summary: (i) => `Ask the owner: ${i.title}`,
   async run(i, c) {
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
-    const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
+    const confirm = i.confirm && typeof i.confirm === 'object' ? (i.confirm as { label?: string }) : undefined
     const posted = opts
       ? c.widget('core.choice', { ...base, options: opts, ...(i.multi === true ? { multi: true } : {}), ...(i.other === false ? { other: false } : {}) }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
-      : c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
+      : confirm
+        ? c.widget('core.confirm', { ...base, label: confirm.label || 'Yes' }, `${base.title} (${confirm.label || 'Yes'} / No). Reply to answer.`)
+        : c.widget('core.form', { ...base, fields: parseForm({ title: base.title, fields: Array.isArray(i.fields) && i.fields.length ? i.fields : [{ id: 'answer', label: 'Answer', placeholder: 'Your answer' }] }).fields }, `${base.title} Reply with the answer.`)
     if (!posted) return 'No card was shown (no owner view here). Ask in plain text instead.'
     return 'Asked; the answer arrives as the next message.'
   },

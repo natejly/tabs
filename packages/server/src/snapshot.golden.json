@@ -269,7 +269,7 @@
       },
       {
         "name": "ask_owner",
-        "description": "Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text \"Other\" unless other is false. Use only when you genuinely can't tell what the owner wants and the answer changes what you do. Don't ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.",
+        "description": "Ask the owner a question as a card. Use options (2-6) for a choice (multi: true lets them tick several), confirm for a yes/no, or fields (1-6 text boxes with label and optional placeholder) for a fill-in. With only a title (an open-ended question like a path or name), they get a text box — not yes/no. Choices also offer a free-text \"Other\" unless other is false. Use only when you genuinely can't tell what the owner wants and the answer changes what you do. Don't ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -302,7 +302,7 @@
                 ],
                 "additionalProperties": false
               },
-              "description": "2-6 choices (omit for yes/no)"
+              "description": "2-6 choices"
             },
             "multi": {
               "type": "boolean",
@@ -322,6 +322,32 @@
               },
               "description": "Yes/no card with this affirmative label",
               "additionalProperties": false
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Short id"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "Field label"
+                  },
+                  "placeholder": {
+                    "type": "string",
+                    "description": "Hint in the box"
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false
+              },
+              "description": "1-6 text fields. Omit for a single Answer box. Do not combine with options or confirm."
             }
           },
           "required": [
@@ -1494,7 +1520,7 @@
       },
       {
         "name": "ask_owner",
-        "description": "Ask the owner to pick one option or confirm, as a card they tap. Use options (2-6) for a choice (multi: true lets them tick several), or confirm for a yes/no. Choices also offer a free-text \"Other\" unless other is false. Use only when you genuinely can't tell what the owner wants and the answer changes what you do. Don't ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.",
+        "description": "Ask the owner a question as a card. Use options (2-6) for a choice (multi: true lets them tick several), confirm for a yes/no, or fields (1-6 text boxes with label and optional placeholder) for a fill-in. With only a title (an open-ended question like a path or name), they get a text box — not yes/no. Choices also offer a free-text \"Other\" unless other is false. Use only when you genuinely can't tell what the owner wants and the answer changes what you do. Don't ask for confirmations you can decide yourself; just do it and say so. The answer arrives as their next message; end your turn after asking.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1526,7 +1552,7 @@
                 ],
                 "additionalProperties": false
               },
-              "description": "2-6 choices (omit for yes/no)"
+              "description": "2-6 choices"
             },
             "multi": {
               "type": "boolean",
@@ -1546,6 +1572,32 @@
               },
               "description": "Yes/no card with this affirmative label",
               "additionalProperties": false
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Short id"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "Field label"
+                  },
+                  "placeholder": {
+                    "type": "string",
+                    "description": "Hint in the box"
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false
+              },
+              "description": "1-6 text fields. Omit for a single Answer box. Do not combine with options or confirm."
             }
           },
           "required": [

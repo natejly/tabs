@@ -71,4 +71,46 @@ const Confirm: FC<WidgetProps> = ({ data, state, act }) => (
   </Card>
 )
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'core.choice': Choice, 'core.confirm': Confirm }
+const Form: FC<WidgetProps> = ({ data, state, act }) => {
+  const fields: { id: string; label: string; placeholder?: string }[] = Array.isArray(data?.fields) ? data.fields : []
+  const [vals, setVals] = useState<Record<string, string>>({})
+  const send = () => {
+    const answers: Record<string, string> = {}
+    for (const f of fields) {
+      const v = (vals[f.id] ?? '').trim()
+      if (!v) return
+      answers[f.id] = v
+    }
+    if (!fields.length) return
+    void act('answer', { answers: JSON.stringify(answers) })
+  }
+  const ready = fields.length > 0 && fields.every((f) => (vals[f.id] ?? '').trim())
+  return (
+    <Card>
+      <Head d={data} />
+      {state === 'active' && (
+        <>
+          <div className="wg-compose">
+            {fields.map((f) => (
+              <label key={f.id} className="wg-field">
+                <span className="wg-meta">{String(f.label)}</span>
+                <input
+                  type="text" maxLength={500} value={vals[f.id] ?? ''} aria-label={String(f.label)}
+                  placeholder={String(f.placeholder ?? '')}
+                  onChange={(e) => setVals((v) => ({ ...v, [f.id]: e.target.value }))}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); send() } }}
+                />
+              </label>
+            ))}
+          </div>
+          <Actions>
+            <ActionButton primary label="Send" disabled={!ready} onClick={send} />
+            <Dismiss act={act} />
+          </Actions>
+        </>
+      )}
+    </Card>
+  )
+}
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'core.choice': Choice, 'core.confirm': Confirm, 'core.form': Form }
