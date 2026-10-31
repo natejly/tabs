@@ -31,6 +31,7 @@ final class VisibilityTests: XCTestCase {
             tool("host_shell"), tool("pass"), tool("task"), tool("ask_bot", via: "outer"),
         ]
         for b in hidden { XCTAssertFalse(Visibility.isShown(entry(b)), b.kind) }
+        XCTAssertTrue(Visibility.isShown(entry(.taskEvent(TaskEventBody(taskId: "t", title: "t", event: "failed"))))) // offers Retry
     }
 
     func testSimpleModeFilters() {

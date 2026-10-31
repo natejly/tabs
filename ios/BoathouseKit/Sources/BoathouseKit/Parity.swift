@@ -148,6 +148,13 @@ public enum InboxModel {
         ].filter { !$0.1.isEmpty }.map { (title: $0.0, items: $0.1) }
     }
 
+    public enum ActionRoute: Equatable { case open(URL), call, hidden }
+    /// How iOS handles a server action: https `url` opens externally (never other schemes), `navigate` is desktop-only, else call it.
+    public static func route(_ a: InboxAction) -> ActionRoute {
+        if let u = a.url { if let url = URL(string: u), url.scheme?.lowercased() == "https", url.host != nil { return .open(url) }; return .hidden }
+        return a.navigate != nil ? .hidden : .call
+    }
+
     /// `chat/<agentId>?entry=<entryId>`
     public static func chatTarget(_ href: String?) -> (agentId: String, entryId: String?)? {
         guard let h = href, h.hasPrefix("chat/") else { return nil }
