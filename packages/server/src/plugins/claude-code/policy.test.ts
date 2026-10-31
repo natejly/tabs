@@ -221,3 +221,20 @@ test('webLeak: PII in URL parts or search query leaks, even to trusted hosts; co
   ]) assert.equal(webLeak(tool('WebFetch', { url }), []), false, url)
   assert.equal(webLeak(tool('WebSearch', { query: 'how to center a div in css 2026' }), []), false)
 })
+
+test('webLeak: bare phone digits (NANP or phone context) and raw plus leak; timestamps, ids and invalid cards do not', () => {
+  const leak = (n: string, i: Record<string, unknown>) => webLeak(tool(n, i), ['example.com', 'google.com']) // trusted hosts: only the PII check can flag
+  for (const url of [
+    'https://example.com/api?phone=5551234567', 'https://example.com/api?mobile=07700900123', 'https://example.com/api?user_phone=4155551',
+    'https://example.com/api?phone=+15551234567', 'https://example.com/api?to=+447700900123', 'https://example.com/u/4155551234',
+    'https://example.com/u/14155551234', 'https://example.com/call/+15551234567', 'https://example.com/pay/4111+1111+1111+1111',
+  ]) assert.equal(leak('WebFetch', { url }), true, url)
+  for (const query of ['call me at 07700900123', 'my number 2125550199']) assert.equal(leak('WebSearch', { query }), true, query)
+  for (const url of [
+    'https://example.com/events?t=1730000000', 'https://example.com/events?ts=1730000000000', 'https://example.com/order/0123456789',
+    'https://example.com/order/123456789', 'https://example.com/item/123456789012', 'https://example.com/api?id=55512345',
+    'https://example.com/api?c=4111111111111112', 'https://example.com/api?c=4111+1111+1111+1112',
+    'https://www.google.com/search?q=c+plus+plus', 'https://www.google.com/search?q=1+2',
+  ]) assert.equal(leak('WebFetch', { url }), false, url)
+  assert.equal(leak('WebSearch', { query: 'hotel rooms 2024 under 300' }), false)
+})
