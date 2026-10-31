@@ -83,9 +83,10 @@ export async function adoptDelivered(ctx: Ctx, agentId: string, rel: string, by:
  * opaque "other" file. Run it through the same extraction as an upload (one at a time, the upload pool) so it gets text, pages
  * and a viewer; the file stays where it is. A file that cannot be read stays "other". Its source and author carry over.
  */
-export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string): Promise<void> {
+const RETRY_MS = [1_000, 2_000, 4_000] // a refresh that fails to save is retried with backoff; the old copy keeps serving meanwhile
+export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string, attempt = 0): Promise<void> {
   if (ref.shared) return
-  const store = diskFiles(ctx), f = store.get(id)
+  const store = diskFiles(ctx), f = store.get(id), refresh = store.stale(id)
   const d = f && (f.kind === 'other' && !f.blobId || store.stale(id)) ? byExt(f.name) : undefined
   if (!f || !d || d.kind === 'text' || d.kind === 'csv' || cleanName(f.name) !== f.name) return // (an odd name would land on a different path)
   try {
@@ -99,6 +100,11 @@ export async function extractAdopted(ctx: Ctx, ref: OwnerRef, id: string): Promi
       try { uploadFile(ctx, ref.id, p, undefined, { author: cur.author === 'bot' ? 'agent' : 'owner', ...(cur.source ? { source: cur.source } : {}), ...(cur.delivered ? { delivered: cur.delivered } : {}), folder: dirName(cur.path ?? cur.name) }) } catch (e) { sweep(ctx); throw e }
     })
   } catch (e) {
+    if (refresh && store.stale(id)) { // still stale: try again later, warn only when out of tries
+      if (attempt < RETRY_MS.length) { setTimeout(() => void extractAdopted(ctx, ref, id, attempt + 1), RETRY_MS[attempt]).unref(); return }
+      log.warn('files', `[files] "${f.path ?? f.name}" keeps its previous stored copy: the new one could not be stored after ${attempt + 1} tries: ${(e as Error).message}`)
+      return
+    }
     log.warn('files', `[files] "${f.path ?? f.name}" stays a plain file (no text could be read from it): ${(e as Error).message}`)
   }
 }
