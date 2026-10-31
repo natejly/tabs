@@ -836,7 +836,7 @@ test('imessage: only messages_send defines skipApproval; packages and MCP server
   const named = (f: (t: (typeof BUILTIN)[number]['tools'][number]) => unknown) => BUILTIN.flatMap((p) => p.tools.filter(f).map((t) => `${p.id}.${t.name}`))
   assert.deepEqual(named((t) => t.skipApproval), ['imessage.messages_send', 'chromectl.chrome']) // chromectl.chrome: gated by a server-computed site allowlist (prepareChrome overwrites _allowed/_sensitive)
   // `prepare` runs before the card: computer marks a sensitive click, host tools pick a device, messages_send resolves a recipient.
-  assert.deepEqual(named((t) => t.prepare), ['computer.computer', 'mac.host_shell', 'mac.host_read_file', 'mac.host_list_directory', 'mac.host_write_file', 'mac.host_session_start', 'mac.host_session_send', 'mac.host_session_read', 'mac.host_session_stop', 'imessage.messages_send', 'chromectl.chrome', 'routines.routine_create', 'routines.routine_update']) // routines: prepare only rejects vague prompts before the card
+  assert.deepEqual(named((t) => t.prepare), ['computer.computer', 'mac.host_shell', 'mac.host_read_file', 'mac.host_list_directory', 'mac.host_write_file', 'mac.host_session_start', 'mac.host_session_send', 'mac.host_session_read', 'mac.host_session_stop', 'routines.routine_create', 'routines.routine_update', 'imessage.messages_send', 'chromectl.chrome']) // routines: prepare only rejects vague prompts before the card
   const { manifestOf } = await import('./plugins/packages/store.js')
   const { manifestFor } = await import('./plugins/mcp/servers.js')
   const s = await mk()
