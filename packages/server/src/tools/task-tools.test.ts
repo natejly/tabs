@@ -76,3 +76,87 @@ test('a worker that read untrusted content taints the parent turn (foreground) a
     assert.deepEqual(woke[0]!.inheritSources, ['gmail'])
   } finally { cleanup() }
 })
+
+// ---- config-error jobs are failed + retryable, never auto-retried ----
+function retryRig(ctx: ReturnType<typeof makeCtx>['ctx'], o: { calls?: boolean; blockAll?: boolean } = {}) {
+  const agent = ctx.agents.ensureMain()
+  const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown; sendPrompt: unknown }
+  const sent: Array<{ text: string; initiator?: string; agentId: string }> = []
+  loop.takeSources = () => []
+  loop.sendPrompt = async (r: { text: string; initiator?: string; agentId: string }) => { sent.push(r); return {} }
+  loop.runConversation = async (a: { t: { mSessionId: string } }) => {
+    if (o.calls) {
+      ctx.msgs.append(a.t.mSessionId, { role: 'assistant', content: [{ type: 'tool_use', id: 'u1', name: 'todo_write', input: {} }] })
+      ctx.msgs.append(a.t.mSessionId, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'ok' }] })
+    }
+    return 'child done'
+  }
+  if (o.blockAll) (ctx.plugins as unknown as { policy: unknown }).policy = () => 'block'
+  const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+  const task = taskTools.find((t) => t.name === 'task')!
+  const start = async (input: Record<string, unknown>) => { await task.run({ description: 'clean inbox', prompt: 'p', background: true, ...input }, c()); await waitFor(() => ctx.tasks.list(agent.id).every((x) => x.status !== 'running')); return ctx.tasks.list(agent.id)[0]! }
+  return { agent, sent, start }
+}
+
+test('a worker with zero tool calls and an empty effective tool list fails and is retryable', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const { start, sent } = retryRig(ctx, { blockAll: true })
+    const t = await start({})
+    assert.equal(t.status, 'failed')
+    assert.equal(t.retryable, true)
+    assert.deepEqual(t.retry, { tool: 'task', input: { description: 'clean inbox', prompt: 'p', background: true }, sources: [] })
+    assert.match(t.result!, /Retry/)
+    // the Bot is told about it, but nothing re-runs by itself
+    await waitFor(() => sent.length > 0)
+    assert.match(sent[0]!.text, /Do NOT start it again/)
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(sent.length, 1)
+    assert.equal(ctx.tasks.list(t.agentId).length, 1)
+  } finally { cleanup() }
+})
+
+test('explicit tools: [] with zero tool calls is still done', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const { start } = retryRig(ctx, { blockAll: true })
+    const t = await start({ tools: [] })
+    assert.equal(t.status, 'done')
+    assert.equal(t.retryable, undefined)
+  } finally { cleanup() }
+})
+
+test('a worker that made tool calls ends done', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const { start } = retryRig(ctx, { calls: true, blockAll: true })
+    const t = await start({})
+    assert.equal(t.status, 'done')
+    assert.equal(t.retryable, undefined)
+  } finally { cleanup() }
+})
+
+test('Retry sends one owner prompt through the Bot, once, and only for a retryable failure', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const { start, sent, agent } = retryRig(ctx, { blockAll: true })
+    const t = await start({})
+    await waitFor(() => sent.length > 0)
+    sent.length = 0
+    const app = createApp(ctx, 'tok')
+    const post = async () => ((await (await app.request(`/api/tasks/${t.id}/retry`, { method: 'POST', headers: { authorization: 'Bearer tok' } })).json()) as { retried: boolean }).retried
+    assert.equal(await post(), true)
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0]!.agentId, agent.id)
+    assert.equal(sent[0]!.initiator, 'task')
+    assert.match(sent[0]!.text, /Call task again with exactly this input[\s\S]*"clean inbox"/)
+    assert.ok(ctx.tasks.get(t.id)!.retriedAt)
+    assert.equal(await post(), false)
+    assert.equal(sent.length, 1)
+    // a done task is not retryable
+    const done = ctx.tasks.start(agent.id, 'subagent', 'x').task
+    ctx.tasks.finish(done.id, 'done', 'ok', false)
+    assert.equal(ctx.tasks.retry(done.id), false)
+    assert.equal(sent.length, 1)
+  } finally { cleanup() }
+})

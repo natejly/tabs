@@ -15,6 +15,7 @@ const api: DesktopApi = {
   setTheme: (t) => ipcRenderer.invoke('desktop:setTheme', t),
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
+  setVisibleChat: (id) => ipcRenderer.invoke('desktop:setVisibleChat', id),
   getRemoteServer: () => ipcRenderer.invoke('desktop:getRemoteServer'),
   setRemoteServer: (s) => ipcRenderer.invoke('desktop:setRemoteServer', s),
   testRemoteServer: (s) => ipcRenderer.invoke('desktop:testRemoteServer', s),
@@ -43,7 +44,7 @@ const api: DesktopApi = {
   resume: () => ipcRenderer.invoke('desktop:resume'),
   touchid: {
     available: () => ipcRenderer.invoke('desktop:touchidAvailable'),
-    approve: (id, nonce, reason) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason),
+    approve: (id, nonce, reason, actionHash) => ipcRenderer.invoke('desktop:touchidApprove', id, nonce, reason, actionHash),
     reveal: (id, reason) => ipcRenderer.invoke('desktop:touchidReveal', id, reason),
     authorize: (id, reason) => ipcRenderer.invoke('desktop:touchidAuthorize', id, reason),
   },

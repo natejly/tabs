@@ -11,10 +11,12 @@ import { FileBody } from './FileBody'
 const PdfView = lazy(() => import('./PdfView'))
 const SheetView = lazy(() => import('./SheetView'))
 const ImageView = lazy(() => import('./ImageView'))
+const SlidesView = lazy(() => import('./SlidesView'))
+const DocxView = lazy(() => import('./DocxView'))
 
-interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: number; pages?: number; text: string; blob?: string; grid: string; mediaType?: string; sheets?: string[] }
+interface Loaded { name: string; kind: UploadKind | BotFile['kind']; size: number; pages?: number; text: string; blob?: string; base: string; grid: string; mediaType?: string; sheets?: string[] }
 
-const BADGE: Record<string, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Sheet', csv: 'CSV', image: 'Image', other: 'File', text: 'Text', md: 'Text', txt: 'Text', json: 'Text' }
+const BADGE: Record<string, string> = { pdf: 'PDF', docx: 'DOCX', xlsx: 'Sheet', pptx: 'Slides', csv: 'CSV', image: 'Image', other: 'File', text: 'Text', md: 'Text', txt: 'Text', json: 'Text' }
 
 /** Read-only view of an uploaded original (Bot file or composer attachment). Rendering is bundled: PDF to canvas, sheets as text cells, images as <img>. */
 export default function FileViewer({ item, onClose, actions, lead }: { item: PanelItem; onClose?: () => void; actions?: ReactNode; lead?: ReactNode }) {
@@ -28,7 +30,7 @@ export default function FileViewer({ item, onClose, actions, lead }: { item: Pan
     setErr(null); setGone(false)
     const base = isAtt ? `/api/attachments/${item.id}` : `/api/files/${item.id}`
     const done = (name: string, kind: Loaded['kind'], size: number, text: string, hasBlob: boolean, extra: Partial<Loaded>) =>
-      setF({ name, kind, size, text, blob: hasBlob ? `${base}/blob` : undefined, grid: `${base}/grid`, ...extra })
+      setF({ name, kind, size, text, blob: hasBlob ? `${base}/blob` : undefined, base, grid: `${base}/grid`, ...extra })
     return (isAtt
       ? api.attachment(item.id).then((a) => done(a.name, a.kind, a.size, a.text, !!a.blobId, { pages: a.pages, mediaType: a.mediaType, sheets: a.sheets }))
       : api.file(item.id).then((x) => done(x.name, x.kind, x.size ?? 0, x.text, !!x.blobId, { pages: x.pages, mediaType: x.mediaType, sheets: x.sheets }))
@@ -57,6 +59,8 @@ export default function FileViewer({ item, onClose, actions, lead }: { item: Pan
     : !f ? (!err && <Skeleton lines={6} />)
     : view === 'pdf' ? <PdfView load={() => api.bytes(f.blob!)} text={f.text} />
     : view === 'sheet' ? <SheetView gridPath={f.grid} sheets={f.sheets} />
+    : view === 'slides' ? <SlidesView path={`${f.base}/slides`} thumb={{ type: isAtt ? 'attachment' : 'file', id: item.id, version: isAtt ? undefined : item.version }} />
+    : view === 'docx' ? <DocxView path={`${f.base}/docx`} text={f.text} />
     : view === 'image' ? <ImageView load={() => api.bytes(f.blob!)} mediaType={f.mediaType ?? 'image/png'} name={displayName(f.name)} />
     : f.kind === 'other' ? <p className="hint pad">No preview for this kind of file. Use Download to save it.</p>
     : <FileBody text={f.text} markdown={f.kind === 'md' || (f.kind === 'text' && /\.md$/i.test(f.name))} />

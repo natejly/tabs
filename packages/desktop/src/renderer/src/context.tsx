@@ -12,7 +12,7 @@ import { mergeExchanges, type Muted } from './lib/exchanges'
 import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { VIEWS, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
+import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
 import { BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { appKey } from './lib/inEditor'
@@ -234,6 +234,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
   const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
+  useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
 
   // Opening a crew: fetch its floor once; the 'crewfloor' channel keeps it current after that.
   const openCrewId = crews.crews.some((c) => c.id === selectedId) ? selectedId : null
@@ -277,7 +278,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const target = viewTarget(raw)
     if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
     if (target.startsWith('chat:')) return select(target.slice(5))
-    if (target.startsWith('connect:') && target.length > 8) { openAppNext(target.slice(8), true); emit('apps:open'); setPage('apps'); return setView('settings') } // open the app's page and start its connect flow
+    if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('apps'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
     if (target === 'chat') {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]

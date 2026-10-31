@@ -1,7 +1,7 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { APPROVAL_WAITING, chatUrl, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
@@ -22,7 +22,7 @@ class AuthError extends Error {}
 async function call(method, path, body) {
   const res = await fetch(S.server.replace(/\/+$/, '') + path, { method, headers: { Authorization: 'Bearer ' + S.deviceToken, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
   if (res.status === 401) throw new AuthError('unauthorized');
-  if (!res.ok) throw new Error(shortError(((await res.json().catch(() => ({}))).error) || 'Server said ' + res.status));
+  if (!res.ok) throw new Error(shortError(bhRedact((await res.json().catch(() => ({}))).error) || 'Server said ' + res.status));
   return res.json();
 }
 const ctl = (msg) => api.runtime.sendMessage(msg).then((r) => { if (!r.ok) throw new Error(r.message); return r.message; });
@@ -117,6 +117,8 @@ function drawHeader() {
   $('name').textContent = a?.name || '';
   $('presence').textContent = statusLabel(a);
   setAvatar($('avatar'), a);
+  const m = agentMode(a);
+  $('mode').hidden = m === 'normal'; $('mode').className = 'mode ' + m; $('mode').textContent = MODE_LABEL[m]; $('mode').title = 'Shift+Tab cycles Normal, Plan, Skip permissions';
 }
 
 // Narrow: the panes stack (push/back); the hidden one is inert so focus and screen readers skip it. Wide: both show.
@@ -223,10 +225,25 @@ function drawThread(reset = false) {
   if (near || reset) el.scrollTop = el.scrollHeight;
 }
 
+const thumbs = new Map(); // attachment id -> object URL, or '' when the server has none
+/** A chat attachment chip: name + kind/size, the Quick Look picture when the server has one (404 elsewhere: no picture). Opens the chat in the app. */
+function chipEl(f) {
+  const img = h('img', { className: 'att-thumb', alt: '', hidden: true });
+  const show = (u) => { if (u) { img.src = u; img.hidden = false; } };
+  if (f.office) {
+    if (thumbs.has(f.id)) show(thumbs.get(f.id));
+    else fetch(S.server.replace(/\/+$/, '') + '/api/thumb/attachment/' + encodeURIComponent(f.id), { headers: { Authorization: 'Bearer ' + S.deviceToken } })
+      .then((res) => (res.ok ? res.blob() : null)).then((b) => { const u = b ? URL.createObjectURL(b) : ''; thumbs.set(f.id, u); show(u); }, () => {});
+  }
+  return h('a', { className: 'att-chip', href: chatUrl(S.botId), title: f.name }, img, h('span', { className: 'att-name', textContent: f.name }), h('span', { className: 'att-meta', textContent: f.label }));
+}
+
 function rowEl(r, tone) {
   switch (r.type) {
     case 'user': {
-      const el = h('div', { className: `msg user${r.plain ? ' plain' : ''}`, textContent: r.text });
+      const el = h('div', { className: `msg user${r.plain ? ' plain' : ''}` });
+      if (r.text) el.append(h('span', { textContent: r.text }));
+      if (r.files.length) el.append(h('div', { className: 'att-chips' }, ...r.files.map(chipEl)));
       if (tone) { el.style.setProperty('--bub-bg', tone.bg); el.style.setProperty('--bub-fg', tone.fg); }
       return el;
     }
@@ -256,10 +273,11 @@ function approvalEl(r) {
     className: a.primary ? 'primary' : '', textContent: a.label, title: a.hint || '',
     onclick: async () => {
       btns.forEach((b) => (b.disabled = true));
-      try { await call('POST', `/api/approvals/${encodeURIComponent(r.approvalId)}/resolve`, { resolution: a.resolution }); } catch (e) { err.textContent = shortError(e.message); btns.forEach((b) => (b.disabled = false)); }
+      // The hash binds the click to the card as shown: the server answers 409 if what would run changed, 410 if it expired.
+      try { await call('POST', `/api/approvals/${encodeURIComponent(r.approvalId)}/resolve`, { resolution: a.resolution, actionHash: r.actionHash }); } catch (e) { err.textContent = shortError(e.message); btns.forEach((b) => (b.disabled = false)); }
     },
   }));
-  const hint = r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
+  const hint = r.stale ? 'This card is out of date. Reopen it in the Boathouse app.' : r.actions.length === 1 ? 'This one needs approving in the Boathouse app (Touch ID or a secret).' : (r.actions.find((a) => a.hint) || {}).hint;
   return h('div', { className: 'approval pending', role: 'group', ariaLabel: 'Permission request' },
     head(APPROVAL_WAITING),
     r.intent ? h('div', { className: 'intent', textContent: r.intent }) : null,
@@ -303,7 +321,10 @@ async function send() {
 }
 const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 132) + 'px'; drawButtons(); };
 $('text').oninput = fit;
-$('text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
+$('text').onkeydown = (e) => {
+  if (isModeKey(e) && bot()) { e.preventDefault(); call('PATCH', `/api/agents/${encodeURIComponent(S.botId)}`, modePatch(nextMode(agentMode(bot())))).then(refresh).catch(fail); return; }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+};
 $('send').onclick = send;
 $('halt').onclick = () => call('POST', '/api/interrupt', { agentId: S.botId }).catch(fail);
 
@@ -325,7 +346,7 @@ $('on').onchange = async () => {
   try {
     if (!want) await ctl({ type: 'control:disable' });
     else {
-      if (!(await api.permissions.request({ origins: ['<all_urls>'] }))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on.');
+      if (!(await api.permissions.request(BH_CTL_PERMS))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on.');
       const st = await ctl({ type: 'control:status' });
       if (st.local || !st.hasToken) await ctl({ type: 'control:pair' });
       else await ctl({ type: 'control:enable' });
@@ -359,7 +380,7 @@ async function drawChrome() {
   if (!st.enabled) return;
   $('stop').textContent = st.stopped ? 'Resume' : 'Stop';
   $('stop').onclick = async () => { await ctl({ type: 'control:stop', on: !st.stopped }); drawChrome(); };
-  const [g] = await api.tabGroups.query({ title: 'Boathouse' });
+  const [g] = api.tabGroups ? await api.tabGroups.query({ title: 'Boathouse' }) : []; // absent until the owner grants Chrome control
   const tabs = g ? await api.tabs.query({ groupId: g.id }) : [];
   const rows = tabRows(tabs, st);
   $('tabs').replaceChildren(...(rows.length ? rows.map((t) => h('li', { className: t.current ? 'cur' : '' }, h('button', { title: t.host, onclick: () => { api.tabs.update(t.id, { active: true }); api.windows.update(t.windowId, { focused: true }); } },

@@ -19,6 +19,7 @@ struct AppSettingsSheet: View {
 
                 Section {
                     NavigationLink { ServersView() } label: { LabeledContent("Server", value: state.creds?.url.host ?? "-") }
+                    NavigationLink { DevicesView() } label: { Text("Devices") }
                     if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text("Connected").foregroundStyle(Theme.ok) }
                 }
 
@@ -30,7 +31,13 @@ struct AppSettingsSheet: View {
                     Button("Stop everything", role: .destructive) { confirmStop = true }
                 } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on your Mac.") }
 
-                Section { Button("Forget this server", role: .destructive) { confirmUnpair = true } }
+                Section {
+                    Button("Forget this server", role: .destructive) { confirmUnpair = true }
+                } footer: {
+                    if let e = state.creds?.expiresAt, state.creds?.token.isEmpty == false {
+                        Text("Signed in · expires \(e.formatted(.relative(presentation: .named)))")
+                    }
+                }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
             .navigationTitle("Boathouse").navigationBarTitleDisplayMode(.inline)

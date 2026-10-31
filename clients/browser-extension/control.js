@@ -13,6 +13,7 @@ const attached = new Set();
 
 const store = (k) => chrome.storage.local.get(k);
 const send = (m) => ws && ws.readyState === 1 && ws.send(JSON.stringify(m));
+const oneLine = (s, n = 200) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n); // tab titles are page-controlled: no fake lines, bounded
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function updateBadge() {
@@ -25,7 +26,7 @@ function updateBadge() {
 // On by default once Chrome has granted all sites (that needs a user gesture, so the first run is onboarding.html). An explicit false (popup switch off) always wins.
 async function isEnabled() {
   const { controlEnabled } = await store('controlEnabled');
-  return effectiveControlEnabled(controlEnabled, await chrome.permissions.contains({ origins: ['<all_urls>'] }));
+  return effectiveControlEnabled(controlEnabled, await chrome.permissions.contains(BH_CTL_PERMS));
 }
 
 let pairing = false;
@@ -37,7 +38,7 @@ async function connect() {
     // Paired by the first Allow click or by an earlier Boathouse; if Boathouse wasn't running then, keep trying on the reconnect backoff (no gesture needed for fetch).
     if (!isLocal(serverUrl)) return;
     pairing = true;
-    try { await pair(); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', e.message); return; } setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
+    try { await pair(); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', bhRedact(e.message)); return; } setTimeout(connect, e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); } finally { pairing = false; }
     return; // pair() stored the token; the storage listener reconnects
   }
   const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
@@ -72,17 +73,20 @@ function ask(type, extra) {
 }
 
 async function onServer(m) {
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return;
   if (!m.cmd) { // a reply to one of our requests
     const w = waiting.get(m.id);
-    if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(m.error)); }
+    if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(bhRedact(m.error))); }
     return;
   }
   try {
     if (stopped) throw new Error(STOP_ERROR);
+    const bad = bhCheckCmd(m.cmd, m.args); // allowlist + field types, before anything touches a tab
+    if (bad) throw new Error(bad);
     lastCmd = Date.now();
     send({ id: m.id, ok: true, result: await run(m.cmd, m.args || {}) });
   } catch (e) {
-    send({ id: m.id, ok: false, error: e.message });
+    send({ id: m.id, ok: false, error: bhRedact(e.message) });
   }
 }
 
@@ -101,11 +105,13 @@ async function setStopped(v) {
 
 // ---- tabs ----
 async function groupTabs() {
+  if (!chrome.tabGroups) return []; // optional permission, not granted yet
   const [g] = await chrome.tabGroups.query({ title: GROUP });
   return g ? chrome.tabs.query({ groupId: g.id }) : [];
 }
 
 async function addToGroup(tabId) {
+  if (!chrome.tabGroups) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
   const [g] = await chrome.tabGroups.query({ title: GROUP });
   const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId] });
   if (!g) await chrome.tabGroups.update(id, { title: GROUP, color: 'orange' });
@@ -141,7 +147,7 @@ async function open(url, tabId) {
 async function page(tabId) {
   const t = await chrome.tabs.get(tabId);
   await mark(tabId, true);
-  return { text: `Tab ${tabId}: "${t.title}" ${t.url}`, url: t.url, tabId }; // url: the server re-checks where we really landed (redirects)
+  return { text: `Tab ${tabId}: "${oneLine(t.title)}" ${t.url}`, url: t.url, tabId }; // url: the server re-checks where we really landed (redirects)
 }
 
 // ---- page scripts (self-contained: they run inside the page) ----
@@ -233,13 +239,21 @@ const viewScript = () => ({ w: innerWidth, h: innerHeight });
 
 // ---- input and screenshots (CDP) ----
 async function cdp(tabId, method, params) {
+  if (!chrome.debugger) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
   if (!attached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw e; }
     attached.add(tabId);
   }
   return chrome.debugger.sendCommand({ tabId }, method, params);
 }
-chrome.debugger.onDetach.addListener((src) => attached.delete(src.tabId));
+// debugger is an optional permission: register once it exists (at load if already granted, else from permissions.onAdded).
+let detachWatched = false;
+function watchDetach() {
+  if (detachWatched || !chrome.debugger) return;
+  detachWatched = true;
+  chrome.debugger.onDetach.addListener((src) => attached.delete(src.tabId));
+}
+watchDetach();
 
 const KEYS = { Enter: [13, '\r'], Tab: [9], Escape: [27], Backspace: [8], Delete: [46], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Home: [36], End: [35], PageUp: [33], PageDown: [34], Space: [32, ' '] };
 const COMMANDS = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut' };
@@ -259,7 +273,7 @@ async function pressKey(tabId, spec) {
 async function pointAt(tabId, a) {
   if (a.ref) {
     const r = await inPage(tabId, targetScript, [a.ref, null, true]);
-    if (r.error) throw new Error(r.error);
+    if (r.error) throw new Error(bhRedact(r.error));
     return r;
   }
   if (Array.isArray(a.coordinate)) return { x: a.coordinate[0], y: a.coordinate[1] };
@@ -278,7 +292,7 @@ async function run(cmd, a) {
     case 'tab_new': return open(a.url, 'new');
     case 'tabs_list': {
       const tabs = await groupTabs();
-      return { text: tabs.length ? tabs.map((t) => `[${t.id}] "${t.title}" ${t.url}${t.id === current ? ' (current)' : ''}`).join('\n') : 'No tabs in the Boathouse group yet.' };
+      return { text: tabs.length ? tabs.map((t) => `[${t.id}] "${oneLine(t.title)}" ${t.url}${t.id === current ? ' (current)' : ''}`).join('\n') : 'No tabs in the Boathouse group yet.' };
     }
     case 'tab_close': {
       const t = await tabFor(a.tabId);
@@ -336,7 +350,7 @@ async function run(cmd, a) {
 async function confirmWithOwner(a) {
   const id = crypto.randomUUID();
   const base = chrome.runtime.getURL('approve.html');
-  const q = new URLSearchParams({ id, text: String(a.text || ''), site: String(a.site || ''), offer: a.offerAllowSite ? '1' : '0' });
+  const q = new URLSearchParams({ id, text: oneLine(a.text, 500), site: oneLine(a.site, 255), offer: a.offerAllowSite ? '1' : '0' });
   const win = await chrome.windows.create({ url: `${base}?${q}`, type: 'popup', width: 440, height: 300, focused: true });
   return new Promise((resolve) => {
     const finish = (r) => {
@@ -346,7 +360,7 @@ async function confirmWithOwner(a) {
       chrome.windows.remove(win.id).catch(() => {});
       resolve(r);
     };
-    const onMsg = (m, sender) => { if (m.type === 'approve' && m.id === id && (sender.url || '').startsWith(base)) finish({ ok: !!m.ok, allowSite: !!m.allowSite }); };
+    const onMsg = (m, sender) => { if (m && typeof m === 'object' && m.type === 'approve' && m.id === id && (sender.url || '').startsWith(base)) finish({ ok: !!m.ok, allowSite: !!m.allowSite }); };
     const onGone = (wid) => { if (wid === win.id) finish({ ok: false }); };
     const timer = setTimeout(() => finish({ ok: false }), 60000);
     chrome.runtime.onMessage.addListener(onMsg);
@@ -388,7 +402,7 @@ async function disable() {
 }
 
 // ---- popup / pill messages ----
-function controlMessage(msg) {
+function controlMessage(msg) { // msg and sender are already vetted by bhCheckMessage in background.js
   if (msg.type === 'stop') return setStopped(true).then(() => 'stopped');
   if (!/^control:/.test(msg.type)) return undefined;
   return (async () => {
@@ -411,4 +425,6 @@ function controlMessage(msg) {
 chrome.storage.onChanged.addListener((c) => { if (c.controlEnabled || c.token || c.serverUrl) { if (ws) ws.close(); else connect(); } });
 chrome.tabs.onUpdated.addListener(async (id, info) => { if (info.status === 'complete' && ws && !stopped && (await groupTabs()).some((t) => t.id === id)) mark(id, true); });
 chrome.runtime.onStartup.addListener(connect);
+chrome.permissions.onAdded.addListener(() => { watchDetach(); connect(); });
+chrome.permissions.onRemoved.addListener(() => { if (ws) ws.close(); }); // reconnect re-checks isEnabled, so revoking access ends control
 connect();

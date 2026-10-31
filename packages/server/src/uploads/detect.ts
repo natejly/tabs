@@ -7,6 +7,7 @@ const BY_EXT: Record<string, Detected> = {
   pdf: { kind: 'pdf', fileKind: 'pdf', mediaType: 'application/pdf', ext: 'pdf' },
   docx: { kind: 'docx', fileKind: 'docx', mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx' },
   xlsx: { kind: 'xlsx', fileKind: 'xlsx', mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx' },
+  pptx: { kind: 'pptx', fileKind: 'pptx', mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx' },
   xls: { kind: 'xlsx', fileKind: 'xlsx', mediaType: 'application/vnd.ms-excel', ext: 'xls' },
   csv: { kind: 'csv', fileKind: 'csv', mediaType: 'text/csv', ext: 'csv' },
   png: { kind: 'image', fileKind: 'image', mediaType: 'image/png', ext: 'png' },
@@ -82,9 +83,9 @@ export function detectKind(name: string, b: Buffer, partial = false): Detected {
     if (s !== 'png' && s !== 'jpeg' && s !== 'gif' && s !== 'webp') throw fake
     return { ...d, mediaType: `image/${s}` }
   }
-  if (d.kind === 'docx' || (d.kind === 'xlsx' && ext === 'xlsx')) {
+  if (d.kind === 'docx' || d.kind === 'pptx' || (d.kind === 'xlsx' && ext === 'xlsx')) {
     if (s !== 'zip') throw fake
-    if (!partial && !checkZip(b).includes(d.kind === 'docx' ? 'word/document.xml' : 'xl/workbook.xml')) throw fake
+    if (!partial && !checkZip(b).includes(d.kind === 'docx' ? 'word/document.xml' : d.kind === 'pptx' ? 'ppt/presentation.xml' : 'xl/workbook.xml')) throw fake
   }
   if (ext === 'xls' && s !== 'ole') throw fake
   // A note that merely mentions "%PDF-" is still text; only other binary signatures and NULs are fakes.

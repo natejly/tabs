@@ -1,4 +1,5 @@
-import { notifyFailure } from '../../errors.js'
+import { redact } from '../../redact.js'
+import { notifyFailure, recordError } from '../../errors.js'
 import { log } from '../../log.js';
 import type { InboxPublish } from '@boathouse/protocol'
 import type { Hono } from 'hono'
@@ -43,6 +44,7 @@ export const outbox = (ctx: Ctx) => ctx.store<Held>('google_outbox')
 const setStatus = (ctx: Ctx, h: Held, status: Held['status'], error?: string, url?: string): void => {
   const cur = outbox(ctx).get(h.id)
   if (status !== 'held') ctx.inbox.retract(`held:${h.id}`)
+  if (status === 'failed' || status === 'stale') recordError(new Error(error ?? (status === 'stale' ? 'Not sent: it was overdue when the app came back' : 'send failed')), { source: 'google', scope: 'send', botId: h.agentId }) // every path that marks a send failed shows up in Health
   if (cur) outbox(ctx).put({ ...cur, status }) // never re-create a row that was removed meanwhile (account removed during a send)
   ctx.tx.update(h.entryId, { status: status === 'sending' ? 'held' : status, ...(error ? { error: error.slice(0, 300) } : {}), ...(url ? { url } : {}) } as never)
 }
@@ -85,9 +87,9 @@ async function deliver(ctx: Ctx, h: Held): Promise<{ status: 'sent' | 'failed'; 
     setVerify(ctx, h, await verifyOf(ctx, h, id))
     return { status: 'sent', ...(url ? { url } : {}) }
   } catch (e) {
-    setStatus(ctx, h, 'failed', errMsg(e))
-    ctx.audit.log('google_send_failed', h.agentId, { id: h.id, error: errMsg(e) })
-    return { status: 'failed', error: errMsg(e) }
+    setStatus(ctx, h, 'failed', redact(errMsg(e)))
+    ctx.audit.log('google_send_failed', h.agentId, { id: h.id, error: redact(errMsg(e)) })
+    return { status: 'failed', error: redact(errMsg(e)) }
   } finally {
     inflight.delete(h.id)
   }
@@ -125,13 +127,14 @@ export async function holdSend(c: Pick<ToolCtx, 'ctx' | 't'>, a: Account, m: { t
     const { url, id: sentId } = await transmit(ctx, row)
     result = { status: 'sent', url, verify: await verifyOf(ctx, row, sentId) }
   } catch (e) {
-    result = { status: 'failed', error: errMsg(e) }
+    result = { status: 'failed', error: redact(errMsg(e)) }
   } finally {
     inflight.delete(id)
   }
   ctx.tx.update(row.entryId, { status: result.status, ...(result.url ? { url: result.url } : {}), ...(result.verify ? { verify: result.verify } : {}), ...(result.error ? { error: result.error.slice(0, 300) } : {}) } as never)
   if (outbox(ctx).get(id)) outbox(ctx).put({ ...row, status: result.status, ...(result.verify ? { verify: result.verify } : {}) })
   if (result.status === 'failed') {
+    recordError(new Error(result.error ?? 'send failed'), { source: 'google', scope: 'send', botId: row.agentId })
     ctx.audit.log('google_send_failed', row.agentId, { id, error: result.error })
     throw new Error(`The email was not sent: ${result.error}`)
   }

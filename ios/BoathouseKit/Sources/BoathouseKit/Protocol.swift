@@ -207,6 +207,12 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var intent: String?
     /// What "Always approve in this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
     public var chatScope: String?
+    /// A plugin's muted info line (e.g. accounts the Bot is signed in to); nil when none.
+    public var note: String?
+    /// sha256 of what will run; nil on pre-upgrade cards (which can no longer be answered from here).
+    public var actionHash: String?
+    /// The exact auto-review rule "Make rule" would add (unattended cards only).
+    public var rule: String?
 }
 
 public struct ChatRule: Codable, Sendable, Identifiable, Equatable {
@@ -655,6 +661,10 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
 
 public struct InboxAction: Codable, Equatable, Hashable, Sendable {
     public var id: String; public var label: String; public var style: String?; public var input: [String: String]?
+    /// https link the client opens outside the app instead of calling the action.
+    public var url: String?
+    /// In-app `connect:` link (desktop-only); iOS hides the action.
+    public var navigate: String?
 }
 public struct InboxItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
@@ -684,6 +694,12 @@ public struct TaskItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var result: String?
     public var startedAt: Double?
     public var endedAt: Double?
+    public var retryable: Bool?
+    public var retriedAt: Double?
+}
+extension TaskItem {
+    /// Failed, retryable and not yet retried: the same gate as desktop `canRetry`.
+    public var canRetry: Bool { status == "failed" && retryable == true && retriedAt == nil }
 }
 
 public struct RoutineResult: Codable, Equatable, Hashable, Sendable { public var at: Double; public var outcome: String; public var text: String? }
@@ -743,11 +759,17 @@ public struct AuditEvent: Codable, Equatable, Sendable, Identifiable {
 // MARK: - Misc request/response shapes
 
 public struct PairCompleteRequest: Codable, Sendable { public var code: String; public var label: String; public var platform: String }
-public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String }
-public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String? }
+/// `expiresAt` (ms since epoch, sliding 30 days) is absent from older servers.
+public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
+public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String?; public var expiresAt: Double? }
+/// GET /api/devices row; mirrors protocol `Device`. `kind` is phone|computer|home.
+public struct Device: Codable, Sendable, Identifiable { public var id: String; public var label: String; public var platform: String; public var kind: String; public var online: Bool; public var lastSeen: Double; public var canRunAgents: Bool; public var revocable: Bool; public var expiresAt: Double? }
+/// POST /api/devices/me/refresh: the rotated token (the old one dies in ~60s).
+public struct DeviceRefreshResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
 
 public enum ApprovalResolution: String, Codable, Sendable { case allowOnce = "allow-once", deny, always, alwaysChat = "always-chat" }
-public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution }
+public struct ResolveApprovalRequest: Codable, Sendable { public var resolution: ApprovalResolution; public var actionHash: String }
+public struct MakeRuleRequest: Codable, Sendable { public var actionHash: String }
 
 public struct SendPromptResponse: Codable, Sendable { public var dispatched: Bool?; public var mode: String? }
 public struct InterruptResponse: Codable, Sendable { public var hadActiveRun: Bool? }

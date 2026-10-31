@@ -47,7 +47,7 @@ export function paletteCmds<T extends { label: string; run: string }>(all: T[], 
 
 const LABELS: Record<SettingsPage, string> = {
   general: 'General', appearance: 'Appearance', memory: 'Memory', computer: 'Computer', apps: 'Apps', devices: 'Devices', usage: 'Usage', activity: 'Activity',
-  routines: 'Routines', models: 'Models', context: 'Context', autonomy: 'Autonomy', limits: 'Limits', system: 'System', loop: 'Loop log',
+  routines: 'Routines', models: 'Models', context: 'Context', autonomy: 'Autonomy', limits: 'Limits', system: 'System', loop: 'Loop log', health: 'Health',
 }
 
 /** Settings pages matching a typed query; Dev-only pages need Dev mode. */

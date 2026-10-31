@@ -13,8 +13,9 @@ test('kindOfName and the accept list come from one table', () => {
   assert.equal(kindOfName('b.xls'), 'xlsx')
   assert.equal(kindOfName('c.jpeg'), 'image')
   assert.equal(kindOfName('d.md'), 'text')
-  assert.equal(kindOfName('e.pptx'), undefined)
-  for (const e of ['.pdf', '.docx', '.xlsx', '.xls', '.csv', '.png', '.webp', '.md', '.json']) assert.ok(ACCEPT.includes(e), e)
+  assert.equal(kindOfName('e.pptx'), 'pptx')
+  assert.equal(kindOfName('e.pptm'), undefined)
+  for (const e of ['.pdf', '.docx', '.xlsx', '.xls', '.pptx', '.csv', '.png', '.webp', '.md', '.json']) assert.ok(ACCEPT.includes(e), e)
 })
 
 test('checkUpload: type only; 25 files of any size are accepted', () => {
@@ -31,7 +32,8 @@ test('viewerFor maps kinds to viewers; only pdf/docx/xlsx/image files are binary
   assert.equal(viewerFor('xlsx'), 'sheet')
   assert.equal(viewerFor('csv'), 'sheet')
   assert.equal(viewerFor('image'), 'image')
-  assert.equal(viewerFor('docx'), 'text')
+  assert.equal(viewerFor('docx'), 'docx')
+  assert.equal(viewerFor('pptx'), 'slides')
   assert.equal(viewerFor('md'), 'text')
   assert.deepEqual(['pdf', 'docx', 'xlsx', 'image', 'csv', 'md', 'txt', 'json'].map(isBinaryFile), [true, true, true, true, false, false, false, false])
   assert.equal(markdownNotes('md', 'Meeting'), true)

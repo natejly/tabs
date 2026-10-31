@@ -5,7 +5,7 @@ const show = () => ($('custom').hidden = $('sel').value !== 'custom');
 $('sel').onchange = show;
 
 api.storage.local.get(['serverUrl', 'token', 'controlEnabled']).then(async ({ serverUrl = LOCAL, token = '', controlEnabled }) => {
-  $('ctl').checked = effectiveControlEnabled(controlEnabled, await api.permissions.contains({ origins: ['<all_urls>'] }));
+  $('ctl').checked = effectiveControlEnabled(controlEnabled, await api.permissions.contains(BH_CTL_PERMS));
   if (serverUrl !== LOCAL) { $('sel').value = 'custom'; $('custom').value = serverUrl; }
   $('token').value = token;
   show();
@@ -34,7 +34,7 @@ $('test').onclick = async () => {
 
 // Runs in the click handler (user gesture): the all-sites permission is only asked for when the owner turns this on.
 $('ctl').onchange = async () => {
-  if ($('ctl').checked && !(await api.permissions.request({ origins: ['<all_urls>'] }))) {
+  if ($('ctl').checked && !(await api.permissions.request(BH_CTL_PERMS))) {
     $('ctl').checked = false;
     return ($('s').textContent = 'Boathouse needs access to all sites to use Chrome.');
   }

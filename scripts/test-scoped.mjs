@@ -48,8 +48,10 @@ for (const f of changed) {
   if (!/^(scripts|clients)\//.test(f) || f.includes('..')) continue // clients/: the browser extension's plain-JS modules, tested as *.test.mjs
   if (/\.test\.(ts|mjs)$/.test(f) && existsSync(f)) { if (!scriptTests.includes(f)) scriptTests.push(f); continue }
   const stem = basename(f).replace(/\.[^.]+$/, '')
-  const t = join(dirname(f), `${stem}.test.${f.startsWith('clients/') ? 'mjs' : 'ts'}`)
-  if (existsSync(t) && !scriptTests.includes(t)) scriptTests.push(t)
+  for (const ext of f.startsWith('clients/') ? ['mjs'] : ['ts', 'mjs']) {
+    const t = join(dirname(f), `${stem}.test.${ext}`)
+    if (existsSync(t) && !scriptTests.includes(t)) scriptTests.push(t)
+  }
 }
 
 const spec = `packages/desktop/e2e/pr/${slug}.spec.ts`

@@ -176,6 +176,7 @@ test('claim copies the original into the Bot\'s hidden files folder; the header 
   assert.equal(boxPath(row), `/home/box/files/.attachments/${ref.id}/hello.pdf`)
   const r = await content(ctx, [ref], { documents: false })
   assert.ok(JSON.stringify(r.history).includes(boxPath(row)))
+  assert.ok(!JSON.stringify((await content(ctx, [ref], { documents: false, computer: false })).history).includes('/home/box'), 'computerless Bot sees no box path')
   const del = await app.request(`/api/attachments/${ref.id}`, { method: 'DELETE', headers: A })
   assert.equal(del.status, 400, 'sent: stays')
 }))

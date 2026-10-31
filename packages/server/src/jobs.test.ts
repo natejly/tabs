@@ -174,6 +174,26 @@ test('an owned child exit is the process event, not a name search', async () => 
   }
 })
 
+test('a SIGKILLed owned child fails with a clear result', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.loop.sendPrompt = async () => ({ dispatched: true, mode: 'queued' }) as SendPromptResponse
+  const agent = ctx.agents.ensureMain().id
+  const child = spawn('sh', ['-c', 'sleep 30'], { stdio: 'ignore' })
+  try {
+    const { task } = ctx.tasks.start(agent, 'build', 'build', undefined, { watchPid: false })
+    ctx.tasks.watch(task.id, child)
+    child.kill('SIGKILL')
+    await new Promise<void>((resolve) => child.once('exit', () => resolve()))
+    await new Promise((r) => setImmediate(r))
+    const t = ctx.tasks.get(task.id)!
+    assert.equal(t.status, 'failed')
+    assert.match(t.result ?? '', /killed \(SIGKILL\)/)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+    cleanup()
+  }
+})
+
 test('a failing completion wake records an error and tells the owner', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
@@ -187,4 +207,37 @@ test('a failing completion wake records an error and tells the owner', async () 
     assert.match(it.summary, /nightly build/)
     assert.doesNotMatch(it.summary, /sk-abc|blew/)
   } finally { cleanup() }
+})
+
+test('touched handle jobs do not stall; idle ones never stall until a normal touch', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const wakes: string[] = []
+  ctx.loop.sendPrompt = async (req) => (wakes.push(req.text), { dispatched: true, mode: 'queued' } as SendPromptResponse)
+  const agent = ctx.agents.ensureMain().id
+  const log = path.join(ctx.cfg.dataRoot, 'jobs', 'handle.log')
+  try {
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    fs.writeFileSync(log, '')
+    const { task } = ctx.tasks.start(agent, 'cli', 'live', undefined, { handle: 'h:1', logPath: log, watchPid: false, where: 'host' })
+    const t0 = Date.now()
+    await ctx.tasks.tick(t0)
+    ctx.tasks.touchHandle('h:1', 'Turn finished', { idle: true })
+    assert.ok(ctx.tasks.get(task.id)?.idleAt)
+    assert.match(jobContext([ctx.tasks.get(task.id)!]), /status=idle/)
+    await ctx.tasks.tick(t0 + 30 * 60_000)
+    assert.equal(ctx.tasks.get(task.id)?.stalledAt, undefined)
+    assert.equal(wakes.length, 0)
+    ctx.tasks.touchHandle('h:1', 'Running tests')
+    assert.equal(ctx.tasks.get(task.id)?.idleAt, undefined)
+    await ctx.tasks.tick(t0 + 60 * 60_000)
+    assert.ok(ctx.tasks.get(task.id)?.stalledAt)
+  } finally {
+    cleanup()
+  }
+})
+
+test('jobWake collapses runs of identical tail lines and keeps distinct ones in order', () => {
+  const text = jobWake({ kind: 'subagent', title: 'bg', status: 'done', worker: 'w1', logTail: `start\n${'working\n'.repeat(28)}read file\nworking\nworking\n` })
+  assert.match(text, /logTail:\nstart\nworking \(×28\)\nread file\nworking \(×2\)\ncommits:/)
+  assert.match(jobWake({ kind: 'shell', title: 't', status: 'done', logTail: 'a\nb' }), /logTail:\na\nb\n/)
 })

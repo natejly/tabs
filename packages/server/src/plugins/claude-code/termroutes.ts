@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
-import { makeAuthenticate } from '../../auth.js'
+import { makeAuthenticate, trackSession } from '../../auth.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
@@ -100,7 +100,8 @@ export function termUpgrades(ctx: Ctx) {
           if (p.data.t === 'in') e.write?.(p.data.d)
           else e.resize?.(p.data.cols, p.data.rows)
         })
-        const close = () => { off(); clearInterval(poll); if (timer) clearTimeout(timer) }
+        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+        const close = () => { untrack(); off(); clearInterval(poll); if (timer) clearTimeout(timer) }
         ws.on('close', close)
         ws.on('error', close)
       })

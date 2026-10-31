@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
+import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -40,7 +40,7 @@ test('isBusy: true while a reply streams or a tool runs', () => {
 });
 
 test('approvals: pending card offers Approve/Deny (+ remember, chat scope); resolved offers none; Touch ID and vault only Deny', () => {
-  const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending' };
+  const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending', actionHash: 'h' };
   assert.deepEqual(approvalActions(base).map((a) => a.resolution), ['allow-once', 'deny']);
   assert.deepEqual(approvalActions({ ...base, remember: 'Always allow x.com', chatScope: 'chrome' }).map((a) => a.resolution), ['allow-once', 'deny', 'always', 'always-chat']);
   assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)']);
@@ -50,6 +50,20 @@ test('approvals: pending card offers Approve/Deny (+ remember, chat scope); reso
   const [r] = toRows([e('1', 1, 1, { ...base, status: 'denied' })]);
   assert.equal(r.pending, false);
   assert.equal(r.result, 'Denied');
+});
+
+test('approvals: rows carry the card hash; no hash = no buttons; past expiresAt reads Expired', () => {
+  const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending', actionHash: 'h' };
+  const [ok] = toRows([e('1', 1, 1, base)], '', 1000);
+  assert.equal(ok.actionHash, 'h');
+  assert.equal(ok.stale, false);
+  const [old] = toRows([e('1', 1, 1, { ...base, actionHash: undefined })], '', 1000);
+  assert.deepEqual(old.actions, []);
+  assert.equal(old.stale, true);
+  const [gone] = toRows([e('1', 1, 1, { ...base, expiresAt: 999 })], '', 1000);
+  assert.equal(gone.pending, false);
+  assert.equal(gone.result, 'Expired');
+  assert.deepEqual(gone.actions, []);
 });
 
 test('approvalsByBot: splits the open Bot from the others and counts the rest', () => {
@@ -189,7 +203,7 @@ test('toRows: widget/artifact entries are slim cards, tools use human labels, te
 });
 
 test('toRows: approval title by tool with the Bot name, fields table, intent not repeated; actions are distinct', () => {
-  const b = { kind: 'approval', approvalId: 'a', surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', intent: 'Write qa.txt', summary: 'Write qa.txt', detail: '{"path":"qa.txt"}', status: 'pending', grant: true, chatScope: 'box_write_file', presentation: { title: "Run a command on Boathouse's computer", fields: [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }] } };
+  const b = { kind: 'approval', approvalId: 'a', surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', intent: 'Write qa.txt', summary: 'Write qa.txt', detail: '{"path":"qa.txt"}', status: 'pending', actionHash: 'h', grant: true, chatScope: 'box_write_file', presentation: { title: "Run a command on Boathouse's computer", fields: [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }] } };
   const [r] = toRows([e('1', 1, 1, b)], 'Wren');
   assert.equal(r.title, "Write a file on Wren's computer");
   assert.equal(r.summary, '');
@@ -202,4 +216,24 @@ test('toRows: approval title by tool with the Bot name, fields table, intent not
 test('chatUrl: valid ids deep-link to the chat, junk falls back to open', () => {
   assert.equal(chatUrl('abc-123_X'), 'boathouse://chat/abc-123_X');
   for (const bad of ['', undefined, 'a/b', 'a b', '../x', 'x'.repeat(65)]) assert.equal(chatUrl(bad), 'boathouse://open');
+});
+
+test('mode cycle: normal -> plan -> skip -> normal, patch flags match, derived from the agent', () => {
+  assert.deepEqual(['normal', 'plan', 'skip'].map(nextMode), ['plan', 'skip', 'normal']);
+  assert.deepEqual(['normal', 'plan', 'skip'].map(modePatch), [{ planMode: false, skipPermissions: false }, { planMode: true, skipPermissions: false }, { planMode: false, skipPermissions: true }]);
+  assert.deepEqual([{}, { planMode: true }, { skipPermissions: true }, undefined].map(agentMode), ['normal', 'plan', 'skip', 'normal']);
+});
+
+test('isModeKey: plain Shift+Tab only', () => {
+  const k = (o) => ({ key: 'Tab', shiftKey: true, ...o });
+  assert.equal(isModeKey(k({})), true);
+  for (const o of [{ shiftKey: false }, { ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { key: 'a' }]) assert.equal(isModeKey(k(o)), false, JSON.stringify(o));
+});
+
+test('toRows: attachments become chips with kind and size or pages, not "(attachment)"', () => {
+  const [r] = toRows([e('1', 1, 1, { kind: 'user_message', text: '', attachments: [{ id: 'a1', name: 'deck.pptx', kind: 'pptx', size: 5000, pages: 12 }, { id: 'a2', name: 'x.csv', kind: 'csv', size: 2048 }] })]);
+  assert.equal(r.text, '');
+  assert.deepEqual(r.files, [{ id: 'a1', name: 'deck.pptx', label: 'Slides · 12 p', office: true }, { id: 'a2', name: 'x.csv', label: 'CSV · 2.0 KB', office: false }]);
+  const [im] = toRows([e('2', 2, 2, { kind: 'user_message', text: '', images: [{}] })]);
+  assert.equal(im.text, '(attachment)');
 });

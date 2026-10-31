@@ -6,10 +6,10 @@ import Foundation
 
 /// The Settings pages the phone shows: `visibleSettingsPages(false)` in lib/nav.ts (Dev mode off) minus Appearance (the phone follows the system), Apps accounts and Devices.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
-    case general, autonomy, plugins
+    case general, autonomy, logins, plugins
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .plugins: return "Plugins" }
+        switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// ADVANCED_PAGES from the desktop: reachable only with Dev mode on, which the phone never has.
     public static let devPages = ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers"]
@@ -146,6 +146,13 @@ public enum InboxModel {
             ("Results", list.filter { $0.kind == "result" || $0.kind == "info" }),
             ("Files", list.filter { $0.kind == "file" }),
         ].filter { !$0.1.isEmpty }.map { (title: $0.0, items: $0.1) }
+    }
+
+    public enum ActionRoute: Equatable { case open(URL), call, hidden }
+    /// How iOS handles a server action: https `url` opens externally (never other schemes), `navigate` is desktop-only, else call it.
+    public static func route(_ a: InboxAction) -> ActionRoute {
+        if let u = a.url { if let url = URL(string: u), url.scheme?.lowercased() == "https", url.host != nil { return .open(url) }; return .hidden }
+        return a.navigate != nil ? .hidden : .call
     }
 
     /// `chat/<agentId>?entry=<entryId>`
@@ -300,6 +307,7 @@ public struct SkillRow: Codable, Equatable, Sendable, Identifiable {
 /// One row of GET /api/approvals (`PendingApproval` in the protocol).
 public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
     public var approvalId: String; public var botId: String; public var title: String; public var summary: String; public var inline: Bool
+    public var actionHash: String?; public var expiresAt: Double?
     public var id: String { approvalId }
 }
 
@@ -354,4 +362,14 @@ extension BoathouseAPI {
     public func patchSettings(_ changes: [String: JSONValue]) async throws -> JSONValue {
         try await call("PUT", "/api/settings", body: changes)
     }
+}
+
+/// Pending approvals as the one source for the Inbox badge, the "Needs your OK" row mark and the app icon badge.
+public enum ApprovalBadge {
+    /// Pending approvals plus unread, unarchived non-approval inbox items (an approval's own inbox row is already in `pending`).
+    public static func count(pending: [PendingApproval], items: [InboxItem]) -> Int {
+        pending.count + items.filter { !$0.read && !$0.archived && $0.kind != "approval" }.count
+    }
+    /// Bots with a pending approval.
+    public static func botIds(_ pending: [PendingApproval]) -> Set<String> { Set(pending.map(\.botId)) }
 }

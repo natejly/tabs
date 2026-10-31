@@ -1,7 +1,7 @@
 import { log } from './log.js';
 import fs from 'node:fs'
 import path from 'node:path'
-import { redactSecrets, redactValue } from './redact.js'
+import { redact, redactDeep } from './redact.js'
 import type { Ctx } from './ctx.js'
 
 /** Plug a service in later (`setErrorReporter`). The default does nothing. */
@@ -13,10 +13,37 @@ const noop: ErrorReporter = { report() {} }
 let reporter: ErrorReporter = noop
 export function setErrorReporter(r: ErrorReporter | null): void { reporter = r ?? noop }
 
+/** silent = log only, soft = a plain one-line notice, loud = a real failure the owner must act on. */
+export const ERROR_LEVELS = ['silent', 'soft', 'loud'] as const
+export type ErrorLevel = (typeof ERROR_LEVELS)[number]
+export const ERROR_SURFACES = ['server', 'loop', 'wake', 'send', 'push', 'job', 'http', 'renderer', 'main', 'process', 'client'] as const
+export type ErrorSurface = (typeof ERROR_SURFACES)[number]
+
+/** Defaults from source/scope so call sites that predate levels keep working. */
+export function classify(source: string, scope: string): { level: ErrorLevel; surface: ErrorSurface } {
+  if (source === 'uncaughtException') return { level: 'loud', surface: 'process' }
+  if (source === 'unhandledRejection') return { level: 'soft', surface: 'process' }
+  if (source === 'renderer' || source === 'main') return { level: 'loud', surface: source }
+  if (source === 'server-exit') return { level: 'loud', surface: 'process' }
+  switch (scope) {
+    case 'turn': return { level: 'loud', surface: 'loop' }
+    case 'wake': return { level: 'loud', surface: 'wake' }
+    case 'send': case 'outbox': return { level: 'loud', surface: 'send' }
+    case 'push': return { level: 'soft', surface: 'push' }
+    case 'merge': return { level: 'loud', surface: 'job' }
+    case 'http': return { level: 'soft', surface: 'http' }
+    case 'client': return { level: 'soft', surface: 'client' }
+    default: return { level: 'soft', surface: 'server' }
+  }
+}
+const isCrash = (r: Pick<ErrorRecord, 'source'>): boolean => r.source === 'uncaughtException' || r.source === 'renderer' || r.source === 'main' || r.source === 'server-exit'
+
 export interface ErrorRecord {
   ts: string
   source: string
   scope: string
+  level: ErrorLevel
+  surface: ErrorSurface
   msg: string
   botId?: string
   stack?: string
@@ -24,6 +51,17 @@ export interface ErrorRecord {
 
 const recent: ErrorRecord[] = []
 const MAX = 100
+/** Light copies (no stack) for 24 h counts: a burst of noise must not evict the crashes from the totals. */
+type Stat = Pick<ErrorRecord, 'ts' | 'source' | 'level' | 'surface'>
+const stats: Stat[] = []
+const STATS_MAX = 2000
+const stat = (r: ErrorRecord): Stat => ({ ts: r.ts, source: r.source, level: r.level, surface: r.surface })
+
+/** Things that are not errors (reconnects). ponytail: in-memory, reset on restart; persist if trends across restarts matter. */
+const counters = new Map<string, number>()
+export function countEvent(name: string, n = 1): void { counters.set(name, (counters.get(name) ?? 0) + n) }
+export const eventCount = (name: string): number => counters.get(name) ?? 0
+export const startedAt = Date.now()
 let root = ''
 
 export function initErrors(dataRoot: string): void {
@@ -32,19 +70,23 @@ export function initErrors(dataRoot: string): void {
   try { // crashes from before a restart stay visible
     const lines = fs.readFileSync(path.join(root, 'logs', 'errors.jsonl'), 'utf8').split('\n')
     const seeded: ErrorRecord[] = []
-    for (let i = lines.length - 1; i >= 0 && seeded.length < MAX; i--) {
+    for (let i = lines.length - 1; i >= 0 && seeded.length < STATS_MAX; i--) {
       try {
         const o = JSON.parse(lines[i]) as ErrorRecord & { fields?: { stack?: unknown } }
         if (typeof o?.ts !== 'string' || typeof o.msg !== 'string') continue
-        const stack = typeof o.fields?.stack === 'string' ? redactSecrets(o.fields.stack) : undefined
-        seeded.push({ ts: o.ts, source: String(o.source), scope: String(o.scope), msg: redactSecrets(o.msg), ...(o.botId ? { botId: o.botId } : {}), ...(stack ? { stack } : {}) })
+        const stack = typeof o.fields?.stack === 'string' ? redact(o.fields.stack) : undefined
+        const d = classify(String(o.source), String(o.scope)) // old lines have no level/surface
+        const level = (ERROR_LEVELS as readonly string[]).includes(o.level) ? o.level : d.level
+        const surface = (ERROR_SURFACES as readonly string[]).includes(o.surface) ? o.surface : d.surface
+        seeded.push({ ts: o.ts, source: String(o.source), scope: String(o.scope), level, surface, msg: redact(o.msg), ...(o.botId ? { botId: o.botId } : {}), ...(stack ? { stack } : {}) })
       } catch { /* skip bad line */ }
     }
-    recent.splice(0, recent.length, ...seeded)
+    recent.splice(0, recent.length, ...seeded.slice(0, MAX))
+    stats.splice(0, stats.length, ...seeded.map(stat))
   } catch { /* no file yet */ }
 }
 
-export function clearErrors(): void { recent.length = 0 }
+export function clearErrors(): void { recent.length = 0; stats.length = 0; counters.clear() }
 export function recentErrors(): ErrorRecord[] { return recent.slice() }
 
 function text(err: unknown): string {
@@ -54,19 +96,25 @@ function text(err: unknown): string {
 }
 
 /** Never throws. Newest first, capped in memory; `logs/errors.jsonl` is append-only. ponytail: no rotation on the jsonl, cap the file if it grows. */
-export function recordError(err: unknown, ctx: { source: string; scope?: string; botId?: string; fields?: Record<string, unknown> }): void {
+export function recordError(err: unknown, ctx: { source: string; scope?: string; level?: ErrorLevel; surface?: ErrorSurface; botId?: string; fields?: Record<string, unknown> }): void {
+  const scope = ctx.scope ?? 'error'
+  const d = classify(ctx.source, scope)
   const rec: ErrorRecord = {
     ts: new Date().toISOString(),
     source: ctx.source,
-    scope: ctx.scope ?? 'error',
-    msg: redactSecrets(text(err)),
+    scope,
+    level: ctx.level ?? d.level,
+    surface: ctx.surface ?? d.surface,
+    msg: redact(text(err)),
     ...(ctx.botId ? { botId: ctx.botId } : {}),
   }
-  const fields = redactValue({ ...(err instanceof Error && err.stack ? { stack: err.stack } : {}), ...ctx.fields }) as Record<string, unknown>
+  const fields = redactDeep({ ...(err instanceof Error && err.stack ? { stack: err.stack } : {}), ...ctx.fields }) as Record<string, unknown>
   if (typeof fields.stack === 'string') rec.stack = fields.stack
   recent.unshift(rec)
   if (recent.length > MAX) recent.pop()
-  log.error(rec.scope, rec.msg, { source: rec.source, ...(rec.botId ? { botId: rec.botId } : {}), ...fields })
+  stats.unshift(stat(rec))
+  if (stats.length > STATS_MAX) stats.pop()
+  log.error(rec.scope, rec.msg, { source: rec.source, level: rec.level, surface: rec.surface, ...(rec.botId ? { botId: rec.botId } : {}), ...fields })
   try { reporter.report(err, { source: rec.source, scope: rec.scope, ...(rec.botId ? { botId: rec.botId } : {}) }) } catch { /* a reporter must not break the caller */ }
   if (!root || !fs.existsSync(root)) return
   try {
@@ -107,4 +155,20 @@ export function notifyFailure(ctx: Ctx, o: { id: string; agentId?: string; title
 export function wakeFailed(ctx: Ctx, agentId: string, what: string, e: unknown): void {
   const bot = ctx.agents?.get(agentId)?.name
   notifyFailure(ctx, { id: `wake-failed:${agentId}:${what}`.slice(0, 200), agentId, title: 'Background job result not delivered', summary: `${what} finished but ${bot ?? 'the Bot'} couldn't be told. Ask it for the result.`, source: 'wake', err: e })
+}
+
+/** Last-24h numbers for the health summary, from the in-memory stats. */
+export function errorStats(now = Date.now(), windowMs = 24 * 3_600_000): { bySurface: Record<string, number>; byLevel: Record<string, number>; crashes: number; total: number } {
+  const bySurface: Record<string, number> = {}
+  const byLevel: Record<string, number> = {}
+  let crashes = 0
+  let total = 0
+  for (const r of stats) {
+    if (!(now - Date.parse(r.ts) <= windowMs)) continue // also skips an unparseable ts
+    total++
+    bySurface[r.surface] = (bySurface[r.surface] ?? 0) + 1
+    byLevel[r.level] = (byLevel[r.level] ?? 0) + 1
+    if (isCrash(r)) crashes++
+  }
+  return { bySurface, byLevel, crashes, total }
 }

@@ -11,6 +11,7 @@ import * as tailscale from './tailscale'
 import { remoteServer, serverToken, serverUrl, testServer } from './server'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
+import { state } from './state'
 import { writeFileAtomic } from './jsonFile'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -76,6 +77,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     else await ready
     return { url: serverUrl(), token: serverToken() }
   })
+  handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
   handle('desktop:setLocalToolPermission', (p) => {
     if (!isPermission(p)) throw new Error('Invalid permission')
@@ -102,7 +104,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     },
   })
   handle('desktop:touchidAvailable', () => touchid.available())
-  handle('desktop:touchidApprove', (id, nonce, reason) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200)))
+  handle('desktop:touchidApprove', (id, nonce, reason, hash) => touchid.approve(String(id), String(nonce), String(reason).slice(0, 200), String(hash ?? '')))
   handle('desktop:touchidReveal', (id, reason) => touchid.reveal(String(id), String(reason).slice(0, 200)))
   handle('desktop:touchidAuthorize', (id, reason) => touchid.authorize(String(id), String(reason).slice(0, 200)))
   handle('desktop:getDevMode', () => getDevMode())

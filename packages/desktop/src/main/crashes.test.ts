@@ -24,7 +24,7 @@ test('reportCrash: posts, dedupes within 10s, falls back to errors.jsonl shape w
 
 test('crash dialog: plain sentence, stack only in Dev mode, once per run', () => {
   const err = new Error('boom'); err.stack = 'Error: boom\n    at /Users/me/x.js:1:1'
-  assert.equal(crashDialogText(err, true), err.stack)
+  assert.equal(crashDialogText(err, true), 'Error: boom\n    at ~/x.js:1:1') // home path redacted
   assert.ok(!/boom|\/Users/.test(crashDialogText(err, false)))
   assert.ok(nextCrashDialog(err, false))
   assert.equal(nextCrashDialog(err, true), null)

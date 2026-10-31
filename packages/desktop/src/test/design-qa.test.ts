@@ -39,18 +39,26 @@ test('chat head is opaque', () => {
 
 const key = (o: Partial<{ key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }>) => ({ key: 'x', shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...o })
 
-test('Shift+Tab is not the mode chord; Mod+Shift+M is', () => {
-  assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true }), true), false)
-  assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true }), false), false)
+test('plain Shift+Tab and Mod+Shift+M are the mode chords', () => {
+  assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true }), true), true)
+  assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true }), false), true)
+  assert.equal(isModeCycleKey(key({ key: 'Tab' }), true), false)
+  for (const m of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true, [m]: true }), true), false, m)
   assert.equal(isModeCycleKey(key({ key: 'M', shiftKey: true, metaKey: true }), true), true)
   assert.equal(isModeCycleKey(key({ key: 'm', shiftKey: true, ctrlKey: true }), false), true)
   assert.equal(isModeCycleKey(key({ key: 'm', shiftKey: true, ctrlKey: true }), true), false)
 })
 
-test('the mode cycle never reaches skip', () => {
+test('the mode cycle is normal -> plan -> skip -> normal', () => {
   let m: ComposerMode = 'normal'
-  for (let i = 0; i < 6; i++) { m = nextComposerMode(m); assert.notEqual(m, 'skip') }
-  assert.equal(nextComposerMode('skip'), 'normal')
+  const seen = [1, 2, 3].map(() => (m = nextComposerMode(m)))
+  assert.deepEqual(seen, ['plan', 'skip', 'normal'])
+})
+
+test('mode label is a pill badge with no glow', () => {
+  const r = rules(css).find((r) => r.sel === '.mode-label')!
+  assert.match(r.body, /border:\s*1px solid currentColor/)
+  assert.doesNotMatch(r.body, /box-shadow|background/)
 })
 
 test('bot reactions carry no robot mark', () => {

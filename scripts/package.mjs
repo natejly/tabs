@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
+import { DECK_FILES, findJunk, keepFile } from './bundle-clean.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stage = resolve(root, '.stage')
@@ -29,7 +30,7 @@ writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}'
 const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
 const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
 run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
-run('npx', ['--yes', 'prebuild-install', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
+run('npx', ['--yes', 'prebuild-install@7.1.3', '-r', 'electron', '-t', electronVersion, '--arch', 'arm64', '--platform', 'darwin'], { cwd: `${stage}/server/node_modules/better-sqlite3` })
 // node-pty is N-API (one prebuilt pty.node serves Node and Electron), so --ignore-scripts is enough. Keep the darwin prebuilds only and make spawn-helper executable (npm drops the bit).
 for (const d of ['win32-x64', 'win32-arm64', 'darwin-x64']) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
 rmSync(`${stage}/server/node_modules/node-pty/third_party`, { recursive: true, force: true })
@@ -43,7 +44,8 @@ cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.wo
 cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
 cpSync(resolve(root, 'clients/browser-extension'), `${stage}/browser-extension`, { recursive: true }) // Apps > Your Chrome copies it to ~/Boathouse-extension
 cpSync(resolve(root, 'docs/skills'), `${stage}/docs/skills`, { recursive: true })
-cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box-display`, { recursive: true }) // the Bot computer image is built in-app from this
+for (const f of DECK_FILES) cpSync(resolve(root, 'packages/server/src/deck', f), `${stage}/deck/${f}`, { recursive: true, filter: keepFile }) // pinned toolchain locks + vendored render/check scripts for the deck plugin
+cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box-display`, { recursive: true, filter: keepFile }) // the Bot computer image is built in-app from this
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
@@ -59,6 +61,8 @@ run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never
 // Post-build checks on the produced app: the SDK's native claude binary shipped (extraResources, outside app.asar), fuses as intended and (when signing) every Mach-O under Resources signed.
 const app = resolve(root, 'packages/desktop/release/mac-arm64/Boathouse.app')
 accessSync(`${app}/Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
+const junk = findJunk(app)
+if (junk.length) throw new Error(`bundle contains files that break the codesign seal:\n${junk.join('\n')}`)
 const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', app], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })
 for (const want of ['RunAsNode is Disabled', 'EnableNodeOptionsEnvironmentVariable is Disabled', 'EnableNodeCliInspectArguments is Disabled', 'EnableEmbeddedAsarIntegrityValidation is Enabled', 'OnlyLoadAppFromAsar is Enabled'])
   if (!fuses.includes(want)) throw new Error(`fuse check failed: expected "${want}"\n${fuses}`)

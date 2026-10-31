@@ -102,6 +102,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
     cover?(index: number): boolean
     compaction?: { turns: number; before: number; after: number; sources: Omit<ContextSource, 'cachedTokens'>[] }
   } | undefined
+  /** A muted info line for an approval card of `toolName` for this Bot (e.g. which accounts it is signed in to). Info only: it never changes whether a card is shown. Errors are ignored. */
+  approvalNote?(ctx: Ctx, agent: Agent, toolName: string): string | undefined
+  /** Last step before any tool result (or tool error, or live output tail) for `agent` enters the model's context: return the text with anything this plugin must keep from the model removed. Sync and cheap (it runs on every result); errors are ignored. */
+  scrubToolResult?(ctx: Ctx, agent: Agent, toolName: string, text: string): string
+  /** A Bot's computer is about to stop (idle, owner, snapshot): save what lives only in its memory. Best effort; bounded to ~20 s. */
+  beforeBoxStop?(ctx: Ctx, agentId: string): Promise<void>
   /** What this plugin's context blocks put into the prompt, for the turn manifest. Metadata only; must be cheap. */
   injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
@@ -146,7 +152,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Model-ready content for a turn's attachments. `native` goes to the model request for this turn only (it may hold blocks, like a
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
    */
-  attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
+  attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean; computer?: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number; /** The steering message (absent when the caller has none). */ messageId?: string; text?: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>

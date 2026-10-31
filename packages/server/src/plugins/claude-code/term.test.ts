@@ -120,3 +120,13 @@ test('scrollback of ended sessions is dropped past 20 buffers; live ones are kep
   assert.equal(termSnapshot(c, 's1').text, '', 'oldest ended buffer dropped')
   assert.equal(termSnapshot(c, 's24').text, 'out24')
 })
+
+test('ptyEnv is scrubbed of credential-named vars', async () => {
+  const { ptyEnv } = await import('./term.js')
+  process.env.FAKE_PROVIDER_API_KEY = 'fake-secret'
+  try {
+    const e = ptyEnv()
+    assert.equal(e.FAKE_PROVIDER_API_KEY, undefined)
+    assert.equal(e.TERM, 'xterm-256color')
+  } finally { delete process.env.FAKE_PROVIDER_API_KEY }
+})

@@ -8,6 +8,13 @@ export const OPEN_APP_URL = 'boathouse://open';
 /** Deep link to one Bot's chat; a missing or odd id falls back to plain open. */
 export const chatUrl = (id) => (typeof id === 'string' && /^[\w-]{1,64}$/.test(id) ? `boathouse://chat/${id}` : OPEN_APP_URL);
 
+const KIND_LABEL = { pdf: 'PDF', docx: 'Document', xlsx: 'Spreadsheet', pptx: 'Slides', csv: 'CSV', image: 'Image', text: 'Text' };
+/** Kinds the server can picture (Quick Look on macOS). */
+const OFFICE = new Set(['pdf', 'docx', 'xlsx', 'pptx']);
+const fmtSize = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+/** "Slides · 12 p" / "CSV · 1.2 KB" for an attachment chip. */
+export const attachmentLabel = (a) => `${KIND_LABEL[a.kind] || 'File'} · ${a.pages ? `${a.pages} p` : fmtSize(Number(a.size) || 0)}`;
+
 /** Insert or replace by entryId; a stale snapshot (older updatedSeq) never overwrites a newer one. Sorted by seq. */
 export function mergeEntry(list, e) {
   const i = list.findIndex((x) => x.entryId === e.entryId);
@@ -30,7 +37,7 @@ export const agentMark = (a) => { const e = String(a?.emoji ?? '').trim(); retur
 
 /** Sensitive cards (Touch ID, vault) can only be approved in the Boathouse app; the panel offers Deny and says so. */
 export function approvalActions(b, bot = '') {
-  if (b.status !== 'pending') return [];
+  if (b.status !== 'pending' || !b.actionHash) return []; // no hash = a card from before the upgrade: the server would refuse any answer
   const sensitive = b.strength === 'touchid' || !!b.vault;
   if (sensitive) return [{ resolution: 'deny', label: 'Deny' }];
   const out = [{ resolution: 'allow-once', label: 'Approve', primary: true }, { resolution: 'deny', label: 'Deny' }];
@@ -44,13 +51,13 @@ const TONE = { approved: 'ok', auto_approved: 'ok', denied: 'bad', auto_blocked:
 const RESOLVED = { approved: 'Approved', auto_approved: 'Approved automatically', denied: 'Denied', auto_blocked: 'Blocked', expired: 'Expired', skipped: 'Skipped' };
 
 /** Transcript entries -> rows the panel draws. Thinking, tool noise and unknown kinds collapse or drop. */
-export function toRows(entries, bot = '') {
+export function toRows(entries, bot = '', now = Date.now()) {
   const rows = [];
   for (const e of entries) {
     const b = e.body;
     switch (b.kind) {
       case 'user_message':
-        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: stripInjected(b.text || '') || (b.images?.length || b.attachments?.length ? '(attachment)' : '') });
+        rows.push({ id: e.entryId, type: 'user', plain: !!b.plain, text: stripInjected(b.text || '') || (b.images?.length && !b.attachments?.length ? '(attachment)' : ''), files: (b.attachments || []).map((a) => ({ id: a.id, name: short(a.name, 60), label: attachmentLabel(a), office: OFFICE.has(a.kind) })) });
         break;
       case 'assistant_text':
         if (b.held) break; // held proactive messages aren't shown until released
@@ -68,10 +75,12 @@ export function toRows(entries, bot = '') {
         const sum = short(b.presentation?.summary || b.summary, 400);
         const fields = (b.presentation?.fields || []).slice(0, 6).map((f) => ({ label: short(f.label, 40), value: short(f.value, 300) }));
         const detail = short(b.detail, 600);
+        const st = b.status === 'pending' && b.expiresAt && b.expiresAt <= now ? 'expired' : b.status; // display only; the server is authoritative
         rows.push({
           id: e.entryId, type: 'approval', approvalId: b.approvalId, title: approvalTitle({ title: b.presentation?.title || b.title, toolName: b.toolName }, bot),
           intent, summary: sum && sum !== intent ? sum : '', fields, detail: !fields.length && detail && detail !== sum && detail !== intent ? detail : '',
-          pending: b.status === 'pending', result: RESOLVED[b.status], tone: TONE[b.status] || '', actions: approvalActions(b, bot), expiresAt: b.expiresAt,
+          pending: st === 'pending', result: RESOLVED[st], tone: TONE[st] || '', actions: approvalActions({ ...b, status: st }, bot), expiresAt: b.expiresAt, actionHash: b.actionHash,
+          stale: st === 'pending' && !b.actionHash,
         });
         break;
       }
@@ -126,6 +135,14 @@ export function pickerBots(agents, openId) {
     .filter((a) => a.kind === 'bot' && ((!a.hidden && !a.archived) || a.id === openId))
     .sort((a, b) => (b.isMain ? 1 : 0) - (a.isMain ? 1 : 0) || a.name.localeCompare(b.name));
 }
+
+/** Composer mode from an agent; Shift+Tab cycles normal -> plan -> skip -> normal. modePatch is the PATCH body. Same semantics as desktop commands.ts. */
+export const agentMode = (a) => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : 'normal');
+export const nextMode = (m) => (m === 'normal' ? 'plan' : m === 'plan' ? 'skip' : 'normal');
+export const modePatch = (m) => ({ planMode: m === 'plan', skipPermissions: m === 'skip' });
+export const MODE_LABEL = { normal: '', plan: 'Plan', skip: 'Skip permissions' };
+/** Plain Shift+Tab, not mid-IME. */
+export const isModeKey = (e) => e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing;
 
 // Silence this long on /events means a dead socket (server pings every 15s; keep in step with SSE_STALL_MS in protocol).
 export const STALL_MS = 45_000;

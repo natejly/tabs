@@ -46,7 +46,7 @@ function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean; reconnect?: string }) {
   const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -136,7 +136,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect }: { row:
         </ul>
       </Sec>
 
-      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} /> : null })()}
+      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> : null })()}
 
       <Sec title="What it can do">
         {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (

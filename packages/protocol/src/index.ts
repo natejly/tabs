@@ -141,7 +141,11 @@ export interface Settings {
   planOnly: boolean
   /** Reorder the top retrieval hits with a local llama.cpp reranker. Off by default; search is unchanged when no model is configured. */
   rerank: boolean
+  /** Dev mode › Health: one inbox item a day when failures in the last 24 h reach `threshold`. Off by default. */
+  healthDigest: HealthDigestSettings
 }
+export interface HealthDigestSettings { enabled: boolean; threshold: number }
+export const DEFAULT_HEALTH_DIGEST: HealthDigestSettings = { enabled: false, threshold: 5 }
 /** Actions that still need the owner, even when the Bot decides other approvals. Editable in Dev mode. */
 export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 'secrets', 'system', 'permanent-delete', 'account-security'] as const
 export type DangerId = (typeof DANGER_IDS)[number]
@@ -366,6 +370,7 @@ export const DEFAULT_SETTINGS: Settings = {
   planFallback: true,
   planOnly: false,
   rerank: false,
+  healthDigest: DEFAULT_HEALTH_DIGEST,
 }
 
 // ---- 1.1 Agents ----
@@ -449,6 +454,8 @@ export const BROWSER_AGENTS = ['default', 'openai-decisions', 'model'] as const
 export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
+/** Attended (owner-turn) approval cards expire after this long too. */
+export const ATTENDED_APPROVAL_TTL_MS = 3_600_000
 /** Env var names whose values are secrets: scrubbed from spawn envs and redacted from chat text. One definition for daemon, desktop and server. */
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
@@ -570,8 +577,16 @@ export interface Task {
   logAt?: number
   /** Set while a stall notice is outstanding. Cleared when the log grows. */
   stalledAt?: number
+  /** Set while the job is alive but waiting on the owner or between turns: not a stall. A normal touch clears it. */
+  idleAt?: number
   /** Newest commit the supervisor saw in `cwd` since the job started (`%h %s`). */
   commit?: string
+  /** Failed because of a config error (no tools ran): the owner can tap Retry. Never retried automatically. */
+  retryable?: boolean
+  /** Set when the owner tapped Retry. */
+  retriedAt?: number
+  /** How Retry re-runs it: the original tool call, sent through the Bot's normal turn. `sources` = taint the first call carried. */
+  retry?: { tool: string; input: Record<string, unknown>; sources?: string[] }
 }
 export type RoutineTrigger =
   | { kind: 'cron'; cron: string }
@@ -690,7 +705,7 @@ export interface LibraryItem {
   external?: { url: string; provider: 'google'; account?: string }
 }
 export interface LibraryPage { items: LibraryItem[]; total: number }
-export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'csv' | 'image' | 'text'
+export type UploadKind = 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'csv' | 'image' | 'text'
 /** A composer attachment (id = attachments row id); never carries bytes. */
 export interface AttachmentRef { id: string; name: string; kind: UploadKind; size: number; pages?: number }
 /** A versioned text file attached to one Bot (files plugin). */
@@ -701,7 +716,7 @@ export interface BotFile {
   name: string
   /** Where it sits in the Bot's files folder, e.g. `notes/plan.md`. Absent on rows written before folders (then = `name`). */
   path?: string
-  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'image' | 'other'
+  kind: 'md' | 'txt' | 'csv' | 'json' | 'pdf' | 'docx' | 'xlsx' | 'pptx' | 'image' | 'other'
   /** `agentId` is a crew id (crew plugin) when 'crew'; absent = a Bot's file. 'section' is the pre-crew spelling, still read. */
   ownerKind?: 'crew' | 'section'
   version: number
@@ -774,11 +789,13 @@ export interface Machine {
 export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
-export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean }
+export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number }
 export interface PairStartRequest { url: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
-export interface PairCompleteResponse { deviceId: string; deviceToken: string }
+export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number }
+/** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
+export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
   /** Serve must be enabled on the tailnet at this URL (set by `tailscaleServe` only). */
   enableUrl?: string }
@@ -805,7 +822,7 @@ export function isTailnetBindHost(host: string): boolean {
 
 // ---- 1.5 Tool names ----
 export const TOOL_NAMES = [
-  'box_shell', 'box_read_file', 'box_write_file', 'box_list_directory',
+  'box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory',
   'host_shell', 'host_read_file', 'host_list_directory', 'host_write_file',
   'host_session_start', 'host_session_send', 'host_session_read', 'host_session_stop',
   'web_search', 'web_fetch',
@@ -945,6 +962,10 @@ export type EntryBody =
       reason?: string
       expiresAt?: number
       unattended?: boolean
+      /** sha256 hex of the exact action the card shows (tool, surface, Bot, chat, input); clients echo it when resolving. Absent only on pre-upgrade entries. */
+      actionHash?: string
+      /** The exact auto-review rule "Make rule" would add; set only on unattended cards. */
+      rule?: string
       strength?: ApprovalStrength
       /** Challenge for a touchid approval (the proof is an HMAC of it with the Mac's enrolled key). */
       nonce?: string
@@ -956,6 +977,8 @@ export type EntryBody =
       remember?: string
       /** What "Always approve in this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
       chatScope?: string
+      /** A muted info line from a plugin (e.g. which accounts the Bot is signed in to). Never changes whether the card is shown. */
+      note?: string
       /** "Always allow" on this card grants the tool to the Bot (`Agent.allowTools`). */
       grant?: boolean
       /** The tool a `grant` card would allow. */
@@ -1051,8 +1074,8 @@ export type ApprovalResolution = 'allow-once' | 'deny' | 'always' | 'always-chat
 /** `GET /api/agents/:id/chat-rules`: something the owner chose to always approve in this chat (`DELETE .../:ruleId` revokes it). In memory on the server. */
 export interface ChatRule { id: string; botId: string; toolName: string; pattern?: string; label: string; createdAt: number }
 /** `GET /api/approvals`: one approval still waiting on the owner. `inline`: safe to answer without opening the card. */
-export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean }
-export interface ResolveApprovalRequest { resolution: ApprovalResolution; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
+export interface PendingApproval { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; /** Plain-English what/why, shown above the raw command. */ intent?: string; createdAt: number; href: string; inline: boolean; /** Echo this when resolving. */ actionHash: string; expiresAt?: number }
+export interface ResolveApprovalRequest { resolution: ApprovalResolution; /** The `actionHash` of the card the owner saw: a stale or tampered card is refused (409). */ actionHash: string; proof?: string; /** Owner edits to the tool input; the plugin's `review.edit` validates them. */ edits?: Record<string, unknown> }
 export interface TranscriptResponse { entries: Entry[] }
 
 /** GET /api/agents/:id/context: how full the Bot's current session context is (breakdown = estimates). */
@@ -1189,7 +1212,7 @@ export interface CredentialResponse { credential: string }
 // ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
 export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
 /** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
-export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string }
+export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string; /** An in-app link (`connect:<app>[:<encoded account id>]`) the client follows instead of calling the action. Anything else is dropped on publish. */ navigate?: string }
 export interface InboxItem {
   /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
   id: string
@@ -1206,6 +1229,8 @@ export interface InboxItem {
   href: string
   /** Inline actions that are safe without the full card. Absent: the row opens the card. */
   actions?: InboxAction[]
+  /** Approval items: the card's action hash, checked server-side when an inline action runs. */
+  actionHash?: string
   read: boolean
   archived: boolean
 }
@@ -1294,8 +1319,11 @@ export interface ChromeProfile { dir: string; name: string }
 export interface ChromeOrigin { site: string; cookies: number; /** ms since epoch; 0 = unknown. */ lastUsed: number; hosts: string[] }
 export interface ChromeCookie { host: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; sameSite: 'Strict' | 'Lax' | 'None' | 'unspecified'; /** unix seconds; absent = session */ expires?: number }
 
-/** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or they expired). */
-export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing'; machine: string }
+/** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or the site logged it out). `expired`: the grant lapsed and its cookies were removed; re-import renews it. */
+export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' }
+/** One row of the Settings Logins list: a grant with its Bot's name. Never any cookie value. */
+export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
+export type ChromeExpiry = '1d' | '7d' | '30d' | 'cookies'
 export interface ChromeImportResult { imported: Record<string, number>; skipped: Record<string, number>; /** The Bot's screen actions were set to ask first. */ asking: boolean }
 
 // ---- iMessage (plugin `imessage`; daemon `imsg.ts` is the only code that touches chat.db or osascript) ----
@@ -1496,6 +1524,8 @@ export interface DesktopApi {
   setTheme(t: Settings['theme']): Promise<void>
   getDevMode(): Promise<boolean>
   setDevMode(on: boolean): Promise<void>
+  /** Tells main which Bot's chat is on screen (null: not a chat view) so approvals for other chats still notify while focused. */
+  setVisibleChat?(agentId: string | null): Promise<void>
   getRemoteServer(): Promise<ServerConnection | null>
   /** Takes effect after a restart. Rejects on an invalid URL. */
   setRemoteServer(s: ServerConnection | null): Promise<void>
@@ -1540,7 +1570,7 @@ export interface DesktopApi {
   touchid?: {
     available(): Promise<boolean>
     /** Prompt, then approve with a proof; the server verifies it. */
-    approve(approvalId: string, nonce: string, reason: string): Promise<void>
+    approve(approvalId: string, nonce: string, reason: string, actionHash: string): Promise<void>
     /** Prompt, then return the value (show it for 10 s at most). */
     reveal(secretId: string, reason: string): Promise<string>
     /** Prompt, then return a one-shot {nonce, proof} for loosening a Touch ID secret (no value is fetched). */
@@ -2073,6 +2103,8 @@ export interface SearchHit {
 }
 
 export { isPublicSuffix, registrableDomain } from './psl.js'
+export { isSensitiveSite } from './sensitive.js'
 export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, VOICE_PROSE_INSTRUCTION, wantsSpokenReply } from './voice/prose.js'
 export * from './bui/index.js'
 export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'
+export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rememberSecret } from './redact.js'

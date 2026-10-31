@@ -30,7 +30,7 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 /** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
 interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
 type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean }
-const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', csv: 'sheet', image: 'file', text: 'file' }
+const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', pptx: 'file', csv: 'sheet', image: 'file', text: 'file' }
 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
@@ -145,11 +145,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const listId = 'slash-list'
   const mode = isCrew ? 'normal' : composerMode(agents.find((x) => x.id === agentId))
   const sessionId = agents.find((x) => x.id === agentId)?.currentSessionId ?? ''
-  const setMode = async (m: ComposerMode) => {
-    if (m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: 'This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).', confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
+  const setMode = async (m: ComposerMode, confirm = true) => {
+    if (confirm && m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: 'This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).', confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
     await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
   }
-  const cycleMode = () => { setMode(nextComposerMode(mode)).catch((e) => setError(errText(e))) }
+  const cycleMode = () => { setMode(nextComposerMode(mode), false).catch((e) => setError(errText(e))) }
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
     try {
@@ -389,7 +389,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             onKeyDown={(e) => {
               const dk = voiceOn && !isCrew ? dictateShortcut(e, mac, recording) : null
               if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
-              if (isModeCycleKey(e, mac) && !isCrew) { e.preventDefault(); cycleMode(); return }
+              if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (popup) {
                 if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
@@ -401,7 +401,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {mode !== 'normal' && <span className="mode-label" role="status" title={`${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} switches Normal and Plan`}>{MODE_LABEL[mode]}</span>}
+          {mode !== 'normal' && <span className="mode-label" role="status" title={`Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Normal, Plan, Skip permissions`}>{MODE_LABEL[mode]}</span>}
           {devMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />

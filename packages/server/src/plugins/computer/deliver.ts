@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { boxPath, COPY_CALL_MAX } from './docker.js'
+import { boxPath, COPY_CALL_MAX, PrivatePathError } from './docker.js'
 import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
@@ -79,7 +79,12 @@ export const deliverTool: ToolDef = {
     const { ctx, t } = c
     if (!ctx.plugins.idsFor(t.agent).includes('files')) throw new Error('Delivering needs the Files plugin (it holds delivered files). Ask the owner to turn it on.')
     if (!Array.isArray(i.paths) || !i.paths.length || i.paths.length > MAX_PATHS) throw new Error(`"paths" must list 1-${MAX_PATHS} paths`)
-    const requested = i.paths.map((p) => boxPath(str(p, 'paths')))
+    const requested = i.paths.map((p) => {
+      try { return boxPath(str(p, 'paths')) } catch (e) {
+        if (e instanceof PrivatePathError) ctx.audit.log('chrome_exfil_blocked', t.agent.id, { agentId: t.agent.id, tool: 'deliver', path: String(p) }) // tool and path only
+        throw e
+      }
+    })
     // An owner click on a card may carry the taint of the turn that made the files; the model cannot set it.
     const source = c.authorizedBy === 'owner' && typeof i._source === 'string' && i._source ? i._source : [...c.turn.sources][0]
     const zip = i.zip === true

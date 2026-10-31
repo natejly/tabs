@@ -1,7 +1,20 @@
 import { SSE_CHANNELS, SSE_PING, SSE_STALL_MS } from '@boathouse/protocol'
 import { useEffect, useRef } from 'react'
-import { getConnection } from './api'
+import { api, getConnection } from './api'
 import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/sse'
+
+// Reconnects are batched so a flapping network sends one small POST per 10 s, not one per drop.
+let pending = 0
+let flush: ReturnType<typeof setTimeout> | undefined
+function noteReconnect(): void {
+  pending++
+  flush ??= setTimeout(() => {
+    const n = pending
+    pending = 0
+    flush = undefined
+    void api.reportReconnects(n).catch(() => {})
+  }, 10_000)
+}
 
 interface Options {
   agentId?: string
@@ -24,6 +37,7 @@ export function useEvents(opts: Options, deps: unknown[]): void {
     let watchdog: ReturnType<typeof setTimeout> | undefined
     let attempt = 0
     let stopped = false
+    let opened = false
 
     const connect = async () => {
       try {
@@ -40,7 +54,7 @@ export function useEvents(opts: Options, deps: unknown[]): void {
           clearTimeout(watchdog)
           watchdog = setTimeout(() => { mine.close(); retry() }, SSE_STALL_MS)
         }
-        es.onopen = () => { attempt = 0; arm(); ref.current.onOpen?.() }
+        es.onopen = () => { attempt = 0; arm(); if (opened) noteReconnect(); opened = true; ref.current.onOpen?.() }
         es.onerror = () => {
           clearTimeout(watchdog)
           es?.close()

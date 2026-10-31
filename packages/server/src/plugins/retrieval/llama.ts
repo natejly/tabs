@@ -2,7 +2,7 @@ import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_proces
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
-import { downloadFile } from '../../download.js'
+import { downloadFile, verifyPinned } from '../../download.js'
 import { DIMS, QUERY_PREFIX, truncateNormalize, type Embedder } from './embedder.js'
 
 export const MODEL = { hf: 'ggml-org/embeddinggemma-2-GGUF:Q8_0', id: 'local:embeddinggemma-2-270m-q8' }
@@ -182,13 +182,19 @@ async function ensureModel(): Promise<void> {
   await dl.p
   if (dlError) throw new Error(dlError.msg)
 }
+/** Managed GGUF only (not the BOATHOUSE_LLAMA_MODEL override): a file that fails its hash is set aside and the next start re-downloads it. */
+export async function checkEmbedModel(): Promise<void> {
+  const f = modelPath()
+  if (!f || process.env.BOATHOUSE_LLAMA_MODEL || !fs.existsSync(f)) return
+  await verifyPinned(f, MODEL_FILE.sha256, 'search model')
+}
 
 const modelArgs = () => (process.env.BOATHOUSE_LLAMA_MODEL ? ['-m', process.env.BOATHOUSE_LLAMA_MODEL] : modelPath() ? ['-m', modelPath()!] : ['-hf', MODEL.hf])
 class EmbedServer extends LlamaServer {
   override state(): LlamaState { return dl ? 'downloading' : needsModel() && dlError && Date.now() - dlError.at < DL_RETRY_MS ? 'failed' : super.state() }
   override ensure(): Promise<{ port: number }> {
-    if (!needsModel() || !llamaPath()) return super.ensure() // no binary: the usual "needs llama-server" error, no 300 MB fetch
-    return ensureModel().then(() => super.ensure(), (e) => { this.error = e.message; throw e })
+    if (!llamaPath() || (!needsModel() && super.state() === 'ready')) return super.ensure() // running (already checked at start) or no binary: the usual "needs llama-server" error, no 300 MB fetch
+    return ensureModel().then(() => checkEmbedModel()).then(() => super.ensure(), (e) => { this.error = e.message; throw e })
   }
 }
 /** The shared embedding server. */

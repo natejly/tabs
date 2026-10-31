@@ -39,12 +39,12 @@ export function purgeFile(ctx: Ctx, id: string): boolean {
   return true
 }
 
-export const FILES_GUIDE = `Files: real files in a folder of this Bot (md, txt, csv, json and source code), always yours to use. The same folder is /home/box/files (~/files) in your computer, so shell and code see what the file tools see.
+export const FILES_GUIDE = `Files: real files in a folder of this Bot (md, txt, csv, json and source code), always yours to use.
 - The "Files of this Bot" block lists them (path, size, version) and inlines the small ones. Read others with file_read {path, from?, to?}.
 - Change a file with file_edit and str_replace, not by recreating it. Make new ones with file_create {path, text} (folders are made as needed); file_move {from, to}; file_delete {path} (restorable from Trash); file_search {q, folder?}.
-- Files marked (crew) are shared with your crew: address them as "${SHARED_PREFIX}path" or by id. The rest are yours alone. Crew files are not in your computer: use the file tools.
-- Uploaded PDF, DOCX, XLSX and image files are read-only: file_read gives their extracted text (a spreadsheet as a markdown table of its first rows per sheet). For exact cell values or formulas, use code in your box.
-- Attachments the owner sent are stored with the chat (copy at ~/files/.attachments/<id>/ in your computer, never on the owner's Mac): open them with attachment_read {id, from?, to?, page?, sheet?, query?}, or {id, page, image: true} for diagrams, figures or scans. Try these before asking for a re-upload.`
+- Files marked (crew) are shared with your crew: address them as "${SHARED_PREFIX}path" or by id. The rest are yours alone.
+- Uploaded PDF, DOCX, XLSX and image files are read-only: file_read gives their extracted text (a spreadsheet as a markdown table of its first rows per sheet). For exact cell values or formulas, use code.
+- Attachments the owner sent are stored with the chat: open them with attachment_read {id, from?, to?, page?, sheet?, query?}, or {id, page, image: true} for diagrams, figures or scans. Try these before asking for a re-upload.`
 
 const kindOf = (name: string): BotFile['kind'] => textKindOf(name) ?? (CODE_EXT.has(extOf(name)) ? 'txt' : (() => { throw new Error(BAD_TYPE) })())
 const textOk = (t: string) => {

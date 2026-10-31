@@ -35,7 +35,7 @@ function sinkFor(ctx: Ctx, agentId: string, taskId: string, handle: string, titl
 const FINISH = 'Finish protocol: commit, merge the latest integration branch, push (re-merge if rejected, never force), and report what git shows.'
 
 async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox'>): Promise<string> {
-  const sandbox = sandboxFor(codeConfig(ctx).permissions)
+  const sandbox = sandboxFor(codeConfig(ctx).permissions, ctx.agents.get(job.agentId))
   if (hasCodingSkill(ctx.agents.get(job.agentId))) {
     const free = mem.level()
     if (free < CODING_PAUSE_PCT && pauseLive(ctx, job.agentId)) throw new Error(`Paused the newest coding job; only ${Math.round(free)}% memory is free.`)

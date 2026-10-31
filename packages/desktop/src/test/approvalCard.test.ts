@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { EntryBody, Presentation } from '@boathouse/protocol'
 import { createElement, type FC } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { ApprovalCardView, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
+import { ApprovalCardView, approvalErr, shotCaption } from '../renderer/src/components/entries/ApprovalCardView'
+import { ApiError, errText } from '../renderer/src/api'
 import { asPresentation, presentationLine } from '../renderer/src/lib/presentation'
 
 type A = Extract<EntryBody, { kind: 'approval' }>
@@ -121,4 +122,24 @@ test('title follows the tool, names the chat\'s Bot; no raw tool ids; Always lab
   assert.ok(h.includes('Always allow (all chats)') && h.includes('Allow in this chat') && h.includes('Remembers writing files for this chat only'))
   assert.ok(!h.includes('box_write_file'))
   assert.ok(h.includes('Waiting for you'))
+})
+
+test('expiry: attended cards show the clock only in the last 5 minutes and read Expired once past expiresAt', () => {
+  const now = Date.now()
+  assert.ok(!html(mk(undefined, { expiresAt: now + 30 * 60_000 })).includes('Expires in'))
+  assert.ok(html(mk(undefined, { expiresAt: now + 2 * 60_000 })).includes('Expires in'))
+  assert.ok(html(mk(undefined, { expiresAt: now + 30 * 60_000, unattended: true })).includes('Expires in'))
+  const gone = html(mk(undefined, { expiresAt: now - 1000 }))
+  assert.ok(gone.includes('Expired') && !gone.includes('>Approve<'))
+})
+
+test('Make rule shows the exact rule the server will add', () => {
+  const h = html(mk(undefined, { unattended: true, expiresAt: Date.now() + 60_000, rule: 'Allow box_shell with command="ls"' }))
+  assert.ok(h.includes('Rule to add') && h.includes('Allow box_shell with command=&quot;ls&quot;'))
+})
+
+test('approvalErr: 409 is an out-of-date card, 410 an expired one', () => {
+  assert.match(approvalErr(new ApiError(409, 'x')), /out of date/)
+  assert.match(approvalErr(new ApiError(410, 'x')), /expired/)
+  assert.equal(approvalErr(new ApiError(500, 'boom')), errText(new ApiError(500, 'boom')))
 })

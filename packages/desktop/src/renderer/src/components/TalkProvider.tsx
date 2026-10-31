@@ -235,6 +235,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
         const my = ++gen
         muteReply = false; cutOff = null; played.length = 0; raw = sent = spoken = ''; chunker.flush(); h.onPhase?.('thinking')
         const signal = turnStop.signal
+        let heardAny = false
         const done = (r: { handoff: boolean; end?: boolean }) => {
           if (my !== gen) return
           speakDelta('', true)
@@ -244,6 +245,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
             void queue.idle().then(() => { if (my === gen) dispatch({ type: 'end', reason: 'goodbye' }) })
             return
           }
+          if (r.handoff && !heardAny && !muteReply) speakHeard("On it, I'll do that in the main chat.") // older server or silent handoff: never status-line only
           const wait = statusLine('Working on it in the main chat', h.dev.current)
           if (r.handoff && wait) pushLine('status', wait)
         }
@@ -253,7 +255,7 @@ async function openCall(agentId: string, h: { level: { current: number }; held: 
           h.toast(errText(e))
           dispatch({ type: 'botBusy', busy: false })
         }
-        const onDelta = (d: string) => { if (my !== gen) return; markLat('token'); speakDelta(d, false) }
+        const onDelta = (d: string) => { if (my !== gen) return; if (d.trim()) heardAny = true; markLat('token'); speakDelta(d, false) }
         markLat('sent', !!hit); cont.sent(a.text)
         if (hit) hit.speak(onDelta).then(done).catch(fail)
         else voiceTurn(agentId, a.text, onDelta, signal, barged, settings.voiceModel).then(done).catch(fail)

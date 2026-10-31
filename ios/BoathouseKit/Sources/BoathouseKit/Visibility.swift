@@ -27,7 +27,9 @@ public enum Visibility {
             return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
         case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
             return true
-        case .thinking, .plan, .routineEvent, .taskEvent:
+        case .taskEvent(let t):
+            return t.event == "failed" // only so a retryable failure can offer Retry
+        case .thinking, .plan, .routineEvent:
             return false
         case .unknown:
             return true // rendered as "Open on your Mac to see this."
@@ -95,7 +97,7 @@ public enum Visibility {
         let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let clean = raw.replacingOccurrences(of: #"^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$"#, with: "$1$2", options: .regularExpression) // drop the raw cause
         let technical = clean.hasPrefix("{") || clean.hasPrefix("[") || clean.count > 160 || clean.range(of: technicalPattern, options: [.regularExpression, .caseInsensitive]) != nil
-        if technical || clean.isEmpty { NSLog("Hidden error: %@", raw); return "Something went wrong. Try again." }
-        return clean
+        if technical || clean.isEmpty { NSLog("Hidden error: %@", Redact.redact(raw)); return "Something went wrong. Try again." }
+        return Redact.redact(clean)
     }
 }

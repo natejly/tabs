@@ -66,24 +66,45 @@ export function createTransport(o: TransportOpts) {
     const used = headers.authorization
     const r = await fetch(base + path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
     if (r.status === 401) await unauthorized(used)
-    if (!r.ok) throw new Error(`${path} -> HTTP ${r.status}`)
+    if (!r.ok) throw Object.assign(new Error(`${path} -> HTTP ${r.status}`), { status: r.status })
     return r
   }
 
   // ---- submit: serialized so frames for one request keep their order ----
-  let submitChain: Promise<void> = Promise.resolve()
-  const queued: ResponseFrame[] = []
-  function send(f: ResponseFrame) {
-    queued.push(f)
-    submitChain = submitChain.then(async () => {
-      const frames = queued.splice(0)
-      for (let i = 0; frames.length && i < 4; i++) {
-        try { await post('/uc/submit', { frames }); return } catch (e) {
-          log(`submit failed: ${(e as Error).message}`)
-          await sleep(500 * (i + 1), o.signal)
+  // Frames stay queued until the server accepts them: an outage must not drop exec results.
+  // ponytail: in memory only (a daemon crash loses them); oldest frames drop past MAX_QUEUED.
+  const MAX_QUEUED = 5000
+  let queued: ResponseFrame[] = []
+  let flushing = false
+  async function flush() {
+    const max = o.maxBackoffMs ?? 30_000
+    let delay = Math.min(500, max)
+    try {
+      while (queued.length && !o.signal.aborted) {
+        const frames = queued.slice()
+        const drop = () => { const sent = new Set(frames); queued = queued.filter((q) => !sent.has(q)) }
+        try {
+          await post('/uc/submit', { frames })
+          drop()
+          delay = Math.min(500, max)
+        } catch (e) {
+          const status = (e as { status?: number }).status
+          if (status && status >= 400 && status < 500 && ![401, 408, 429].includes(status)) { // permanent: retrying can't help
+            log(`submit rejected (${status}); dropping ${frames.length} frames`)
+            drop()
+            continue
+          }
+          log(`submit failed: ${(e as Error).message}; retry in ${delay} ms`)
+          await sleep(delay, o.signal)
+          delay = Math.min(delay * 2, max)
         }
       }
-    })
+    } finally { flushing = false }
+  }
+  function send(f: ResponseFrame) {
+    queued.push(f)
+    if (queued.length > MAX_QUEUED) queued.shift()
+    if (!flushing) { flushing = true; void flush() }
   }
 
   // ---- poll: single-flight, re-runs while requests keep arriving ----

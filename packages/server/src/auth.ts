@@ -60,3 +60,23 @@ export const ownerOnly: MiddlewareHandler = async (c, next) => {
   if ((c.get('principal') as Principal | undefined)?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
   await next()
 }
+
+// Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. Owner sessions are never revoked, so never tracked.
+const sessions = new WeakMap<Ctx, Map<string, Set<() => void>>>()
+
+/** Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends). */
+export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void): () => void {
+  if (p?.kind !== 'device') return () => {}
+  const m = sessions.get(ctx) ?? sessions.set(ctx, new Map()).get(ctx)!
+  const set = m.get(p.deviceId) ?? m.set(p.deviceId, new Set()).get(p.deviceId)!
+  set.add(close)
+  return () => void set.delete(close)
+}
+
+/** Close every tracked stream of this device (revoke). */
+export function closeSessions(ctx: Ctx, deviceId: string): void {
+  const set = sessions.get(ctx)?.get(deviceId)
+  if (!set) return
+  for (const close of [...set]) { try { close() } catch { /* already gone */ } }
+  set.clear()
+}

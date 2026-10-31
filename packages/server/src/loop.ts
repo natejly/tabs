@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { log } from './log.js';
 import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
@@ -17,20 +18,25 @@ import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
 import { FAST, heardNote, routeVoiceModel, spokenPreface } from './voiceRoute.js'
 import { providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
+import { guardContext, isContextOverflow } from './contextguard.js'
+import { contextWindow } from './context.js'
 import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { describeEdits } from './approvals.js'
-import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
-import { auditView, closeCall, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
+import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
+import { validateInput } from './tools/validate.js'
+import { INVALID_ARGS } from './providers/wire.js'
+import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, toolWhere, whereOverride } from '@boathouse/protocol'
-import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -112,21 +118,49 @@ class Run {
   resume?: { source: Initiator }
 }
 
+/** A reply cut off at the output limit is continued at most this often per run, then the old error card applies. */
+const MAX_CUTOFFS = 2
+const CUTOFF_NOTE = 'Your reply hit the output length limit and was cut off. Continue exactly where it stopped; do not repeat what you already wrote.'
+const CUTOFF_TOOL = 'Not run: this call was cut off at the output length limit, so its input is incomplete. Retry with a smaller input (for example, split a large write into parts).'
+// Model-only text for a call the owner's interrupt stopped (Codex pattern): it may have partly run, so the model checks state before retrying.
+const INTERRUPTED_RAN = 'Interrupted: the owner stopped this turn while the call was running. It may have partially run; check the current state before retrying.'
+const INTERRUPTED_NOT_RUN = 'Not run: the owner interrupted this turn before the call started.'
+const PARTIAL_INTERRUPTED = '[The owner interrupted this reply here; they saw the text above.]'
+const PARTIAL_FAILED = '[This reply was cut off here by a model connection error; the owner saw the text above.]'
+
+type TurnEndReason = 'text' | 'round_limit' | 'loop_detected' | 'denials_stop' | 'max_tokens' | 'refusal' | 'aborted' | 'ends_turn' | 'error'
+/** What converse() leaves behind for runConversation: the turn, and how the run ended (traced once). */
+interface Seen { turn?: TurnState; end?: { guard: Guard; reason: TurnEndReason; rounds: number } }
+
 /** H2/H3 per-run counters. */
 class Guard {
-  last = ''
-  streak = 0
-  perTool = new Map<string, number>()
+  /** Repeated-call / alternation / per-tool-cap ladder (stuck.ts). */
+  stuck = new StuckTracker()
   denied = 0
   consecutiveDenied = 0
   /** A tool actually ran (not a plan write). */
   ran = false
   verified = false
   wrotePlan = false
+  /** Failed calls: run total, and per tool (one flaky tool must not use up the budget of unrelated ones). */
   toolFails = 0
+  failsBy = new Map<string, number>()
   /** Tool names called this turn. */
   used = new Set<string>()
   giveUps = 0
+  promises = 0
+  planNudges = 0
+  cutoffs = 0
+  /** Nudges appended this run, by any check (trace + turn_end). */
+  nudges = 0
+  toolCalls = 0
+  /** Current round, for trace events raised outside converse's loop. */
+  round = 0
+  turnId = randomUUID().slice(0, 8)
+}
+const withNote = (r: ToolResult, note: string): ToolResult => {
+  const n = `<system-note>${note}</system-note>`
+  return { ...r, content: typeof r.content === 'string' ? `${r.content}\n${n}` : [...(r.content as { type: string }[]), { type: 'text', text: n }] as never }
 }
 const canon = (v: unknown): string =>
   v && typeof v === 'object'
@@ -180,6 +214,8 @@ export interface ConversationOpts {
   chain?: number
   /** The owner message this turn answers: its assistant_text entries carry it as `replyTo` (absent on a resumed turn). */
   messageId?: string
+  /** The owner message tagged other Bots: they answer, so this Bot's announcement is not a stall. */
+  mentions?: unknown[]
 }
 
 /** A streamed tool input past this is no longer forwarded (the finished call still runs on all of it). */
@@ -242,6 +278,10 @@ export class BlockStreams implements StreamHandlers {
   private endInputs(): void {
     for (const [id, s] of this.ins) this.pubInput(id, s, true)
     this.ins.clear()
+  }
+  /** The text the owner has seen stream so far (empty when held back, proactive or quiet). */
+  seen(): string {
+    return this.blocks.flatMap((b) => (b.kind === 'text' && b.buf ? [stripNoReply(b.buf)] : [])).join('').trim()
   }
   /** Stop streaming flags (error/abort path). */
   close(): void {
@@ -862,7 +902,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; preface?: string; from?: BotFrom; inheritSources?: string[] } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[] } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -933,7 +973,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user') return ''
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, ...o, ...(system ? { system, hint } : {}) })
+      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, mentions: m?.mentions, ...o, ...(system ? { system, hint } : {}) })
       if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, m.text, out)
       return out
     } catch (e) {
@@ -991,7 +1031,7 @@ export class Loop {
     const owner = refs?.length ? this.ctx.plugins.list().find((p) => p.attachments) : undefined
     if (!owner) return undefined
     try {
-      return await owner.attachments!(this.ctx, refs!, { documents: providerOf(this.ctx.settings.modelFor(t.agent)) === 'anthropic' })
+      return await owner.attachments!(this.ctx, refs!, { documents: providerOf(this.ctx.settings.modelFor(t.agent)) === 'anthropic', computer: this.ctx.plugins.activeFor(t.agent).some((m) => m.id === 'computer') })
     } catch (e) {
       log.error('plugin', `[plugin ${owner.id}] attachments failed: ${errMsg(e)}`)
       const note: Content = [{ type: 'text', text: `(Attachments could not be read: ${refs!.map((r) => r.name).join(', ')})` }]
@@ -1022,12 +1062,16 @@ export class Loop {
    * Returns the final assistant text. Throws on API errors (callers turn that into an error entry).
    */
   async runConversation(o: ConversationOpts): Promise<string> {
-    const seen: { turn?: TurnState } = {}
+    const seen: Seen = {}
     const startedAt = Date.now()
     let finalText: string
     try {
       finalText = stripNoReply(await this.converse(o, seen))
+    } catch (e) {
+      if (seen.end) seen.end.reason = o.signal.aborted ? 'aborted' : 'error'
+      throw e
     } finally {
+      if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child })
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
     }
@@ -1051,7 +1095,7 @@ export class Loop {
     } catch (e) { log.error('turnEnd', `[turnEnd] skipped: ${errMsg(e)}`) } // a closing database (shutdown) must not fail a finished turn
   }
 
-  private async converse(o: ConversationOpts, seen: { turn?: TurnState }): Promise<string> {
+  private async converse(o: ConversationOpts, seen: Seen): Promise<string> {
     const { ctx } = this
     o.t = { ...o.t, agent: agentForTurn(ctx, o.t.agent, o.t.tSessionId) } // per-chat overrides (plugin hook)
     const { t, signal } = o
@@ -1076,6 +1120,7 @@ export class Loop {
       injP = injectedItems(ctx, t.agent, snap, o.thread).then((items) => { addItems(manifest, items) })
     }
     const guard = new Guard()
+    const end = (seen.end = { guard, reason: 'text' as TurnEndReason, rounds: 0 })
     const loopCfg = ctx.settings.get().loop
     const maxRounds = o.child ? loopCfg.subagentMaxRounds : loopCfg.maxRounds
     const status = (s: AgentStatus) => {
@@ -1089,9 +1134,26 @@ export class Loop {
     const turnStart = Date.now()
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
 
+    // One nudge = one user note after a reply that should not have ended the turn; counted and traced the same way for every kind.
+    // `lead` blocks (tool results answering a cut-off call) ride in the same user message.
+    const nudge = (kind: 'done' | 'giveup' | 'promise' | 'plan' | 'cutoff', text: string | undefined, round: number, lead: Block[] = []) => {
+      guard.nudges++
+      ctx.trace.event({ type: 'nudge', kind, round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
+      ctx.msgs.append(t.mSessionId, { role: 'user', content: [...lead, ...(text ? [{ type: 'text' as const, text }] : [])] as never })
+    }
+    // What the owner already saw of a reply that never finished joins the history, so the model's next turn knows it.
+    // Only text (no half tool_use, no unsigned thinking), and only after a user message so roles keep alternating.
+    const keepPartial = (streams: BlockStreams, why: string) => {
+      const seenText = streams.seen()
+      if (seenText && ctx.msgs.last(t.mSessionId)?.role === 'user') ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: seenText }, { type: 'text', text: why }] })
+    }
+    let carry = '' // text of replies cut off and continued: the turn's final text is all of it
+
     for (let round = 0; round < maxRounds; round++) {
-      if (signal.aborted) return finalText
-      ctx.trace.event({ type: 'step', round, agentId: t.agent.id, child: !!o.child, sessionId: t.mSessionId })
+      end.rounds = round + 1
+      guard.round = round
+      if (signal.aborted) { end.reason = 'aborted'; return finalText }
+      ctx.trace.event({ type: 'step', round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child, sessionId: t.mSessionId })
       status('thinking')
       const settings = ctx.settings.get()
       const cx = ctx.settings.contextFor(t.agent)
@@ -1100,11 +1162,18 @@ export class Loop {
       let msg: BetaMessage
       let paid: TurnRequest['paid']
       try {
+        let overflow: unknown // the context-length error, set for the one retry after it
         const call = () => {
           const history = pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native))
           const model = o.model ?? ctx.settings.modelFor(t.agent)
           let messages = foldMessages(ctx, t.agent, t.mSessionId, lastRound ? withFinalNote(history) : history)
-          if (providerOf(model) === 'anthropic') messages = stampHistoryCache(messages)
+          // Providers without native context editing get request-time clearing; Anthropic only on an overflow retry (and re-applying earlier clears), so its requests stay byte-identical otherwise.
+          const anthropic = providerOf(model) === 'anthropic'
+          const g = guardContext(messages, { sessionId: t.mSessionId, mode: overflow !== undefined ? 'overflow' : anthropic ? 'off' : 'pressure', window: contextWindow(model), trigger: cx.clearTrigger, keep: cx.clearKeep, atLeast: cx.clearAtLeast, overhead: Math.ceil((JSON.stringify(system).length + JSON.stringify(snap.params).length) / 4) })
+          if (overflow !== undefined && !g.cleared) throw overflow // nothing left to drop: the same request would fail the same way
+          messages = g.messages
+          if (g.reason) ctx.trace.event({ type: 'context_clear', reason: g.reason, estTokens: g.est, cleared: g.cleared, keptTools: g.kept, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
+          if (anthropic) messages = stampHistoryCache(messages)
           const request: TurnRequest = {
               model, system, messages, tools: snap.params,
               effort: o.effort ?? settings.effort, signal, agentId: t.agent.id, sessionId: t.mSessionId, source,
@@ -1115,17 +1184,24 @@ export class Loop {
           if (!quiet && !o.child) notifyRequest(ctx, { agentId: t.agent.id, sessionId: t.tSessionId, request })
           return ctx.claude.stream(request, streams).then((msg) => { paid = request.paid; return msg })
         }
+        // Context too long: clear old tool results harder in the request view and retry once; a second failure ends with the usual error card.
+        const attempt = () => call().catch((e) => {
+          if (signal.aborted || overflow !== undefined || !isContextOverflow(e)) throw e
+          overflow = e
+          return call()
+        })
         try {
-          msg = await call()
+          msg = await attempt()
         } catch (e) {
           // An oversized/unreadable image in the history would fail every later turn too: drop the images, tell the owner, retry once.
           if (signal.aborted || !isImageError(e) || !ctx.msgs.stripImages(t.mSessionId)) throw e
           if (!quiet) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: 'An image was too large and was removed from this conversation.' }, t.author)
-          msg = await call()
+          msg = await attempt()
         }
       } catch (e) {
         streams.close()
-        if (signal.aborted) return finalText
+        if (signal.aborted) { keepPartial(streams, PARTIAL_INTERRUPTED); end.reason = 'aborted'; return carry + finalText }
+        keepPartial(streams, PARTIAL_FAILED)
         throw e
       }
       if (injP) { await injP; injP = undefined; saveManifest(ctx, t.tSessionId, manifest) }
@@ -1150,6 +1226,16 @@ export class Loop {
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       if (round > 0 && uses.length && isNarration(finalText)) this.blankText(t, finalText)
 
+      // Output limit: keep what was written and ask for the rest instead of ending. A cut-off tool_use has an incomplete input, so it is answered "not run", never executed.
+      if (msg.stop_reason === 'max_tokens' && !lastRound && guard.cutoffs < MAX_CUTOFFS) {
+        guard.cutoffs++
+        carry += finalText
+        ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
+        this.serverToolEntries(t, msg.content, snap, turn)
+        if (uses.length) nudge('cutoff', undefined, round, uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: CUTOFF_TOOL })) as never)
+        else nudge('cutoff', CUTOFF_NOTE, round)
+        continue
+      }
       if (msg.stop_reason === 'refusal' || msg.stop_reason === 'max_tokens') {
         // A cut-off tool_use can't be answered, so only keep the turn when it has none.
         if (!uses.length) ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
@@ -1157,9 +1243,10 @@ export class Loop {
           msg.stop_reason === 'refusal'
             ? ['The model declined to continue with this request', 'refusal']
             : ['The response was cut off because it reached the maximum length', 'max_tokens']
+        end.reason = code as TurnEndReason
         if (quiet) throw new Error(message)
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code }, t.author)
-        return finalText
+        return carry + finalText
       }
 
       ctx.msgs.append(t.mSessionId, { role: 'assistant', content: msg.content })
@@ -1169,7 +1256,7 @@ export class Loop {
         if (!nudged && !quiet && !o.child && source === 'user' && claimsDone(finalText) && guard.ran && !guard.verified) {
           nudged = true
           this.blankText(t, finalText)
-          ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: DONE_NUDGE }] })
+          nudge('done', DONE_NUDGE, round)
           continue
         }
         // Gave up with routes untried: send it back, bounded by persistence.
@@ -1178,13 +1265,29 @@ export class Loop {
           if (untried.length) {
             guard.giveUps++
             this.blankText(t, finalText)
-            ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: giveUpNudge(untried) }] })
+            nudge('giveup', giveUpNudge(untried), round)
+            continue
+          }
+        }
+        // A reply that announces work and stops, or leaves this turn's own plan open, did not finish; ask once or twice, never past a denial.
+        // Child runs are quiet: they have no card to blank, but the same bounded nudge applies.
+        if ((source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && !signal.aborted) {
+          if (guard.promises < PROMISE_NUDGES[persistence] && !o.mentions?.length && promisesAction(finalText)) {
+            guard.promises++
+            nudge('promise', PROMISE_NUDGE, round)
+            continue
+          }
+          const open = !guard.planNudges && turn.planEntryId ? openSteps(loadCheckpoint(ctx.db, t.agent.id), t.mSessionId) : []
+          if (open.length && !planBlocked(finalText)) {
+            guard.planNudges++
+            if (!quiet && !/[.!?]\s+\S/.test(finalText.trim())) this.blankText(t, finalText) // a one-line announcement is redundant after the follow-up; anything longer stays
+            nudge('plan', planNudge(open.map((s) => s.content)), round)
             continue
           }
         }
         // The owner spoke while this reply was being written: keep the turn going with it rather than ending behind it.
         const late = await o.steer?.()
-        if (!late?.length) return finalText
+        if (!late?.length) return carry + finalText
         ctx.msgs.append(t.mSessionId, { role: 'user', content: late })
         continue
       }
@@ -1193,6 +1296,7 @@ export class Loop {
         ctx.msgs.append(t.mSessionId, { role: 'user', content: uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Not run: out of tool rounds.' })) })
         break
       }
+      guard.toolCalls += uses.length
 
       // A spoken turn on the small fast model reached for a real tool: nothing runs on it, and its draft is wiped. The Bot's own model writes the one reply.
       // A tool that ends the turn (voice_speak) is not a handoff: the words already streamed are the reply.
@@ -1215,19 +1319,17 @@ export class Loop {
         continue
       }
 
-      // H2: identical call 3x in a row, or more than 40 calls to one tool, stops the run before anything else runs.
-      const repeated = uses.find((u) => {
-        const key = `${u.name}:${canon(u.input)}`
-        guard.streak = key === guard.last ? guard.streak + 1 : 1
-        guard.last = key
-        const n = (guard.perTool.get(u.name) ?? 0) + 1
-        guard.perTool.set(u.name, n)
-        return guard.streak >= 3 || n > 40
-      })
-      if (repeated) {
+      // H2: corrective ladder per call (note, then not run, then halt); streaks count rounds, not calls inside one parallel round.
+      const sigOf = (u: ToolUse) => `${u.name}:${canon(u.input)}`
+      const stuck = guard.stuck.plan(uses.map((u) => ({ name: u.name, sig: sigOf(u), poll: !!snap.defs.find((d) => d.name === u.name)?.poll })))
+      const stuckEvent = (kind: StuckKind, action: 'note' | 'block' | 'halt', tool: string) => ctx.trace.event({ type: 'stuck', kind, action, tool, turnId: guard.turnId })
+      if (stuck.halt) {
         const results = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Stopped: repeated action' }))
         ctx.msgs.append(t.mSessionId, { role: 'user', content: results })
-        return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: repeated.name, input: repeated.input }, finalText)
+        end.reason = 'loop_detected'
+        stuckEvent(stuck.halt.kind, 'halt', stuck.halt.tool)
+        const hu = uses.find((u) => u.name === stuck.halt!.tool) ?? uses[0]!
+        return this.halt(o, 'Stopped: the Bot repeated the same action', 'loop_detected', { tool: hu.name, input: hu.input }, finalText)
       }
 
       // P5: calls in one round run concurrently, so a round that reads untrusted content taints the outbound calls beside it too.
@@ -1238,7 +1340,14 @@ export class Loop {
       const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && risky(x))]))
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
-      const results = await Promise.all(uses.map((u) => this.runTool(o, snap, turn, u, status, guard, soft.get(u)!)))
+      const results = await Promise.all(uses.map((u, i) => (stuck.calls[i]!.block ? this.blockedCall(o, t, u, source) : this.runTool(o, snap, turn, u, status, guard, soft.get(u)!))))
+      uses.forEach((u, i) => {
+        const p = stuck.calls[i]!
+        if (p.block) return stuckEvent('repeat', 'block', u.name)
+        const same = !snap.defs.find((d) => d.name === u.name)?.poll && guard.stuck.settle(sigOf(u), textOf(results[i]!.content))
+        const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
+        if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
+      })
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...((await o.steer?.()) ?? [])] }) // the owner's steers ride in after the tool results
       ctx.msgs.pruneToolImages(t.mSessionId)
       if (!quiet && !o.child) {
@@ -1247,16 +1356,23 @@ export class Loop {
       }
       // A tool that ends the turn (pass): keep the history alternating and stop without another model round.
       if (uses.some((u) => snap.defs.find((d) => d.name === u.name)?.endsTurn && !results.find((r) => r.tool_use_id === u.id)?.is_error)) {
+        end.reason = 'ends_turn'
         ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: '(done)' }] as never })
         return ''
       }
       if (uses.some((u) => u.name === LOAD_TOOLS_NAME || (snap.local && u.name === LOCAL_SEARCH_NAME))) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // loaded namespaces join the list after the cache breakpoint
 
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
-      if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted)
+      if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted) {
+        end.reason = 'denials_stop'
         return this.halt(o, 'Stopped after repeated denials — tell the Bot how you\'d like to proceed.', 'denials_stop', { denied: guard.denied }, finalText)
+      }
     }
-    throw new Error(`Stopped after ${maxRounds} tool rounds`)
+    // Out of rounds is a plain end, not a failure: the owner can say "continue", and a worker hands its parent what it has.
+    end.reason = 'round_limit'
+    if (quiet || o.child) return finalText || `Stopped at the limit of ${maxRounds} tool rounds before finishing; what was done so far is in the tool results above.`
+    ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Stopped after ${maxRounds} tool rounds. Say "continue" and I'll pick up from here.` }, t.author)
+    return finalText
   }
 
   /** Run `fn` after earlier holders of `key` finish (one at a time per key); no key = no lock. The key is dropped once its chain drains. */
@@ -1277,6 +1393,13 @@ export class Loop {
     turn.sources.add(snap.owner.get(tool) ?? tool)
   }
 
+  /** An identical-call repeat that is not run: the card and the history still get an answer, and the model carries on. */
+  private blockedCall(o: ConversationOpts, t: Target, u: ToolUse, source: Initiator): ToolResult {
+    const e = openCall(this.ctx, t, { toolUseId: u.id, name: u.name, input: u.input })
+    closeCall(this.ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'error', output: BLOCKED })
+    return { type: 'tool_result', tool_use_id: u.id, is_error: true, content: BLOCKED }
+  }
+
   private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false): Promise<ToolResult> {
     const started = Date.now()
     const { ctx } = this
@@ -1294,7 +1417,11 @@ export class Loop {
     let closed = false
     let full: Snapshot | undefined
     let used: string[] = []
-    const scrub = (s: string) => (used.length && ctx.vault ? ctx.vault.scrub(s, used) : s)
+    const scrub = (s: string) => {
+      if (used.length && ctx.vault) s = ctx.vault.scrub(s, used)
+      for (const m of ctx.plugins.list()) if (m.scrubToolResult) try { s = m.scrubToolResult(ctx, t.agent, u.name, s) } catch { /* a plugin's scrub never fails a tool */ }
+      return s
+    }
     let authorizedBy: AuthorizedBy | undefined
     const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
     let thumb: Thumb | undefined
@@ -1315,7 +1442,7 @@ export class Loop {
         if (looksVerified(u.name, input, output, false)) guard.verified = true
       }
       closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
-      ctx.trace.event({ type: 'tool', name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started })
+      ctx.trace.event({ type: 'tool', turnId: guard.turnId, name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started })
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       const text = forModel ?? (output || '(empty)')
       // Images go to the model only on a direct call: a bridged call (code mode) hands its result to a program, which gets the text.
@@ -1329,6 +1456,12 @@ export class Loop {
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     if (u.name.startsWith('host_') && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
+
+    // Before prepare and the gate: a malformed call never reaches either, so nothing can run on an input the model did not mean.
+    if (INVALID_ARGS in input) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', 'Your arguments were not valid JSON (cut off or malformed); resend the call.', true) }
+    // Not blocking: tools tolerate aliases and coercions (memory_recall's legacy `regex`). A mismatch only becomes a hint on the error the tool then raises.
+    const invalid = validateInput(def, input)
+    if (invalid) ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId })
 
     try {
       authorizedBy = 'standing'
@@ -1360,6 +1493,8 @@ export class Loop {
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
+        } else if (deckAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
+          ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'deck-sandbox' }) // no-network sandbox, writes only to versioned files
         } else if (gd.kind === 'decide') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
@@ -1395,11 +1530,11 @@ export class Loop {
           }
         }
       }
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_NOT_RUN)
       // Secrets: the original (placeholder) input is what the transcript, audit and approvals saw; only `def.run` gets the real one.
       const sealed = def.vault && ctx.vault ? await ctx.vault.resolve({ t, def, turn, input, toolUseId: u.id, toolEntryId: entryId, signal, source, isChild: !!o.child }) : undefined
       used = sealed?.used ?? []
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_NOT_RUN)
       status('working')
       let lastTail = 0
       const auth = authorizedBy
@@ -1435,8 +1570,9 @@ export class Loop {
         try {
           out = scrub(await this.locked(lock, call))
         } catch (e2) {
-          const blocked = this.failStep(t, turn, errMsg(e2))
-          throw new Error(`${errMsg(e2)}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
+          const why = scrub(errMsg(e2)) // the stored plan note and the thrown text both reach the model
+          const blocked = this.failStep(t, turn, why)
+          throw new Error(`${why}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
         }
       }
       this.taint(snap, turn, u.name)
@@ -1451,11 +1587,14 @@ export class Loop {
       }
       return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
     } catch (e) {
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_RAN)
       const err = scrub(errMsg(e))
-      const note = errorNudge(u.name, err.split('\n')[0], guard.toolFails, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used))
+      const note = errorNudge(u.name, err.split('\n')[0], guard.failsBy.get(u.name) ?? 0, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used), guard.toolFails)
+      guard.failsBy.set(u.name, (guard.failsBy.get(u.name) ?? 0) + 1)
       guard.toolFails++
-      return finish('error', `${err}\n${note}`, true)
+      guard.nudges++
+      ctx.trace.event({ type: 'nudge', kind: 'error', round: guard.round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
+      return finish('error', `${err}${invalid ? `\n${invalid}` : ''}\n${note}`, true)
     }
   }
 

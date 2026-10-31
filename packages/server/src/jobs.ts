@@ -102,6 +102,9 @@ export function commitsSince(cwd: string, sinceMs: number): string[] {
   }
 }
 
+/** Runs of identical lines (a per-step 'working' heartbeat) become `line (×N)`. */
+const collapseRuns = (s: string): string => s.split('\n').reduce<{ l: string; n: number }[]>((a, l) => (a.at(-1)?.l === l ? a.at(-1)!.n++ : a.push({ l, n: 1 }), a), []).map(({ l, n }) => (n > 1 ? `${l} (×${n})` : l)).join('\n')
+
 export function jobWake(o: {
   kind: string
   title: string
@@ -111,6 +114,7 @@ export function jobWake(o: {
   logTail?: string
   commits?: string[]
   result?: string
+  retryable?: boolean
 }): string {
   const verb = o.status === 'done' ? 'finished' : o.status === 'stalled' ? 'stalled' : o.status === 'failed' ? 'failed' : 'cancelled'
   const head = o.kind === 'subagent'
@@ -120,23 +124,24 @@ export function jobWake(o: {
     head,
     `status: ${o.status}`,
     `exitCode: ${o.exitCode ?? 'unknown'}`,
-    `logTail:\n${(o.logTail ?? '').trim() || '(empty)'}`,
+    `logTail:\n${collapseRuns((o.logTail ?? '').trim()) || '(empty)'}`,
     `commits:\n${o.commits?.length ? o.commits.join('\n') : '(none)'}`,
     o.result?.trim() ?? '',
   ].filter((s) => s !== '').join('\n')
   if (o.status === 'stalled') return `${body}\n\nThe log has not grown. Check the job and tell the owner. Do not claim it is still making progress.`
+  if (o.retryable) return `${body}\n\nNothing ran, so nothing changed. The owner has a Retry button for this job. Tell the owner it failed and can be retried. Do NOT start it again yourself and do not retry it.`
   if (o.kind === 'subagent' && o.status === 'failed') return `${body}\n\nTry one other approach first: follow up with task {worker: "${o.worker}"}, use a different worker or tool, or do it yourself. If that also fails, tell the owner what was tried and the blocker.`
   if (o.kind === 'subagent') return `${body}\n\nReply to the owner with this. Your message ends the turn. To follow up on this work: task {worker: "${o.worker}"}`
   return body
 }
 
-type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stalledAt?: number; pid?: number; logBytes?: number }
+type JobRow = Pick<Task, 'id' | 'kind' | 'title' | 'status'> & { stalledAt?: number; idleAt?: number; pid?: number; logBytes?: number }
 
 /** Facts the model may repeat. No progress sentence is added here. */
 export function jobContext(tasks: JobRow[]): string {
   const live = tasks.filter((t) => t.status === 'running')
   if (!live.length) return ''
-  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stalledAt ? 'stalled' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
+  const lines = live.map((t) => `- ${t.title} (${t.kind}) status=${t.stalledAt ? 'stalled' : t.idleAt ? 'idle' : 'running'} pid=${t.pid ?? '-'} ${t.logBytes ? `log=${t.logBytes}b` : 'no log growth yet'}`)
   return `<jobs>\n${lines.join('\n')}\nA progress claim needs a job event, log growth, or a git commit from this list. Do not add any.\n</jobs>`
 }
 
