@@ -1,11 +1,11 @@
 import { homedir } from 'node:os'
 import { log } from './log.js';
-import { redactSecrets } from './redact.js'
+import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
-import { ProviderError } from './providers/wire.js'
+import { ProviderError, StreamStall } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
@@ -126,6 +126,10 @@ export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Provid
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
 const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
 const REVIEW_TIMEOUT_MS = 120_000
+/** Retry policy timing for `withGuards`. Fields so tests and the loop eval can shrink them; production never touches them. `retryMs` is the first backoff step (500ms·2^n, cap 16 steps), `scale` shrinks a provider's Retry-After. */
+export const guardTiming = { retryMs: 500, scale: 1 }
+export const MAX_RETRIES = 4
+const MAX_RETRY_AFTER_MS = 30_000
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
@@ -320,11 +324,18 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       }
       let m: BetaMessage
       for (let attempt = 1; ; attempt++) {
+        if (attempt > 1) before(req.agentId, source, req.model) // a retry is a new call: budget and halt are checked again
         try { m = await inner.stream(req, handlers); break } catch (e) {
-          log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...errorDetails(e, req.model) })
-          // One retry on a transient failure before any output reached the caller (a retry after output would double it).
-          if (attempt > 1 || req.signal?.aborted || ttftMs !== undefined || !isTransient(e)) throw e
-          await new Promise<void>((ok) => { const t = setTimeout(ok, 1000); req.signal?.addEventListener('abort', () => (clearTimeout(t), ok()), { once: true }) })
+          const d = errorDetails(e, req.model)
+          log.warn('claude', 'model stream failed', { model: req.model, source, agentId: req.agentId, attempt, streamed: ttftMs !== undefined, ...d })
+          // Retry only before any output reached the caller (a retry after output would double it). Model calls only; tools never come through here.
+          const delayMs = req.signal?.aborted || ttftMs !== undefined ? null : retryDelay(e, attempt)
+          if (delayMs === null) {
+            if (!req.signal?.aborted && (e as Error)?.name !== 'AbortError') g.trace?.({ type: 'model_error', terminal: true, attempts: attempt, provider: d.provider, status: d.status, code: d.code, streamed: ttftMs !== undefined, model: req.model, agentId: req.agentId, source })
+            throw e
+          }
+          g.trace?.({ type: 'model_retry', attempt, provider: d.provider, status: d.status, code: d.code, delayMs, model: req.model, agentId: req.agentId, source })
+          await new Promise<void>((ok) => { const t = setTimeout(ok, delayMs); req.signal?.addEventListener('abort', () => (clearTimeout(t), ok()), { once: true }) })
           if (req.signal?.aborted) throw e
         }
       }
@@ -378,8 +389,39 @@ export function errorDetails(e: unknown, model?: string): Record<string, unknown
   }
 }
 
-/** A failure a second attempt can plausibly fix: dropped connection, overload, 5xx. Never aborts, 4xx (incl. 429), plan/budget/halt errors. */
+/** Provider-sent wait in ms (retry-after-ms, retry-after seconds, or ProviderError.retryAfter); undefined when absent. */
+function retryAfterMs(e: unknown): number | undefined {
+  const h = (e as any)?.headers
+  const get = (k: string): string | null | undefined => (typeof h?.get === 'function' ? h.get(k) : h?.[k])
+  const ms = Number(get('retry-after-ms'))
+  if (get('retry-after-ms') && Number.isFinite(ms) && ms >= 0) return ms
+  const raw = get('retry-after') ?? (e as any)?.retryAfter
+  const sec = Number(raw)
+  return raw !== undefined && raw !== null && raw !== '' && Number.isFinite(sec) && sec >= 0 ? sec * 1000 : undefined
+}
+const OUT_OF_QUOTA = /usage.?limit|plan.?limit|quota|credit balance|insufficient|billing/i
+
+/**
+ * Wait before retry number `attempt` (1 = the first retry) of a model call that failed before streaming, or null when the failure is terminal.
+ * Transient set only (see isTransient) plus one cautious extra retry of an Anthropic 429 (the SDK already retried it 3x). Backoff 500ms·2^(n-1) ±20%, cap 8s;
+ * a provider Retry-After wins when it is at most 30s, a longer one gives up. Quota/usage-limit, auth, invalid-request and context errors are never retried.
+ */
+export function retryDelay(e: unknown, attempt: number): number | null {
+  if (attempt > MAX_RETRIES) return null
+  const x = e as any
+  if (OUT_OF_QUOTA.test(`${x?.code ?? ''} ${bodyType(e) ?? ''} ${x?.message ?? ''}`)) return null
+  const step = guardTiming.retryMs
+  const backoff = Math.min(step * 2 ** (attempt - 1), step * 16) * (0.8 + Math.random() * 0.4)
+  const ra = retryAfterMs(e)
+  if (ra !== undefined && ra > MAX_RETRY_AFTER_MS) return null
+  const wait = ra !== undefined ? ra * guardTiming.scale : backoff
+  if (e instanceof Anthropic.APIError && e.status === 429) return attempt > 1 ? null : Math.round(ra !== undefined ? wait : Math.max(backoff, step * 4))
+  return isTransient(e) ? Math.round(wait) : null
+}
+
+/** A failure a second attempt can plausibly fix: dropped connection, overload, 5xx, a stalled stream. Never aborts, 4xx (incl. 429), plan/budget/halt errors. */
 export function isTransient(e: unknown): boolean {
+  if (e instanceof StreamStall) return true
   if (e instanceof PlanStop || (e as Error)?.name === 'AbortError') return false
   if (e instanceof Anthropic.APIUserAbortError) return false
   if (e instanceof Anthropic.APIConnectionError) return true
@@ -397,7 +439,7 @@ export function safeProviderText(raw: unknown): string {
   if (/^[<{[]/.test(t)) return ''
   const home = homedir()
   if (home.length > 1) t = t.split(home).join('~')
-  t = redactSecrets(t).replace(/\s+/g, ' ')
+  t = redact(t).replace(/\s+/g, ' ')
   return t.length > 200 ? `${t.slice(0, 199)}…` : t
 }
 const ANTHROPIC_BODY: Record<string, string> = {

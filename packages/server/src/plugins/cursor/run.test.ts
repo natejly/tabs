@@ -171,3 +171,19 @@ test('no pty (tmux missing) falls back to the -p run', async () => {
   assert.ok(calls[0]!.includes('-p'))
   assert.equal(termEntry(ctx, 't9')!.write, undefined)
 })
+
+test('cursor child env is scrubbed but keeps CURSOR_API_KEY and size', async () => {
+  const { cursorEnv } = await import('./run.js')
+  const { tmuxEnvCmd } = await import('../claude-code/term.js')
+  const base = { PATH: '/bin', HOME: '/h', FAKE_PROVIDER_API_KEY: 'fake-secret', ANTHROPIC_API_KEY: 'x', CURSOR_API_KEY: 'cur' }
+  const e = cursorEnv({ cols: 80, rows: 24 }, base)
+  assert.equal(e.FAKE_PROVIDER_API_KEY, undefined)
+  assert.equal(e.ANTHROPIC_API_KEY, undefined)
+  assert.equal(e.CURSOR_API_KEY, 'cur')
+  assert.equal(e.COLUMNS, '80')
+  const [c, a] = tmuxEnvCmd('cursor-agent', ['-p'], { ...e, GITHUB_TOKEN: 'fake-tok', MY_PASSWORD: 'fake-pw' })
+  assert.equal(c, 'env')
+  assert.equal(a[0], '-i')
+  assert.ok(a.includes('HOME=/h') && !a.some((x) => /fake-secret|=cur$|fake-tok|fake-pw|_KEY=|TOKEN=|PASSWORD=/.test(x)))
+  assert.deepEqual(a.slice(-2), ['cursor-agent', '-p'])
+})

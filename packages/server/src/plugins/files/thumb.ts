@@ -9,6 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { readBlob } from '../../uploads/blobs.js'
 import { HttpError } from '../../util.js'
 import { canvases } from '../canvas/tools.js'
+import { attachments } from './attach.js'
 import { files } from './tools.js'
 
 const run = promisify(execFile)
@@ -103,6 +104,12 @@ export function thumbItem(ctx: Ctx, type: string, id: string): Item | undefined 
     const f = files(ctx).get(id)
     if (!f) return
     return { key: `file-${f.id}-${f.version}-${f.blobId?.slice(0, 8) ?? ''}`, src: () => { const b = f.blobId ? readBlob(ctx.cfg.dataRoot, f.blobId) : undefined; return f.blobId && !b ? undefined : { name: f.name, ...(b ? { bytes: b } : { text: f.text }) } } }
+  }
+  if (type === 'attachment') {
+    const a = attachments(ctx).get(id)
+    if (!a?.blobId) return
+    const blobId = a.blobId
+    return { key: `att-${a.id}-${blobId.slice(0, 8)}`, src: () => { const b = readBlob(ctx.cfg.dataRoot, blobId); return b ? { name: a.name, bytes: b } : undefined } }
   }
   if (type === 'canvas') {
     const c = canvases(ctx).get(id) as Canvas | undefined

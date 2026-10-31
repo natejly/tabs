@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./dataroot": "./src/dataroot.ts"
+    "./dataroot": "./src/dataroot.ts",
+    "./redact": "./src/redact.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

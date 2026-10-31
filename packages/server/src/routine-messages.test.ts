@@ -208,3 +208,47 @@ test('migration: the verbose "Reminder for Nate: it is now time to find jobs (..
   const p = 'Reminder for Nate: it is now time to find jobs (he asked for this 5 minutes ago at 1:52 AM on Oct 21, 2026). Send him a short message telling him it\'s time to look for jobs, and offer to help.'
   assert.equal(reminderFrom({ name: 'Reminder: find jobs', prompt: p, until: false }), 'Time to find jobs.')
 })
+
+test('routine_create / routine_update reject pointer-only prompts', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    const create = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_create')!
+    const update = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_update')!
+    const e = ctx.tx.add(main, ctx.agents.get(main)!.currentSessionId, { kind: 'user_message', text: 'Check the weather forecast every day' } as never)
+    const c = { ctx, t: { tAgentId: main, agent: ctx.agents.get(main)! }, turn: { tainted: false, messageId: e.entryId } } as unknown as ToolCtx
+    await assert.rejects(create.run({ name: 'x', prompt: 'Make that a daily routine plz', cron: '0 9 * * *' }, c), /self-contained/)
+    await assert.rejects(create.run({ name: 'x', prompt: 'check the weather forecast, every day.', cron: '0 9 * * *' }, c), /self-contained/)
+    await create.run({ name: 'Weather', prompt: 'Fetch the forecast for NYC and send a one-line summary', cron: '0 9 * * *' }, c)
+    const r = ctx.scheduler.list(main).find((x) => x.name === 'Weather')!
+    await create.run({ name: 'Rem', reminder: 'Call mom.', trigger: { kind: 'once', at: Date.now() + HOUR } }, c)
+    await assert.rejects(update.run({ id: r.id, prompt: 'do it' }, c), /self-contained/)
+  })
+})
+
+test('routine_create / routine_update prepare (pre-approval) rejects pointer-only prompts', async () => {
+  await withCtx([], async ({ ctx, main }) => {
+    const create = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_create')!
+    const update = ctx.plugins.get('routines')!.tools.find((t) => t.name === 'routine_update')!
+    const e = ctx.tx.add(main, ctx.agents.get(main)!.currentSessionId, { kind: 'user_message', text: 'Check the weather forecast every day' } as never)
+    const c = { ctx, t: { tAgentId: main, agent: ctx.agents.get(main)! }, turn: { tainted: false, messageId: e.entryId }, signal: new AbortController().signal } as unknown as Parameters<NonNullable<typeof create.prepare>>[1]
+    await assert.rejects(create.prepare!({ name: 'x', prompt: 'Make that a daily routine plz' }, c), /self-contained/)
+    await assert.rejects(create.prepare!({ name: 'x', prompt: 'Check the weather forecast every day' }, c), /self-contained/)
+    await assert.rejects(update.prepare!({ id: 'r', prompt: 'do it' }, c), /self-contained/)
+    const good = { name: 'W', prompt: 'Fetch the forecast for NYC and send a one-line summary' }
+    assert.equal(await create.prepare!(good, c), good)
+    const rem = { name: 'R', reminder: 'Call mom.', prompt: 'do it' }
+    assert.equal(await create.prepare!(rem, c), rem)
+    const upd = { id: 'r', prompt: good.prompt }
+    assert.equal(await update.prepare!(upd, c), upd)
+  })
+})
+
+test('pointer-only routine_create under Ask is refused before any approval card exists', async () => {
+  await withCtx([[toolUse('t1', 'routine_create', { name: 'x', prompt: 'Make that a daily routine plz', cron: '0 9 * * *' })], [text('ok')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main, { approvalModes: { automation_write: 'needs-approval' } })
+    await ctx.loop.sendPrompt({ agentId: main, messageId: 'm', text: 'Check the weather forecast every day' })
+    await ctx.loop.idle(main)
+    assert.match(JSON.stringify(claude.calls[1]!.messages.at(-1)), /self-contained/)
+    assert.equal(bodies(ctx, main).filter((b) => b.kind === 'approval').length, 0)
+    assert.ok(!ctx.scheduler.list(main).some((r) => r.name === 'x')) // the main Bot may have seeded routines; ours must not exist
+  })
+})

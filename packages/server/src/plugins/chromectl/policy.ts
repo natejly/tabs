@@ -1,4 +1,5 @@
 import { registrableDomain } from '@boathouse/protocol'
+import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { domainTrusted, normDomain } from '../../trusted.js'
 import { classifyControl } from '../computer/password.js'
@@ -8,6 +9,8 @@ export const READ_ONLY = new Set(['screenshot', 'read_page', 'find', 'get_text',
 /** Actions that touch no page (tab housekeeping inside the Boathouse group). */
 const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch'])
 
+/** Shape of a trusted-domains list; the owner PUT route and the extension's sites:set both parse with it, so neither can apply a partial or oversized list. */
+export const sitesSchema = z.array(z.string().max(255)).max(500)
 /** The owner's trusted domains (Settings; shared with web_fetch and web_search). */
 export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
 export const setSites = (ctx: Ctx, sites: string[]): string[] => ctx.settings.put({ trustedDomains: sites }).trustedDomains

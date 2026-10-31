@@ -13,6 +13,11 @@ export class ProviderError extends Error {
   constructor(public provider: string, public status: number | undefined, message: string, o?: { code?: string; requestId?: string; resetsInSeconds?: number; resetsAt?: number; retryAfter?: number }) { super(message); this.code = o?.code; this.requestId = o?.requestId; this.resetsInSeconds = o?.resetsInSeconds; this.resetsAt = o?.resetsAt; this.retryAfter = o?.retryAfter }
 }
 
+/** The idle watchdog fired: no bytes for a while. A marked type so the retry policy can tell it from other plain Errors. */
+export class StreamStall extends Error {
+  constructor(idleMs: number) { super(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`); this.name = 'StreamStall' }
+}
+
 export const requestIdOf = (res: Response): string | undefined => res.headers?.get('x-request-id') ?? res.headers?.get('request-id') ?? undefined
 /** A mid-stream `error` event (OpenAI Responses / chat-completions shapes) as a ProviderError; the raw event is the message when it carries none. */
 export function streamError(provider: string, d: any, res: Response): ProviderError {
@@ -75,13 +80,15 @@ export function fnTools(tools: ToolParam[]): { fns: { name: string; description:
   return { fns, server }
 }
 
+/** Input key that carries tool-call arguments that were not valid JSON; the loop answers the call with a resend request instead of running it with `{}`. */
+export const INVALID_ARGS = '__invalid_args'
+
 export const safeJson = (s: string): Record<string, unknown> => {
   try {
     const v = JSON.parse(s || '{}')
-    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
-  } catch {
-    return {}
-  }
+    if (v && typeof v === 'object' && !Array.isArray(v)) return v
+  } catch { /* falls through */ }
+  return { [INVALID_ARGS]: s.slice(0, 2000) }
 }
 
 export const zeroTokens = (): Tokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
@@ -115,7 +122,7 @@ export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ eve
   try {
     for (;;) {
       let t: ReturnType<typeof setTimeout> | undefined
-      const stall = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`)), idleMs) })
+      const stall = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new StreamStall(idleMs)), idleMs) })
       const r = await Promise.race([it.next(), stall]).finally(() => clearTimeout(t))
       if (r.done) break
       buf += dec.decode(r.value, { stream: true })

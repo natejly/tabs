@@ -4,6 +4,7 @@ import Network
 import Observation
 import os
 import UIKit
+import UserNotifications
 
 struct PendingFile: Identifiable, Equatable {
     var id = UUID()
@@ -33,6 +34,11 @@ final class AppState {
     var activity: [String: String] = [:]
     var halted = false
     var inboxUnread = 0
+    /// GET /api/approvals: the source for the Inbox badge, the Bot-row mark and the app icon badge.
+    var pendingList: [PendingApproval] = []
+    private var inboxItems: [InboxItem] = []
+    var inboxBadge: Int { ApprovalBadge.count(pending: pendingList, items: inboxItems) }
+    var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
     /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
     var canvasPush = CanvasPush()
     var unreadAgents: Set<String> = []
@@ -146,13 +152,64 @@ final class AppState {
         guard let api, phase == .ready else { return }
         Task {
             // Validate the token first: a revoked phone gets a clear message instead of an empty app.
-            do { _ = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true }
-            catch APIError.unauthorized { unauthorized = true }
-            catch { noteFailure(error) }
+            let url = creds?.url
+            if api.token.isEmpty { unauthorized = true }  // token was cleared as dead; nothing to validate
+            else {
+                do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; noteExpiry(me.expiresAt, for: url) }
+                catch APIError.unauthorized { tokenDied(url) }
+                catch { noteFailure(error) }
+            }
             recomputeBanner()
-            if !unauthorized { await refresh(); startStream(); await replayOutbox(); openPendingTalk() }
+            if !unauthorized { await refreshTokenIfDue(); await refresh(); startStream(); await replayOutbox(); openPendingTalk() }
         }
         startHealthLoop()
+    }
+
+    // MARK: device token lifetime
+
+    private static let refreshAfter: TimeInterval = 24 * 3600
+    private var refreshing = false
+
+    /// Rotates the device token when it is over a day old. Older servers (404) keep the token; network errors retry next foreground.
+    private func refreshTokenIfDue() async {
+        guard !refreshing, let api, let c = creds, !c.token.isEmpty,
+              Date().timeIntervalSince(c.lastRefreshed ?? .distantPast) > Self.refreshAfter else { return }
+        refreshing = true; defer { refreshing = false }
+        do {
+            guard let r = try await api.refreshDevice() else { return }
+            guard creds?.url == c.url else { return }  // switched server while waiting
+            var n = c
+            n.token = r.deviceToken; n.lastRefreshed = Date(); n.expiresAt = r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+            var next = saved
+            next.servers = next.servers.map { $0.url == c.url ? n : $0 }
+            guard Keychain.save(next) else { return }  // keep the old token (still valid ~60s, then the next foreground 401s into re-pair)
+            saved = next; creds = n
+            stream?.stop(); stream = nil; streamConnected = false  // sockets captured the old token
+            self.api = BoathouseAPI(baseURL: n.url, token: n.token)
+            startStream()
+        } catch APIError.unauthorized { tokenDied(c.url) }
+        catch {}
+    }
+
+    private func noteExpiry(_ ms: Double?, for url: URL?) {
+        guard let ms, let url, var c = saved.servers.first(where: { $0.url == url }) else { return }
+        let d = Date(timeIntervalSince1970: ms / 1000)
+        guard c.expiresAt != d else { return }
+        c.expiresAt = d
+        var next = saved
+        next.servers = next.servers.map { $0.url == url ? c : $0 }
+        if Keychain.save(next) { saved = next; if creds?.url == url { creds = c } }
+    }
+
+    /// The server said this token is dead: drop it from the Keychain but keep the URL, and show the existing "Pair again" banner.
+    private func tokenDied(_ url: URL?) {
+        unauthorized = true
+        guard let url, creds?.url == url, var c = saved.servers.first(where: { $0.url == url }), !c.token.isEmpty else { return }
+        c.token = ""; c.lastRefreshed = nil; c.expiresAt = nil
+        var next = saved
+        next.servers = next.servers.map { $0.url == url ? c : $0 }
+        if Keychain.save(next) { saved = next; creds = c }
+        stream?.stop(); stream = nil; streamConnected = false
     }
 
     func background() {
@@ -224,7 +281,7 @@ final class AppState {
     func pair(url: URL, code: String) async throws {
         let label = UIDevice.current.name
         let r = try await BoathouseAPI.pairComplete(baseURL: url, code: code.trimmingCharacters(in: .whitespacesAndNewlines), label: label)
-        let c = Credentials(url: url, token: r.deviceToken)
+        let c = Credentials(url: url, token: r.deviceToken, lastRefreshed: Date(), expiresAt: r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) })
         var next = saved
         next.servers.removeAll { $0.url == url }
         next.servers.append(c)
@@ -283,7 +340,7 @@ final class AppState {
         do { _ = try await BoathouseAPI(baseURL: url, token: old.token).me() }
         catch APIError.unauthorized { throw APIError.server(status: 401, message: "That server does not know this phone. Pair with it instead.") }
         catch APIError.transport { throw APIError.transport("Can't reach that address. Is Tailscale on?") }
-        let c = Credentials(url: url, token: old.token)
+        var c = old; c.url = url
         var next = saved
         next.servers = next.servers.map { $0.url == old.url ? c : $0 }
         next.active = url
@@ -364,7 +421,23 @@ final class AppState {
 
     private func applyInbox(_ l: InboxList) {
         inboxUnread = l.unread
+        inboxItems = l.items
+        Task { await refreshApprovals() }
         unreadAgents = Set(l.items.filter { !$0.read && !$0.archived }.map(\.agentId))
+    }
+
+    /// Re-read the pending approvals (also after the inbox changes, so resolving clears the count) and mirror the count on the app icon.
+    func refreshApprovals() async {
+        guard let api, let p = try? await api.pendingApprovals() else { return }
+        pendingList = p
+        let n = inboxBadge
+        let c = UNUserNotificationCenter.current()
+        // No other notification prompt exists; ask for .badge once, at the first pending approval.
+        if n > 0, !UserDefaults.standard.bool(forKey: "badge-asked") {
+            UserDefaults.standard.set(true, forKey: "badge-asked")
+            _ = try? await c.requestAuthorization(options: [.badge])
+        }
+        try? await c.setBadgeCount(n)
     }
 
     func loadTranscript(_ id: String) async {
@@ -578,17 +651,20 @@ final class AppState {
     }
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
-        guard let api else { return }
-        do { try await api.resolveApproval(a.approvalId, r); Haptics.nudge() }
+        guard let api, let h = a.actionHash else { return }
+        do { try await api.resolveApproval(a.approvalId, r, actionHash: h); Haptics.nudge() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
+        catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }
+        catch APIError.server(410, _) { show("This request expired; the action did not run."); await loadTranscript(agentId) }
         catch APIError.server(400, _) where r == .always { show("This can't be always allowed. Approve it once instead.") }
         catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {
-        guard let api else { return }
-        do { _ = try await api.makeRule(approvalId: a.approvalId); show("Rule saved."); await loadTranscript(agentId) }
+        guard let api, let h = a.actionHash else { return }
+        do { _ = try await api.makeRule(approvalId: a.approvalId, actionHash: h); show("Rule saved."); await loadTranscript(agentId) }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
+        catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }
         catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 

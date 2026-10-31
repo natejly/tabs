@@ -153,6 +153,12 @@ export const meetingsDesktop: DesktopPlugin = {
   more: { id: 'meetings', label: 'Meetings' },
 }
 
+/** Chrome logins: its Computer-tab flow is mounted by the Bot's Computer tab; this adds the all-Bots Logins list to Settings. */
+export const chromeimportDesktop: DesktopPlugin = {
+  id: 'chromeimport',
+  settings: [{ id: 'logins', title: 'Logins', place: 'logins' }],
+}
+
 /** Server plugins whose enabled state owns the coding desktop contributions. */
 export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'codex', 'code'] as const
 

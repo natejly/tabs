@@ -97,13 +97,47 @@ export function untriedRoutes(available: string[], used: Set<string>): string[] 
   return ROUTES.filter(([, f]) => available.some(f) && ![...used].some(f)).map(([label]) => label)
 }
 
-/** Appended to a failed tool's error. Tells the Bot to try another route until the persistence limit, then to report. */
-export function errorNudge(tool: string, reason: string, priorFails: number, persistence: Persistence, untried: string[]): string {
+/** Appended to a failed tool's error. Tells the Bot to try another route until the persistence limit, then to report. `priorFails` counts this tool, `priorTotal` the whole run. */
+export function errorNudge(tool: string, reason: string, priorFails: number, persistence: Persistence, untried: string[], priorTotal = priorFails): string {
   const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200)
-  if (priorFails + 1 >= FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and tell the owner plainly which step failed, why, and that it is not done; name the routes you tried. Do not describe it as done or in progress. Do not guess a result.</system-note>`
+  // The limit is per tool, so one flaky tool does not use up the budget of unrelated ones; the run total (2x) is the backstop.
+  if (priorFails + 1 >= FAIL_LIMIT[persistence] || priorTotal + 1 >= 2 * FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and tell the owner plainly which step failed, why, and that it is not done; name the routes you tried. Do not describe it as done or in progress. Do not guess a result.</system-note>`
   const alt = untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
   return `<system-note>Tool failed: ${tool}. Reason: ${why}. Do not end the turn on this. This is an error, not a permission denial.${alt} Do not guess a result. If you end up stopping, say which step failed and that it is not done.</system-note>`
 }
+
+/** Promise-without-action nudges per run, by persistence. */
+export const PROMISE_NUDGES: Record<Persistence, number> = { low: 1, normal: 2, high: 2 }
+
+// An action verb follows (not remember/note/"do it myself": those commit to nothing a tool call could do). The last sentence says the model itself will act now ("I'll create it", "Let me run", "Next I'll", "Now I'm going to"), or the reply ends on a colon.
+const ANNOUNCE = /\b(?:i(?:'|’)ll|i will|i(?:'|’)m going to|i am going to|i(?:'|’)m about to|let me|next,? i(?:'|’)ll|now,? i(?:'|’)ll)\s+(?:(?:also|now|first|just|then|go ahead and|quickly)\s+)*(?:create|write|run|execute|check|look|search|find|open|read|fetch|pull|grab|update|edit|change|fix|patch|add|remove|delete|rename|move|install|build|test|start|draft|make|set up|send|save|apply|generate|try)\b/i
+// Waiting on the owner: a question, an offer, or a request for approval.
+const WAITING = /\b(?:once you|when you|after you|if you(?:'|\u2019)?d|if you would|if you want|if you like|if you prefer|let me know|want me to|would you like|shall i|should i|do you want|your (?:ok|okay|go-ahead|approval|confirmation|call|decision)|approv|permission|confirm|before i (?:send|proceed|go ahead))/i
+// A commitment for later or for the background, not for right now.
+const LATER = /\b(?:tomorrow|tonight|later|next (?:week|month|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this (?:evening|afternoon|weekend)|at \d{1,2}(?::\d{2})?\s*(?:am|pm)?|in (?:\d+|a few|an?) (?:minutes?|hours?|days?|weeks?)|remind you|keep an eye|monitor|check back|whenever|every (?:day|morning|week|hour))\b/i
+
+const lastSentence = (text: string): string => {
+  const t = text.trim()
+  const parts = t.split(/(?<=[.!?:])\s+|\n+/).filter(Boolean)
+  return parts[parts.length - 1] ?? t
+}
+
+/** The reply announces an action the model would do now but made no tool call. Not a question, not waiting on the owner, not a later commitment. */
+export function promisesAction(text: string): boolean {
+  const t = text.trim()
+  if (!t || /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || LATER.test(lastSentence(t))) return false
+  return ANNOUNCE.test(lastSentence(t)) || t.endsWith(':')
+}
+
+/** Appended as a user note when a reply announced an action and made no call. */
+export const PROMISE_NUDGE = '<system-note>You said you would act but made no tool call, so nothing happened. If you meant to act, make the call now. If you are waiting on the owner, say so plainly.</system-note>'
+
+/** The reply says why the plan stopped (waiting, blocked, failed, asking), so open steps are not a surprise. */
+export const planBlocked = (text: string): boolean => /\?["')\]]*\s*$/.test(text.trim()) || WAITING.test(text) || /\b(?:blocked|waiting on|failed|can(?:'|\u2019)t|cannot|unable|stopped|cancel)/i.test(text)
+
+/** Appended when a reply ended the turn while this turn's own plan still had runnable open steps. */
+export const planNudge = (titles: string[]): string =>
+  `<system-note>Your plan still has open steps: ${titles.map((t) => `"${t.slice(0, 80)}"`).join('; ')}. Continue them. If a step no longer applies, or cannot be done, mark it cancelled or failed with a reason using todo_write. If you need the owner, ask plainly.</system-note>`
 
 const GIVEUP = /\b(i can(?:'|\u2019)?t|i cannot|i(?:'|\u2019)m unable to|i am unable to|i(?:'|\u2019)m not able to|i wasn(?:'|\u2019)t able to|i was not able to|not possible for me|i (?:don(?:'|\u2019)t|do not) have (?:access|a way|the ability)|no way for me to|you(?:'|\u2019)ll need to (?:do|handle) (?:this|it) yourself)\b/i
 const STOP = /\b(approv|permission|denied|declined|need your ok|your ok|can(?:'|\u2019)?t wait|cannot wait)/i
@@ -229,10 +263,18 @@ export function remindAt(line: string, now = Date.now(), tz = 'UTC'): number | u
   return at
 }
 
+const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+export const POINTER_PROMPT_ERROR = 'The prompt only points back at the conversation ("that", "it", or the owner\'s message copied word for word). When it fires you will have no context. Write a self-contained task from context, e.g. "Search LinkedIn for new-grad SWE roles in NYC; send the new ones".'
+/** A routine prompt that only points back at the chat ("make that daily") or repeats the owner's words: it would run with no context. */
+export function pointerOnlyPrompt(prompt: string, latestUser?: string): boolean {
+  const p = flat(prompt)
+  return (!!latestUser && p === flat(latestUser)) || (p.split(' ').length <= 8 && /\b(that|this|it|same)\b/.test(p))
+}
+
 /** Recurring / watch / remind phrasing. A question that is not a watch is ignored. */
 export function routineIntent(text: string, now = Date.now(), tz = 'UTC'): RoutineIntent | null {
   const line = text.trim().split('\n')[0]?.trim() ?? ''
-  if (!line || line.length > 400) return null
+  if (!line || line.length > 400 || pointerOnlyPrompt(line)) return null
   const watch = WATCH.exec(line)
   const recurring = EVERY_MORNING.test(line) || EVERY_DAY.test(line) || EVERY_WEEK.test(line)
   const rem = !watch && !recurring ? REMIND.exec(line) : null

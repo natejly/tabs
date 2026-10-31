@@ -3,10 +3,10 @@ import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from 
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'limits', 'system', 'loop'] as const
+export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'limits', 'system', 'loop', 'health'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'limits', 'loop']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'limits', 'loop', 'health']
 /** Hidden when Dev mode is off, and left in the main list when it is on. */
 export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity']
 
@@ -45,6 +45,15 @@ export const viewTarget = (target: string): string =>
   target === 'apps' ? 'settings:apps'
   : target === 'tasks' || target === 'routines' ? 'settings:routines'
   : target
+
+/** `connect:<app>[:<account id>]` (without the prefix → pass the rest): the app, and the account to reconnect when the link names one. */
+export function parseConnect(rest: string): { id: string; account?: string } {
+  const i = rest.indexOf(':')
+  if (i < 0) return { id: rest }
+  let account = rest.slice(i + 1)
+  try { account = decodeURIComponent(account) } catch { /* keep as given */ }
+  return { id: rest.slice(0, i), ...(account ? { account } : {}) }
+}
 
 /** The level shown on Settings > Autonomy: the level itself unless the owner overrides the switches by hand, then 'custom' once they no longer match its preset. */
 export function displayedAutonomy(s: { autonomy: Autonomy; autonomyOverride?: boolean; approvalModes: Record<Surface, Mode>; assistant: { decide: boolean }; autoReview?: { isEnabled: boolean } }): Autonomy | 'custom' {

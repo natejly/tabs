@@ -119,6 +119,7 @@ export function rowOf(ctx: Ctx, n: Nudge): InboxPublish {
 }
 
 const running = new WeakSet<Ctx>()
+const lastFail = new Map<string, string>()
 const num = (ctx: Ctx, k: string): number => Number(kvGet(ctx.db, k)) || 0
 
 /** One pass over the sources. Posts at most 5 new or bumped rows, and nothing when nothing is new. Returns how many. Never sends or books anything. */
@@ -131,7 +132,11 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
     kvSet(ctx.db, 'proactive:lastSweep', String(now))
     const signals: Signal[] = []
     for (const name of ['gmail', 'calendar', 'gtasks'] as const) {
-      try { signals.push(...(await sources[name](ctx, main.id, now))) } catch (e) { log.error('proactive', `[proactive] ${name} failed: ${errMsg(e)}`) }
+      try { signals.push(...(await sources[name](ctx, main.id, now))); lastFail.delete(name) } catch (e) {
+        const m = errMsg(e)
+        if (lastFail.get(name) !== m) log.error('proactive', `[proactive] ${name} failed: ${m}`) // the same failure (e.g. a service set to Off) logs once until the source succeeds
+        lastFail.set(name, m)
+      }
     }
     const store = nudges(ctx)
     for (const rec of store.list()) {

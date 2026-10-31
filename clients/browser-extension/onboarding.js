@@ -9,7 +9,7 @@ $('allow').onclick = async () => {
   $('allow').disabled = true;
   say('');
   try {
-    if (!(await api.permissions.request({ origins: ['<all_urls>'] }))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on. Click Allow to try again.');
+    if (!(await api.permissions.request(BH_CTL_PERMS))) throw new Error('Boathouse needs access to all sites to work in your tabs. Nothing was turned on. Click Allow to try again.');
     try {
       await ctl({ type: 'control:pair' });
       say('Boathouse can now use Chrome. You can close this tab.', 'ok');
@@ -20,7 +20,7 @@ $('allow').onclick = async () => {
     }
     $('allow').hidden = true;
   } catch (e) {
-    say(e.message, 'bad');
+    say(bhRedact(e.message), 'bad');
     $('allow').disabled = false;
     $('allow').focus();
   }

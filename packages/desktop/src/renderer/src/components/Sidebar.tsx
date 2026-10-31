@@ -7,6 +7,7 @@ import { notifyError, useApp, type View } from '../context'
 import { on, requestPane } from '../lib/bus'
 import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
+import { botNeedsYou, pendingApprovals } from '../lib/inbox'
 import { agentForDigit } from '../lib/shortcuts'
 import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
@@ -99,7 +100,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, switcherOpen, setSwitcherOpen, devMode } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, inbox, switcherOpen, setSwitcherOpen, devMode } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -197,7 +198,7 @@ export function Sidebar() {
   }
 
   // ---- tiles ----
-  const state = (a: Agent) => <BotLabel agent={a} meta={a.status === 'waiting' ? 'Needs your OK' : devMode ? agentStatusLabel(a.status) : undefined} />
+  const state = (a: Agent) => <BotLabel agent={a} meta={botNeedsYou(a, inbox) ? 'Needs your OK' : devMode ? agentStatusLabel(a.status) : undefined} />
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
@@ -207,7 +208,7 @@ export function Sidebar() {
       <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
         <Avatar agent={a} size={38} />
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
-        {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+        {botNeedsYou(a, inbox) && <span className="rail-dot needs-you" role="img" aria-label="Needs your OK" />}
       </Tile>
     )
   }
@@ -227,11 +228,11 @@ export function Sidebar() {
           <span className="rail-row-av">
             <Avatar agent={a} size={38} />
             {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
-            {a.status === 'waiting' && !active && <span className="rail-dot" role="img" aria-label="Needs your OK" />}
+            {botNeedsYou(a, inbox) && <span className="rail-dot needs-you" role="img" aria-label="Needs your OK" />}
           </span>
           <span className="rail-row-txt">
             <b className="truncate">{a.name}</b>
-            <span className="rail-row-prev truncate">{a.status === 'waiting' ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
+            <span className="rail-row-prev truncate">{botNeedsYou(a, inbox) ? 'Needs your OK' : previewText(previews[a.id] ?? '')}</span>
           </span>
         </button>
       </Tip>
@@ -407,8 +408,11 @@ export function Sidebar() {
   }, [select])
   const shownPins = model.pinned.length > 0 || !!dragId
   const dot = waitingCount > 0 ? <span className="rail-dot" role="img" aria-label={`${waitingCount} waiting for approval`} /> : null
-  const inboxTip = inboxUnread > 0 ? `Inbox · ${inboxUnread} unread` : 'Inbox'
-  const inboxBadge = inboxUnread > 0 ? <span className="badge rail-badge" aria-label={`${inboxUnread} unread`}>{inboxUnread > 99 ? '99+' : inboxUnread}</span> : null
+  const pendingOk = pendingApprovals(inbox).length
+  const badgeN = pendingOk || inboxUnread
+  const badgeWhat = pendingOk ? `${pendingOk} waiting for approval` : `${inboxUnread} unread`
+  const inboxTip = badgeN > 0 ? `Inbox · ${badgeWhat}` : 'Inbox'
+  const inboxBadge = badgeN > 0 ? <span className={`badge rail-badge${pendingOk ? ' needs-you' : ''}`} aria-label={badgeWhat}>{badgeN > 99 ? '99+' : badgeN}</span> : null
   const navBtn = (n: (typeof FOOT)[number], extra?: ReactNode) => {
     const on = view === n.view
     const open = () => setView(n.view)

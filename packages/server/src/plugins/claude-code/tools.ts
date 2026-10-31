@@ -77,6 +77,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_status',
     readOnly: true,
+    poll: true,
     description: "The worker tree. Without an id: this Bot's Claude Code sessions, each as id · title · state · cost · step · turn id, then who started it and the last brief it was given. With an id: that session's details, last message, files, merge state and recent activity. Use the turn id as expectedTurnId when steering or interrupting.",
     properties: { id: S('Session id (optional)') },
     required: [],
@@ -141,6 +142,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_wait',
     readOnly: true,
+    poll: true,
     description: 'Block until one of the sessions has news (turn finished, failed, stopped, waiting for the owner to approve, or owner input) or the timeout passes. Use instead of polling claude_code_status when you have nothing else to do.',
     properties: { ids: { type: 'array', items: { type: 'string' }, description: 'Session ids to watch' }, timeoutMs: { type: 'number', description: 'Max wait in ms (default 60000, min 1000, max 300000)' } },
     required: ['ids'],
@@ -171,7 +173,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_resume',
     ...GATED,
-    description: 'Start a new turn on a stopped or closed Claude Code session (optionally with a new prompt). Queued notes are delivered with it.',
+    description: 'Start a new turn on a stopped or closed Claude Code session (optionally with a new prompt). Queued notes are delivered with it. On a session that is still live (even idle, waiting for input) a prompt is delivered to it as a new turn.',
     properties: { id: S('Session id'), prompt: S('What to do next (default: continue)'), confirm: S("'yes' only after the owner agreed to resume despite low free memory") },
     required: ['id'],
     write: true,
@@ -179,6 +181,12 @@ export const codeTools: ToolDef[] = [
     async run(i, c) {
       const s = own(c, i.id)
       mark(c, s)
+      if (liveRec(c.ctx, s.id)) { // status says idle while resume used to refuse: deliver instead (same gate as steer)
+        const p = opt(i.prompt)
+        if (!p) return `"${s.title}" is already live (${s.state}). Use claude_code_steer to send it work.`
+        await steer(c.ctx, s.id, p, 'now')
+        return `Sent to live session "${s.title}" as a new turn. Check progress with claude_code_status.`
+      }
       const r = await resume(c.ctx, s.id, opt(i.prompt), i.confirm === 'yes')
       if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Ask the owner whether to resume anyway; only if they agree, call claude_code_resume again with confirm: 'yes'.`
       return `Resumed "${s.title}". Check progress with claude_code_status.`

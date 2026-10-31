@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SURFACES, SURFACE_TITLES } from '@boathouse/protocol'
 import type { Entry, Initiator } from '@boathouse/protocol'
+import { Coll } from './db.js'
 import { autoReview, decide } from './approvals.js'
 import { coreInbox } from './plugins/core/inbox.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
@@ -204,7 +205,7 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
     await waitFor(() => s.approvalEntries().length === 2)
     await new Promise((r) => setTimeout(r, 100))
     const pend = s.approvalEntries()[1].body
-    assert.ok(pend.kind === 'approval' && pend.status === 'pending' && pend.expiresAt === undefined)
+    assert.ok(pend.kind === 'approval' && pend.status === 'pending' && pend.expiresAt !== undefined && !pend.unattended)
     s.ctx.approvals.makeRule(pend.kind === 'approval' ? pend.approvalId : '')
     const res = await p
     assert.equal(res.ok, false)
@@ -499,4 +500,49 @@ test('always approve in this chat is not offered for a routine run (hidden scope
   } finally {
     s.cleanup()
   }
+})
+
+// Crash between finish()'s separate writes: record and card disagree. recover() must settle both without running or approving anything.
+test('recover reconciles a record/card split in both directions and never approves', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: '' }))
+  try {
+    const run = (id: string, recStatus: string | undefined, cardStatus: string) => {
+      const tool = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: id, name: 'box_shell', input: {}, status: 'pending_approval', startedAt: 0 })
+      const card = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'approval', approvalId: id, toolUseId: id, surface: 'box_shell', title: 't', summary: 's', detail: 'd', status: cardStatus } as never)
+      if (recStatus) new Coll<object>(s.ctx.db, 'approvals').put({ id, agentId: s.agent.id, entryId: card.entryId, toolEntryId: tool.entryId, surface: 'box_shell', status: recStatus, rule: 'r' })
+      return { tool: tool.entryId, card: card.entryId }
+    }
+    const st = (id: string) => (s.ctx.tx.get(id)!.body as { status: string }).status
+    const recSt = (id: string) => (new Coll<{ status: string }>(s.ctx.db, 'approvals').get(id)!.status)
+    const a = run('a', 'denied', 'pending') // record denied, card still pending
+    const b = run('b', 'approved', 'pending') // approved but the tool never ran (process died)
+    const c = run('c', undefined, 'pending') // no record at all
+    const d = run('d', 'pending', 'denied') // card settled, record not
+    for (const _ of Array(250)) s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'user_message', messageId: uid(), text: 'x' } as never) // push the stuck cards out of a last-200 page
+    s.ctx.approvals.recover()
+    assert.equal(st(a.card), 'denied')
+    assert.equal(st(b.card), 'denied'); assert.equal(recSt('b'), 'denied')
+    assert.equal(st(c.card), 'denied')
+    assert.equal(recSt('d'), 'denied'); assert.equal(st(d.card), 'denied')
+    for (const x of [a, b, c, d]) assert.equal(st(x.tool), 'cancelled')
+    assert.deepEqual(s.ctx.approvals.pending(), [])
+  } finally { s.cleanup() }
+})
+
+test('finish() is atomic: a failing card update rolls back the record, and the waiter stays pending', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: '' }))
+  try {
+    const p = s.gate()
+    await waitFor(() => s.approvalEntries().length > 0)
+    const b = s.approvalEntries()[0]!.body
+    const id = b.kind === 'approval' ? b.approvalId : ''
+    const real = s.ctx.tx.update.bind(s.ctx.tx)
+    s.ctx.tx.update = () => { throw new Error('disk full') }
+    assert.throws(() => s.ctx.approvals.resolve(id, 'allow-once'), /disk full/)
+    s.ctx.tx.update = real
+    assert.equal(new Coll<{ status: string }>(s.ctx.db, 'approvals').get(id)!.status, 'pending')
+    assert.equal(s.ctx.approvals.isPending(id), true)
+    s.ctx.approvals.resolve(id, 'deny')
+    assert.equal((await p).ok, false)
+  } finally { s.cleanup() }
 })

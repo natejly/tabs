@@ -69,14 +69,14 @@ export class Tasks {
   /** The process we spawned exited. That event is the exit, including across the in-memory run. */
   watch(id: string, child: ChildProcess): void {
     if (child.pid) this.attach(id, { pid: child.pid, where: 'host', watchPid: false })
-    child.once('exit', (code) => {
+    child.once('exit', (code, signal) => {
       const task = this.coll.get(id)
       if (!task || task.status !== 'running') return
-      this.close(task, code === 0 ? 'done' : 'failed', code)
+      this.close(task, code === 0 ? 'done' : 'failed', code, signal ? `Process was killed (${signal})` : undefined)
     })
   }
 
-  touchHandle(handle: string, line = 'working'): void {
+  touchHandle(handle: string, line = 'working', opts?: { idle?: boolean }): void {
     const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
     if (!task || task.where === 'box' || !task.logPath) return
     try {
@@ -86,6 +86,8 @@ export class Tasks {
       task.logAt = Date.now()
       task.result = bit
       delete task.stalledAt
+      if (opts?.idle) task.idleAt = Date.now()
+      else delete task.idleAt
       this.coll.put(task)
       this.ctx.hub.publish('task', task)
     } catch { /* log dir gone */ }
@@ -97,9 +99,10 @@ export class Tasks {
   }
 
   /** `notify` false: the caller already has the result (foreground task); no follow-up turn. */
-  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true, sources?: string[]): void {
+  finish(id: string, status: Exclude<TaskStatus, 'running'>, result?: string, notify = true, sources?: string[], retry?: Task['retry']): void {
     const task = this.coll.get(id)
     if (!task || task.status !== 'running') return
+    if (retry) { task.retryable = true; task.retry = retry } // before close persists and publishes
     if (sources?.length) this.taint.set(id, sources)
     this.close(task, status, task.exitCode ?? null, result, notify)
   }
@@ -118,6 +121,19 @@ export class Tasks {
     if (task.watchPid && task.pid && task.where === 'host') killPid(task.pid)
     if (task.watchPid && task.pid && task.where === 'box' && task.boxAgentId) void this.boxKill(task).catch(() => {})
     this.finish(id, 'cancelled', 'Cancelled', false)
+    return true
+  }
+
+  /** Owner tapped Retry on a config-error failure: ask the owning Bot to make the same call again, so every gate and approval applies as usual. */
+  retry(id: string): boolean {
+    const task = this.coll.get(id)
+    if (!task || task.status !== 'failed' || !task.retryable || task.retriedAt || !task.retry) return false
+    task.retriedAt = Date.now()
+    this.coll.put(task)
+    this.ctx.hub.publish('task', task)
+    const { tool, input, sources } = task.retry
+    const text = `[Boathouse] The owner tapped Retry on the failed job "${task.title}". Call ${tool} again with exactly this input and do nothing else:\n${JSON.stringify(input)}`
+    void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why: `Owner tapped Retry on "${task.title}"`, hidden: true, plain: true, ...(sources?.length ? { inheritSources: sources } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `Retry of "${task.title}"`, e))
     return true
   }
 
@@ -150,7 +166,7 @@ export class Tasks {
         }
         if (t.watchPid && t.pid && !pidAlive(t.pid)) {
           const code = readExit(t.logPath)
-          this.close(t, code === 0 ? 'done' : 'failed', code)
+          this.close(t, code === 0 ? 'done' : 'failed', code, code === null ? 'Process ended without an exit status (it was likely killed)' : undefined)
           continue
         }
         if (t.logPath && t.where !== 'box') this.noteGrowth(t, logBytes(t.logPath), now, stallMs)
@@ -183,11 +199,12 @@ export class Tasks {
       t.logBytes = bytes
       t.logAt = now
       delete t.stalledAt
+      delete t.idleAt
       this.coll.put(t)
       this.ctx.hub.publish('task', t)
       return
     }
-    if (!t.stalledAt && now - t.logAt >= stallMs) {
+    if (!t.stalledAt && !t.idleAt && now - t.logAt >= stallMs) { // idle = waiting on the owner or between turns, nothing is stuck
       t.stalledAt = now
       this.coll.put(t)
       this.ctx.hub.publish('task', t)
@@ -204,7 +221,7 @@ export class Tasks {
     this.tails.delete(task.id)
     const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
     if (task.kind === 'cli' && commits[0]) task.commit = commits[0]
-    const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode, logTail, commits, result })
+    const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode, logTail, commits, result, retryable: task.retryable })
     task.result = (result ?? text).slice(0, 20_000)
     this.coll.put(task)
     this.ctrls.delete(task.id)

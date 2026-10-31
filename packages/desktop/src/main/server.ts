@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { rememberSecret } from '@boathouse/protocol/redact'
 import { getRemoteServer } from './local-settings'
 import { isServerCommand, pidAlive, sseBackoffMs } from './logic'
 import { app } from 'electron'
@@ -81,6 +82,7 @@ function supervise(env: Record<string, string>): void {
     c.on('exit', (code) => onExit(code, null))
     child = c
   } else {
+    // Log is an fd, not a pipe: the app reattaches to a still-running server via pidfile, and a piped child would get EPIPE and die when Electron exits. The server's own log.ts redacts.
     const log = openSync(`${logsDir()}/server.log`, 'a')
     const l = launchSpec('server')
     const c = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env })
@@ -109,7 +111,8 @@ function readLocalToken(): string {
 let remote: RemoteServer | null | undefined
 export const remoteServer = (): RemoteServer | null => (remote === undefined ? (remote = getRemoteServer()) : remote)
 let resolved: RemoteServer | undefined
-const current = () => (resolved ??= resolveServer(remoteServer(), readLocalToken)) // local token is read after the server is up
+const current = () => (resolved ??= remember(resolveServer(remoteServer(), readLocalToken)))
+const remember = (r: RemoteServer): RemoteServer => (rememberSecret(r.token), r) // local token is read after the server is up
 export const serverUrl = () => remoteServer()?.url ?? LOCAL_URL
 export const serverToken = () => current().token
 

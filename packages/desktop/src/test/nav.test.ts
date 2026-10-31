@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
-import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, displayedAutonomy, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
+import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
@@ -25,7 +25,7 @@ test('retired page ids alias to their new home', () => {
     assert.equal(resolvePage(old), now)
   }
   assert.equal(resolvePage('apps'), 'apps')
-  assert.deepEqual([...ADVANCED_PAGES], ['context', 'limits', 'loop'])
+  assert.deepEqual([...ADVANCED_PAGES], ['context', 'limits', 'loop', 'health'])
   assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
   assert.ok(visibleSettingsPages(true).includes('computer'))
   assert.ok(visibleSettingsPages(true).includes('memory'))
@@ -57,4 +57,12 @@ test('displayed level follows the level unless overridden; override shows Custom
       assert.equal(displayedAutonomy({ ...d, autonomyOverride: true }), 'custom')
     }
   }
+})
+
+test('connect links carry an optional (encoded) account id', () => {
+  assert.deepEqual(parseConnect('google'), { id: 'google' })
+  assert.deepEqual(parseConnect('google:1234'), { id: 'google', account: '1234' })
+  assert.deepEqual(parseConnect('google:a%40x.com'), { id: 'google', account: 'a@x.com' })
+  assert.deepEqual(parseConnect('google:%E0%A4%A'), { id: 'google', account: '%E0%A4%A' })
+  assert.deepEqual(parseConnect('google:'), { id: 'google' })
 })

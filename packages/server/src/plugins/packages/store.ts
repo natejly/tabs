@@ -70,8 +70,14 @@ export function readInstalled(ctx: Ctx, id: string): Extract<Validated, { ok: tr
 }
 /** Pin check: the files on disk still hash to what the owner approved. */
 export function intact(ctx: Ctx, row: Installed): boolean {
-  try { return hashFiles(readDir(dirOf(ctx, row.id))) === row.sha256 } catch { return false }
+  let ok = false
+  try { ok = hashFiles(readDir(dirOf(ctx, row.id))) === row.sha256 } catch { /* missing or unreadable: not intact */ }
+  const k = `${ctx.cfg.dataRoot}|${row.id}|${row.sha256}`
+  if (ok) broken.delete(k)
+  else if (!broken.has(k)) { broken.add(k); ctx.audit.log('pkg_integrity_failed', undefined, { id: row.id, version: row.version, sha256: row.sha256 }) } // once per flip, not per status() call
+  return ok
 }
+const broken = new Set<string>()
 
 // ---- staging ----
 /** Drop expired (or, at boot, all) staged packages and anything half-swapped. */

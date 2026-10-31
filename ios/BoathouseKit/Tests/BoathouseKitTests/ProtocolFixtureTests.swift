@@ -39,7 +39,7 @@ final class ProtocolFixtureTests: XCTestCase {
             ("assistant_text", #"{"kind":"assistant_text","text":"yo","streaming":false,"proactive":{"source":"routine","why":"daily"}}"#),
             ("thinking", #"{"kind":"thinking","summary":"hmm","streaming":false}"#),
             ("tool_call", #"{"kind":"tool_call","toolUseId":"t","name":"host_shell","input":{"command":"ls"},"status":"done","startedAt":1}"#),
-            ("approval", #"{"kind":"approval","approvalId":"p","toolUseId":"t","surface":"host_shell","title":"Run","summary":"ls","detail":"ls","status":"pending","expiresAt":1.5e12,"unattended":true}"#),
+            ("approval", #"{"kind":"approval","approvalId":"p","toolUseId":"t","surface":"host_shell","title":"Run","summary":"ls","detail":"ls","status":"pending","expiresAt":1.5e12,"unattended":true,"actionHash":"abc","rule":"r"}"#),
             ("routine_event", #"{"kind":"routine_event","routineId":"r","name":"n","event":"fired"}"#),
             ("routine_report", #"{"kind":"routine_report","routineId":"r","name":"n","text":"done"}"#),
             ("task_event", #"{"kind":"task_event","taskId":"t","taskKind":"shell","title":"x","event":"started"}"#),

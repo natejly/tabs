@@ -48,10 +48,10 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'codex', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'meetings', 'claude-code', 'cursor', 'codex', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery', 'deck']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'chromectl', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'selfimprove', 'recovery', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'chromectl', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'selfimprove', 'recovery', 'deck', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
@@ -258,7 +258,9 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
     [toolUse('p1', 'todo_write', todos('in_progress', 'pending', 'pending'))],
     [toolUse('p2', 'todo_write', todos('completed', 'in_progress', 'pending'))],
     [text('done')],
+    [text('done')], // the open plan sends the turn back once; it answers again
     [toolUse('p3', 'todo_write', todos('pending'))],
+    [text('done 2')],
     [text('done 2')],
   ]
   await withCtx(script, async ({ ctx, main }) => {
@@ -287,6 +289,7 @@ test('L5: todo_write stores the dependency graph, cascade, and retry', async () 
       { id: 'b', content: 'child', status: 'failed', dependsOn: ['a'] },
     ]))],
     [text('ok')],
+    [text('ok')], // nudged once about the open step
     [toolUse('p3', 'todo_write', list([
       { id: 'a', content: 'root', status: 'pending', dependsOn: ['missing'] },
     ]))],

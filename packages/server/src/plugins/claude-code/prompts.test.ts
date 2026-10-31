@@ -6,7 +6,7 @@ import type { WidgetEntry } from '../types.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { init, installFake, newRec, setup } from './fakesdk.js'
-import { allowKeys, ask, callKey, type Verdict } from './prompts.js'
+import { allowKeys, approveSkipped, ask, callKey, type Verdict } from './prompts.js'
 import { policyEnv } from './policy.js'
 import os from 'node:os'
 import path from 'node:path'
@@ -416,3 +416,159 @@ t('a failed push for a question falls back to an inbox row; an approval already 
   await runWidgetAction(x.ctx, c.entryId, 'dismiss')
   await p
 })
+
+const skipOn = (x: X): void => void x.ctx.agents.update(x.agentId, { skipPermissions: true })
+const asks = async (x: X, command: string, tool = 'Bash', input: Record<string, unknown> = { command }): Promise<void> => {
+  const p = x.ask(tool, input)
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny', command)
+}
+
+t('Bot Skip permissions: read-only Bash after a cd outside, and ordinary Bash/Edit outside the worktree, are allowed with no card', async (x) => {
+  skipOn(x)
+  for (const [tool, input] of [['Bash', { command: "cd /tmp/x && find . -name '*.png' | xargs stat" }], ['Bash', { command: 'touch /tmp/outside.txt' }], ['Edit', { file_path: '/tmp/outside.txt', old_string: 'a', new_string: 'b' }]] as const) {
+    assert.equal((await x.ask(tool, { ...input })).behavior, 'allow', tool)
+  }
+  assert.equal(x.rec.waiting, undefined)
+  assert.ok(x.audit().length === 3 && x.audit().every((a) => a.decidedBy === 'rule' && a.reason === 'skip permissions'))
+})
+
+t('Bot Skip permissions: force push, hard reset and sends/deletes still ask; a rule deny stays denied', async (x) => {
+  skipOn(x)
+  await asks(x, 'git push --force origin feat')
+  await asks(x, 'git reset --hard HEAD~1')
+  await asks(x, 'rm -rf ~/Documents/old', 'mcp__mail__send_email', {})
+  assert.equal((await x.ask('Bash', { command: 'rm -rf ~' })).behavior, 'deny')
+})
+
+t('Bot Skip permissions: a tainted session still asks before outbound Bash but allows local Bash; plain git push is allowed when clean', async (x) => {
+  skipOn(x)
+  await asks(x, 'curl https://x')
+  await asks(x, 'git push origin feat/x')
+  assert.equal((await x.ask('Bash', { command: 'ls' })).behavior, 'allow')
+}, { rec: { tainted: true } })
+
+t('Bot Skip permissions: untainted git push (non-force) is allowed', async (x) => {
+  skipOn(x)
+  assert.equal((await x.ask('Bash', { command: 'git push origin feat/x' })).behavior, 'allow')
+})
+
+t('Bot Skip permissions off: Bash after a cd outside the worktree goes through the normal flow', async (x) => {
+  await asks(x, "cd /tmp/x && find . -name '*.png' | xargs stat")
+})
+
+t('Bot Skip permissions needs an attended owner session', async (x) => {
+  skipOn(x)
+  await asks(x, 'touch /tmp/outside.txt')
+}, { rec: { source: 'routine' as never } })
+
+t('Allow in this chat does not bypass taint', async (x) => {
+  const p = x.ask('Bash', { command: 'pnpm test' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'always-chat')
+  assert.equal((await p).behavior, 'allow')
+  x.rec.tainted = true
+  await asks(x, 'pnpm test')
+})
+
+t('turning Skip on approves a pending card that now qualifies', async (x) => {
+  const p = x.ask('Bash', { command: 'touch /tmp/outside.txt' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  skipOn(x)
+  approveSkipped(x.ctx, x.agentId) // the plugin's hub listener calls this on an agent update
+  assert.equal((await p).behavior, 'allow')
+  assert.deepEqual(x.audit().map((a) => [a.decision, a.decidedBy, a.reason]), [['allow', 'rule', 'skip permissions']])
+})
+
+t('turning Skip on leaves a pending force push waiting', async (x) => {
+  const p = x.ask('Bash', { command: 'git push --force origin feat' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  skipOn(x)
+  approveSkipped(x.ctx, x.agentId)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+})
+
+const noCards = (x: X): number => x.ctx.tx.page(x.agentId, undefined, 50).filter((e) => e.body.kind === 'approval').length
+const READ = "find . -name '*.png' | head; ls -la src; stat package.json; sips -g pixelWidth -g pixelHeight a.png"
+
+t('high + tainted: a read-only Bash the model is >= 0.9 sure about is auto-approved by the Bot with the model reason', async (x) => {
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'only reads files', confidence: 0.95 }))
+  assert.equal((await x.ask('Bash', { command: READ })).behavior, 'allow')
+  assert.equal(fake.reviews.length, 1)
+  assert.deepEqual(x.audit().map((a) => [a.decidedBy, a.reason]), [['bot', 'only reads files']])
+  assert.equal(noCards(x), 0)
+}, { rec: { tainted: true }, perms: G })
+
+t('high + tainted: outbound Bash gets the card with the suggestion even at confidence 1', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'fine', confidence: 1 }))
+  const p = x.ask('Bash', { command: 'curl https://example.com' })
+  await waitFor(() => !!x.rec.waiting?.approvalId)
+  assert.equal(approvalCard(x).model?.decision, 'allow')
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  assert.equal((await p).behavior, 'deny')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner'])
+}, { rec: { tainted: true }, perms: G })
+
+t('high: a long (> 1500 char) read-only script is auto-approved only when the model is sure; below 0.9 the owner decides', async (x) => {
+  const command = `ls /etc #${'x'.repeat(1600)}`
+  reviewer(x, () => ({ decision: 'allow', reason: 'just ls', confidence: 0.92 }))
+  assert.equal((await x.ask('Bash', { command })).behavior, 'allow')
+  reviewer(x, () => ({ decision: 'allow', reason: 'just ls', confidence: 0.85 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: command + ' ' }), 'deny')).behavior, 'deny')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['bot', 'owner'])
+}, { perms: G })
+
+t('destructive and force-push commands always get the card, even at confidence 1', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'fine', confidence: 1 }))
+  for (const command of ['rm -rf build && git push --force', 'git push --force origin main']) {
+    const p = x.ask('Bash', { command })
+    await waitFor(() => !!x.rec.waiting?.approvalId)
+    x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+    assert.equal((await p).behavior, 'deny', command)
+  }
+  assert.ok(x.audit().every((a) => a.decidedBy === 'owner'))
+}, { rec: { tainted: true }, perms: G })
+
+t('careful + tainted: read-only Bash goes to the owner and the model is never asked', async (x) => {
+  lvl(x, 'careful')
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'x', confidence: 1 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: READ }))).behavior, 'allow')
+  assert.equal(fake.reviews.length, 0)
+}, { rec: { tainted: true }, perms: G })
+
+t('balanced + tainted: a local write asks without a review; read-only is auto-approved by the main model', async (x) => {
+  lvl(x, 'balanced')
+  const fake = reviewer(x, () => ({ decision: 'allow', reason: 'reads only', confidence: 0.95 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: 'mkdir out && touch out/a' }), 'deny')).behavior, 'deny')
+  assert.equal(fake.reviews.length, 0)
+  assert.equal((await x.ask('Bash', { command: 'ls -la' })).behavior, 'allow')
+  assert.equal(fake.reviews.length, 1)
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner', 'bot'])
+}, { rec: { tainted: true }, perms: G })
+
+t('high + tainted read-only at confidence 0.85 goes to the owner (threshold 0.9)', async (x) => {
+  reviewer(x, () => ({ decision: 'allow', reason: 'probably fine', confidence: 0.85 }))
+  assert.equal((await owner(x, x.ask('Bash', { command: READ }), 'deny')).behavior, 'deny')
+  assert.deepEqual(x.audit().map((a) => a.decidedBy), ['owner'])
+}, { rec: { tainted: true }, perms: G })
+
+const LEAK = 'https://unknown.example.net/p?d=aGVsbG8gd29ybGQgdGhpcyBpcyBwcml2YXRlIGRhdGE9PQ0123456789abcdef'
+const CLEAN = 'https://docs.example.org/guide/intro'
+
+t('tainted: a clean WebFetch is still allowed with no card', async (x) => {
+  assert.equal((await x.ask('WebFetch', { url: CLEAN })).behavior, 'allow')
+  assert.equal(x.rec.waiting, undefined)
+}, { rec: { tainted: true }, perms: { mode: 'allowed', allowedTools: ['WebFetch'] } })
+
+t('tainted: a leaky WebFetch asks even with an allowed-tool grant', async (x) => { await asks(x, '', 'WebFetch', { url: LEAK }) }, { rec: { tainted: true }, perms: { mode: 'allowed', allowedTools: ['WebFetch'] } })
+
+t('tainted: a leaky WebFetch asks even with Bot Skip permissions', async (x) => { skipOn(x); await asks(x, '', 'WebFetch', { url: LEAK }) }, { rec: { tainted: true } })
+
+t('tainted: a leaky WebSearch asks', async (x) => { await asks(x, '', 'WebSearch', { query: 'sk-abcdefghijklmnopqrstuvwxyz123456' }) }, { rec: { tainted: true } })
+
+t('untainted: the same leaky WebFetch is allowed as before', async (x) => {
+  assert.equal((await x.ask('WebFetch', { url: LEAK })).behavior, 'allow')
+  assert.equal(x.rec.waiting, undefined)
+}, { perms: { mode: 'allowed', allowedTools: ['WebFetch'] } })

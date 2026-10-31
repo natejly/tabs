@@ -5,13 +5,13 @@ import { conciergeRefusal, confirmRoute, patchExchange, refusal, saveExchange } 
 import { contextLine } from '../prompt.js'
 import { errMsg } from '../util.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, type Check, type JobType } from '../routing.js'
-import { resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
+import { buildSnapshot, resolveChildTools, TERMINAL_TOOLS } from '../snapshot.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 /** Kept for the legacy tool name and old tests; the limit now comes from Settings.loop.subagentMaxConcurrent. */
 export const MAX_RUNNING_SUBAGENTS = 4 // H2
 
-interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[] }
+interface TaskInput { agent?: string; description: string; prompt: string; background: boolean; worker?: string; /** Asked through ask_bot: the card says "Asked X". */ ask?: boolean; /** run_in_background: fixed-tier attempts by job type. */ route?: { job: JobType; check?: Check }; /** Allowlist. Undefined = default (no terminal). `terminal` already expanded. */ tools?: string[]; /** The parent tool call, kept so the owner can Retry a config-error failure. */ retry?: { tool: string; input: Record<string, unknown> } }
 
 export function parseTools(v: unknown): string[] | undefined {
   if (v === undefined) return undefined
@@ -19,6 +19,10 @@ export function parseTools(v: unknown): string[] | undefined {
   const out = v.flatMap((t) => (t === 'terminal' ? [...TERMINAL_TOOLS] : [t])).filter((t) => t !== 'task')
   return out.includes('box_shell') && !out.includes('computer') ? [...out, 'computer'] : out // the screen belongs to the same box as the shell
 }
+
+/** A worker made no usable tool call because its tools were misconfigured: not a result, and the owner may Retry. */
+class ConfigError extends Error {}
+const CONFIG_REJECT = /^Unknown tool "|is not available to background workers/
 
 /** Runs on one worker's session are serialized so a follow-up never interleaves with an earlier run. */
 const chains = new Map<string, Promise<unknown>>()
@@ -90,13 +94,25 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   // P5: a child of a tainted turn starts tainted (it may be handed private data); snapshot now, since a background parent keeps running.
   const inheritSources = c.turn.tainted ? [...c.turn.sources] : undefined
   const taint = new Set<string>()
+  // Zero usable tool calls because of config: no tool call and an empty effective list (unless the job asked for none), or every call rejected as unknown/unavailable.
+  const configError = (sid: string, base: number): boolean => {
+    const blocks = ctx.msgs.load(sid).slice(base).flatMap((m) => (Array.isArray(m.content) ? m.content : [])) as { type: string; is_error?: boolean; content?: unknown }[]
+    const uses = blocks.filter((b) => b.type === 'tool_use').length
+    if (!uses) return tools?.length !== 0 && buildSnapshot(ctx, persona, { child: true, only: tools }).owner.size === 0
+    const res = blocks.filter((b) => b.type === 'tool_result')
+    return res.length >= uses && res.every((b) => b.is_error && CONFIG_REJECT.test(typeof b.content === 'string' ? b.content : ''))
+  }
+  const retryOf = (e: unknown) => (e instanceof ConfigError && i.retry ? { ...i.retry, sources: [...(inheritSources ?? []), ...taint] } : undefined)
   const run = (sig: AbortSignal, model?: string, n = 1) => {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(async () => {
       ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
+      const base = ctx.msgs.load(sid).length // a follow-up shares the session: only this run's messages count
       ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
       try {
-        return await ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(tools !== undefined ? { tools } : {}) })
+        const text = await ctx.loop.runConversation({ t: { ...t, agent: persona, mSessionId: sid, sideSessionId: sid, ...(asked ? { via: c.toolUseId } : {}) }, signal: sig, child: true, effort: 'low', quiet: true, source: 'task', inheritSources, model, ...(tools !== undefined ? { tools } : {}) })
+        if (!sig.aborted && configError(sid, base)) throw new ConfigError("No tools ran: the worker's tool list was empty or every call was rejected (config error). Nothing was changed. The owner can tap Retry.")
+        return text
       } finally {
         // P5: what the child read taints whoever receives its result, and the per-session record must not leak.
         for (const s of ctx.loop.takeSources(sid)) taint.add(s)
@@ -125,7 +141,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   if (i.background) {
     (i.route ? routed(signal, i.route) : run(signal))
       .then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
-      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), true, [...taint])))
+      .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), true, [...taint], retryOf(e))))
     const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
@@ -141,8 +157,8 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   } catch (e) {
     done('failed', errMsg(e))
     finishTrace(c.signal.aborted || signal.aborted ? 'cancelled' : 'failed')
-    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', errMsg(e), false)
-    throw new Error(`task failed because ${errMsg(e)}. Do the work yourself or try a smaller job.`)
+    ctx.tasks.finish(task.id, c.signal.aborted || signal.aborted ? 'cancelled' : 'failed', errMsg(e), false, undefined, retryOf(e))
+    throw new Error(`task failed because ${errMsg(e)}.${e instanceof ConfigError ? ' Tell the owner; do not retry it yourself.' : ' Do the work yourself or try a smaller job.'}`)
   }
 }
 
@@ -161,7 +177,7 @@ export const taskTools: ToolDef[] = [
     present: presentAsk,
     summary: (i) => `Ask ${i.bot}: ${String(i.question).slice(0, 80)}`,
     detail: (i) => String(i.question),
-    run: (i, c) => startTask(c, { agent: str(i.bot, 'bot'), description: `Ask ${str(i.bot, 'bot')}`, prompt: str(i.question, 'question'), background: false, ask: true }),
+    run: (i, c) => startTask(c, { agent: str(i.bot, 'bot'), description: `Ask ${str(i.bot, 'bot')}`, prompt: str(i.question, 'question'), background: false, ask: true, retry: { tool: 'ask_bot', input: i } }),
   },
   {
     // Older name of ask_bot (and of background copies of yourself); still works.
@@ -183,7 +199,7 @@ export const taskTools: ToolDef[] = [
     summary: (i) => `Start subagent: ${i.description}`,
     detail: (i) => String(i.prompt),
     run: (i, c) =>
-      startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools) }),
+      startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } }),
   },
   {
     // Legacy name, kept so existing Bots/prompts keep working: always background.
@@ -196,7 +212,7 @@ export const taskTools: ToolDef[] = [
     present: presentTask,
     summary: (i) => `Start subagent: ${i.title}`,
     detail: (i) => String(i.instructions),
-    run: (i, c) => startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true }),
+    run: (i, c) => startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, retry: { tool: 'spawn_subagent', input: i } }),
   },
   {
     name: 'run_in_background',
@@ -223,7 +239,7 @@ export const taskTools: ToolDef[] = [
         if (check.pattern) try { new RegExp(check.pattern) } catch (e) { throw new Error(`run_in_background failed because check.pattern is not a valid regex: ${errMsg(e)}`) }
         if (!Object.keys(check).length) check = undefined
       }
-      return startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, route: { job, check } })
+      return startTask(c, { description: str(i.title, 'title'), prompt: str(i.instructions, 'instructions'), background: true, route: { job, check }, retry: { tool: 'run_in_background', input: i } })
     },
   },
 ]

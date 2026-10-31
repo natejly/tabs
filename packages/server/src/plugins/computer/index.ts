@@ -25,7 +25,9 @@ const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => {
 // One box manager per ctx (slot factory): it reads the ctx's configured image and the folders plugins mount into a Bot's box (`boxMounts`, e.g. ~/files).
 const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   const raw = backend.kind === 'apple-container' ? containerCli : dockerCli
-  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind), limits: boxLimits(ctx) })
+  const box = createDockerBox(ctx.cfg.boxImage, { backend, maxRunning: ctx.cfg.maxBoxes, mounts: mounts(ctx), onFallback: () => buildImageSoon(backend.kind), limits: boxLimits(ctx),
+    onBlocked: (agentId, tool, path) => ctx.audit.log('chrome_exfil_blocked', agentId, { agentId, tool, path }), // tool and path only
+    beforeStop: async (agentId) => { for (const m of ctx.plugins.list()) try { await m.beforeBoxStop?.(ctx, agentId) } catch { /* best effort */ } } })
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin, onReady: reapplyDock(ctx, box) })
   void box.adoptRunning?.().catch(() => {})
@@ -54,7 +56,7 @@ const computer: PluginManifest = {
   tools: [...base, computerTool, handoffTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
   forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: base }),
-  hot: ['box_shell', 'box_read_file', 'box_write_file', 'box_list_directory', 'deliver'],
+  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
   outbound: [],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
   untrusted: ['computer'],
@@ -128,7 +130,7 @@ const computer: PluginManifest = {
     app.post('/api/agents/:id/box/stop', async (c) => c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
-  guide: "Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
+  guide: "Your files folder is also /home/box/files (~/files) in your computer, so shell and code see what the file tools see; crew files are not there, use the file tools. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",
   /** Quiet card for files the Bot made but did not deliver. One find, no daemon; skipped when the box is not running. */
   async turnEnd(ctx, t, turn, { finalText, startedAt, signal }) {
     const id = t.agent.id

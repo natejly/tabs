@@ -8,6 +8,7 @@ import { stateBadge, stateLabel } from '../../lib/code/text'
 import { sessionView, setSessionView, subscribeCodingView, type CodeView } from '../../lib/code/view'
 import { Banner, Segmented, Spinner } from '../../ui'
 import { Icon } from '../icons'
+import { approvalErr } from '../entries/ApprovalCardView'
 import { ActivityStream, SummaryBubbles } from './ActivityStream'
 import { usePanelOpen, usePoll, useSessionEvents } from './hooks'
 import { TermView, type TermPage } from './TermView'
@@ -41,7 +42,10 @@ function SessionTerm({ id, agentId, live, load }: { id: string; agentId: string;
 function WaitingBanner({ w, agentId, onDone }: { w: CodeWaiting; agentId: string; onDone(): void }) {
   const { openHref } = useApp()
   const [err, setErr] = useState<string | null>(null)
-  const go = (r: 'allow-once' | 'deny' | 'always') => void api.resolveApproval(w.approvalId!, r).then(onDone).catch((e) => setErr(errText(e)))
+  // The waiting record carries no hash: read it from the pending list so the owner approves exactly what is queued.
+  const go = (r: 'allow-once' | 'deny' | 'always') => void api.pendingApprovals()
+    .then((l) => { const h = l.find((p) => p.approvalId === w.approvalId)?.actionHash; if (!h) throw new Error('This request is no longer waiting.'); return api.resolveApproval(w.approvalId!, r, h) })
+    .then(onDone).catch((e) => setErr(approvalErr(e)))
   return (
     <Banner kind="warn">
       <strong>{w.title}</strong>{w.detail ? <> <span className="hint truncate">{w.detail.split('\n')[0]}</span></> : null}

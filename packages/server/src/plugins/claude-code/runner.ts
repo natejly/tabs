@@ -1,3 +1,4 @@
+import { redactSecrets } from '../../redact.js'
 import { wakeFailed } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
@@ -126,11 +127,18 @@ export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx,
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
+/** Hook-driven sessions never pump SDK messages, so the job's log only grows when we say so. waiting/idle = alive, not stalled. */
+function beat(ctx: Ctx, s: Rec): void {
+  const idle = s.state === 'waiting' || s.state === 'idle'
+  const line = s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
+  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle }) } catch { /* not registered */ }
+}
 export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
   if (state === 'running' && pendingAsks.get(s)?.length) state = 'waiting'
   if (s.state !== state) {
     s.state = state
     addEvent(ctx, s.id, { kind: 'status', state })
+    beat(ctx, s)
     if (state === 'stopped' || state === 'failed') for (const id of s.decidedCards?.splice(0) ?? []) ctx.tx.update(id, { state: 'done', note: 'Session ended' })
   }
   save(ctx, s, true)
@@ -291,7 +299,7 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
     finish(ctx, l, 'failed', 'The Claude Code process ended unexpectedly')
   } catch (e) {
     const err = `${cliError(e)}${l.rec.stderrTail ? `\n${l.rec.stderrTail.trim()}` : ''}`
-    finish(ctx, l, 'failed', ctx.vault?.scrubAll?.(err) ?? err)
+    finish(ctx, l, 'failed', redactSecrets(ctx.vault?.scrubAll?.(err) ?? err))
   }
 }
 
@@ -534,7 +542,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
       let h: Record<string, unknown>
       try { h = JSON.parse(ln) } catch { continue }
       if (h.hook_event_name === 'SessionStart') (ready = true, startup && clearTimeout(startup))
-      try { onHook(ctx, l, h) } catch (err) { log.error('claude-code', '[claude-code] hook failed:', { extra: errMsg(err) }) }
+      try { onHook(ctx, l, h); beat(ctx, l.rec) } catch (err) { log.error('claude-code', '[claude-code] hook failed:', { extra: errMsg(err) }) }
     }
   }, timing.pollMs)
   poll.unref()
@@ -551,7 +559,10 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   l.unwatch = () => (clearInterval(poll), clearTimeout(startup), dropHookSecret(s.id))
   proc.on('close', (code) => {
     if (l.done) return
-    if (code) { const out = tail(); finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `claude exited with status ${code}${out ? `: ${out}` : ''}`) }
+    if (code !== 0) { // null = killed by a signal (node-pty reports no code then); that is a failure, not a clean end
+      const out = tail()
+      finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `${code === null ? 'claude was killed' : `claude exited with status ${code}`}${out ? `: ${out}` : ''}`)
+    }
     else { finish(ctx, l, 'idle'); env.report(ctx, s, 'ended its terminal session') }
   })
   return l
@@ -675,7 +686,7 @@ export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx
 /** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
   const s = need(ctx, id)
-  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running')
+  if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with claude_code_steer')
   const ask = admit(ctx, confirm, s.agentId)
   if (ask) return ask
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)

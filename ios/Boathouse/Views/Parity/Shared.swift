@@ -9,8 +9,39 @@ extension AppState {
     @discardableResult
     func attempt(_ f: () async throws -> Void) async -> Bool {
         guard canWrite else { show("You are offline. Try again when you are back at the dock."); return false }
-        do { try await f(); return true } catch { show(error.localizedDescription); return false }
+        do { try await f(); return true } catch { show(Visibility.errorText(error.localizedDescription)); return false }
     }
+}
+
+/// One-tap Retry for a failed, retryable job; a failure shows as a toast, then `done` refreshes.
+struct RetryButton: View {
+    @Environment(AppState.self) private var state
+    let id: String
+    var done: () async -> Void = {}
+    var body: some View {
+        Button("Retry") { Task { _ = await state.attempt { try await state.api?.retryTask(id) }; await done() } }
+            .buttonStyle(.bordered).disabled(!state.canWrite)
+    }
+}
+
+/// Chat card for a failed job: always shown; Retry only while the task is still retryable (desktop `RetryTask`).
+struct FailedTaskCard: View {
+    @Environment(AppState.self) private var state
+    let event: TaskEventBody
+    let agentId: String
+    @State private var task: TaskItem?
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Job failed").font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
+                Text(event.title).font(.subheadline).foregroundStyle(Theme.text).lineLimit(2)
+            }
+            Spacer()
+            if let t = task, t.canRetry { RetryButton(id: t.id) { await load() } }
+        }.padding(10).card()
+        .task(id: event.taskId) { await load() }
+    }
+    private func load() async { task = try? await state.api?.tasks(agentId: agentId).first { $0.id == event.taskId } }
 }
 
 struct Pill: View {

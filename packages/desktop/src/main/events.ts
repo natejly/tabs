@@ -1,28 +1,40 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
 import type { Agent, Entry } from '@boathouse/protocol'
-import { parseSse, sseBackoffMs } from './logic'
+import { redact } from '@boathouse/protocol/redact'
+import { SSE_STALL_MS } from '@boathouse/protocol'
+import { parseApprovals, parseSse, sseBackoffMs } from './logic'
+import { resolveApproval } from './notify'
 import { getHalted } from './local-settings'
 import { serverToken, serverUrl } from './server'
 import { emitState, lifecycle, state } from './state'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const stallMs = Number(process.env.BOATHOUSE_SSE_STALL_MS) || SSE_STALL_MS // env override is for tests only
 
 function applyEntry(e: Entry, connectedAt: number): boolean {
   const b = e.body
   if (b.kind !== 'approval') return false
-  if (b.status !== 'pending') state.approvals.delete(b.approvalId)
+  if (b.status !== 'pending') { state.approvals.delete(b.approvalId); resolveApproval(b.approvalId) }
   else if (e.createdAt >= connectedAt - 10 * 60_000) state.approvals.add(b.approvalId)
   return true
 }
 
 export function startEvents(onFreshEntry: (e: Entry) => void): void {
   void (async () => {
+    let dog: NodeJS.Timeout | undefined
     for (let attempt = 0; !lifecycle.isQuitting; ) {
       try {
         const connectedAt = Date.now()
-        const res = await fetch(`${serverUrl()}/events`, { headers: { authorization: `Bearer ${serverToken()}` } })
+        const ac = new AbortController()
+        let last = Date.now() // a dead stream (sleep, network change) never errors: abort it when pings stop
+        dog = setInterval(() => { if (Date.now() - last > stallMs) ac.abort() }, Math.min(5000, stallMs / 3))
+        const res = await fetch(`${serverUrl()}/events`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: ac.signal })
         if (!res.ok || !res.body) throw new Error(`events ${res.status}`)
         attempt = 0
+        try { // older pending cards never arrive over SSE: seed the real set
+          const ids = parseApprovals(await (await fetch(`${serverUrl()}/api/approvals`, { headers: { authorization: `Bearer ${serverToken()}` }, signal: AbortSignal.timeout(5000) })).json())
+          if (ids) { state.approvals = new Set(ids); emitState() }
+        } catch { /* keep what SSE gives us */ }
         try { // seed bot names for notification titles
           const r = await fetch(`${serverUrl()}/api/agents`, { headers: { authorization: `Bearer ${serverToken()}` } })
           for (const a of (await r.json()) as Agent[]) state.agents.set(a.id, { name: a.name, status: a.status })
@@ -31,6 +43,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
         const dec = new TextDecoder()
         let buf = ''
         for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+          last = Date.now()
           const parsed = parseSse(buf + dec.decode(chunk, { stream: true }))
           buf = parsed.rest
           for (const f of parsed.frames) {
@@ -49,8 +62,8 @@ export function startEvents(onFreshEntry: (e: Entry) => void): void {
         }
       } catch (e) {
         if (lifecycle.isQuitting) return
-        console.error('[desktop] events:', (e as Error).message)
-      }
+        console.error('[desktop] events:', redact(String((e as Error)?.stack ?? e)))
+      } finally { clearInterval(dog) }
       await sleep(sseBackoffMs(attempt++))
     }
   })()

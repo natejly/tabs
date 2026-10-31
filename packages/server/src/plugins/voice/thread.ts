@@ -232,6 +232,7 @@ export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta
   if (said) hist.push({ role: 'assistant', text: said }) // an empty line would be a blank turn for the model
   saveVoiceHistory(ctx, agent.id, hist)
   if (r.handoff) {
+    ack.tool('work') // no-op if the model already spoke or acked; covers a silent or forced handoff
     // A command request goes over in the owner's own words: the voice model has written its own where-and-how into the task before.
     const task = (COMMAND.test(text) ? text : r.task || text).trim().slice(0, 2000) || text
     ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'event_line', text: `Task from voice: ${oneLine(task)}` })

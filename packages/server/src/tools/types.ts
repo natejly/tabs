@@ -111,6 +111,8 @@ export interface ToolDef {
   plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */
   endsTurn?: boolean
+  /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
+  poll?: true
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */

@@ -15,7 +15,7 @@ test('kindOfName: case, dots, no extension, lookalikes', () => {
   assert.equal(kindOfName(''), undefined)
   assert.equal(kindOfName('x.svg'), undefined)
   assert.equal(kindOfName('x.html'), undefined)
-  assert.equal(kindOfName('x.pptx'), undefined)
+  assert.equal(kindOfName('x.pptx'), 'pptx')
   assert.ok(!ACCEPT.includes('.svg') && !ACCEPT.includes('.html'))
 })
 

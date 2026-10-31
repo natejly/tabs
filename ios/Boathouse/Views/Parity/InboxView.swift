@@ -11,6 +11,7 @@ struct InboxView: View {
     @State private var loaded = false
     @State private var busy: String?
     @State private var deleting: InboxItem?
+    @Environment(\.openURL) private var openURL
 
     private var sections: [(title: String, items: [InboxItem])] { InboxModel.sections(items, agentId: agentId.isEmpty ? nil : agentId, showArchived: archived) }
 
@@ -55,15 +56,19 @@ struct InboxView: View {
                     }
                 }
             }.buttonStyle(.plain)
-            if let actions = i.actions, !actions.isEmpty {
+            let actions = (i.actions ?? []).filter { InboxModel.route($0) != .hidden }
+            if !actions.isEmpty {
                 HStack {
                     ForEach(Array(actions.enumerated()), id: \.offset) { _, a in
-                        Button(a.label) { Task { await write { _ = try await state.api?.inboxAction(i.id, action: a.id) } } }
+                        Button(a.label) {
+                            if case .open(let u) = InboxModel.route(a) { openURL(u) }
+                            else { Task { await write { _ = try await state.api?.inboxAction(i.id, action: a.id) } } }
+                        }
                             .buttonStyle(AccentButtonStyle(tone: a.style == "danger" ? Theme.bad : Theme.accent, filled: a.style == "primary"))
                             .disabled(!state.canWrite || busy != nil)
                     }
                 }
-            } else if i.actionable { Text("Open to review").font(.caption).foregroundStyle(Theme.text3) }
+            } else if i.actionable { Text(i.actions?.isEmpty == false ? "Open on your Mac to finish" : "Open to review").font(.caption).foregroundStyle(Theme.text3) }
         }
         .swipeActions(edge: .trailing) {
             Button(i.archived ? "Unarchive" : "Archive") { Task { await write { try await state.api?.inboxArchive(i.id, archived: !i.archived) } } }.tint(Theme.borderStrong)

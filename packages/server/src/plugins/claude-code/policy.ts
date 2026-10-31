@@ -10,18 +10,20 @@ import { dangerous, inside } from './perms.js'
 import { ask } from './prompts.js'
 import { liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
+import { redactSecrets } from '../../redact.js'
+import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gate.js'
 import { triage } from '../../decisions.js'
 
 export interface PolicyInput { toolName: string; toolInput: Record<string, unknown>; cwd: string; repoRoot?: string; branch?: string }
 export interface Verdict { decision: 'allow' | 'deny' | 'ask'; reason: string; /** Judge's plain-English what/why. */ intent?: string }
 type Rule = 'allow' | 'gray' | 'ask' | 'deny'
-type R = { r: Rule; why: string }
+type R = { r: Rule; why: string; /** Sends data off this machine (network, deploy, push, remote copy). */ out?: boolean }
 export type Judge = (i: PolicyInput) => Promise<Verdict>
 
 const RANK: Record<Rule, number> = { allow: 0, gray: 1, ask: 2, deny: 3 }
-const worst = (rs: R[]): R => rs.reduce((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' })
+const worst = (rs: R[]): R => { const w = rs.reduce<R>((a, b) => (RANK[b.r] > RANK[a.r] ? b : a), { r: 'allow', why: 'nothing risky' }); return rs.some((x) => x.out) ? { ...w, out: true } : w }
 const s = (v: unknown): string => (typeof v === 'string' ? v : '')
-const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why })
+const A = (why: string): R => ({ r: 'allow', why }), Q = (why: string): R => ({ r: 'ask', why }), G = (why: string): R => ({ r: 'gray', why }), QO = (why: string): R => ({ r: 'ask', why, out: true })
 
 const SECRET = /(^|\/)\.env(\.(?!example|sample|template)[\w.-]+)?$|\.(pem|p12|pfx|key|keychain|keychain-db)$|(^|\/)(id_rsa|id_ed25519|id_ecdsa|\.netrc|\.npmrc|\.pgpass|credentials(\.json)?)$|\/\.(ssh|aws|gnupg|kube)\/|Library\/Keychains/
 const TOKEN = /\b(sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16}|xox[bpa]-[A-Za-z0-9-]{10,}|Bearer\s+[A-Za-z0-9._~+/-]{20,})/
@@ -40,7 +42,18 @@ function pathRule(i: PolicyInput, p: string, write: boolean): R {
 }
 const looksPath = (w: string): boolean => /^(\/|~|\$|\.\.?\/|\.\.$)/.test(w) || /\.(env|pem|key)$/.test(w) || SECRET.test(w)
 
-const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr', 'git-lfs'])
+const READ_CMDS = new Set(['ls', 'cat', 'head', 'tail', 'less', 'more', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'fd', 'tree', 'stat', 'file', 'du', 'df', 'pwd', 'echo', 'printf', 'which', 'whereis', 'type', 'date', 'uname', 'whoami', 'id', 'hostname', 'sort', 'uniq', 'cut', 'tr', 'sed', 'diff', 'cmp', 'jq', 'realpath', 'dirname', 'basename', 'test', '[', 'true', 'false', 'sleep', 'ps', 'cd', 'xxd', 'od', 'nl', 'column', 'comm', 'paste', 'rev', 'tac', 'shasum', 'md5', 'md5sum', 'sha256sum', 'lsof', 'nproc', 'seq', 'yes', 'expr'])
+/** READ_CMDS members that still write a file, run a program or set system state with these flags/operands. */
+const readWrites = (name: string, a: string[]): boolean => {
+  const ops = a.filter((x) => !x.startsWith('-'))
+  return name === 'rg' ? a.some((x) => /^--pre(=|$)/.test(x))
+    : name === 'fd' ? a.some((x) => /^(-x|-X|--exec|--exec-batch)(=|$)/.test(x))
+    : name === 'sort' ? a.some((x) => /^(--output(=|$)|-[a-zA-Z]*o)/.test(x))
+    : name === 'uniq' ? ops.length > 1
+    : name === 'tree' ? a.some((x) => /^-[a-zA-Z]*o$/.test(x))
+    : name === 'date' ? a.some((x) => /^(-s|--set)(=|$)/.test(x))
+    : name === 'hostname' ? ops.length > 0 : false
+}
 const WRITE_CMDS = new Set(['cp', 'mv', 'mkdir', 'touch', 'ln', 'tee', 'truncate', 'rm', 'rmdir', 'chmod', 'chown', 'chgrp'])
 const RUNNERS = new Set(['tsc', 'vitest', 'jest', 'eslint', 'prettier', 'playwright', 'pytest', 'mypy', 'ruff', 'black', 'tox', 'swiftlint', 'swiftformat', 'xcodegen', 'biome', 'tsx', 'turbo', 'nx', 'vite', 'next', 'webpack', 'esbuild', 'rollup', 'node:test'])
 const PM_OK = new Set(['test', 't', 'build', 'install', 'i', 'add', 'ci', 'remove', 'rm', 'uninstall', 'update', 'up', 'upgrade', 'dev', 'start', 'serve', 'watch', 'lint', 'format', 'typecheck', 'check', 'why', 'ls', 'list', 'outdated', 'audit', 'root', 'bin', 'rebuild', 'prune', 'dedupe', 'view', 'info', 'init', 'link', 'store', 'cache'])
@@ -82,11 +95,11 @@ function gitRule(i: PolicyInput, a: string[]): R {
     case 'checkout': return flags.includes('-b') || flags.includes('-B') || (!flags.length && args.length === 1) ? A('switches or creates a branch') : G('git checkout')
     case 'branch': return !flags.length || flags.every((f) => ['-a', '-r', '-v', '-vv', '--list', '--show-current', '--merged', '--no-merged', '--contains'].includes(f)) ? A('lists branches') : /^-[dD]$|--delete/.test(flags.join(' ')) ? Q('deletes a branch') : G('git branch change')
     case 'push': {
-      if (flags.some((f) => /^--(delete|mirror|tags|all|prune)/.test(f))) return Q('git push of tags, all refs or a deletion')
+      if (flags.some((f) => /^--(delete|mirror|tags|all|prune)/.test(f))) return QO('git push of tags, all refs or a deletion')
       const targets = args.slice(1).flatMap((x) => x.split(':'))
-      if (targets.some((x) => GIT_ROOTS.has(x.replace(/^refs\/heads\//, '')))) return Q('push to a protected branch')
-      if (!targets.length && i.branch && GIT_ROOTS.has(i.branch)) return Q('push from a protected branch')
-      return Q('git push sends commits to the remote')
+      if (targets.some((x) => GIT_ROOTS.has(x.replace(/^refs\/heads\//, '')))) return QO('push to a protected branch')
+      if (!targets.length && i.branch && GIT_ROOTS.has(i.branch)) return QO('push from a protected branch')
+      return QO('git push sends commits to the remote')
     }
     case 'worktree': return args[0] === 'list' ? A('lists worktrees') : G('git worktree')
     case 'rebase': case 'filter-branch': case 'filter-repo': case 'replace': return Q(`git ${sub} rewrites history`)
@@ -98,10 +111,10 @@ function gitRule(i: PolicyInput, a: string[]): R {
 
 function ghRule(a: string[]): R {
   const [grp, act] = a.filter((x) => !x.startsWith('-'))
-  if (grp === 'api') return a.some((x, n) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[n + 1] ?? '') || /^(-f|-F|--field|--raw-field|--input)$/.test(x)) ? Q('gh api write') : A('gh api GET')
+  if (grp === 'api') return a.some((x, n) => /^(-X|--method)$/.test(x) && !/^get$/i.test(a[n + 1] ?? '') || /^(-f|-F|--field|--raw-field|--input)$/.test(x)) ? QO('gh api write') : A('gh api GET')
   if (grp === 'pr' && ['view', 'list', 'diff', 'status', 'checks', 'create'].includes(act ?? '')) return A(`gh pr ${act}`)
   if (['issue', 'run', 'repo', 'workflow'].includes(grp ?? '') && ['view', 'list', 'status', 'watch'].includes(act ?? '')) return A(`gh ${grp} ${act}`)
-  if (grp === 'auth' || grp === 'secret' || grp === 'release' || (grp === 'pr' && act === 'merge')) return Q(`gh ${grp} ${act ?? ''} is outward-facing`.trim())
+  if (grp === 'auth' || grp === 'secret' || grp === 'release' || (grp === 'pr' && act === 'merge')) return QO(`gh ${grp} ${act ?? ''} is outward-facing`.trim())
   return G(`gh ${grp ?? ''} ${act ?? ''}`.trim())
 }
 
@@ -129,16 +142,16 @@ function argvRule(i: PolicyInput, argv: string[]): R {
     const k = args.findIndex((x) => /^-[a-zA-Z]*c$/.test(x))
     return k >= 0 && args[k + 1] ? worst(commandRules(i, args[k + 1]!)) : G('runs a shell script')
   }
-  if (NET_OUT.has(name)) return Q(`${name} can send data off this machine or touch the system`)
-  if (DEPLOY_CMDS.has(name)) return Q(`${name} deploys or changes cloud resources`)
+  if (NET_OUT.has(name)) return QO(`${name} can send data off this machine or touch the system`)
+  if (DEPLOY_CMDS.has(name)) return QO(`${name} deploys or changes cloud resources`)
   if (name === 'curl' || name === 'wget') {
     const bad = args.some((x, n) => /^(-d|-F|-T|--data.*|--form.*|--upload-file|--post-.*|--json|--method=(?!get|head).*)$/i.test(x) || /^-[a-zA-Z]*[dFT]$/.test(x) || (/^(-X|--request)$/.test(x) && !/^(get|head)$/i.test(args[n + 1] ?? '')))
-    if (bad) return Q(`${name} sends data`)
+    if (bad) return QO(`${name} sends data`)
     if (args.some((x) => /^(--config|-[a-zA-Z]*K)(=|$)/.test(x))) return Q(`${name} -K reads a config file that can write files`)
     const outs = args.flatMap((x, n) => { const m = /^--(?:output|output-document|directory-prefix|output-dir)=(.*)$/.exec(x); return m ? [m[1]!] : /^(--(output|output-document|directory-prefix|output-dir)|-[a-zA-Z]*[oOP])$/.test(x) ? [args[n + 1] ?? ''] : [] }).filter((t) => t && t !== '-')
-    return worst(outs.map((t) => pathRule(i, t, true)).concat(Q(`${name} uses the network`)))
+    return worst(outs.map((t) => pathRule(i, t, true)).concat(QO(`${name} uses the network`)))
   }
-  if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? Q('rsync to a remote') : G('rsync')
+  if (name === 'rsync') return args.some((x) => /^[^/\s-][^/\s]*:/.test(x)) ? QO('rsync to a remote') : G('rsync')
   if (name === 'kubectl') { const { sub } = subOf(args); return ['get', 'describe', 'logs', 'top', 'config', 'version', 'explain', 'diff'].includes(sub ?? '') ? A('read-only kubectl') : Q('kubectl changes the cluster') }
   if (name === 'terraform' || name === 'tofu') { const { sub } = subOf(args); return ['plan', 'validate', 'fmt', 'init', 'show', 'output', 'version'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''} changes infrastructure`) }
   if (name === 'docker' || name === 'podman') { const { sub } = subOf(args); return ['ps', 'images', 'logs', 'build', 'inspect', 'version', 'info', 'compose', 'stats', 'top'].includes(sub ?? '') ? A(`${name} ${sub}`) : Q(`${name} ${sub ?? ''}`.trim()) }
@@ -175,6 +188,7 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   if (name === 'sed' && args.some((x) => /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return G('sed can run commands or write files')
   if (name === 'find' && args.some((x) => ['-exec', '-execdir'].includes(x))) return G('find -exec')
   if (name === 'env' || name === 'printenv') return G('prints the environment, which can hold secrets')
+  if (READ_CMDS.has(name) && readWrites(name, args)) return G(`${name} can write or run commands`)
   if (READ_CMDS.has(name)) return worst(args.filter(looksPath).map((x) => pathRule(i, x, false)).concat(A(`read-only ${name}`)))
   if (WRITE_CMDS.has(name)) {
     const ops = args.filter((x) => !x.startsWith('-')).slice(name === 'chmod' || name === 'chown' || name === 'chgrp' ? 1 : 0)
@@ -183,10 +197,13 @@ function argvRule(i: PolicyInput, argv: string[]): R {
   return G(`${name} is not a known command`)
 }
 
+/** Heredoc bodies are data; fd dups (2>&1) would parse as a command separator. */
+const flatten = (cmd: string): string => cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '')
+
 /** Redirect targets are file writes: split them off, check them, and return the argv without them. */
 function commandRules(i: PolicyInput, cmd: string): R[] {
   const out: R[] = []
-  const flat = cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '') // heredoc bodies are data; fd dups (2>&1) would parse as a command separator
+  const flat = flatten(cmd)
   if (TOKEN.test(flat)) out.push(Q('contains a token or secret'))
   let away = false // a cd left the worktree: later relative paths no longer resolve against cwd
   for (const argv of parse(flat)) {
@@ -207,6 +224,59 @@ function commandRules(i: PolicyInput, cmd: string): R[] {
     }
   }
   return out.length ? out : [G('empty command')]
+}
+
+const GIT_READ = new Set(['status', 'diff', 'log', 'show', 'blame', 'ls-files', 'rev-parse', 'describe', 'shortlog', 'grep', 'cat-file', 'rev-list', 'merge-base'])
+const SIPS_OK = new Set(['-g', '--getProperty', '-1', '--oneLine', '-h', '--help', '-v', '--version', '--formats'])
+/** Strict deterministic allowlist, no model: 'read' = only reads, 'local' = also writes inside the worktree, undefined = anything else. */
+export function localCheck(i: PolicyInput): 'read' | 'local' | undefined {
+  const c = classify(i)
+  if (c.out || c.r === 'deny') return undefined
+  const p = s(i.toolInput.file_path) || s(i.toolInput.notebook_path) || s(i.toolInput.path)
+  switch (i.toolName) {
+    case 'Read': case 'Glob': case 'Grep': case 'LS': return c.r === 'allow' || c.r === 'gray' ? 'read' : undefined
+    case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit': return p && pathRule(i, p, true).r === 'allow' ? 'local' : undefined
+    case 'Bash': break
+    default: return undefined
+  }
+  const cmd = s(i.toolInput.command)
+  if (TOKEN.test(cmd) || /`|\$\(|[<>]\(/.test(cmd)) return undefined
+  let res: 'read' | 'local' = 'read', away = false
+  for (const argv of parse(flatten(cmd))) {
+    const clean: string[] = []
+    for (let k = 0; k < argv.length; k++) {
+      const m = /^\d*(>>?\|?|&>>?)(.*)$/.exec(argv[k]!)
+      if (!m) { if (/^\d*<$/.test(argv[k]!)) k++; else if (!/^\d*<[^<]/.test(argv[k]!)) clean.push(argv[k]!); continue }
+      const t = m[2] || argv[++k] || ''
+      if (t.startsWith('&') || t === '/dev/null') continue
+      if (away || pathRule(i, t, true).r !== 'allow') return undefined
+      res = 'local'
+    }
+    if (!clean.length) continue
+    const name = path.basename(clean[0]!), args = clean.slice(1), ops = args.filter((x) => !x.startsWith('-'))
+    if (name === 'cd' || name === 'pushd' || name === 'popd') { const d = ops[0]; if (name === 'popd' || !d || d === '-' || pathRule(i, d, false).r !== 'allow' || !inside(i.cwd, expand(d))) away = true; continue }
+    if (['mkdir', 'touch', 'cp'].includes(name)) { if (away || !ops.length || ops.some((x) => pathRule(i, x, true).r !== 'allow')) return undefined; res = 'local'; continue }
+    if (name === 'git') { if (!GIT_READ.has(subOf(args).sub ?? '') || gitRule(i, args).r !== 'allow') return undefined }
+    else if (name === 'sips') { if (args.some((x) => x.startsWith('-') && !SIPS_OK.has(x))) return undefined }
+    else if (!READ_CMDS.has(name) || readWrites(name, args)) return undefined
+    else if (name === 'sed' && args.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--in-place' || /(^|[;}\s])(e|w)\s|\/[gpIi]*[ew]\b/.test(x))) return undefined
+    else if (name === 'find' && args.some((x) => /^-(exec|execdir|ok|okdir|delete|fprint\w*|fls)$/.test(x))) return undefined
+    if (args.some((x) => looksPath(x) && pathRule(i, x, false).r === 'ask')) return undefined
+  }
+  return res
+}
+
+/** Does this call send data off the machine (curl, ssh, deploys, git push, outward gh, remote rsync)? Wrappers (sudo, env, sh -c) are seen through like in `classify`. */
+export const outbound = (i: PolicyInput): boolean => i.toolName === 'Bash' && !!classify(i).out
+
+/**
+ * Could this WebFetch/WebSearch carry data out in its URL or query? Only asked of tainted sessions. A token, known secret or PII (email, phone, card, SSN) always leaks, even to a trusted host; otherwise
+ * a trusted host never does, and an untrusted one leaks when the web gate's fetchNeedsAsk says so (search: a suspicious query).
+ */
+export function webLeak(i: PolicyInput, sites: readonly string[]): boolean {
+  if (i.toolName === 'WebFetch') { const u = s(i.toolInput.url); return TOKEN.test(u) || redactSecrets(u) !== u || urlParts(u).some(pii) || (!trustedUrl(u, sites) && fetchNeedsAsk(u, {})) }
+  if (i.toolName === 'WebSearch') { const q = s(i.toolInput.query); return TOKEN.test(q) || redactSecrets(q) !== q || pii(q) || suspicious(q, undefined) }
+  return false
 }
 
 /** Rules only. Gray means no rule decided; `decide` then asks the judge. */

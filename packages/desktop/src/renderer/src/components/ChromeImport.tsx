@@ -1,8 +1,9 @@
-import type { Agent, ChromeGrant, ChromeOrigin, ChromeProfile } from '@boathouse/protocol'
+import { isSensitiveSite, type Agent, type ChromeExpiry, type ChromeGrant, ChromeOrigin, ChromeProfile } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
+import { emit } from '../lib/bus'
 import { api } from '../api'
 import { useApp } from '../context'
-import { confirmForget, confirmRevoke, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, WARNING } from '../lib/chromeimport'
+import { confirmForget, confirmRevoke, confirmSensitive, consumeRenew, EXPIRY_OPTIONS, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, SENSITIVE_WARNING, SIGNIN_DONE, SIGNIN_LINK, signinHint, signinNeedsName, WARNING } from '../lib/chromeimport'
 import { ErrorBanner } from '../pages/common'
 import { askConfirm, Banner, Combobox, Field, Modal, useNow } from '../ui'
 
@@ -13,16 +14,25 @@ export function ChromeImport({ agent }: { agent: Agent }) {
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
+  const [preset, setPreset] = useState<string[]>([])
+  const [signing, setSigning] = useState<string | null>(null) // the site being signed in on the Bot's computer
   const reload = () => api.chromeGrants(agent.id).then(setGrants).catch(setErr)
   useEffect(() => { void reload() }, [agent.id])
+  useEffect(() => { const site = consumeRenew(agent.id); if (site) { setPreset([site]); setOpen(true) } }, [agent.id]) // Renew from Settings > Logins
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); await reload() } catch (e) { setErr(e) } finally { setBusy(false) } }
   const again = grants ? reimportSites(grants) : []
   const reimport = async () => {
     if (!again.length || !await askConfirm({ title: 'Re-import logins?', body: KEYCHAIN, confirmLabel: 'Re-import' })) return
     void act(() => api.chromeImport({ agentId: agent.id, sites: again }))
   }
+  // Renew = import again. A sensitive site is renewed by name in the picker.
+  const renew = (site: string) => {
+    if (isSensitiveSite(site)) { setPreset([site]); setOpen(true); return }
+    void askConfirm({ title: 'Renew login?', body: KEYCHAIN, confirmLabel: 'Renew' }).then((ok) => { if (ok) void act(() => api.chromeImport({ agentId: agent.id, sites: [site] })) })
+  }
   return (
     <section className="pane-section" aria-label="Chrome logins">
+      {signing && <SigninBar agentId={agent.id} site={signing} onClose={() => { setSigning(null); void reload() }} />}
       <h3 className="pane-title">Chrome logins</h3>
       <div className="card">
         <ErrorBanner error={err} onRetry={() => { setErr(null); void reload() }} onDismiss={() => setErr(null)} />
@@ -33,10 +43,12 @@ export function ChromeImport({ agent }: { agent: Agent }) {
               {grants.map((g) => (
                 <li key={g.id} className="item-col">
                   <div>
-                    <strong>{g.site}</strong>{g.status !== 'active' && <> <span className="badge warn">{g.status === 'revoking' ? 'Removing' : 'Not there'}</span></>}
+                    <strong>{g.site}</strong>{g.status !== 'active' && <> <span className="badge warn">{g.status === 'revoking' ? 'Removing' : g.status === 'expired' ? 'Expired' : 'Not there'}</span></>}
                     <div className="hint">{grantLine(g, now)}</div>
                   </div>
                   <div className="row gap">
+                    <button className="btn sm ghost" disabled={busy} onClick={() => setSigning(g.site)}>{SIGNIN_LINK}</button>
+                    {g.status === 'expired' && <button className="btn sm" disabled={busy} onClick={() => renew(g.site)}>Renew</button>}
                     <button className="btn sm danger" disabled={busy} onClick={() => void askConfirm({ title: 'Revoke login?', body: confirmRevoke(g.site), confirmLabel: 'Revoke', danger: true }).then((ok) => { if (ok) void act(() => api.chromeRevoke(g.id)) })}>Revoke</button>
                   </div>
                 </li>
@@ -48,14 +60,14 @@ export function ChromeImport({ agent }: { agent: Agent }) {
             </div>
           </>
         )}
-        <div><button className="btn sm" disabled={busy} onClick={() => setOpen(true)}>Import from Chrome…</button></div>
+        <div><button className="btn sm" disabled={busy} onClick={() => { setPreset([]); setOpen(true) }}>Import from Chrome…</button></div>
       </div>
-      {open && <ImportDialog agentId={agent.id} granted={(grants ?? []).map((g) => g.site)} onClose={() => { setOpen(false); void reload() }} />}
+      {open && <ImportDialog agentId={agent.id} preset={preset} granted={(grants ?? []).map((g) => g.site)} onSignin={(site) => { setOpen(false); setSigning(site) }} onClose={() => { setOpen(false); void reload() }} />}
     </section>
   )
 }
 
-function ImportDialog({ agentId, granted, onClose }: { agentId: string; granted: string[]; onClose(): void }) {
+function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId: string; granted: string[]; preset: string[]; onSignin(site: string): void; onClose(): void }) {
   const { devMode } = useApp()
   const now = useNow(60_000)
   const [ok, setOk] = useState(false)
@@ -63,7 +75,9 @@ function ImportDialog({ agentId, granted, onClose }: { agentId: string; granted:
   const [profile, setProfile] = useState('')
   const [profiles, setProfiles] = useState<ChromeProfile[]>([])
   const [origins, setOrigins] = useState<ChromeOrigin[]>([])
-  const [chosen, setChosen] = useState<string[]>([])
+  const [chosen, setChosen] = useState<string[]>(preset)
+  const [expiry, setExpiry] = useState<ChromeExpiry>('7d')
+  const [typed, setTyped] = useState<Record<string, string>>({}) // sensitive site -> what the owner typed
   const [err, setErr] = useState<unknown>(null)
   const [running, setRunning] = useState(false)
   const [done, setDone] = useState<string[] | null>(null)
@@ -85,10 +99,12 @@ function ImportDialog({ agentId, granted, onClose }: { agentId: string; granted:
   }, [ok, profile])
   const { labels, siteOf } = offered(origins, chosen, now)
   const rows = previewOf(origins, chosen, granted)
+  const sensitiveOffered = origins.filter((o) => isSensitiveSite(o.site))
+  const unconfirmed = rows.some((r) => r.sensitive && typed[r.site]?.trim() !== r.site)
   const go = async () => {
     setRunning(true); setErr(null)
     try {
-      const r = await api.chromeImport({ agentId, sites: rows.map((x) => x.site), ...(profile ? { profile } : {}) })
+      const r = await api.chromeImport({ agentId, sites: rows.map((x) => x.site), expiry, allowSensitive: rows.filter((x) => x.sensitive).map((x) => x.site), ...(profile ? { profile } : {}) })
       const lines = resultLines(r)
       setDone(lines.length ? lines : ['Nothing was copied.'])
       setRunning(false)
@@ -113,6 +129,17 @@ function ImportDialog({ agentId, granted, onClose }: { agentId: string; granted:
             <Field label="Add a site">{(id) => (
               <Combobox id={id} value="" options={labels} label="Add a site" onChange={(label) => { const s = siteOf.get(label); if (s) setChosen((c) => [...c, s]) }} />
             )}</Field>
+            {sensitiveOffered.length > 0 && (
+              <details>
+                <summary>Sensitive sites ({sensitiveOffered.length})</summary>
+                <p className="hint">Banks, payments, password managers and other sign-in providers. Off by default.</p>
+                <ul className="plain">
+                  {sensitiveOffered.map((o) => (
+                    <li key={o.site}><label><input type="checkbox" checked={chosen.includes(o.site)} onChange={(e) => setChosen((c) => (e.target.checked ? [...c, o.site] : c.filter((s) => s !== o.site)))} /> {o.site}</label></li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {rows.length > 0 && (
               <ul className="list compact" aria-label="Sites to import">
                 {rows.map((r) => (
@@ -121,18 +148,65 @@ function ImportDialog({ agentId, granted, onClose }: { agentId: string; granted:
                       <strong>{r.site}</strong>
                       <div className="hint">{r.cookies} cookie{r.cookies === 1 ? '' : 's'}{r.imported ? ' · already imported' : ''}</div>
                       {devMode && <div className="hint">{r.hosts.join(', ')}</div>}
+                      {r.sensitive && (
+                        <div className="stack">
+                          <div className="hint">{SENSITIVE_WARNING}</div>
+                          <input aria-label={confirmSensitive(r.site)} placeholder={confirmSensitive(r.site)} value={typed[r.site] ?? ''} onChange={(e) => setTyped((t) => ({ ...t, [r.site]: e.target.value }))} />
+                        </div>
+                      )}
                     </div>
-                    <button className="btn sm ghost" onClick={() => setChosen((c) => c.filter((s) => s !== r.site))}>Remove</button>
+                    <div className="row gap">
+                      <button className="btn sm ghost" onClick={() => onSignin(r.site)}>{SIGNIN_LINK}</button>
+                      <button className="btn sm ghost" onClick={() => setChosen((c) => c.filter((s) => s !== r.site))}>Remove</button>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
             <p className="hint">{KEYCHAIN}</p>
             <p className="hint">{ONLY_COOKIES}</p>
-            <div><button className="btn primary" disabled={running || !rows.length} aria-busy={running} onClick={() => void go()}>{importLabel(rows.length, running)}</button></div>
+            <div className="row gap">
+              <select aria-label="How long" value={expiry} onChange={(e) => setExpiry(e.target.value as ChromeExpiry)}>
+                {EXPIRY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+              <button className="btn primary" disabled={running || !rows.length || unconfirmed} aria-busy={running} onClick={() => void go()}>{importLabel(rows.length, running)}</button>
+            </div>
           </>
         )}
       </div>
     </Modal>
+  )
+}
+
+/** Inline, not a modal: the Bot's screen is the live view just above. Start opens the page on it; Done reads what the Bot's browser now holds. */
+function SigninBar({ agentId, site, onClose }: { agentId: string; site: string; onClose(): void }) {
+  const [started, setStarted] = useState(false)
+  const [expiry, setExpiry] = useState<ChromeExpiry>('7d')
+  const [typed, setTyped] = useState('')
+  const [err, setErr] = useState<unknown>(null)
+  const [busy, setBusy] = useState(false)
+  const sensitive = signinNeedsName(site)
+  const b = { agentId, site, expiry, ...(sensitive ? { allowSensitive: [site] } : {}) }
+  const run = async (fn: () => Promise<unknown>, after: () => void) => { setBusy(true); setErr(null); try { await fn(); after() } catch (e) { setErr(e) } finally { setBusy(false) } }
+  return (
+    <div className="card" role="group" aria-label="Sign in on the Bot's computer">
+      <ErrorBanner error={err} onDismiss={() => setErr(null)} />
+      <div><strong>{site}</strong> <span className="hint">{started ? signinHint(site) : "Opens the page on the Bot's screen so you can sign in yourself."}</span></div>
+      {!started && sensitive && (
+        <div className="stack">
+          <div className="hint">{SENSITIVE_WARNING}</div>
+          <input aria-label={confirmSensitive(site)} placeholder={confirmSensitive(site)} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        </div>
+      )}
+      <div className="row gap wrap">
+        <select aria-label="How long" value={expiry} onChange={(e) => setExpiry(e.target.value as ChromeExpiry)}>
+          {EXPIRY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        {started
+          ? <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.chromeSigninDone(b), onClose)}>{SIGNIN_DONE}</button>
+          : <button className="btn primary" disabled={busy || (sensitive && typed.trim() !== site)} aria-busy={busy} onClick={() => void run(() => api.chromeSignin(b), () => { setStarted(true); emit('open-computer') })}>Open on the Bot&apos;s screen</button>}
+        <button className="btn sm ghost" disabled={busy} onClick={onClose}>Cancel</button>
+      </div>
+    </div>
   )
 }
