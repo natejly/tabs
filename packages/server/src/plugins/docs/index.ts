@@ -51,7 +51,7 @@ const docs: PluginManifest = {
   defaultEnabled: true,
   collections: ['documents'],
   migrate: migrateDocuments,
-  guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, tsx a canvas; the owner opens it beside the chat and edits it with you using file_edit / canvas_edit.`,
+  guide: `- write_document: write longer deliverables (reports, notes, pages). Markdown becomes one of your files, tsx a canvas; the owner opens it beside the chat and edits it with you (file_edit / canvas_edit).`,
   opened: (ctx, _a, tool, i) => (tool === 'document_read' ? [opened('docs', 'doc', String(i.id), ctx.store<LibraryDocument>('documents').get(String(i.id))?.title ?? String(i.id))] : []),
   /** Documents migration could not move (it logs and leaves them): still the owner's, so still listed. */
   library: (ctx) => ctx.store<LibraryDocument>('documents').list().map((d) => ({

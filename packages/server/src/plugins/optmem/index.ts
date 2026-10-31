@@ -23,7 +23,7 @@ function kept(blocks: string[], shared: number, own: number): string[] {
   return blocks.filter((b) => (b.startsWith('What you know about the owner') ? shared > 0 : own > 0))
 }
 
-const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note asks for a compression, do exactly what it says (memory_nap) before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
+const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note asks for a compression, run memory_nap before your next action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Owner summaries use the same tools with scope: "owner".`
 
 const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
 const RANGE = S('Block id as shown in your memory, like 16-31 (inclusive)')
