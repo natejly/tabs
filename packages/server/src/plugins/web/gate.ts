@@ -33,13 +33,23 @@ const SSN = /(?<![\d-])\d{3}-\d{2}-\d{4}(?![\d-])/
 const CARD = /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g
 const CARD_PREFIX = /^(4|5[1-5]|222[1-9]|22[3-9]|2[3-6]|27[01]|2720|3[47]|6011|65)/
 const luhn = (d: string): boolean => { let n = 0; for (let i = 0; i < d.length; i++) { let x = +d[d.length - 1 - i]!; if (i % 2) { x *= 2; if (x > 9) x -= 9 } n += x } return n % 10 === 0 }
-/** Does the text contain personal info: an email, a formatted phone number, an SSN, or a card number (real prefix, Luhn-valid, not inside a longer digit run)? */
+const BARE = /(?<![\w.+-])\+?\d{7,15}(?![\w-]|\.\d)/g
+const NANP = /^1?[2-9]\d{9}$/
+const PHONE_CTX = /phone|mobile|whatsapp|msisdn|(?<![a-z])(tel|cell|fax|sms|call|text)(?![a-z])/i
+/** Does the text contain personal info: an email, a formatted phone number, a bare digit run that is a NANP number or sits after phone wording (phone, mobile, call...), an SSN, or a card number (real prefix, Luhn-valid, not inside a longer digit run)? */
 export const pii = (s: string): boolean =>
-  EMAIL.test(s) || PHONE.test(s) || SSN.test(s) || (s.match(CARD) ?? []).some((m) => { const d = m.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && CARD_PREFIX.test(d) && luhn(d) })
+  EMAIL.test(s) || PHONE.test(s) || SSN.test(s) || (s.match(CARD) ?? []).some((m) => { const d = m.replace(/\D/g, ''); return d.length >= 13 && d.length <= 19 && CARD_PREFIX.test(d) && luhn(d) }) ||
+  [...s.matchAll(BARE)].some((m) => NANP.test(m[0].replace('+', '')) || PHONE_CTX.test(s.slice(Math.max(0, m.index - 30), m.index)))
 
-/** The decoded places a URL can carry data: each path segment and each query key and value (tracking params already removed). */
+/** Query decoding: '+' is a space, except a leading '+' before a digit (a phone number's plus). */
+const qdec = (s: string): string => { try { return decodeURIComponent(s.replace(/\+(?!\d)|(?<!^)\+/g, ' ')) } catch { return s } }
+const pdec = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
+/** The decoded places a URL can carry data: each path segment (with '+' literal and as a space), and each query key, value and `key=value` (tracking params already removed). */
 export function urlParts(url: string): string[] {
-  try { const u = new URL(cleanUrl(url)); return [...u.pathname.split('/').map(dec), ...[...u.searchParams].flat()] } catch { return [url] }
+  try {
+    const u = new URL(cleanUrl(url))
+    return [...u.pathname.split('/').flatMap((x) => [pdec(x), dec(x)]), ...u.search.slice(1).split('&').filter(Boolean).flatMap((p) => { const i = p.indexOf('='), k = qdec(i < 0 ? p : p.slice(0, i)), v = i < 0 ? '' : qdec(p.slice(i + 1)); return [k, v, `${k}=${v}`] })]
+  } catch { return [url] }
 }
 
 const TRIVIAL_WORDS = new Set(['true', 'false', 'yes', 'no', 'on', 'off', 'asc', 'desc', 'all', 'new', 'top', 'hot', 'en', 'json'])
