@@ -661,6 +661,10 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
 
 public struct InboxAction: Codable, Equatable, Hashable, Sendable {
     public var id: String; public var label: String; public var style: String?; public var input: [String: String]?
+    /// https link the client opens outside the app instead of calling the action.
+    public var url: String?
+    /// In-app `connect:` link (desktop-only); iOS hides the action.
+    public var navigate: String?
 }
 public struct InboxItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String

@@ -94,7 +94,8 @@ struct EntryRow: View, Equatable {
         case .toolCall(let t): BotCard(t: t)
         case .unknown: Text("Open on your Mac to see this.").font(.footnote).foregroundStyle(Theme.text3).padding(8).card()
         case .plan(let p): PlanCardView(todos: p.todos)
-        case .thinking, .routineEvent, .taskEvent: EmptyView()
+        case .taskEvent(let t): if t.event == "failed" { FailedTaskCard(event: t, agentId: agentId) }
+        case .thinking, .routineEvent: EmptyView()
         }
     }
 }

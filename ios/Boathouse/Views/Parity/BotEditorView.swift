@@ -28,13 +28,7 @@ struct BotEditorView: View {
                                         Text(task.title).font(.body).foregroundStyle(Theme.text).lineLimit(1)
                                         Spacer()
                                         Text("Failed").font(.caption).foregroundStyle(Theme.text3)
-                                        Button("Retry") {
-                                            Task {
-                                                try? await state.api?.retryTask(task.id)
-                                                workerTasks = (try? await state.api?.tasks(agentId: id)) ?? workerTasks
-                                            }
-                                        }
-                                        .buttonStyle(.bordered)
+                                        RetryButton(id: task.id) { workerTasks = (try? await state.api?.tasks(agentId: id)) ?? workerTasks }
                                     }
                                 } else {
                                     WorkerCardRow(task: task, agentId: id)
