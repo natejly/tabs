@@ -27,7 +27,9 @@ public enum Visibility {
             return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
         case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
             return true
-        case .thinking, .plan, .routineEvent, .taskEvent:
+        case .taskEvent(let t):
+            return t.event == "failed" // only so a retryable failure can offer Retry
+        case .thinking, .plan, .routineEvent:
             return false
         case .unknown:
             return true // rendered as "Open on your Mac to see this."
