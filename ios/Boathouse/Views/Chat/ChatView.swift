@@ -227,8 +227,8 @@ struct ChatView: View {
         return Button {
             if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip) }
         } label: {
-            Label(title, systemImage: current ? "checkmark" : "circle")
-        }.disabled(!state.canWrite)
+            if current { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }.disabled(!state.canWrite).accessibilityAddTraits(current ? .isSelected : [])
     }
 
     private func setMode(plan: Bool, skip: Bool) {
