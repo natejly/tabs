@@ -50,10 +50,12 @@ mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift)
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
 run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
-for (const bin of ['boathouse-sck', 'boathouse-ptt', 'boathouse-notch', 'boathouse-wake.app', 'boathouse-stt.app']) { // built by the desktop build; signed with the app via Resources/bin
+for (const bin of ['boathouse-sck', 'boathouse-ptt', 'boathouse-render', 'boathouse-notch', 'boathouse-wake.app', 'boathouse-stt.app']) { // built by the desktop build; signed with the app via Resources/bin
   const src = resolve(root, 'packages/desktop/resources/native', bin)
   if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
 }
+mkdirSync(`${stage}/canvas-kit`, { recursive: true })
+cpSync(resolve(root, 'packages/desktop/out/canvas-kit/runtime.js'), `${stage}/canvas-kit/runtime.js`) // read by the server for sandboxed canvas thumbnails
 const env = { ...process.env }
 if (!env.CSC_LINK && !env.CSC_NAME) env.CSC_IDENTITY_AUTO_DISCOVERY = 'false'
 run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })

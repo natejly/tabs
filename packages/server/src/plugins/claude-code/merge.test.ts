@@ -282,7 +282,7 @@ t('merge state set on a live session lands on the shared record and survives a r
   const fake = installFake([[init(), done()]])
   const origLevel = mem.level
   mem.level = () => 50
-  const s = x.session('feat')
+  const s = x.session('feat', { origin: 'user' }) // owner-opened: an agent-run session closes after its turn
   try {
     await startSession(x.ctx, s)
     await waitFor(() => liveRec(x.ctx, s.id)?.state === 'idle')
