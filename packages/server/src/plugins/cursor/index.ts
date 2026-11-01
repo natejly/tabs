@@ -6,7 +6,7 @@ import { errMsg, HttpError, uid } from '../../util.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { mem } from '../claude-code/memory.js'
-import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
+import { CODING_FREE_PCT, CODING_PAUSE_PCT, guardQuickFile, hasCodingSkill } from '../coding/gate.js'
 import { termRead, termReady, termSeed } from '../claude-code/term.js'
 import { config as codeConfig } from '../claude-code/store.js'
 import { beginRun, cursorModel, ownerInput, pauseLive, runView, type Job, type Sink } from './run.js'
@@ -56,7 +56,7 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
 
 const tools: ToolDef[] = [{
   name: 'cursor_run',
-  description: 'Start cursor-agent headless in a new git worktree. Follow the cursor_run rules. resume continues a session. Report only what this call returns.',
+  description: 'Start cursor-agent headless in a new git worktree. Only for real coding work in a repo; never for quick file or shell tasks. Follow the cursor_run rules. resume continues a session. Report only what this call returns.',
   parentOnly: true,
   surface: 'host_shell',
   properties: {
@@ -67,6 +67,7 @@ const tools: ToolDef[] = [{
     model: S('cursor-agent model id (e.g. auto), only if the owner names one or the default is rejected'),
   },
   required: ['repo', 'prompt'],
+  async prepare(i) { return guardQuickFile(i) },
   summary: (i) => `Cursor: ${String(i.title || i.prompt || '').slice(0, 80)}`,
   async run(i, c) {
     const repo = str(i.repo, 'repo').trim()
