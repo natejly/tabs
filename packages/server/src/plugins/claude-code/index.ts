@@ -5,7 +5,7 @@ import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
-import { liveRec, recoverSessions, resume, steer, stop, tick } from './runner.js'
+import { liveRec, recoverSessions, resume, steer, stop, tick, watch } from './runner.js'
 import { config, merges, sessions } from './store.js'
 import { pickRepoWidget } from './pickrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
@@ -77,7 +77,13 @@ const plugin: PluginManifest = {
     await recoverMerges(ctx)
   },
   start: (ctx) => {
-    const t = setInterval(() => tick(ctx), 15_000)
+    let sweeping = false
+    const t = setInterval(() => {
+      tick(ctx)
+      if (sweeping) return
+      sweeping = true
+      void watch(ctx).catch(() => {}).finally(() => { sweeping = false })
+    }, 15_000)
     t.unref()
     const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
     return () => (clearInterval(t), off())
