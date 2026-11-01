@@ -57,6 +57,7 @@ const agentPatch = z.object({
   browserAgent: z.enum(BROWSER_AGENTS),
   browserFallbackModel: z.string().regex(/^(openai:[\w.-]{1,100})?$/),
   skipPermissions: z.boolean(),
+  autoMode: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
   // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
   avatar: z.object({

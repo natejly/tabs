@@ -22,17 +22,19 @@ export interface CommandEnv {
   plan(text: string): Promise<void> | void
   /** `/skip`: turn Skip permissions on (asks to confirm first; the Shift+Tab cycle does not). */
   skip(): Promise<void> | void
+  /** `/auto`: turn Auto mode on (a classifier allows, asks or denies each gated call). */
+  auto(): Promise<void> | void
   notify(msg: string): void
 }
-/** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Normal -> Plan -> Skip permissions -> Normal; /skip asks to confirm. */
-export type ComposerMode = 'normal' | 'plan' | 'skip'
-export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : 'normal')
-export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'normal' ? 'plan' : m === 'plan' ? 'skip' : 'normal')
+/** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Auto -> Plan -> Skip permissions -> Normal -> Auto; /skip asks to confirm. */
+export type ComposerMode = 'normal' | 'auto' | 'plan' | 'skip'
+export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : a?.autoMode ? 'auto' : 'normal')
+export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'auto' ? 'plan' : m === 'plan' ? 'skip' : m === 'skip' ? 'normal' : 'auto')
 /** Plain Shift+Tab or Mod+Shift+M cycles the mode. Only wired on the composer textarea, so Shift+Tab elsewhere is normal reverse focus. */
 export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && (e.key === 'Tab' ? !e.metaKey && !e.ctrlKey : e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey))
-export const modePatch = (m: ComposerMode): { planMode: boolean; skipPermissions: boolean } => ({ planMode: m === 'plan', skipPermissions: m === 'skip' })
-export const MODE_LABEL: Record<ComposerMode, string> = { normal: '', plan: 'Plan', skip: 'Skip permissions' }
+export const modePatch = (m: ComposerMode): { planMode: boolean; skipPermissions: boolean; autoMode: boolean } => ({ planMode: m === 'plan', skipPermissions: m === 'skip', autoMode: m === 'auto' })
+export const MODE_LABEL: Record<ComposerMode, string> = { normal: '', auto: 'Auto', plan: 'Plan', skip: 'Skip permissions' }
 export interface Command {
   name: string
   aliases?: string[]
@@ -84,6 +86,7 @@ export const COMMANDS: Command[] = [
   { name: 'code', description: 'Open Coding', advancedOnly: true, run: (a, e) => e.code(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
   { name: 'skip', description: 'Skip permissions in this chat (asks to confirm)', run: (_, e) => e.skip() },
+  { name: 'auto', description: 'Auto mode: a safety check allows, asks or blocks each action', run: (_, e) => e.auto() },
   { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
 ]

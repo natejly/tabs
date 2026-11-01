@@ -20,8 +20,8 @@ struct ComposerView: View {
 
     private var agent: Agent? { state.agent(agentId) }
     private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
-    /// Label color for Plan (warn) / Skip permissions (bad); nil in Normal (and crews). Label only: the composer stroke never changes with mode.
-    private var modeTint: Color? { isCrew ? nil : agent?.planMode == true ? Theme.warn : agent?.skipPermissions == true ? Theme.bad : nil }
+    /// Label color for Plan (warn) / Skip permissions (bad) / Auto (plain secondary text); nil in Normal (and crews). Label only: the composer stroke never changes with mode.
+    private var modeTint: Color? { isCrew ? nil : agent?.planMode == true ? Theme.warn : agent?.skipPermissions == true ? Theme.bad : agent?.autoMode == true ? Theme.text2 : nil }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
     private var pendingApproval: Bool {
         (state.entries[agentId] ?? []).contains { if case .approval(let a) = $0.body { return a.status == .pending }; return false }
@@ -43,7 +43,7 @@ struct ComposerView: View {
             }
             if let tint = modeTint {
                 HStack {
-                    let title = agent?.planMode == true ? "Plan" : "Skip permissions"
+                    let title = agent?.planMode == true ? "Plan" : agent?.skipPermissions == true ? "Skip permissions" : "Auto"
                     Button { cycleMode() } label: { Text(title).font(.caption.weight(.semibold)).foregroundStyle(tint) }
                         .buttonStyle(.plain).accessibilityLabel("\(title) mode on").accessibilityHint("Changes mode").disabled(!state.canWrite || isCrew)
                     Spacer()
@@ -137,9 +137,10 @@ struct ComposerView: View {
     }
 
     private func cycleMode() {
-        let plan = agent?.planMode == true, skip = agent?.skipPermissions == true
-        let next = (plan: !plan && !skip, skip: plan)
-        Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: next.plan, skipPermissions: next.skip)); return nil } }
+        // Auto -> Plan -> Skip permissions -> Normal -> Auto
+        let plan = agent?.planMode == true, skip = agent?.skipPermissions == true, auto = agent?.autoMode == true
+        let next = (plan: auto && !plan && !skip, skip: plan, auto: !plan && !skip && !auto)
+        Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: next.plan, skipPermissions: next.skip, autoMode: next.auto)); return nil } }
     }
 
     private func finishTalk() async {

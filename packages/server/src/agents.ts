@@ -68,6 +68,7 @@ export class Agents {
       createdAt: Date.now(),
       lastActiveAt: Date.now(),
     }
+    if (input.autoMode !== false) agent.autoMode = true // Auto is the default for new Bots
     agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
     if (input.skills) agent.skills = this.cleanSkills(input.skills)
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
@@ -108,6 +109,7 @@ export class Agents {
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' || patch.browserAgent === 'openai-ultrafast' || patch.browserAgent === 'model' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
     if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
+    if (patch.autoMode !== undefined) patch.autoMode ? (next.autoMode = true) : delete next.autoMode
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
@@ -163,6 +165,7 @@ export class Agents {
     a.currentSessionId = uid()
     delete a.planMode // plan mode never carries into a new chat
     delete a.skipPermissions
+    a.autoMode = true // Auto is the default for every new chat
     this.coll.put(a)
     this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
     this.hub.publish('agent', a)

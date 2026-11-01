@@ -17,7 +17,7 @@ function badgeText(a: Approval, status: Approval['status']): string {
     case 'approved': return a.decidedBy === 'user' || !a.decidedBy ? 'Approved by you' : 'Approved'
     case 'denied': return a.decidedBy === 'user' ? 'Denied by you' : 'Denied'
     case 'auto_approved': return 'Auto-approved'
-    case 'auto_blocked': return 'Auto-blocked'
+    case 'auto_blocked': return a.decidedBy === 'auto-mode' ? 'Blocked by Auto' : 'Auto-blocked'
     case 'expired': return 'Expired'
     case 'skipped': return 'Skipped. You replied in chat'
   }
@@ -46,7 +46,8 @@ export function resolvedLine(a: Approval, status: Approval['status']): string {
   if (when) target = `\u201c${target}\u201d`
   const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}${when}` : label
   // Auto-review cards read as the decision and why: "Auto-approved: <intent> \u2014 <reason>".
-  if ((status === 'auto_approved' || status === 'auto_blocked') && a.intent) return `${badgeText(a, status)}: ${a.intent}${a.reason ? ` \u2014 ${a.reason}` : ''}`
+  const byAuto = status === 'auto_blocked' && a.decidedBy === 'auto-mode'
+  if (((status === 'auto_approved' || status === 'auto_blocked') && a.intent) || byAuto) return `${badgeText(a, status)}: ${a.intent || label}${a.reason ? ` \u2014 ${a.reason}` : ''}`
   switch (status) {
     case 'approved': case 'auto_approved': return `\u2713 ${done}`
     case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
@@ -217,6 +218,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </span>
       </div>
       {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+      {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
       {Review && approval.review ? (
         <>

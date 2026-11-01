@@ -10,8 +10,9 @@ test('Automated filter keeps hands-off writes and undo records only; undo shows 
   const approved = ev('2', 'tool_call', { status: 'done', surface: 'writes', authorizedBy: 'approval' })
   const read = ev('3', 'tool_call', { status: 'done', authorizedBy: 'standing' })
   const undoable = ev('4', 'tool_undoable', { entryId: 'e1' })
-  const all = [auto, approved, read, undoable]
-  assert.deepEqual(filterAudit(all, { automated: true }).map((e) => e.id), ['1', '4'])
+  const autoMode = ev('6', 'tool_call', { status: 'done', surface: 'writes', authorizedBy: 'auto-mode' })
+  const all = [auto, approved, read, undoable, autoMode]
+  assert.deepEqual(filterAudit(all, { automated: true }).map((e) => e.id), ['1', '4', '6'])
   assert.equal(undoableEntry(undoable, all, 1000 + 5), 'e1')
   assert.equal(undoableEntry(undoable, all, 1000 + UNDO_WINDOW_MS + 1), undefined)
   assert.equal(undoableEntry(undoable, [...all, ev('5', 'tool_undone', { entryId: 'e1' })], 1005), undefined)
