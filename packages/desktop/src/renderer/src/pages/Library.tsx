@@ -3,6 +3,7 @@ import { isWidgetUrl } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { FileMenu } from '../components/FileMenu'
+import { PopOutButton } from '../components/PopOutButton'
 import { FileThumb } from '../components/FileThumb'
 import { FullView } from '../components/FullView'
 import { Viewer } from '../components/Viewer'
@@ -100,7 +101,7 @@ export function Library() {
             </>
           )}
         </div>
-        {full && sel && <FullView actions={<FileMenu f={{ type: sel.item.type as 'file', id: sel.item.id, name: sel.item.title, version: sel.item.version, agentId: sel.agentId, kind: sel.item.kind }} hide={['open']} onChanged={load} onDeleted={() => { setFull(false); setSel(null) }} />} onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={sel.item} fullscreen /></FullView>}
+        {full && sel && <FullView actions={<><PopOutButton item={sel.item} inFull /><FileMenu f={{ type: sel.item.type as 'file', id: sel.item.id, name: sel.item.title, version: sel.item.version, agentId: sel.agentId, kind: sel.item.kind }} hide={['open', 'popout']} onChanged={load} onDeleted={() => { setFull(false); setSel(null) }} /></>} onBack={() => setFull(false)} onClose={() => { setFull(false); navigate('library') }}><Viewer item={sel.item} fullscreen /></FullView>}
       </div>
     </div>
   )

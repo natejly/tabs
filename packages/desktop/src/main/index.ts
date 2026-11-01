@@ -13,6 +13,7 @@ import { meetingsMainPlugin } from './meetings'
 import type { Overlay } from './overlay'
 import { parseChatLink, parsePairLink } from './remote'
 import { createQuickEntry } from './quick-entry'
+import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { notchMainPlugin } from './notchPlugin'
@@ -57,6 +58,7 @@ if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActi
 
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
+const popouts = createPopOuts({ onDock: (item) => dock(item) })
 const meetingsSlot: { overlay: Overlay | null; onClose: () => Promise<boolean> } = { overlay: null, onClose: async () => false }
 
 async function syncDesktopPlugins() {
@@ -143,6 +145,14 @@ function sendNav(view: string) {
   if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:navigate', view), 1500)) // let React subscribe
   wc.send('desktop:navigate', view)
 }
+/** Re-dock: shows the main window and asks it to open the item in its viewer. */
+function dock(item: unknown) {
+  showMain()
+  const wc = mainWindow?.webContents
+  if (!wc) return
+  if (wc.isLoading()) return void wc.once('did-finish-load', () => setTimeout(() => wc.send('desktop:dock', item), 1500)) // let React subscribe
+  wc.send('desktop:dock', item)
+}
 function navigate(view: string) {
   if (!app.isReady()) return void (pendingNav = view)
   showMain()
@@ -183,7 +193,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     protocol.handle('canvas', (req) => serveCanvas(req.url))
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
-    const ipc = registerIpc(() => mainWindow, ready, { quick, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
+    const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick }))
     desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
