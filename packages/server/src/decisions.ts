@@ -46,7 +46,7 @@ interface Opts { signal?: AbortSignal; fetch?: typeof fetch; timeoutMs?: number;
 interface UsageLike { input_tokens?: number; output_tokens?: number; prompt_tokens?: number; completion_tokens?: number; input_tokens_details?: { cached_tokens?: number } }
 interface RawA { type?: string; name?: string; probability?: number; option?: string; probabilities?: Record<string, number> }
 
-const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: number, o: Opts, billing?: BillingSource, reason?: PayReason) => {
+export const meter = (ctx: Ctx, model: string, usage: UsageLike | undefined, chars: number, o: Opts, billing?: BillingSource, reason?: PayReason) => {
   const cached = usage?.input_tokens_details?.cached_tokens ?? 0
   const input = usage?.input_tokens ?? usage?.prompt_tokens ?? Math.max(1, Math.ceil(chars / 4))
   const output = usage?.output_tokens ?? usage?.completion_tokens ?? 1
