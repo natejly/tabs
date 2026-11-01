@@ -6,7 +6,7 @@ import { errMsg, HttpError, uid } from '../../util.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { mem } from '../claude-code/memory.js'
-import { CODING_FREE_PCT, CODING_PAUSE_PCT, hasCodingSkill } from '../coding/gate.js'
+import { CODING_FREE_PCT, CODING_PAUSE_PCT, guardQuickFile, hasCodingSkill } from '../coding/gate.js'
 import { termRead, termReady, termSeed } from '../claude-code/term.js'
 import { config as codeConfig } from '../claude-code/store.js'
 import { setCodexChatGpt } from '../../providers/keys.js'
@@ -59,7 +59,7 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox'>): P
 
 const tools: ToolDef[] = [{
   name: 'codex_run',
-  description: 'Start the OpenAI Codex CLI in a new git worktree (workspace-write sandbox). Follow the codex_run rules. resume continues a session. Report only what this call returns.',
+  description: 'Start the OpenAI Codex CLI in a new git worktree (workspace-write sandbox). Only for real coding work in a repo; never for quick file or shell tasks. Follow the codex_run rules. resume continues a session. Report only what this call returns.',
   parentOnly: true,
   surface: 'host_shell',
   properties: {
@@ -70,6 +70,7 @@ const tools: ToolDef[] = [{
     model: S('Codex model id, only if the owner names one'),
   },
   required: ['repo', 'prompt'],
+  async prepare(i) { return guardQuickFile(i) },
   summary: (i) => `Codex: ${String(i.title || i.prompt || '').slice(0, 80)}`,
   async run(i, c) {
     const repo = str(i.repo, 'repo').trim()
