@@ -1453,6 +1453,11 @@ export class Loop {
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
     if (!def && o.child && ctx.plugins.activeFor(t.agent).some((m) => m.childExcluded && Array.isArray(m.tools) && m.tools.some((d) => d.name === u.name))) return finish('error', `${u.name} is not available to background workers. Finish what you can and report that the parent Bot should run ${u.name} itself; this is not a permission denial.`, true)
+    // A tool of an enabled app that needs reconnecting is missing from the list; say that, not "not enabled".
+    if (!def) {
+      const down = ctx.plugins.idsFor(t.agent).flatMap((id) => { const m = ctx.plugins.get(id); return m && Array.isArray(m.tools) && m.tools.some((d) => d.name === u.name) ? [{ m, st: ctx.plugins.status(m) }] : [] }).find((x) => x.st.state !== 'ready')
+      if (down) return finish('error', `${u.name} is unavailable right now: ${down.st.state === 'needs_connection' ? ctx.plugins.connectNote(down.m, down.st.hint) : `${down.m.name} has an error (${down.st.state === 'error' ? down.st.error : 'needs review'})`}. It is still enabled for you, so do not say it was disabled; tell the owner this. This is not a permission denial.`, true)
+    }
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
     if (u.name.startsWith('host_') && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
