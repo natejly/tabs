@@ -11,6 +11,7 @@ import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.
 import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
+import { skipFloor } from '../../feel.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, webLeak, type Judged } from './policy.js'
 import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
@@ -151,13 +152,12 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
 /** approvalId -> the call behind a pending card, so turning Skip on can approve it. */
 const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
 /**
- * The owner's Skip permissions on the Bot that owns this attended session: everything but rule denies, force-push/hard reset, sends/pays/deletes
- * and (tainted session) Bash that sends data off the machine or a WebFetch/WebSearch whose URL/query could (webLeak). WebFetch/WebSearch are 'outbound' to alwaysHuman, which only names sends/pays/deletes.
+ * The owner's Skip permissions on the Bot that owns this attended session: everything but rule denies and the floors (force-push/hard reset, sends, payments,
+ * vault). Deletes, host actions and tainted outbound calls are waived. WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input)) return false
-  const pi = policyInput(ctx, rec, toolName, input)
-  return classify(pi).r !== 'deny' && !alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) && !(rec.tainted && (outbound(pi) || webLeak(pi, getSites(ctx))))
+  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input)
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string): void {
