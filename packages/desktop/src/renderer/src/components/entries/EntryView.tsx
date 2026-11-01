@@ -14,6 +14,7 @@ import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
 import { docCard } from '../../lib/thumb'
 import { FileThumb } from '../FileThumb'
 import { DocCard } from './DocCard'
+import { ChangesMenu } from '../viewers/DiffLines'
 import { openEventLine } from '../../lib/eventline'
 import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
@@ -88,7 +89,7 @@ export function Thinking({ summary, streaming }: { summary: string; streaming: b
 }
 
 function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }> }) {
-  const { openInLibrary } = useApp()
+  const { openInLibrary, settings } = useApp()
   const { entries } = useContext(ChatEntries)
   const now = useNow(60_000)
   const hist = useMemo(() => artifactHistory(entries, b.type, b.id), [entries, b.type, b.id])
@@ -119,8 +120,10 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
       </ul>
     </details>
   )
-  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={versions || undefined} />
-  return <FileCard entry={entry} body={b} now={now} flash={flash} history={versions || undefined} onOpen={() => openArtifact()} />
+  const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
+  const hist2 = changes || versions ? <>{changes}{versions}</> : undefined
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={hist2} />
+  return <FileCard entry={entry} body={b} now={now} flash={flash} history={hist2} onOpen={() => openArtifact()} />
 }
 
 function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: () => void }) {

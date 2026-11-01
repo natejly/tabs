@@ -359,6 +359,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     /// Goes to Trash (restorable for 30 days).
     public func deleteFile(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/files/\(id)") }
     public func fileVersions(_ id: String) async throws -> [FileVersion] { try await call("GET", "/api/files/\(id)/versions") }
+    public func fileDiff(_ id: String, version: Int) async throws -> FileDiff { try await call("GET", "/api/files/\(id)/versions/\(version)/diff") }
     /// POST /api/files/transfer: another Bot, or a crew when `crew` is true.
     public func transferFile(_ id: String, to agentId: String, crew: Bool = false) async throws {
         struct Body: Encodable { var id: String; var agentId: String; var ownerKind: String? }
@@ -393,7 +394,20 @@ public struct FileVersion: Codable, Equatable, Sendable, Identifiable {
     public var version: Int
     public var createdAt: Double?
     public var author: String?
+    /// The agent's name on an agent revision.
+    public var by: String?
     public var id: Int { version }
+}
+
+/// One line of a revision diff: t is " ", "+", "-" or "..." (a gap).
+public struct DiffHunk: Codable, Equatable, Sendable { public var t: String; public var text: String }
+/// GET /api/files/:id/versions/:v/diff (secrets already hidden by the server).
+public struct FileDiff: Codable, Equatable, Sendable {
+    public var version: Int
+    public var by: String?
+    public var prevMissing: Bool?
+    public var hunks: [DiffHunk]
+    public var truncated: Bool?
 }
 
 /// Subset of an attachment or BotFile row.
