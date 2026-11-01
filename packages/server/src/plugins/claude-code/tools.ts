@@ -41,7 +41,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
     ...GATED,
-    description: "Real coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
+    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
     properties: {
       repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
       prompt: S('The brief for the session'),
