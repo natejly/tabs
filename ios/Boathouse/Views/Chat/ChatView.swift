@@ -392,13 +392,14 @@ struct StatusShimmer: View {
     var body: some View {
         Group {
         if reduceMotion {
-            Text(text).font(.system(size: 17)).foregroundStyle(Theme.text3)
+            Text(text).font(.system(size: 17)).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.tail)
         } else {
             TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 let phase = (t.truncatingRemainder(dividingBy: 2.2)) / 2.2
                 Text(text)
                     .font(.system(size: 17))
+                    .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(
                         LinearGradient(
                             stops: [

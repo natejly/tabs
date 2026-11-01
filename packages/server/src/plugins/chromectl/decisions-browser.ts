@@ -174,7 +174,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   const sensitive = !!prep._sensitive, force = sensitive || prep._allowed === false
   const agent = ctx.agents.get(t.agent.id) ?? t.agent
   const skip = !force && o.source === 'user' && !o.child && ctx.settings.modeFor(agent, 'browser') !== 'blocked'
-  const logged = redactValue(auditView(['text'], args))
+  const logged = redactValue({ ...auditView(['text'], args), ...(typeof prep._site === 'string' && prep._site ? { _site: prep._site } : {}) }) // _site: display hint for the live status line only
   const card = o.quiet ? undefined : ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: callId, name: `browser_${m}`, surface: 'browser', input: logged, status: 'running', startedAt: Date.now() }, t.author)
   let closed = false
   const finish = (status: 'done' | 'error' | 'denied', output: string) => { closed = true; if (card) ctx.tx.update(card.entryId, { status, output: cap(output, 2000), endedAt: Date.now() }) }
