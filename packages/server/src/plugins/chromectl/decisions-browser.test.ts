@@ -127,6 +127,15 @@ test('approval: an unallowed site and a sensitive control force the card; a deni
   assert.deepEqual(getSites(s.ctx), ['example.com'])
 })
 
+test('Bot Skip permissions: the gate gets skip=true, and a payment control is a payment input', async () => {
+  const s = await setup()
+  setSites(s.ctx, ['example.com'])
+  s.ctx.agents.update(s.t.agent.id, { skipPermissions: true })
+  await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([[fc('click', T({ target: '2' }), 'c1')], [say('done')]]).fetch, source: 'user' })
+  assert.equal(s.gates.at(-1).skip, true)
+  assert.equal(s.gates.at(-1).input._sensitive, 'payment') // gate derives the payment floor from the input
+})
+
 test('typed text never reaches the audit input of the card', async () => {
   const s = await setup()
   const f = scripted([[fc('type', { text: 'hunter2', target: '1', tab_id: null }, 'c1')], [say('typed')]])

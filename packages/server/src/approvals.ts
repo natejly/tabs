@@ -6,6 +6,7 @@ import { Coll } from './db.js'
 import { ChatRules, scopeFor, type Scope } from './chatrules.js'
 import { QUICK_SURE, quickChecksActive, triage } from './decisions.js'
 import { isDestructive } from './destructive.js'
+import { skipFloor, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
 import { auditView } from './toolpipeline.js'
 import { noteVoiceApproval } from './plugins/voice/thread.js'
@@ -306,6 +307,10 @@ export class Approvals {
     signal: AbortSignal
     /** Who started this turn; non-user turns are unattended (H4). */
     source?: Initiator
+    /** The Bot's Skip permissions on an attended owner turn (caller-computed; derived from `source` when unset). Only a floor (send, payment, force-push, secret use) still asks. */
+    skip?: boolean
+    /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
+    floor?: SkipFloor
     /** P5: untrusted content was read this turn and this tool sends something out: always ask the owner (a blocked mode stays blocked). */
     force?: boolean
     /** Skip the surface mode entirely (always-allow, auto-review, blocked cannot bypass): always ask the owner. 'Always' never flips a mode. */
@@ -335,7 +340,15 @@ export class Approvals {
     const { t } = p
     // Re-read the Bot: "always allow" may have been granted earlier in this same turn.
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
-    if (mode !== 'blocked' && p.source === 'user' && ctx.agents.get(t.agent.id)?.skipPermissions) mode = 'always-allow' // attended owner turns only; `force`/`strict` below still ask
+    const skipOn = p.skip ?? (p.source === 'user' && !!ctx.agents.get(t.agent.id)?.skipPermissions) // attended owner turns only
+    if (skipOn && mode !== 'blocked') {
+      // Skip waives every card except the floors; force/strict (taint, Ask, destructive, danger list) are waived too. Name/command/secret checks run even when the caller named a floor.
+      const floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' })
+      if (!floor) {
+        ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'skip-permissions', input: redactValue(p.auditInput ?? p.input), ...(p.force || p.strict ? { forced: true } : {}) })
+        return { ok: true, authorizedBy: 'standing' }
+      }
+    }
     if (mode === 'auto-review' && !ctx.settings.get().autoReview.isEnabled) mode = 'needs-approval'
     if (p.force && mode !== 'blocked') mode = 'needs-approval'
     const scope = p.chatRule && (!p.source || p.source === 'user') && t.tAgentId === t.agent.id && !p.force && mode !== 'blocked' && p.strength !== 'touchid' && !p.secret ? scopeFor(p.toolName, p.input, p.surface) : undefined

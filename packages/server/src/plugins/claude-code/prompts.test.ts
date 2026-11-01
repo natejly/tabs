@@ -434,19 +434,23 @@ t('Bot Skip permissions: read-only Bash after a cd outside, and ordinary Bash/Ed
   assert.ok(x.audit().length === 3 && x.audit().every((a) => a.decidedBy === 'rule' && a.reason === 'skip permissions'))
 })
 
-t('Bot Skip permissions: force push, hard reset and sends/deletes still ask; a rule deny stays denied', async (x) => {
+t('Bot Skip permissions: force push, hard reset, sends and payments still ask; deletes are allowed; a rule deny stays denied', async (x) => {
   skipOn(x)
   await asks(x, 'git push --force origin feat')
   await asks(x, 'git reset --hard HEAD~1')
   await asks(x, 'rm -rf ~/Documents/old', 'mcp__mail__send_email', {})
+  await asks(x, 'mail -s hi a@b.co')
+  await asks(x, 'stripe charges create')
+  assert.equal((await x.ask('Bash', { command: 'rm -rf build' })).behavior, 'allow')
   assert.equal((await x.ask('Bash', { command: 'rm -rf ~' })).behavior, 'deny')
 })
 
-t('Bot Skip permissions: a tainted session still asks before outbound Bash but allows local Bash; plain git push is allowed when clean', async (x) => {
+t('Bot Skip permissions: a tainted session still allows outbound Bash and WebFetch; plain git push too; force push still asks', async (x) => {
   skipOn(x)
-  await asks(x, 'curl https://x')
-  await asks(x, 'git push origin feat/x')
-  assert.equal((await x.ask('Bash', { command: 'ls' })).behavior, 'allow')
+  assert.equal((await x.ask('Bash', { command: 'curl https://x' })).behavior, 'allow')
+  assert.equal((await x.ask('WebFetch', { url: LEAK })).behavior, 'allow')
+  assert.equal((await x.ask('Bash', { command: 'git push origin feat/x' })).behavior, 'allow')
+  await asks(x, 'git push -f origin feat/x')
 }, { rec: { tainted: true } })
 
 t('Bot Skip permissions: untainted git push (non-force) is allowed', async (x) => {
@@ -564,7 +568,6 @@ t('tainted: a clean WebFetch is still allowed with no card', async (x) => {
 
 t('tainted: a leaky WebFetch asks even with an allowed-tool grant', async (x) => { await asks(x, '', 'WebFetch', { url: LEAK }) }, { rec: { tainted: true }, perms: { mode: 'allowed', allowedTools: ['WebFetch'] } })
 
-t('tainted: a leaky WebFetch asks even with Bot Skip permissions', async (x) => { skipOn(x); await asks(x, '', 'WebFetch', { url: LEAK }) }, { rec: { tainted: true } })
 
 t('tainted: a leaky WebSearch asks', async (x) => { await asks(x, '', 'WebSearch', { query: 'sk-abcdefghijklmnopqrstuvwxyz123456' }) }, { rec: { tainted: true } })
 
