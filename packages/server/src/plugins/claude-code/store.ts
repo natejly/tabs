@@ -6,7 +6,7 @@ import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
-export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[]; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean }
+export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[]; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number }
 /** Every session event, for claude_code_wait: (sessionId, event). */
 export const codeBus = new EventEmitter().setMaxListeners(0)
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
@@ -16,7 +16,7 @@ const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_cod
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
 export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s) })
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, auth: 'cli', interactive: true }
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
   const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
   return { ...DEFAULT_CONFIG, ...c, permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }

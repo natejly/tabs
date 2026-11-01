@@ -2,6 +2,8 @@ import { redactSecrets } from '../../redact.js'
 import { wakeFailed } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { killPid, pidAlive } from '../../jobs.js'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@boathouse/protocol'
@@ -17,14 +19,18 @@ import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { addEvent, config, env as clock, events, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { judge, env as watchEnv } from './watch.js'
 import { claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
 const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
-export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)) }
+export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
+  /** Is this pid a `claude` process (guards pid reuse after a restart)? */
+  isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
+  kill: (pid: number): void => killPid(pid) }
 
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
@@ -63,6 +69,12 @@ interface Live {
   resumed: boolean
   done: boolean
   idleAt?: number
+  /** Last hook or SDK message (watchdog). */
+  activeAt?: number
+  /** Interactive: a tool call is in flight since then (Claude Code's own timeout ends hung tools). */
+  toolSince?: number
+  /** The watchdog found Claude Code blocked on a terminal prompt and told the owner. */
+  blocked?: boolean
   interrupted?: boolean
   /** Step text without the " · 12s" progress suffix. */
   base?: string
@@ -92,6 +104,7 @@ const SYNC_MS = 500
 /** A new turn begins: fresh turn id, remember the brief, and fold in notes queued while idle. */
 function beginTurn(s: Rec, text: string): string {
   s.turnId = uid().slice(0, 6)
+  s.turnAt = clock.now()
   s.lastBrief = text
   const n = s.pendingNotes
   delete s.pendingNotes
@@ -130,8 +143,9 @@ export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Hook-driven sessions never pump SDK messages, so the job's log only grows when we say so. waiting/idle = alive, not stalled. */
 function beat(ctx: Ctx, s: Rec): void {
   const idle = s.state === 'waiting' || s.state === 'idle'
+  const waiting = s.state === 'waiting'
   const line = s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
-  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle }) } catch { /* not registered */ }
+  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle, waiting }) } catch { /* not registered */ }
 }
 export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
   if (state === 'running' && pendingAsks.get(s)?.length) state = 'waiting'
@@ -200,6 +214,7 @@ type Block = { type: string; text?: string; id?: string; name?: string; input?: 
 
 function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   const s = l.rec
+  l.activeAt = clock.now()
   if (m.type === 'system' && m.subtype === 'init') {
     s.sdkSessionId = m.session_id
     s.model = m.model
@@ -283,12 +298,32 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   l.interrupted = false
   if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
   else delete s.error
-  delete s.step
   delete s.waiting
   delete l.base
+  if (!err && !byOwner) return turnEnded(ctx, l)
+  delete s.step
   l.idleAt = clock.now()
   setState(ctx, s, 'idle')
   if (!byOwner) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn')
+}
+
+/** First non-empty line of the last message, the worker row's one-line result. */
+const oneLine = (t?: string): string => t?.split('\n').map((x) => x.trim()).find(Boolean)?.slice(0, 200) ?? 'Turn finished'
+
+/** A turn ended cleanly (SDK result, Stop hook, or the watchdog saw it finish). An agent-run session is closed (Resume continues it); an owner-opened one stays live. */
+function turnEnded(ctx: Ctx, l: Live, text?: string): void {
+  const s = l.rec
+  if (text?.trim()) s.lastText = text.slice(0, 2048)
+  delete s.step
+  delete l.toolSince
+  l.idleAt = clock.now()
+  if (originOf(s) === 'agent' && !s.error) {
+    finish(ctx, l, 'idle', undefined, oneLine(s.lastText))
+    shut(l)
+    return env.report(ctx, s, 'finished and was closed; claude_code_resume continues it')
+  }
+  setState(ctx, s, 'idle')
+  env.report(ctx, s, 'finished its turn')
 }
 
 async function pump(ctx: Ctx, l: Live): Promise<void> {
@@ -310,12 +345,13 @@ function denyWaiting(ctx: Ctx, s: Rec): void {
 }
 
 /** The one place a live session ends. Idempotent: stop, idle close and the generator ending may all arrive. */
-function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string): void {
+function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string, summary?: string): void {
   if (l.done) return
   l.done = true
   const s = l.rec
   if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
   s.live = false
+  delete s.pid
   s.endedAt = clock.now()
   l.unwatch?.()
   denyWaiting(ctx, s)
@@ -325,7 +361,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
   }
   setState(ctx, s, state)
-  try { ctx.tasks.finishHandle(`claude-code:${s.id}`, state === 'failed' ? 'failed' : state === 'stopped' ? 'cancelled' : 'done', error, false) } catch { /* not registered */ }
+  try { ctx.tasks.finishHandle(`claude-code:${s.id}`, state === 'failed' ? 'failed' : state === 'stopped' ? 'cancelled' : 'done', error ?? summary, false) } catch { /* not registered */ }
   if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
   try { tick(ctx) } catch { /* ctx closed */ }
 }
@@ -393,6 +429,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false }
   }
   const live = l
+  live.activeAt = clock.now()
   livesOf(ctx).set(s.id, live)
   termRegister(ctx, {
     id: s.id, agentId: s.agentId, cli: 'Claude Code', title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
@@ -426,6 +463,8 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   const s = l.rec
   const ev = h.hook_event_name
   if (l.done) return
+  l.activeAt = clock.now()
+  if (ev !== 'Notification') delete l.blocked // any real progress means the terminal prompt was answered
   const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
   if (ev === 'SessionStart') {
     if (typeof h.session_id === 'string') s.sdkSessionId = h.session_id
@@ -435,6 +474,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     if (s.state === 'waiting') setState(ctx, s, 'running') // the trust prompt was answered
     else save(ctx, s, true)
   } else if (ev === 'UserPromptSubmit') {
+    if (s.state === 'idle') s.turnAt = clock.now()
     delete s.error
     s.step = 'Thinking'
     running()
@@ -442,11 +482,13 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   } else if (ev === 'PreToolUse' && typeof h.tool_name === 'string') {
     const input = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
     s.step = stepOf(s.cwd, h.tool_name, input)
+    l.toolSince = clock.now()
     const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
     if (p) addFile(s, p)
     running()
     save(ctx, s, true)
   } else if (ev === 'PostToolUse') {
+    delete l.toolSince
     if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
   } else if (ev === 'Notification') {
     if (h.notification_type !== 'permission_prompt') return
@@ -459,10 +501,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
       s.lastText = h.last_assistant_message.slice(0, 2048)
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
-    delete s.step
-    l.idleAt = clock.now()
-    setState(ctx, s, 'idle')
-    env.report(ctx, s, 'finished its turn')
+    turnEnded(ctx, l)
   } else if (ev === 'StopFailure') {
     const err = typeof h.error === 'string' ? h.error : 'unknown error'
     const detail = (typeof h.error_details === 'string' && h.error_details) || err
@@ -470,6 +509,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
     note(ctx, s, s.error)
     delete s.step
+    delete l.toolSince
     l.idleAt = clock.now()
     setState(ctx, s, 'idle')
     env.report(ctx, s, `failed: ${s.error}`)
@@ -501,6 +541,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
+  s.pid = proc.pid
   termSource(ctx, s.id, 'pty')
   let ready = false
   let trust = false
@@ -640,6 +681,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)
   if (wake) {
     delete l.idleAt
+    l.activeAt = clock.now()
     s.step = 'Thinking'
     setState(ctx, s, 'running')
   }
@@ -711,10 +753,43 @@ export function recoverSessions(ctx: Ctx): void {
   for (const s of sessions(ctx).list()) {
     if (!s.live) continue
     s.live = false
+    if (s.pid && pidAlive(s.pid) && env.isClaude(s.pid)) { env.kill(s.pid); note(ctx, s, 'Stopped the Claude Code process left over from before the restart') }
+    delete s.pid
     if (s.state === 'running' || s.state === 'waiting' || s.state === 'idle') s.state = 'idle'
     restoreWaiting(ctx, s)
     delete s.step
     note(ctx, s, 'Server restarted; Resume continues it')
     save(ctx, s, true)
+  }
+}
+
+/** Every 15 s: judge each mid-turn session by its hooks, `claude agents` and its transcript; close finished ones, surface terminal prompts, fail silent or over-long ones. Never answers a prompt. */
+export async function watch(ctx: Ctx): Promise<void> {
+  const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
+  if (!ls.length) return
+  const c = config(ctx)
+  const agents = ls.some((l) => l.rec.sdkSessionId) ? await watchEnv.agents(ctx) : undefined
+  for (const l of ls) {
+    try {
+      const s = l.rec
+      if (l.done || (s.state !== 'running' && s.state !== 'waiting')) continue
+      const now = clock.now()
+      const sid = s.sdkSessionId
+      const agent = sid ? agents?.get(sid) : undefined
+      const asking = !!s.waiting || !!pendingAsks.get(s)?.length
+      if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
+      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, capMs: (c.turnCapMin ?? 120) * 60_000 })
+      if (v.kind === 'done') turnEnded(ctx, l, v.text)
+      else if (v.kind === 'waiting') {
+        if (l.blocked) continue
+        l.blocked = true
+        s.step = 'Needs you: answer in the terminal'
+        setState(ctx, s, 'waiting')
+        env.report(ctx, s, 'is waiting for the owner to answer in its terminal')
+      } else if (v.kind === 'stalled' || v.kind === 'failed') {
+        finish(ctx, l, 'failed', v.kind === 'stalled' ? `Stalled: ${v.reason}` : v.reason)
+        shut(l)
+      }
+    } catch (e) { log.error('claude-code', '[claude-code] watch failed:', { extra: errMsg(e) }) }
   }
 }

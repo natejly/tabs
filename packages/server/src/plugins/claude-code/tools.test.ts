@@ -483,9 +483,9 @@ t('status shows parent, brief and turn id; stale expectedTurnId is rejected for 
   assert.equal(x.fakes[0]!.interrupts, 1)
 })
 
-t('a note queues without waking or pushing, and is prepended to the next turn', () => [[init(), done(), { wait: new Gate().promise }]], async (x) => {
+t('a note queues without waking or pushing, and is prepended to the next turn', () => [[init(), done()], [init(), { wait: new Gate().promise }]], async (x) => {
   const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'first', worktree: 'none' }))
-  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle')
+  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle' && !sessions(x.ctx).get(id)!.live)
   const turn = sessions(x.ctx).get(id)!.turnId
   assert.match(await x.call(x.agentId, 'claude_code_note', { id, text: 'FYI: api moved' }), /Queued/)
   assert.equal(sessions(x.ctx).get(id)!.state, 'idle')
@@ -493,9 +493,9 @@ t('a note queues without waking or pushing, and is prepended to the next turn', 
   assert.deepEqual(sessions(x.ctx).get(id)!.pendingNotes, ['FYI: api moved'])
   assert.equal(JSON.stringify(pub(sessions(x.ctx).get(id)!)).includes('pendingNotes'), false)
   assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Queued note: FYI: api moved'))
-  await x.call(x.agentId, 'claude_code_steer', { id, text: 'go' })
-  await waitFor(() => x.fakes[0]!.pushed.length === 2)
-  assert.equal(x.fakes[0]!.pushed[1]!.message.content, '[Notes queued while you were idle]\n- FYI: api moved\n\ngo')
+  assert.match(await x.call(x.agentId, 'claude_code_steer', { id, text: 'go' }), /^Resumed .*finished and closed/)
+  await waitFor(() => x.fakes.length === 2)
+  assert.equal(x.fakes[1]!.pushed[0]!.message.content, '[Notes queued while you were idle]\n- FYI: api moved\n\ngo')
   const after = sessions(x.ctx).get(id)!
   assert.equal(after.pendingNotes, undefined)
   assert.notEqual(after.turnId, turn)

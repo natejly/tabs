@@ -69,7 +69,7 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
   const body = (
     <ul className="list compact workers">
       {rows.map((t) => {
-        const status = canRetry(t) ? 'failed' : t.stalledAt ? 'stalled' : t.status
+        const status = canRetry(t) ? 'failed' : t.stalledAt ? 'stalled' : t.waitingAt ? 'needs you' : t.idleAt ? 'idle' : t.status
         const open = logId === t.id
         return (
           <li key={t.id} className="stack gap-1">

@@ -26,7 +26,7 @@ export function ReposSettings() {
   useEffect(() => { if (config && !draft) setDraft(config) }, [config, draft])
   if (!draft) return <Spinner label="Loading…" />
   const bots = agents.filter((a) => a.kind === 'bot')
-  const num = (k: 'maxBudgetUsd' | 'idleCloseMin') => (v: string) => setDraft({ ...draft, [k]: Number(v) })
+  const num = (k: 'maxBudgetUsd' | 'idleCloseMin' | 'stallMin' | 'turnCapMin') => (v: string) => setDraft({ ...draft, [k]: Number(v) })
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -36,7 +36,7 @@ export function ReposSettings() {
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const number = (label: string, k: Parameters<typeof num>[0], hint?: string) => (
-    <Field label={label}>{(id) => <><input id={id} type="number" min={0} step="any" value={draft[k]} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
+    <Field label={label}>{(id) => <><input id={id} type="number" min={0} step="any" value={draft[k] ?? (k === 'stallMin' ? 5 : k === 'turnCapMin' ? 120 : '')} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
   )
   return (
     <div className="stack gap-4">
@@ -51,6 +51,8 @@ export function ReposSettings() {
         <div className="code-grid">
           {number('Budget per session (USD)', 'maxBudgetUsd')}
           {number('Close idle sessions after (min)', 'idleCloseMin')}
+          {number('Stop a silent session after (min)', 'stallMin')}
+          {number('Max minutes per turn', 'turnCapMin')}
         </div>
         <Field label="Sign in with">
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
