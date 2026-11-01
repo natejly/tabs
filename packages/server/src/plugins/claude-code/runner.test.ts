@@ -13,7 +13,8 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
-import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick } from './runner.js'
+import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
+import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, saveConfig, sessions, type Rec } from './store.js'
 
 interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
@@ -34,7 +35,7 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
     try {
       await fn({
         ctx, claude, root, agentId, fakes: fake.fakes, reports: fake.reports, h,
-        start: async (over = {}) => { const r = newRec(agentId, root, over); await startSession(ctx, r); return r.id },
+        start: async (over = {}) => { const r = newRec(agentId, root, { origin: 'user', ...over }); await startSession(ctx, r); return r.id },
         get: (id) => sessions(ctx).get(id)!,
         kinds: (id) => events(ctx, id, 0, 1000).map((e) => e.kind),
       })
@@ -172,7 +173,7 @@ t('lastText is capped at 2 KB', [[init(), say('y'.repeat(5000)), done()]], async
 })
 
 t('owner input during a running turn is delivered on the same process', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
-  const id = await x.start()
+  const id = await x.start({ origin: 'agent' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   assert.equal(originOf(x.get(id)), 'agent')
   assert.equal(x.fakes.length, 1)
@@ -876,4 +877,130 @@ ti('interactive: a Notification permission_prompt while a Boathouse card is pend
   assert.equal(x.reports.length, 0)
   x.ctx.approvals.resolve(x.get(id).waiting!.approvalId!, 'deny')
   await p
+})
+
+// ---- session completion: Stop closes agent-run sessions, the watchdog judges the rest ----
+const taskOf = (x: H, id: string) => x.ctx.tasks.list().find((k) => k.handle === `claude-code:${id}`)
+const withWatch = async (agents: Map<string, string> | undefined, fn: () => Promise<void>): Promise<void> => {
+  const o = { a: watchEnv.agents, t: watchEnv.transcript }
+  watchEnv.agents = async () => agents
+  watchEnv.transcript = () => undefined
+  try { await fn() } finally { watchEnv.agents = o.a; watchEnv.transcript = o.t }
+}
+const started = async (x: H, p: () => Pty, over: Partial<Rec> = {}): Promise<string> => {
+  const id = await x.start(over)
+  p().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  return id
+}
+
+ti('completion: an agent-run session is closed on Stop with a one-line result and one report', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'agent' })
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: '\n  Added the route\nand tests' })
+  await waitFor(() => !x.get(id).live)
+  assert.equal(x.get(id).state, 'idle')
+  const k = taskOf(x, id)!
+  assert.deepEqual([k.status, k.result], ['done', 'Added the route'])
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; claude_code_resume continues it'])
+})
+
+ti('completion: an owner-opened session stays live after Stop', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'user' })
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' })
+  await idle(x, id)
+  assert.equal(x.get(id).live, true)
+  assert.equal(taskOf(x, id)!.status, 'running')
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
+})
+
+ti('watch: a blocked terminal prompt is surfaced, never answered', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'agent' })
+  const resolved: unknown[] = []
+  const orig = x.ctx.approvals.resolve.bind(x.ctx.approvals)
+  x.ctx.approvals.resolve = ((...a: Parameters<typeof orig>) => (resolved.push(a), orig(...a))) as never
+  const wrote = pty().writes.length
+  await withWatch(new Map([['cc-1234567890', 'blocked']]), async () => {
+    await watch(x.ctx)
+    await watch(x.ctx) // second sweep must not report again
+  })
+  assert.equal(x.get(id).state, 'waiting')
+  assert.equal(x.get(id).step, 'Needs you: answer in the terminal')
+  assert.deepEqual(x.reports.map((r) => r.what), ['is waiting for the owner to answer in its terminal'])
+  assert.equal(taskOf(x, id)!.waitingAt !== undefined, true)
+  assert.deepEqual([resolved.length, pty().writes.length], [0, wrote])
+  await withWatch(new Map([['cc-1234567890', 'working']]), () => watch(x.ctx))
+  assert.equal(x.get(id).state, 'running')
+})
+
+ti('watch: a silent session fails as Stalled, the pty is killed and the Bot is told', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'agent' })
+  let killed = false
+  ;(pty().proc as unknown as { kill: () => boolean }).kill = () => (killed = true)
+  x.h.now += 4 * 60_000
+  await withWatch(undefined, () => watch(x.ctx))
+  assert.equal(x.get(id).state, 'running') // under stallMin
+  x.h.now += 2 * 60_000
+  await withWatch(undefined, () => watch(x.ctx))
+  assert.equal(x.get(id).state, 'failed')
+  assert.match(x.get(id).error!, /^Stalled: No activity for 5 min/)
+  assert.equal(killed, true)
+  const k = taskOf(x, id)!
+  assert.deepEqual([k.status, k.result], ['failed', x.get(id).error])
+  assert.match(x.reports.at(-1)!.what, /^failed: Stalled/)
+})
+
+ti('watch: a tool in flight is not a stall, but the turn cap still ends it', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'agent' })
+  pty().hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm test' } })
+  await waitFor(() => x.get(id).step === 'Running pnpm test')
+  x.h.now += 30 * 60_000
+  await withWatch(undefined, () => watch(x.ctx))
+  assert.equal(x.get(id).state, 'running')
+  x.h.now += 100 * 60_000
+  await withWatch(undefined, () => watch(x.ctx))
+  assert.equal(x.get(id).state, 'failed')
+  assert.match(x.get(id).error!, /^Hit the 120 min turn cap/)
+})
+
+ti('watch: agents done after a quiet spell closes the session', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'agent' })
+  x.h.now += 20_000
+  await withWatch(new Map([['cc-1234567890', 'done']]), () => watch(x.ctx))
+  assert.equal(x.get(id).live, false)
+  assert.equal(taskOf(x, id)!.status, 'done')
+})
+
+ti('completion: a crash fails the session and its task and tells the Bot', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'agent' })
+  pty().proc.emit('close', 1)
+  await waitFor(() => x.get(id).state === 'failed')
+  assert.equal(taskOf(x, id)!.status, 'failed')
+  assert.match(x.reports.at(-1)!.what, /^failed: claude exited with status 1/)
+})
+
+t('completion: an SDK result closes an agent-run session', [[init('sdk-9'), say('Shipped it'), done()]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => !x.get(id).live)
+  assert.deepEqual([x.get(id).state, taskOf(x, id)!.status, taskOf(x, id)!.result], ['idle', 'done', 'Shipped it'])
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; claude_code_resume continues it'])
+})
+
+t('restart orphan: only a live claude process is killed', [[]], async (x) => {
+  const o = { c: runnerEnv.isClaude, k: runnerEnv.kill }
+  const killed: number[] = []
+  runnerEnv.kill = (pid) => void killed.push(pid)
+  try {
+    const a = newRec(x.agentId, x.root, { state: 'running', live: true, pid: process.pid })
+    const b = newRec(x.agentId, x.root, { state: 'running', live: true, pid: process.pid })
+    for (const s of [a, b]) sessions(x.ctx).put(s)
+    runnerEnv.isClaude = () => false
+    recoverSessions(x.ctx)
+    assert.deepEqual(killed, [])
+    assert.equal(x.get(a.id).pid, undefined)
+    sessions(x.ctx).put({ ...b, live: true })
+    runnerEnv.isClaude = () => true
+    recoverSessions(x.ctx)
+    assert.deepEqual(killed, [process.pid])
+    assert.ok(events(x.ctx, b.id).some((e) => e.kind === 'note' && /left over from before the restart/.test(e.text)))
+  } finally { runnerEnv.isClaude = o.c; runnerEnv.kill = o.k }
 })
