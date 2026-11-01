@@ -268,6 +268,9 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>}
+      <SettingRow label="Show document diffs for agent edits" desc="See what each Bot changed in a document, step through changes and undo one.">
+        <Switch checked={settings.docDiffs !== false} label="Show document diffs for agent edits" onChange={(v) => void save({ docDiffs: v })} />
+      </SettingRow>
       <SettingRow label="Dashboard style">
         {(id) => (
           <select id={id} value={settings.dashboardStyle ?? 'apple-hig'} onChange={(e) => save({ dashboardStyle: e.target.value as SettingsT['dashboardStyle'] })}>

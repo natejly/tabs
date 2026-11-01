@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { prepaint } from './lib/appearance'
+import { parsePopHash } from './lib/popout'
 import { ErrorBoundary, installErrorReporting } from './lib/reportError'
 import './styles.css'
 import './motion.css'
@@ -17,6 +18,8 @@ const BotIdGallery = lazy(() => import('./components/BotIdGallery').then((m) => 
 const MarkGallery = lazy(() => import('./components/MarkGallery').then((m) => ({ default: m.MarkGallery })))
 const QuickEntry = lazy(() => import('./components/QuickEntry').then((m) => ({ default: m.QuickEntry })))
 const Overlay = lazy(() => import('./components/overlay/Overlay').then((m) => ({ default: m.Overlay })))
+
+const PopOut = lazy(() => import('./components/PopOut').then((m) => ({ default: m.PopOut })))
 
 installErrorReporting()
 prepaint()
@@ -41,4 +44,7 @@ const quick = location.hash === '#/quick'
 /** `#/overlay` is the meetings assist window. The main process opens it only while meetings is enabled. */
 const overlay = location.hash === '#/overlay'
 
-createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : <Root />}</Suspense></ErrorBoundary>)
+/** `#/pop/<type>/<id>` is a pop-out window: one item, no App. */
+const pop = parsePopHash(location.hash)
+
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><Suspense fallback={null}>{quick ? <QuickEntry /> : overlay ? <Overlay /> : pop ? <PopOut item={pop} /> : <Root />}</Suspense></ErrorBoundary>)

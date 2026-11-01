@@ -2122,3 +2122,16 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .doc-card-actions { display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-2) var(--s-2); font-size: var(--fs-00); opacity: 0; transition: opacity var(--dur, .12s); }
 .doc-card:hover .doc-card-actions, .doc-card:focus-within .doc-card-actions, .doc-card:has([aria-expanded="true"]) .doc-card-actions { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .doc-card-actions { opacity: 1; } }
+
+/* Document diffs: add/remove tint with the status tokens (themes.test.ts checks each on its own soft tint); +/- gutter so hue never carries it alone. */
+.docdiff { font: 12px/1.5 var(--mono); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: auto; max-height: 360px; margin-top: var(--s-2); background: var(--bg); color: var(--text); }
+.docdiff-row { display: flex; gap: var(--s-2); padding: 0 var(--s-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.docdiff-row.add { background: var(--ok-soft); color: var(--ok); }
+.docdiff-row.del { background: var(--bad-soft); color: var(--bad); }
+.docdiff-row.gap { color: var(--text-3); }
+.docdiff-mark { flex: none; width: 1ch; user-select: none; }
+.docdiff-nav { padding: var(--s-1) var(--s-2); }
+.docdiff-item { display: flex; flex-direction: column; padding: var(--s-1) 0; }
+.docdiff-head { text-align: left; }
+.changes-pop { width: min(520px, 80vw); white-space: normal; }
+.changes-pop .docdiff { margin-top: 0; }
