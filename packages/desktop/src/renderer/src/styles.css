@@ -2098,3 +2098,11 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .docx-page img { max-width: 100%; height: auto; }
 .docx-page blockquote { margin: var(--s-3) 0; padding-left: var(--s-3); border-left: 2px solid var(--border-strong); color: var(--text-2); }
 .docx-page a { color: var(--accent); }
+.file-thumb.large { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: var(--radius-md); }
+.file-thumb.large .file-thumb-tag { font-size: 10px; padding: 0 4px; }
+.canvas-section { flex: none; padding: 0 var(--s-2); }
+.canvas-heading { margin: 0 0 var(--s-2); font-size: var(--fs-2); font-weight: 600; color: var(--text); }
+.canvas-row { list-style: none; margin: 0; padding: 0 0 var(--s-2); display: flex; gap: var(--s-3); overflow-x: auto; }
+.canvas-row > li { flex: none; width: 176px; }
+.canvas-card { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.canvas-card:hover .file-thumb { border-color: var(--text-3); }

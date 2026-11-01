@@ -4,6 +4,7 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(AppState.self) private var state
     @State private var page: LibraryPage?
+    @State private var canvases: [BoathouseKit.LibraryItem] = []
     @AppStorage("library.kind") private var kind = ""
     @AppStorage("library.author") private var author = ""
     @AppStorage("library.agentId") private var agentId = ""
@@ -17,6 +18,13 @@ struct LibraryView: View {
 
     var body: some View {
         List {
+            if !canvases.isEmpty {
+                Section("Canvases") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: 12) { ForEach(canvases) { canvasCard($0) } }.padding(.vertical, 4)
+                    }.listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                }
+            }
             Section {
                 Picker("Kind", selection: $kind) { ForEach(Self.kinds, id: \.0) { Text($0.1).tag($0.0) } }
                 Picker("Author", selection: $author) { ForEach(Self.authors, id: \.0) { Text($0.1).tag($0.0) } }
@@ -39,6 +47,17 @@ struct LibraryView: View {
             try? await Task.sleep(nanoseconds: 250_000_000)
             if !Task.isCancelled { limit = 100; await load() }
         }
+    }
+
+    private func canvasCard(_ i: BoathouseKit.LibraryItem) -> some View {
+        Button { open(i) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                FileThumb(fileId: i.open?.id ?? i.id, kind: AttachmentKind(kind: nil, name: i.title), thumbType: "canvas", version: i.open?.version, symbol: "rectangle.on.rectangle", size: 160, height: 120)
+                Text(i.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
+                if let t = i.updatedAt { Text(Fmt.relative(ms: t)).font(.caption).foregroundStyle(Theme.text3) }
+            }.frame(width: 160, alignment: .leading)
+        }.buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private func row(_ i: BoathouseKit.LibraryItem) -> some View {
@@ -83,6 +102,7 @@ struct LibraryView: View {
 
     private func load() async {
         guard let api = state.api else { return }
+        canvases = ((try? await api.library(kind: "canvas", author: author.isEmpty ? nil : author, agentId: agentId.isEmpty ? nil : agentId, q: query.isEmpty ? nil : query, limit: 24))?.items ?? []).sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
         do {
             page = try await api.library(kind: kind.isEmpty ? nil : kind, author: author.isEmpty ? nil : author, agentId: agentId.isEmpty ? nil : agentId, q: query.isEmpty ? nil : query, limit: limit)
             error = nil
