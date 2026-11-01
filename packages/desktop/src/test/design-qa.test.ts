@@ -55,10 +55,11 @@ test('the mode cycle is normal -> plan -> skip -> normal', () => {
   assert.deepEqual(seen, ['plan', 'skip', 'normal'])
 })
 
-test('mode label is a pill badge with no glow', () => {
+test('mode label is plain text, no pill, no glow', () => {
   const r = rules(css).find((r) => r.sel === '.mode-label')!
-  assert.match(r.body, /border:\s*1px solid currentColor/)
-  assert.doesNotMatch(r.body, /box-shadow|background/)
+  assert.doesNotMatch(r.body, /border-radius|border:\s*1px|box-shadow|accent/)
+  assert.doesNotMatch(r.body, /background:(?!\s*none)/)
+  assert.match(r.body, /font-weight:\s*600/)
 })
 
 test('bot reactions carry no robot mark', () => {

@@ -42,7 +42,12 @@ struct ComposerView: View {
                 .padding(.horizontal, 12)
             }
             if let tint = modeTint {
-                HStack { Text(agent?.planMode == true ? "Plan" : "Skip permissions").font(.caption.weight(.medium)).foregroundStyle(tint).padding(.horizontal, 8).padding(.vertical, 1).overlay(Capsule().strokeBorder(tint, lineWidth: 1)); Spacer() }.padding(.horizontal, 16)
+                HStack {
+                    let title = agent?.planMode == true ? "Plan" : "Skip permissions"
+                    Button { cycleMode() } label: { Text(title).font(.caption.weight(.semibold)).foregroundStyle(tint) }
+                        .buttonStyle(.plain).accessibilityLabel("\(title) mode on").accessibilityHint("Changes mode").disabled(!state.canWrite || isCrew)
+                    Spacer()
+                }.padding(.horizontal, 16)
             }
             if voice.recording {
                 HStack(spacing: 6) { BHIcon(name: "mic", size: 14); Text("Listening · ⌘D to insert · Esc to cancel").font(.caption); Spacer() }
@@ -65,9 +70,7 @@ struct ComposerView: View {
                         // Hardware keyboard: Shift+Tab cycles Normal -> Plan -> Skip permissions (no confirm, like the Mac composer).
                         .onKeyPress(.tab, phases: .down) { press in
                             guard press.modifiers == .shift, !isCrew, state.canWrite else { return .ignored }
-                            let plan = agent?.planMode == true, skip = agent?.skipPermissions == true
-                            let next = (plan: !plan && !skip, skip: plan)
-                            Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: next.plan, skipPermissions: next.skip)); return nil } }
+                            cycleMode()
                             return .handled
                         }
                     micButton
@@ -131,6 +134,12 @@ struct ComposerView: View {
             .gesture(DragGesture(minimumDistance: 0).onChanged { _ in voice.beginHold(); if voice.micDenied { state.show("Allow the microphone in Settings to dictate."); voice.micDenied = false } }.onEnded { _ in Task { await finishTalk() } })
             .accessibilityLabel("Hold to talk")
             .disabled(state.halted)
+    }
+
+    private func cycleMode() {
+        let plan = agent?.planMode == true, skip = agent?.skipPermissions == true
+        let next = (plan: !plan && !skip, skip: plan)
+        Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: next.plan, skipPermissions: next.skip)); return nil } }
     }
 
     private func finishTalk() async {
