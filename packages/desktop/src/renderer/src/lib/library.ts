@@ -23,3 +23,7 @@ export const panelItemOf = (i: LibraryItem): PanelItem | undefined =>
   i.open ? { type: i.open.type, id: i.open.id, title: i.title, version: i.open.version, kind: i.open.fileKind } : undefined
 /** Deleting goes to the owning plugin's own route; Google files are not ours to delete. */
 export const deletable = (i: LibraryItem): boolean => !!i.open
+
+/** The Canvases section: canvas items only, newest first. */
+export const canvasSection = (items: LibraryItem[]): LibraryItem[] =>
+  items.filter((i) => i.open?.type === 'canvas').sort((a, b) => b.updatedAt - a.updatedAt)
