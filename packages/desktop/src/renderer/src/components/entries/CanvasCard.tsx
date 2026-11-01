@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import { canvasUrl } from '../../lib/canvasUrl'
 import { useCanvasHost } from '../../lib/canvasState'
 import { Icon } from '../icons'
+import { PopOutButton } from '../PopOutButton'
 import { ResizableEmbed } from '../ResizableEmbed'
 
 function CanvasFrame({ id, title, version }: { id: string; title: string; version: number }) {
@@ -18,6 +19,7 @@ export function CanvasCard({ id, title, version, onOpen, history }: { id: string
         <Icon name="panel" size={13} /> <strong className="truncate grow">{title}</strong>
         {version && <span className="tnum">v{version}</span>}
         {history}
+        <PopOutButton item={{ type: 'canvas', id, title, version }} />
         <button className="btn sm ghost icon" aria-label="Open in panel" title="Open in panel" onClick={onOpen}><Icon name="panel" size={13} /></button>
       </div>
       {version && <ResizableEmbed id={id}><CanvasFrame id={id} title={title} version={version} /></ResizableEmbed>}

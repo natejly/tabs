@@ -44,10 +44,10 @@ export const webPreferences = () => ({
   backgroundThrottling: false, // a hidden window must keep mic capture and call audio running
 })
 
-/** Shared by the main and quick-entry windows: mic trust, popup and navigation locks, renderer load. */
-export function secureWindow(win: BrowserWindow, hash = ''): void {
+/** Shared by the main, quick-entry and pop-out windows: mic trust (opt out with `mic: false`), popup and navigation locks, renderer load. */
+export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
   const id = win.webContents.id
-  micWindows.add(id)
+  if (mic) micWindows.add(id)
   // Canvas/Library html runs in frames of these windows; CSP connect-src doesn't cover WebRTC, so keep ICE off the network.
   win.webContents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
   win.on('closed', () => micWindows.delete(id))

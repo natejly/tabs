@@ -1506,6 +1506,8 @@ export interface ServerConnection { url: string; token: string }
 export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
+/** What a pop-out window needs to know about its item (the main process re-validates it). */
+export interface PopOutItem { type: 'canvas' | 'doc' | 'file' | 'attachment' | 'ui'; id: string; title: string; version?: number; kind?: string }
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true }
   getServerConnection(): Promise<ServerConnection>
@@ -1569,6 +1571,12 @@ export interface DesktopApi {
   stopAll?(): Promise<void>
   resume?(): Promise<void>
   onNavigate?(cb: (view: string) => void): void
+  /** Open a doc/canvas/file in its own window (one per item; focuses it if open). Desktop only. */
+  popOut?(item: PopOutItem): Promise<void>
+  /** Close the item's pop-out window and open the item in the main window's viewer. */
+  dock?(item: PopOutItem): Promise<void>
+  /** The main window: an item was docked from a pop-out. Returns an unsubscribe. */
+  onDock?(cb: (item: PopOutItem) => void): () => void
   /** Fires when the main window is closed to the tray: anything holding the microphone (a /talk call) must let go. Returns an unsubscribe. */
   onWindowHidden?(cb: () => void): () => void
   /** Touch ID (confirm dialog off macOS). Unavailable on a remote server: `available()` is false and the calls reject. */

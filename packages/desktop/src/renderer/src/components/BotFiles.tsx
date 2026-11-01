@@ -8,6 +8,7 @@ import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
 import type { PanelItem } from '../lib/panel'
 import { EmptyState, Skeleton, Tip } from '../ui'
 import { FileMenu } from './FileMenu'
+import { PopOutButton } from './PopOutButton'
 import { FileThumb } from './FileThumb'
 import { kindIcon } from '../lib/thumb'
 import { Icon } from './icons'
@@ -60,7 +61,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   if (!on) return <p className="hint">Turn on the Files plugin to give {owner.name} files that are always available.</p>
   if (viewOnly && viewing) return (
     <div className="pane-file">
-      <Viewer item={viewing} onClose={() => setViewing(null)} fullscreen />
+      <Viewer item={viewing} actions={<PopOutButton item={viewing} />} onClose={() => setViewing(null)} fullscreen />
     </div>
   )
 
