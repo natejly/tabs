@@ -92,7 +92,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
     await ctx.loop.idle(main.id)
     const failed = ctx.tx.page(main.id).find((e) => e.body.kind === 'tool_call')!.body
     assert.equal(failed.kind === 'tool_call' && failed.status, 'error')
-    assert.match(failed.kind === 'tool_call' ? (failed.output ?? '') : '', /Unknown tool "host_shell"/)
+    assert.match(failed.kind === 'tool_call' ? (failed.output ?? '') : '', /host_shell is unavailable right now: .*needs connecting/)
 
     // With a daemon connected
     ctx.claude = claude
