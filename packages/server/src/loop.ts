@@ -1365,7 +1365,7 @@ export class Loop {
       // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
       if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted) {
         end.reason = 'denials_stop'
-        return this.halt(o, 'Stopped after repeated denials — tell the Bot how you\'d like to proceed.', 'denials_stop', { denied: guard.denied }, finalText)
+        return this.halt(o, source === 'user' ? 'Stopped after repeated denials — tell the Bot how you\'d like to proceed.' : `This ${source === 'routine' ? 'routine' : 'background run'} stopped because an approval card was denied or unanswered, so the rest didn't run. Approve it next time or tell the Bot how to proceed.`, 'denials_stop', { denied: guard.denied }, finalText)
       }
     }
     // Out of rounds is a plain end, not a failure: the owner can say "continue", and a worker hands its parent what it has.
