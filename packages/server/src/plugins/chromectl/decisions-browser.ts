@@ -173,7 +173,8 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   // Same rules as the chrome tool: only an allowed, non-sensitive action on an attended owner turn skips the card.
   const sensitive = !!prep._sensitive, force = sensitive || prep._allowed === false
   const agent = ctx.agents.get(t.agent.id) ?? t.agent
-  const skip = !force && o.source === 'user' && !o.child && ctx.settings.modeFor(agent, 'browser') !== 'blocked'
+  const attended = o.source === 'user' && !o.child && ctx.settings.modeFor(agent, 'browser') !== 'blocked'
+  const skip = !force && attended
   const logged = redactValue({ ...auditView(['text'], args), ...(typeof prep._site === 'string' && prep._site ? { _site: prep._site } : {}) }) // _site: display hint for the live status line only
   const card = o.quiet ? undefined : ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: callId, name: `browser_${m}`, surface: 'browser', input: logged, status: 'running', startedAt: Date.now() }, t.author)
   let closed = false
@@ -184,7 +185,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
       const g = await ctx.approvals.gate({
         t, surface: 'browser', toolName: `browser_${m}`, toolUseId: callId, toolEntryId: card?.entryId ?? '', input: prep, auditInput: auditView(['text'], prep), auditRedact: ['text'],
         summary: chromeTool.summary(prep), detail: chromeTool.detail!(prep), presentation: await chromeTool.present!(ctx, prep, { agent }),
-        signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, remember: chromeTool.rememberLabel!(prep),
+        signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),
       })
       if (!g.ok) { finish('denied', g.reason); throw new Error('denied by owner') }
       if (g.always && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)

@@ -2,7 +2,9 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../ctx.js'
 import type { Coll } from '../db.js'
+import { redactSecrets } from '../redact.js'
 import { str } from '../tools/types.js'
+import { linePatch } from './packages/diff.js'
 import { HttpError } from '../util.js'
 
 export const MAX_OPS = 50, KEEP_VERSIONS = 50, MAX_TITLE = 200
@@ -32,6 +34,43 @@ export interface VSpec {
 }
 /** What versioned needs of a store: the Coll surface. */
 export type CollLike<T> = Pick<Coll<T & object>, 'get' | 'list' | 'put' | 'del' | 'delByAgent'>
+
+export const DIFF_MAX_LINES = 400
+export interface Hunk { t: ' ' | '+' | '-' | '...'; text: string }
+/** Line diff a→b as hunks (2 lines of context, '...' between), capped at DIFF_MAX_LINES. Callers redact first. */
+export function diffHunks(a: string, b: string): { hunks: Hunk[]; truncated: boolean } {
+  const all = linePatch(a, b).split('\n').map((l): Hunk => (l === '...' ? { t: '...', text: '' } : /^[ +-]/.test(l) ? { t: l[0] as Hunk['t'], text: l.slice(1) } : { t: ' ', text: l }))
+  return { hunks: all.slice(0, DIFF_MAX_LINES), truncated: all.length > DIFF_MAX_LINES }
+}
+
+/** Undoes the change prev→ver on top of `cur`, keeping later edits. Each changed region's "after" lines (anchored by their context) must appear exactly once in cur; null = cannot apply cleanly. */
+export function revertChange(prev: string, ver: string, cur: string): string | null {
+  if (cur === ver) return prev
+  const out = linePatch(prev, ver).split('\n')
+  if (out.some((l) => l !== '...' && !/^[ +-]/.test(l))) return null // too large to compare line by line
+  const regions: { ctxB: string[]; add: string[]; del: string[]; ctxA: string[] }[] = []
+  for (let i = 0; i < out.length;) {
+    if (out[i]![0] === ' ' || out[i] === '...') { i++; continue }
+    let j = i
+    const r = { ctxB: [] as string[], add: [] as string[], del: [] as string[], ctxA: [] as string[] }
+    for (let k = i - 1; k >= 0 && out[k]![0] === ' ' && r.ctxB.length < 2; k--) r.ctxB.unshift(out[k]!.slice(1))
+    for (; j < out.length && (out[j]![0] === '+' || out[j]![0] === '-'); j++) (out[j]![0] === '+' ? r.add : r.del).push(out[j]!.slice(1))
+    for (let k = j; k < out.length && out[k]![0] === ' ' && r.ctxA.length < 2; k++) r.ctxA.push(out[k]!.slice(1))
+    regions.push(r)
+    i = j
+  }
+  let lines = cur.split('\n')
+  for (const r of regions) {
+    const pat = [...r.ctxB, ...r.add, ...r.ctxA]
+    if (!pat.length) return null
+    const at: number[] = []
+    for (let i = 0; i + pat.length <= lines.length; i++) if (pat.every((l, k) => lines[i + k] === l)) at.push(i)
+    if (at.length !== 1) return null
+    const s = at[0]! + r.ctxB.length
+    lines = [...lines.slice(0, s), ...r.del, ...lines.slice(s + r.add.length)]
+  }
+  return lines.join('\n')
+}
 
 /** Shared by canvas and files: versions, restore, atomic str_replace ops, stale-base handling, title cap. Both publish on the 'canvas' SSE channel (panel tabs match by id). */
 export function versioned<T extends VItem>(s: VSpec) {
@@ -120,8 +159,21 @@ export function versioned<T extends VItem>(s: VSpec) {
   /** `<base>` = '/api/canvases' etc: versions, one version, restore, delete. */
   function routes(app: Hono, ctx: Ctx, base: string) {
     const get = (id: string) => items(ctx).get(id) ?? (() => { throw new HttpError(404, `No such ${s.noun}`) })()
-    app.get(`${base}/:id/versions`, (c) =>
-      c.json(versions(ctx).list(get(c.req.param('id')).id).map((v) => ({ version: v.version, createdAt: v.createdAt, author: v.author, ...(v.label ? { label: v.label } : {}), [s.title]: v[s.title] })).reverse()))
+    /** The agent's display name for an item's agent revisions (looked up now, so a rename shows). */
+    const by = (it: T) => ctx.agents.get(it.agentId)?.name
+    app.get(`${base}/:id/versions`, (c) => {
+      const it = get(c.req.param('id'))
+      return c.json(versions(ctx).list(it.id).map((v) => ({ version: v.version, createdAt: v.createdAt, author: v.author, ...(v.author === 'agent' && by(it) ? { by: by(it) } : {}), ...(v.label ? { label: v.label } : {}), [s.title]: v[s.title] })).reverse())
+    })
+    app.get(`${base}/:id/versions/:v/diff`, (c) => {
+      const it = get(c.req.param('id'))
+      const n = Number(c.req.param('v'))
+      const v = versions(ctx).get(`${it.id}:${n}`)
+      if (!v) throw new HttpError(404, 'No such version')
+      const prev = n > 1 ? versions(ctx).get(`${it.id}:${n - 1}`) : undefined
+      const { hunks, truncated } = diffHunks(redactSecrets(String(prev?.[s.body] ?? '')), redactSecrets(String(v[s.body] ?? ''))) // redact before diffing: a secret never reaches the response
+      return c.json({ version: n, prev: n - 1, author: v.author, ...(v.author === 'agent' && by(it) ? { by: by(it) } : {}), createdAt: v.createdAt, ...(n > 1 && !prev ? { prevMissing: true } : {}), hunks, truncated })
+    })
     app.get(`${base}/:id/versions/:v`, (c) => {
       const v = versions(ctx).get(`${get(c.req.param('id')).id}:${c.req.param('v')}`)
       if (!v) throw new HttpError(404, 'No such version')
@@ -132,6 +184,21 @@ export function versioned<T extends VItem>(s: VSpec) {
       const id = get(c.req.param('id')).id
       if (!versions(ctx).get(`${id}:${version}`)) throw new HttpError(404, 'No such version')
       return c.json(restore(ctx, id, version))
+    })
+    app.post(`${base}/:id/revert`, async (c) => {
+      const { version } = z.object({ version: z.number().int().min(1) }).parse(await c.req.json())
+      const id = get(c.req.param('id')).id
+      s.beforeRestore?.(ctx, id)
+      const cur = items(ctx).get(id)!
+      const v = versions(ctx).get(`${id}:${version}`)
+      if (!v) throw new HttpError(404, 'No such version')
+      if (v.author !== 'agent') throw new HttpError(400, 'Only an agent change can be reverted')
+      const prev = version > 1 ? versions(ctx).get(`${id}:${version - 1}`) : undefined
+      if (version > 1 && !prev) throw new HttpError(409, 'The version before that change is no longer kept')
+      const body = revertChange(String(prev?.[s.body] ?? ''), String(v[s.body]), rec(cur)[s.body]!) // raw bodies, never the redacted ones
+      if (body === null) throw new HttpError(409, 'Later edits changed the same lines; restore a whole version instead')
+      const back = { ...cur, [s.body]: body } as Record<string, unknown>
+      return c.json(write(ctx, { ...(back as unknown as T), ...s.derive?.(back) }, 'owner', `revert v${version}`))
     })
     app.delete(`${base}/:id`, (c) => {
       if (!remove(ctx, c.req.param('id'))) throw new HttpError(404, `No such ${s.noun}`)

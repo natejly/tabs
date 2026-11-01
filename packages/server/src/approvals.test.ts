@@ -27,6 +27,7 @@ test('Mac grant is per chat; whereOverride notes grant or bar host tools for one
   assert.equal(a.macAllowed('s1'), true)
 })
 import type { Target } from './tools/types.js'
+import { skipFloor } from './feel.js'
 
 test('decide() matrix', () => {
   for (const s of SURFACES) {
@@ -367,20 +368,93 @@ test('edited inputs honour auditRedact: the audit keeps the length of a redacted
   }
 })
 
-test('skip permissions: attended owner turns auto-approve; force, unattended and blocked still hold', async () => {
+test('skip permissions: attended owner turns auto-approve (even forced); unattended and blocked still hold', async () => {
   const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
   try {
     s.ctx.agents.update(s.agent.id, { skipPermissions: true, approvalModes: { host_shell: 'needs-approval', box_shell: 'blocked' } })
     assert.deepEqual(await s.gate('host_shell', undefined, 'user'), { ok: true, authorizedBy: 'standing' })
+    assert.deepEqual(await s.gate('host_shell', undefined, 'user', true), { ok: true, authorizedBy: 'standing' }) // force is waived under Skip
     assert.equal(s.approvalEntries().length, 0)
     assert.equal((await s.gate('box_shell', undefined, 'user')).ok, false) // blocked stays blocked
     const before = s.approvalEntries().length
     const ctrl = new AbortController()
-    const pend = [s.gate('host_shell', ctrl.signal, 'user', true), s.gate('host_shell', ctrl.signal, 'routine')]
+    const pend = [s.gate('host_shell', ctrl.signal, 'routine'), s.gate('host_shell', ctrl.signal, undefined, true)]
     await waitFor(() => s.approvalEntries().length === before + 2)
     assert.ok(s.approvalEntries().slice(before).every((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
     ctrl.abort()
     assert.deepEqual((await Promise.all(pend)).map((r) => r.ok), [false, false])
+  } finally {
+    s.cleanup()
+  }
+})
+
+const skipRows = (s: ReturnType<typeof setup>) => s.ctx.audit.list({ limit: 100 }).filter((a) => a.kind === 'approval_skipped' && (a.data as { reason?: string }).reason === 'skip-permissions')
+const callGate = (s: ReturnType<typeof setup>, toolName: string, input: Record<string, unknown>, o: Record<string, unknown> = {}, signal = new AbortController().signal) => {
+  const t: Target = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
+  const e = s.ctx.tx.add(s.agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: toolName, input: {}, status: 'running', startedAt: 0 })
+  return s.ctx.approvals.gate({ t, surface: 'host_shell', toolName, toolUseId: 'tu', toolEntryId: e.entryId, input, summary: 's', detail: 'd', signal, source: 'user', ...o })
+}
+
+test('skipFloor: only vault, force-push/reset, sends and payments', () => {
+  assert.equal(skipFloor('vault_use', {}), 'vault')
+  assert.equal(skipFloor('x', {}, { secret: true }), 'vault')
+  assert.equal(skipFloor('x', {}, { touchid: true }), 'vault')
+  assert.equal(skipFloor('host_shell', { command: 'git push --force origin x' }), 'force-push')
+  assert.equal(skipFloor('host_shell', { command: 'git add . && git reset --hard HEAD~1' }), 'force-push')
+  assert.equal(skipFloor('gmail_send', {}), 'send')
+  assert.equal(skipFloor('x', {}, { send: true }), 'send')
+  assert.equal(skipFloor('host_shell', { command: 'mail -s hi a@b.co' }), 'send')
+  assert.equal(skipFloor('host_shell', { command: 'stripe charges create' }), 'payment')
+  for (const c of ['rm -rf ~/x', 'git push origin main', 'curl https://x', 'ls']) assert.equal(skipFloor('host_shell', { command: c }), undefined, c)
+  assert.equal(skipFloor('web_fetch', { url: 'https://x' }), undefined)
+  assert.equal(skipFloor('chrome', { _sensitive: 'payment' }), 'payment')
+  assert.equal(skipFloor('chrome', { _sensitive: 'send' }), 'send')
+  assert.equal(skipFloor('chrome', { _sensitive: 'login' }), undefined)
+  assert.equal(skipFloor('stripe_charge', {}), 'payment')
+  assert.equal(skipFloor('buy_item', {}), 'payment')
+})
+
+test('skip permissions: floors still ask (send, payment, force push, hard reset, vault)', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    s.ctx.agents.update(s.agent.id, { skipPermissions: true })
+    const ctrl = new AbortController()
+    const calls: [string, Record<string, unknown>, Record<string, unknown>?][] = [
+      ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['chrome', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }], ['host_shell', { command: 'git push --force' }], ['host_shell', { command: 'git reset --hard' }],
+      ['vault_use', {}, { strict: true, secret: true }], ['x', {}, { strict: true, secret: true }], ['x', {}, { strength: 'touchid', verify: () => true }],
+    ]
+    const pend = calls.map(([n, i, o]) => callGate(s, n, i, { force: true, ...o }, ctrl.signal))
+    await waitFor(() => s.approvalEntries().length === calls.length)
+    assert.ok(s.approvalEntries().every((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    assert.equal(skipRows(s).length, 0)
+    ctrl.abort()
+    assert.ok((await Promise.all(pend)).every((r) => !r.ok))
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('skip permissions: deletes, danger-list, Ask, tainted and strict calls run unasked and are audited; without Skip they ask', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    const waived: [string, Record<string, unknown>, Record<string, unknown>?][] = [
+      ['host_shell', { command: 'rm -rf ~/x' }, { force: true }], ['web_fetch', { url: 'https://x' }, { force: true }], ['host_shell', { command: 'sudo ls' }, { force: true }],
+      ['host_shell', { command: 'ls' }, { strict: true }],
+    ]
+    const ctrl = new AbortController()
+    const pend = waived.map(([n, i, o]) => callGate(s, n, i, o, ctrl.signal)) // Skip off: each asks
+    await waitFor(() => s.approvalEntries().length === waived.length)
+    assert.equal(skipRows(s).length, 0)
+    ctrl.abort()
+    await Promise.all(pend)
+    s.ctx.agents.update(s.agent.id, { skipPermissions: true })
+    const before = s.approvalEntries().length
+    for (const [n, i, o] of waived) assert.deepEqual(await callGate(s, n, i, o), { ok: true, authorizedBy: 'standing' })
+    assert.equal(s.approvalEntries().length, before)
+    const rows = skipRows(s)
+    assert.equal(rows.length, waived.length)
+    assert.ok(rows.every((r) => (r.data as { tool?: string }).tool))
+    assert.equal((rows[0]!.data as { forced?: boolean }).forced, true)
   } finally {
     s.cleanup()
   }
