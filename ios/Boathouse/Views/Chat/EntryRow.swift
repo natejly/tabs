@@ -65,13 +65,17 @@ struct EntryRow: View, Equatable {
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(Theme.statusTint), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         case .document(let d):
-            OpenRow(icon: "file", title: d.title, subtitle: "Document") { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
+            DocCardView(id: d.documentId, type: "doc", title: d.title, version: nil) { viewing = ViewerItem(kind: .document(d.documentId), title: d.title, agentId: agentId) }
         case .artifact(let a):
             if a.type == "canvas", a.version != nil {
                 CanvasEmbedRow(id: a.id, title: a.title, version: a.version) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
-            } else { OpenRow(icon: a.type == "canvas" ? "panel" : "file", title: a.title, subtitle: a.type.capitalized + (a.version.map { " · v\($0)" } ?? ""), fileId: a.type == "canvas" || a.type == "doc" ? nil : a.id) {
-                viewing = ViewerItem(kind: a.type == "canvas" ? .canvas(a.id) : a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
-            } }
+            } else if a.type == "canvas" {
+                OpenRow(icon: "panel", title: a.title, subtitle: "Canvas" + (a.version.map { " · v\($0)" } ?? "")) { viewing = ViewerItem(kind: .canvas(a.id), title: a.title, agentId: agentId) }
+            } else {
+                DocCardView(id: a.id, type: a.type == "doc" ? "doc" : "file", title: a.title, version: a.version) {
+                    viewing = ViewerItem(kind: a.type == "doc" ? .document(a.id) : .file(a.id), title: a.title, agentId: agentId)
+                }
+            }
         case .outbox(let o):
             Card { VStack(alignment: .leading, spacing: 4) {
                 Text(o.status.capitalized).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3)
@@ -155,6 +159,41 @@ struct HandoffShot: View {
 struct Card<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View { content.frame(maxWidth: .infinity, alignment: .leading).padding(12).card() }
+}
+
+/// Compact document card (Claude-style): first-page thumbnail over title and type. Left-aligned at ~170pt rather than a full-width row; rows are separate list items, so no side-by-side wrap.
+struct DocCardView: View {
+    @Environment(AppState.self) private var state
+    let id: String, type: String, title: String, version: Int?
+    let action: () -> Void
+    @State private var deleted = false
+    private var kind: AttachmentKind { AttachmentKind(kind: nil, name: title) }
+    private var label: String {
+        if type == "doc" { return "Doc" }
+        let ext = (title as NSString).pathExtension.lowercased()
+        return ext == "pptx" ? "Slides" : ext.isEmpty ? "File" : ext.uppercased()
+    }
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                if !deleted { FileThumb(fileId: id, kind: kind, thumbType: type, version: version, symbol: type == "doc" ? "doc.text" : nil, size: 170, height: 120).clipShape(UnevenRoundedRectangle(topLeadingRadius: Theme.radiusLg, topTrailingRadius: Theme.radiusLg)) }
+                Text(title).font(.subheadline.weight(.semibold)).strikethrough(deleted).lineLimit(2).multilineTextAlignment(.leading).padding(.horizontal, 10)
+                Text(deleted ? "Deleted" : label + (version.map { " · v\($0)" } ?? "")).font(.caption).foregroundStyle(Theme.text2).padding(.horizontal, 10).padding(.bottom, 8)
+            }
+            .foregroundStyle(deleted ? Theme.text3 : Theme.text)
+            .frame(width: 170, alignment: .leading).background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).stroke(Theme.border))
+        }
+        .buttonStyle(.plain).disabled(deleted)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityLabel(deleted ? "\(title), deleted" : "Open \(title)")
+        .task(id: id) {
+            guard type == "file", let api = state.api else { return }
+            do { _ = try await api.file(id); deleted = false }
+            catch APIError.notFound { deleted = true }
+            catch {}
+        }
+    }
 }
 
 struct OpenRow: View {
