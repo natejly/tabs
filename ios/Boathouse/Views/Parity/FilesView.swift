@@ -63,6 +63,8 @@ struct FileThumb: View {
     var thumbType = "file"
     var version: Int?
     var symbol: String?
+    var size: CGFloat = 36
+    var height: CGFloat?
     @State private var image: UIImage?
     @State private var loading = true
 
@@ -76,11 +78,11 @@ struct FileThumb: View {
                 Image(systemName: symbol ?? kind.symbol).foregroundStyle(Theme.text2)
             }
         }
-        .frame(width: 36, height: 36)
+        .frame(width: size, height: height ?? size)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSm))
         .task(id: "\(fileId)|\(version ?? 0)") {
             loading = true
-            image = await ThumbnailCache.shared.image(thumb: thumbType, id: fileId, version: version, api: state.api, side: 36)
+            image = await ThumbnailCache.shared.image(thumb: thumbType, id: fileId, version: version, api: state.api, side: size * 2)
             if image == nil, thumbType == "file", kind.hasThumbnail, hasBlob {
                 image = await ThumbnailCache.shared.image(forFile: fileId, api: state.api, side: 36)
             }
