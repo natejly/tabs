@@ -13,23 +13,28 @@ test.beforeEach(async ({ page }) => {
   await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click()
 })
 
-const flags = async (env: Env) => { const a = ((await api(env, '/api/agents')) as any[]).find((x) => x.name === 'Bot 01'); return [!!a.planMode, !!a.skipPermissions] }
+const flags = async (env: Env) => { const a = ((await api(env, '/api/agents')) as any[]).find((x) => x.name === 'Bot 01'); return [!!a.planMode, !!a.skipPermissions, !!a.autoMode] }
 
-test('Shift+Tab in the composer cycles Normal -> Plan -> Skip (no confirm) -> Normal', async ({ page, env }) => {
+test('Shift+Tab in the composer cycles Auto -> Plan -> Skip (no confirm) -> Normal -> Auto', async ({ page, env }) => {
   const box = page.locator('.composer textarea')
   const label = page.locator('.composer .mode-label')
   await box.click()
+  await expect(label).toHaveText('Auto') // new chats start in Auto
+  expect(await flags(env)).toEqual([false, false, true])
   await box.press('Shift+Tab')
   await expect(label).toHaveText('Plan')
   await expect(box).toBeFocused()
-  expect(await flags(env)).toEqual([true, false])
+  expect(await flags(env)).toEqual([true, false, false])
   await box.press('Shift+Tab')
   await expect(label).toHaveText('Skip permissions')
   await expect(page.getByRole('dialog', { name: /Skip permissions/ })).toHaveCount(0)
-  expect(await flags(env)).toEqual([false, true])
+  expect(await flags(env)).toEqual([false, true, false])
   await box.press('Shift+Tab')
   await expect(label).toHaveCount(0)
-  expect(await flags(env)).toEqual([false, false])
+  expect(await flags(env)).toEqual([false, false, false])
+  await box.press('Shift+Tab')
+  await expect(label).toHaveText('Auto')
+  expect(await flags(env)).toEqual([false, false, true])
 })
 
 test('Shift+Tab outside the composer still moves focus backwards', async ({ page, env }) => {
@@ -37,8 +42,8 @@ test('Shift+Tab outside the composer still moves focus backwards', async ({ page
   await attach.focus()
   await page.keyboard.press('Shift+Tab')
   await expect(attach).not.toBeFocused()
-  await expect(page.locator('.composer .mode-label')).toHaveCount(0)
-  expect(await flags(env)).toEqual([false, false])
+  await expect(page.locator('.composer .mode-label')).toHaveText('Auto') // unchanged
+  expect(await flags(env)).toEqual([false, false, true])
 })
 
 test('Mod+Shift+M also cycles; composer border never changes color', async ({ page, env }) => {
@@ -58,7 +63,7 @@ test('Mod+Shift+M also cycles; composer border never changes color', async ({ pa
   await expect(page.getByRole('dialog', { name: /Skip permissions/ })).toHaveCount(0)
   await box.press(CHORD)
   await expect(page.locator('.composer .mode-label')).toHaveCount(0)
-  expect(await flags(env)).toEqual([false, false])
+  expect(await flags(env)).toEqual([false, false, false])
 })
 
 test('Bot title never has transcript text under it once the chat scrolls', async ({ page }) => {

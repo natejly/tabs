@@ -43,7 +43,7 @@ public enum ApprovalRules {
         case .approved: return a.decidedBy == "user" || a.decidedBy == nil ? "Approved by you" : "Approved"
         case .denied: return a.decidedBy == "user" ? "Denied by you" : "Denied"
         case .autoApproved: return "Auto-approved"
-        case .autoBlocked: return "Auto-blocked"
+        case .autoBlocked: return a.decidedBy == "auto-mode" ? "Blocked by Auto" : "Auto-blocked"
         case .expired: return "Expired"
         case .skipped: return "Skipped. You replied in chat"
         case .other: return ""
@@ -65,7 +65,8 @@ public enum ApprovalRules {
         var when = ""
         if let items = a.presentation?.items, items.count == 1, items[0].icon == "calendar", let s = items[0].secondary { when = " · " + s; target = "\u{201C}" + (items[0].primary.isEmpty ? target : items[0].primary) + "\u{201D}" }
         let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target + when : label
-        if status == .autoApproved || status == .autoBlocked, let i = a.intent, !i.isEmpty {
+        let byAuto = status == .autoBlocked && a.decidedBy == "auto-mode"
+        if status == .autoApproved || status == .autoBlocked, let i = a.intent.flatMap({ $0.isEmpty ? nil : $0 }) ?? (byAuto ? label : nil) {
             return badge(a, status: status) + ": " + i + (a.reason.map { $0.isEmpty ? "" : " — " + $0 } ?? "")
         }
         switch status {

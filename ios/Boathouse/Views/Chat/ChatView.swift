@@ -222,17 +222,17 @@ struct ChatView: View {
             .overlay(Circle().strokeBorder(Theme.borderStrong, lineWidth: 1)).hoverEffect()
     }
 
-    private func modeButton(_ title: String, plan: Bool, skip: Bool) -> some View {
-        let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip
+    private func modeButton(_ title: String, plan: Bool, skip: Bool, auto: Bool = false) -> some View {
+        let current = (agent?.planMode == true) == plan && (agent?.skipPermissions == true) == skip && (plan || skip || (agent?.autoMode == true) == auto)
         return Button {
-            if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip) }
+            if skip && !current { confirmSkip = true } else { setMode(plan: plan, skip: skip, auto: auto) }
         } label: {
             if current { Label(title, systemImage: "checkmark") } else { Text(title) }
         }.disabled(!state.canWrite).accessibilityAddTraits(current ? .isSelected : [])
     }
 
-    private func setMode(plan: Bool, skip: Bool) {
-        Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip)); return nil } }
+    private func setMode(plan: Bool, skip: Bool, auto: Bool = false) {
+        Task { await state.rowAction { _ = try await $0.updateAgent(id, AgentPatch(planMode: plan, skipPermissions: skip, autoMode: auto)); return nil } }
     }
 
     private var topBar: some View {
@@ -249,6 +249,7 @@ struct ChatView: View {
             }
             Menu {
                 if !isCrew {
+                    modeButton("Auto", plan: false, skip: false, auto: true)
                     modeButton("Normal", plan: false, skip: false)
                     modeButton("Plan", plan: true, skip: false)
                     modeButton("Skip permissions", plan: false, skip: true)

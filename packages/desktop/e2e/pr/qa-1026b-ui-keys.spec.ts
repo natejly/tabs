@@ -126,21 +126,21 @@ test('holding Mod shows shortcut badges, releasing hides them', async ({ page })
   await expect(page.locator('.kbd-hints')).toHaveCount(0)
 })
 
-test('Mod+Shift+M in the composer cycles Normal -> Plan -> Skip -> Normal; /skip still confirms', async ({ page, env }) => {
+test('Mod+Shift+M in the composer cycles Auto -> Plan -> Skip -> Normal -> Auto; /skip still confirms', async ({ page, env }) => {
   await composer(page).click()
   const id = await selectedId(page)
-  const mode = async () => { const a = (await api(env, '/api/agents')).find?.((x: any) => x.id === id) ?? (await api(env, '/api/agents')).agents?.find((x: any) => x.id === id); return a ? `${!!a.planMode}/${!!a.skipPermissions}` : 'none' }
-  expect(await mode()).toBe('false/false')
-  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('true/false')
-  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('false/true') // Skip via the cycle: no confirm
-  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('false/false')
+  const mode = async () => { const a = (await api(env, '/api/agents')).find?.((x: any) => x.id === id) ?? (await api(env, '/api/agents')).agents?.find((x: any) => x.id === id); return a ? `${!!a.planMode}/${!!a.skipPermissions}/${!!a.autoMode}` : 'none' }
+  expect(await mode()).toBe('false/false/true')
+  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('true/false/false')
+  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('false/true/false') // Skip via the cycle: no confirm
+  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('false/false/false')
   await composer(page).fill('/skip'); await page.keyboard.press('Enter')
   const dlg = page.getByRole('dialog', { name: 'Skip permissions?' }) // styled confirm, not window.confirm
   await expect(dlg).toBeVisible()
   await dlg.getByRole('button', { name: 'Turn on' }).click()
-  await expect.poll(mode).toBe('false/true')
+  await expect.poll(mode).toBe('false/true/false')
   await composer(page).click()
-  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('false/false') // from Skip the chord returns to Normal
+  await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('false/false/false') // from Skip the chord returns to Normal
 })
 
 test('bare-key navigation: J/K focus items, Enter opens, Backspace goes back', async ({ page }) => {
