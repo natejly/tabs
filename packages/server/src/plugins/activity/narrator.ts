@@ -29,6 +29,72 @@ const LABELS: [RegExp, string][] = [
 ]
 export const fallbackLabel = (tool?: string): string => (tool && LABELS.find(([re]) => re.test(tool))?.[1]) || 'Thinking'
 
+/** One line, cut at a word boundary <= max, no trailing ellipsis or punctuation. */
+export function clip(s: string, max = 60): string {
+  const t = (s.split('\n').find((l) => l.trim()) ?? '').replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return t.replace(/[\s.,;:!?…-]+$/, '')
+  const cut = t.slice(0, max + 1), sp = cut.lastIndexOf(' ')
+  return (sp > 0 ? cut.slice(0, sp) : t.slice(0, max)).replace(/[\s.,;:!?…-]+$/, '')
+}
+
+const host = (u: unknown): string | undefined => {
+  try {
+    const x = new URL(String(u))
+    return /^https?:$/.test(x.protocol) && x.hostname ? x.hostname.replace(/^www\./, '') : undefined
+  } catch { return undefined }
+}
+/** A model/page-supplied element name that is safe to show: short, no email, long digits, paths, control chars or token-like text. */
+export function safeLabel(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined
+  const t = v.replace(/\s+/g, ' ').trim()
+  // eslint-disable-next-line no-control-regex
+  return t.length >= 1 && t.length <= 30 && scrub(t) === t && !/@|\d{4}|[/\\]|[\x00-\x1f\x7f]/.test(t) ? t : undefined
+}
+const KEYS = new Set(['enter', 'tab', 'escape', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'])
+const SHELL: [RegExp, string][] = [
+  [/\b(npm|pnpm|yarn)\s+(run\s+)?test\b|\btest:|\b(vitest|jest|pytest)\b|\bgo\s+test\b|\bcargo\s+test\b|\btsx\s+--test\b|\bnode\s+--test\b|\bswift\s+test\b|\bxcodebuild\b.*\btest\b/, 'Running tests'],
+  [/\btsc\b|\btypecheck\b/, 'Checking types'],
+  [/\b(eslint|lint)\b/, 'Linting'],
+  [/\b(npm|pnpm|yarn)\s+(run\s+)?build\b|\bcargo\s+build\b|\bxcodebuild\b|\bmake\b/, 'Building'],
+  [/\b(npm|pnpm|yarn)\s+(install|add|i)\b|\bpip3?\s+install\b|\bbrew\s+install\b/, 'Installing packages'],
+  [/\bgit\s+commit\b/, 'Committing changes'],
+  [/\bgit\s+push\b/, 'Pushing changes'],
+  [/\bgit\s+(status|diff|log)\b/, 'Checking git'],
+]
+
+/** Granular label from the tool name plus SAFE input fields only (hosts, element names, key names); never commands, typed text, paths or queries. */
+export function describe(name: string, input: unknown): string {
+  const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const h = host(i.url), site = typeof i._site === 'string' && host(`https://${i._site}`) || undefined
+  const where = h ?? site
+  const m = /^browser_(.+)$/.exec(name)?.[1] ?? (name === 'chrome' && typeof i.action === 'string' ? i.action : undefined)
+  if (m) {
+    switch (m) {
+      case 'navigate': case 'tab_new': case 'new_tab': return h ? `Opening ${h}` : 'Opening a page'
+      case 'click': { const l = safeLabel(i._label); return l ? `Clicking ${l}` : where ? `Clicking on ${where}` : 'Clicking on the page' }
+      case 'type': return where ? `Typing on ${where}` : 'Typing'
+      case 'key': { const k = Array.isArray(i.keys) ? i.keys.join('+') : String(i.keys ?? ''); return KEYS.has(k.toLowerCase()) ? `Pressing ${k}` : 'Pressing a key' }
+      case 'scroll': return where ? `Scrolling ${where}` : 'Scrolling the page'
+      case 'read_page': case 'get_text': case 'get_page_text': case 'find': case 'screenshot': return where ? `Reading ${where}` : 'Reading the page'
+      case 'tab_switch': case 'switch_tab': case 'tabs_list': case 'list_tabs': case 'tab_close': case 'close_tab': return 'Switching tabs'
+      case 'wait_for': return 'Waiting for the page'
+    }
+  }
+  if (name === 'browse') return 'Browsing the web'
+  if (name === 'web_fetch' && h) return `Reading ${h}`
+  if (name === 'computer') {
+    const a = String(i.action ?? '')
+    return /click/.test(a) ? 'Clicking' : /^type/.test(a) ? 'Typing' : a === 'screenshot' ? 'Taking a screenshot' : a === 'scroll' ? 'Scrolling' : 'Using the computer'
+  }
+  if (fallbackLabel(name) === 'Running a command') {
+    const c = typeof i.command === 'string' ? i.command : typeof i.cmd === 'string' ? i.cmd : ''
+    return SHELL.find(([re]) => re.test(c))?.[1] ?? 'Running a command'
+  }
+  if (name === 'gmail_search') return 'Searching inbox'
+  if (name === 'gmail_read' || name === 'messages_read') return 'Reading an email'
+  return fallbackLabel(name)
+}
+
 const SENSITIVE_KEY = /pass|secret|token|key|auth|cookie|credential|bearer/i
 const SECRET_TEXT: [RegExp, string][] = [
   [/\{\{vault:[^}]*\}\}/g, '[secret]'],
@@ -75,7 +141,7 @@ export function pickModel(a: ActivitySettings, botModel: string, reviewerModel: 
   return p === 'anthropic' ? (providerOf(reviewerModel) === 'anthropic' ? reviewerModel : REVIEWER_MODEL) : p === 'openai' ? OPENAI_CHEAP : undefined
 }
 
-interface State { act: Activity; seen: Set<string>; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout }
+interface State { act: Activity; seen: Set<string>; pending: Set<string>; label?: string; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout }
 
 /**
  * Per-turn narration. A tool call publishes its fallback label at once; a cheap-model summary follows at most once per
@@ -92,7 +158,7 @@ export class Narrator {
 
   private state(id: string): State {
     let s = this.s.get(id)
-    if (!s) this.s.set(id, (s = { act: { thinking: '', tools: [] }, seen: new Set(), dirty: false, last: 0, gen: 0, inflight: false, errors: 0 }))
+    if (!s) this.s.set(id, (s = { act: { thinking: '', tools: [] }, seen: new Set(), pending: new Set(), dirty: false, last: 0, gen: 0, inflight: false, errors: 0 }))
     return s
   }
 
@@ -104,14 +170,33 @@ export class Narrator {
     this.schedule(agentId, s)
   }
 
-  tool(agentId: string, toolUseId: string, name: string, input: unknown): void {
+  private pub(id: string, line: string): void {
+    const l = clip(line)
+    if (l) this.o.publish(id, l)
+  }
+
+  /** An approval card is waiting on the owner (or was decided): show that, hold summaries, then bring back the last tool label. */
+  approval(agentId: string, approvalId: string, pending: boolean): void {
     const s = this.state(agentId)
-    if (s.seen.has(toolUseId)) return
-    s.seen.add(toolUseId)
+    if (pending) {
+      s.pending.add(approvalId)
+      this.pub(agentId, 'Waiting for your approval')
+    } else if (s.pending.delete(approvalId) && !s.pending.size) {
+      if (s.label) this.pub(agentId, s.label)
+      if (s.dirty) this.schedule(agentId, s)
+    }
+  }
+
+  /** `entryId` is the transcript entry's own id: tool ids like Ultrafast's `u1` repeat across calls in a turn. */
+  tool(agentId: string, entryId: string, name: string, input: unknown): void {
+    const s = this.state(agentId)
+    if (s.seen.has(entryId)) return
+    s.seen.add(entryId)
     s.act.tools.push({ name, input })
     s.act.tools.splice(0, s.act.tools.length - MAX_TOOLS)
     s.dirty = true
-    this.o.publish(agentId, fallbackLabel(name))
+    s.label = describe(name, input)
+    if (!s.pending.size) this.pub(agentId, s.label)
     this.schedule(agentId, s)
   }
 
@@ -146,7 +231,7 @@ export class Narrator {
       (line) => {
         if (s.gen !== gen) return
         s.inflight = false
-        if (line) this.o.publish(id, line)
+        if (line && !s.pending.size) this.pub(id, line)
         if (s.dirty) this.schedule(id, s)
       },
       () => {
