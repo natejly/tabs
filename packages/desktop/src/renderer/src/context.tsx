@@ -128,6 +128,15 @@ export const useApp = (): AppState => {
 /** The assist window renders outside AppProvider. Callers there get null instead of a thrown tree. */
 export const useAppOptional = (): AppState | null => useContext(Ctx)
 
+/** Provider for a pop-out window: just enough of AppState for the viewers (live canvas events, defaults for the rest). Docking sends the item back to the main window. */
+export function PopOutProvider({ subscribeCanvas, children }: { subscribeCanvas: AppState['subscribeCanvas']; children: ReactNode }) {
+  const value = useMemo(() => ({
+    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null, panels: {},
+    panelDispatch: () => {}, subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
+  }) as unknown as AppState, [subscribeCanvas])
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
@@ -292,6 +301,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
+  const besideRef = useRef<AppState['openBeside']>(() => {})
+  useEffect(() => window.desktop.onDock?.((item) => besideRef.current(item)), []) // a pop-out window was docked: show it in the side viewer
 
   const stopAll = useCallback(async () => {
     setSettings((s) => ({ ...s, halted: true }))
@@ -416,6 +427,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
   }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, previews, botEvents, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
 

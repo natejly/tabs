@@ -13,6 +13,7 @@ import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type Meeti
 import { MOCK_SETUP } from './lib/meetings/mock'
 import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
+import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
 import { shownError } from './lib/visibility'
 import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
@@ -331,7 +332,7 @@ export const api = {
   // canvases
   canvases: async (agentId?: string) => list<Omit<Canvas, 'html'>>(await req('GET', `/api/canvases${q({ agentId })}`), 'canvases'),
   canvas: (id: string) => req<Canvas>('GET', `/api/canvases/${id}`),
-  canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'>>(await req('GET', `/api/canvases/${id}/versions`), 'versions'),
+  canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'> & { by?: string }>(await req('GET', `/api/canvases/${id}/versions`), 'versions'),
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string; format?: string; js?: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   canvasState: (id: string) => req<{ state: Record<string, unknown> }>('GET', `/api/canvases/${id}/state`),
   putCanvasState: (id: string, state: Record<string, unknown>) => req<unknown>('PUT', `/api/canvases/${id}/state`, { state }),
@@ -481,8 +482,10 @@ export const api = {
     if (pending) go('PUT', `/api/files/${id}`, { ...pending, draft: true })
     go('POST', `/api/files/${id}/commit`, {})
   }).catch(() => {}),
-  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'>>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'> & { by?: string }>(await req('GET', `/api/files/${id}/versions`), 'versions'),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
+  docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/versions/${v}/diff`),
+  revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/revert`, { version }),
   deleteFile: (id: string) => req<void>('DELETE', `/api/files/${id}`),
   renameFile: (id: string, name: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/rename`, { name }),
   duplicateFile: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/files/${id}/duplicate`),
