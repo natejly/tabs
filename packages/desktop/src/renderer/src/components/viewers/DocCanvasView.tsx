@@ -8,10 +8,12 @@ import { isBigFile, pushedFor } from '../../lib/fileview'
 import { isBinaryFile, isHtmlName, markdownNotes } from '../../lib/uploads'
 import type { PanelItem } from '../../lib/panel'
 import { useApp } from '../../context'
-import { Skeleton, useNow } from '../../ui'
+import { agentSteps, revLabel, stepFrom } from '../../lib/docDiff'
+import { askConfirm, Skeleton, useNow } from '../../ui'
 import { Markdown } from '../Markdown'
 import { Icon } from '../icons'
 import { FileBody } from './FileBody'
+import { LazyDiff } from './DiffLines'
 import { FileEditor, type DocView } from './FileEditor'
 
 /** File header: version chip, History, optional actions. Title row toggles body collapse. */
@@ -49,7 +51,7 @@ export function FileToolbar({ title, version, history, collapsed, onToggle, onHi
   )
 }
 
-type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string })[]
+type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string; by?: string })[]
 
 const VIEW_KEY = 'boathouse.docView'
 const VIEWS: [DocView, string][] = [['live', 'Live preview'], ['split', 'Side by side']]
@@ -65,7 +67,9 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const [editing, setEditing] = useState(startEditing)
   const [docView, setDocView] = useState(readView)
   const [collapsed, setCollapsed] = useState(false)
-  const { panelDispatch, selectedId, subscribeCanvas } = useApp()
+  const { panelDispatch, selectedId, subscribeCanvas, settings } = useApp()
+  const diffs = settings.docDiffs !== false
+  const [openRev, setOpenRev] = useState<number | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState<string | null>(null)
   const [gone, setGone] = useState(false)
@@ -95,7 +99,7 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
     return (isCanvas ? api.canvas(item.id).then(setCanvas) : isFile ? api.file(item.id).then(setFile) : (item.id === 'guide' ? api.guide() : api.document(item.id)).then(setDoc)).catch((e) => (e instanceof ApiError && e.status === 404 ? setGone(true) : setErr(errText(e))))
   }, [isCanvas, isFile, item.id])
   useEffect(() => { void load() }, [load, item.version])
-  useEffect(() => { setMode('view'); setCanvas(null); setDoc(null); setFile(null); setEditing(startEditing) }, [item.id, startEditing])
+  useEffect(() => { setMode('view'); setOpenRev(null); setCanvas(null); setDoc(null); setFile(null); setEditing(startEditing) }, [item.id, startEditing])
   useEffect(() => {
     if (mode === 'history' && (isCanvas || isFile)) (isFile ? api.fileVersions : api.canvasVersions)(item.id).then(setVersions).catch((e) => setErr(errText(e)))
   }, [mode, isCanvas, isFile, item.id, canvas?.version, file?.version])
@@ -129,6 +133,14 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
   const restore = async (v: number) => {
     try { await (isFile ? api.restoreFile : api.restoreCanvas)(item.id, v); await load(); setMode('view') } catch (e) { setErr(errText(e)) }
   }
+
+  const revert = async (v: number) => {
+    if (!await askConfirm({ title: `Revert the change in v${v}?`, body: 'Only that change is undone; later edits stay.', confirmLabel: 'Revert', danger: true })) return
+    try { setErr(null); await api.revertDoc(isFile ? 'file' : 'canvas', item.id, v); await load() } catch (e) { setErr(errText(e)) }
+  }
+  const steps = agentSteps(versions ?? [])
+  const step = (dir: -1 | 1) => setOpenRev((c) => stepFrom(steps, c, dir))
+  const stepKey = (e: React.KeyboardEvent) => { if (!diffs || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return; e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1) }
 
   const htmlFile = isFile && !!file && isHtmlName(file.name)
   const canEditFile = isFile && !!file && !isBinaryFile(file.kind ?? '')
@@ -175,17 +187,36 @@ export function DocCanvasView({ item, onClose, actions, startEditing = false, fu
             <FileEditor key={file.id} file={file} title={title} view={mdFile ? effView : 'source'} onSaved={setFile} onExit={() => { if (mdFile) chooseView('live'); else setEditing(false); onSeen(undefined) }} onSeen={onSeen} />
           ) : mode === 'source' && text !== undefined ? <pre className="viewer-source">{text}</pre>
             : mode === 'history' ? (
-              <ul className="list viewer-history">
-                {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => (
-                  <li key={v.version} className="row gap">
-                    <span className="tnum">v{v.version}</span>
-                    <span className="hint grow truncate">{who(v.author, v.label)} · {formatRelative(v.createdAt, now)}</span>
-                    {v.version === curVersion
-                      ? <span className="hint">Current</span>
-                      : <button className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}
+              <>
+              {diffs && steps.length > 0 && (
+                <div className="row gap docdiff-nav">
+                  <button type="button" className="btn sm ghost" disabled={openRev !== null && steps.indexOf(openRev) === steps.length - 1} onClick={() => step(-1)}>Prev</button>
+                  <button type="button" className="btn sm ghost" disabled={openRev === null || steps.indexOf(openRev) <= 0} onClick={() => step(1)}>Next</button>
+                  <span className="hint">{openRev !== null && steps.includes(openRev) ? `Change ${steps.length - steps.indexOf(openRev)} of ${steps.length}` : `${steps.length} agent change${steps.length === 1 ? '' : 's'}`}</span>
+                </div>
+              )}
+              <ul className="list viewer-history" tabIndex={diffs ? 0 : undefined} onKeyDown={stepKey}>
+                {versions === null ? <li><Skeleton lines={3} /></li> : versions.map((v) => {
+                  const dv = diffs && v.author === 'agent'
+                  const open = dv && openRev === v.version
+                  return (
+                  <li key={v.version} className={dv ? 'docdiff-item' : 'row gap'}>
+                    <div className="row gap">
+                      <span className="tnum">v{v.version}</span>
+                      {dv
+                        ? <button type="button" className="btn sm ghost grow truncate docdiff-head" aria-expanded={open} onClick={() => setOpenRev(open ? null : v.version)}>{revLabel(v)} · {formatRelative(v.createdAt, now)}</button>
+                        : <span className="hint grow truncate">{who(v.author, v.label)} · {formatRelative(v.createdAt, now)}</span>}
+                      {dv && <button type="button" className="btn sm ghost" onClick={() => void revert(v.version)}>Revert this change</button>}
+                      {v.version === curVersion
+                        ? <span className="hint">Current</span>
+                        : <button className="btn sm ghost" onClick={() => restore(v.version)}>Restore</button>}
+                    </div>
+                    {open && <LazyDiff kind={isFile ? 'file' : 'canvas'} id={item.id} version={v.version} />}
                   </li>
-                ))}
+                  )
+                })}
               </ul>
+              </>
             )
             : isCanvas ? (canvas
               ? <iframe ref={frame} key={nonce} onLoad={restoreScroll} className="viewer-frame" title={title} sandbox="allow-scripts allow-downloads" src={canvasUrl(canvas.id, canvas.version)} />
