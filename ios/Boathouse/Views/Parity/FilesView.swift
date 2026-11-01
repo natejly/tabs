@@ -219,6 +219,7 @@ private struct VersionList: View {
     let fileId: String
     let title: String
     @State private var versions: [FileVersion]?
+    @State private var diffs = false
     @State private var error: String?
 
     var body: some View {
@@ -226,11 +227,9 @@ private struct VersionList: View {
             List {
                 if let versions, !versions.isEmpty {
                     ForEach(versions) { v in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Version \(v.version)").font(.subheadline)
-                            Text([v.author, v.createdAt.map { Fmt.relative(ms: $0) }].compactMap { $0 }.joined(separator: " · "))
-                                .font(.caption).foregroundStyle(Theme.text3)
-                        }
+                        if diffs && v.author == "agent" {
+                            NavigationLink { DiffView(fileId: fileId, version: v.version) } label: { VersionRow(v: v) }
+                        } else { VersionRow(v: v) }
                     }
                 } else {
                     LoadNote(error: error, empty: versions == nil ? nil : "No earlier versions", retry: nil).listRowBackground(Color.clear)
@@ -240,8 +239,57 @@ private struct VersionList: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task {
+                if let s = try? await state.api?.settings() { diffs = s["docDiffs"]?.boolValue ?? true }
                 do { versions = try await state.api?.fileVersions(fileId) ?? [] } catch { self.error = Visibility.errorText(error.localizedDescription) }
             }
+        }
+    }
+}
+
+private struct VersionRow: View {
+    let v: FileVersion
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Version \(v.version)").font(.subheadline)
+            Text([v.by ?? v.author, v.createdAt.map { Fmt.relative(ms: $0) }].compactMap { $0 }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(Theme.text3)
+        }
+    }
+}
+
+/// Read-only diff of one agent change: green + rows, red - rows (marks, not colour alone). Revert is desktop-only.
+private struct DiffView: View {
+    @Environment(AppState.self) private var state
+    let fileId: String
+    let version: Int
+    @State private var diff: FileDiff?
+    @State private var error: String?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if let diff {
+                    if diff.prevMissing == true { Text("Earlier version no longer kept.").font(.caption).foregroundStyle(Theme.text3).padding(8) }
+                    ForEach(Array(diff.hunks.enumerated()), id: \.offset) { _, h in
+                        HStack(alignment: .top, spacing: 6) {
+                            Text(h.t == "..." ? "⋯" : h.t == " " ? "" : h.t).frame(width: 10)
+                            Text(h.text).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(h.t == "+" ? Theme.ok : h.t == "-" ? Theme.bad : Theme.text)
+                        .padding(.horizontal, 8)
+                        .background(h.t == "+" ? Theme.ok.opacity(0.08) : h.t == "-" ? Theme.bad.opacity(0.08) : Color.clear)
+                    }
+                    if diff.truncated == true { Text("Showing the first lines only.").font(.caption).foregroundStyle(Theme.text3).padding(8) }
+                } else {
+                    LoadNote(error: error, empty: nil, retry: nil)
+                }
+            }
+        }
+        .navigationTitle("v\(version)\(diff?.by.map { " · \($0)" } ?? "")")
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            do { diff = try await state.api?.fileDiff(fileId, version: version) } catch { self.error = Visibility.errorText(error.localizedDescription) }
         }
     }
 }

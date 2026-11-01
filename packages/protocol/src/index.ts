@@ -100,6 +100,8 @@ export interface Settings {
   taskLocation: 'host' | 'box'
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
+  /** Show a diff (agent name, time, step through, revert) for each agent edit of a document or canvas. Versions are kept either way. */
+  docDiffs: boolean
   /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
   dashboardStyle: 'apple-hig' | 'editorial' | 'terminal' | 'boathouse' | 'custom'
   dashboardStylePrompt: string
@@ -347,6 +349,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatWidth: 'default',
   taskLocation: 'box',
   messageBubbles: 'auto',
+  docDiffs: true,
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
   trustedDomains: [],
