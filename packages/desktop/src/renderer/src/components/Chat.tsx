@@ -34,7 +34,7 @@ import { Presence } from './Presence'
 import { StatusIndicator, TypingIndicator } from './TypingIndicator'
 import { statusBots, typingBots } from '../lib/typing'
 import { childStatus } from '../lib/childStatus'
-import { dedupeArtifacts } from '../lib/artifactCards'
+import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from './ScreenCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
@@ -384,7 +384,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
               )}
             </>
           )}
-          {items.map((it, i) => {
+          {foldCards(items.map((it, i) => {
             if (tail && !focusEntry && i < items.length - TAIL) return null
             if (it.type === 'tools') return devMode
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
@@ -413,7 +413,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
                 </div>
               </div>
             )
-          })}
+          }), items.map((it) => 'entry' in it && isDocCard(it.entry)), (key, kids) => <div key={key} className="doc-cards">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}

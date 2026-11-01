@@ -4,6 +4,15 @@ import { kindIcon, thumbMode } from '../lib/thumb'
 import { Icon } from './icons'
 
 const cache = new Map<string, string | null>() // object URL per type:id:version; null = the server has none
+const inflight = new Map<string, Promise<string | null>>()
+/** One fetch per type:id:version however many cards ask; the object URL is cached for the session. */
+export function thumbUrl(type: string, id: string, version?: number): Promise<string | null> {
+  const key = `${type}:${id}:${version ?? ''}`
+  if (cache.has(key)) return Promise.resolve(cache.get(key)!)
+  let p = inflight.get(key)
+  if (!p) { p = api.thumb(type, id, version).then((b) => URL.createObjectURL(b), () => null).then((u) => { cache.set(key, u); inflight.delete(key); return u }); inflight.set(key, p) }
+  return p
+}
 const tag = (type: string, kind?: string, title = '') => (type === 'canvas' ? 'canvas' : type === 'doc' ? 'doc' : (kind === 'other' ? title.split('.').pop() ?? '' : kind ?? '').slice(0, 4))
 
 /** A small picture of the item from the server's thumbnail route, fetched once it scrolls into view. Shimmer while loading; the type icon (or opening text) when there is none. */
@@ -24,7 +33,7 @@ export function FileThumb({ preview, title, kind, id, type = 'file', version, la
   useEffect(() => {
     if (!seen || !id || cache.has(key)) return
     let dead = false
-    api.thumb(type, id, version).then((b) => URL.createObjectURL(b), () => null).then((u) => { cache.set(key, u); if (!dead) setUrl(u) })
+    thumbUrl(type, id, version).then((u) => { if (!dead) setUrl(u) })
     return () => { dead = true }
   }, [seen, key, id, type, version])
   const mode = thumbMode(kind)
