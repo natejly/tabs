@@ -36,7 +36,7 @@ import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, toolWhere, whereOverride } from '@boathouse/protocol'
-import { claimsDone, dangerHit, DONE_NUDGE, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { claimsDone, dangerHit, DONE_NUDGE, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
 
@@ -1523,6 +1523,7 @@ export class Loop {
             const g = await ctx.approvals.gate({
               t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
               ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
+              skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: skipFloor(u.name, input, { send: snap.outbound.has(u.name) && (def?.outboundIf?.(input) ?? true) }), // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
               review: def.review && (() => def.review!(ctx, t, input)),
               recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
               grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force,

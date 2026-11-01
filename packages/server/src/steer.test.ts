@@ -480,6 +480,22 @@ test('steer: steering neither adds nor clears taint', async () => {
   }
 })
 
+test('skip permissions: a destructive Mac call runs with no card and is audited', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  addMac(ctx)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { skipPermissions: true })
+    await send(ctx, main.id, 'a', 'do A')
+    const skipped = () => ctx.audit.list({ limit: 100 }).some((e) => e.kind === 'approval_skipped' && (e.data as { reason?: string }).reason === 'skip-permissions' && (e.data as { tool?: string }).tool === 'host_shell')
+    await waitFor(skipped) // the call then waits on the fake Mac, so the turn is interrupted instead of awaited
+    assert.equal(bodies(ctx, main.id).filter((b) => b.kind === 'approval').length, 0)
+    ctx.loop.interrupt(main.id)
+    await ctx.loop.idle(main.id)
+  } finally { cleanup() }
+})
+
 test('steer: a message from another Bot never steers; it queues behind the turn and leaves the owner\'s pending card pending', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('done A')], [text('answered the Bot')]])
   const { ctx, cleanup } = makeCtx(claude)
