@@ -11,8 +11,9 @@ import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative } from '../../lib/format'
 import { artifactHistory } from '../../lib/artifactCards'
 import { displayName, fmtSize, kindOfName } from '../../lib/uploads'
-import { hasQuickLook, kindIcon } from '../../lib/thumb'
+import { docCard } from '../../lib/thumb'
 import { FileThumb } from '../FileThumb'
+import { DocCard } from './DocCard'
 import { openEventLine } from '../../lib/eventline'
 import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
@@ -126,17 +127,16 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
   const live = useLiveFile(b.type, b.id, b.title)
   const gone = live.deleted
   const kind = b.type === 'file' ? kindOfName(live.name) : undefined
+  const c = docCard(b.type, live.name, kind)
   return (
-    <div className={`quiet-card${flash ? ' flash' : ''}`}>
-      {!gone && hasQuickLook(kind) && <FileThumb type="file" id={b.id} version={b.version} kind={kind} title={live.name} />}
-      <span className="quiet-label"><Icon name={kindIcon(kind)} size={13} /> {gone ? 'Deleted' : b.type === 'file' ? 'File' : 'Document'}</span>
-      <strong className="truncate" style={gone ? { textDecoration: 'line-through' } : undefined}>{live.name}</strong>
-      <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
-      <span className="spacer" />
-      {!gone && history}
-      <button className="btn sm ghost" disabled={gone} onClick={onOpen}>Open</button>
-      {!gone && <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open']} />}
-    </div>
+    <DocCard name={live.name} label={c.label} icon={c.icon} gone={gone} flash={flash} onOpen={onOpen}
+      thumb={<FileThumb large type={b.type === 'doc' ? 'doc' : 'file'} id={c.thumb ? b.id : undefined} version={b.version} kind={kind} title={live.name} />}
+      actions={gone ? undefined : <>
+        <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
+        <span className="spacer" />
+        {history}
+        <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open']} />
+      </>} />
   )
 }
 
@@ -246,13 +246,10 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
               </div>
             )}
             {b.attachments && b.attachments.length > 0 && (
-              <div className="doc-chips">
+              <div className="doc-cards">
                 {b.attachments.map((a) => (
-                  <button key={a.id} type="button" className="doc-chip" title={a.name} onClick={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}>
-                    {hasQuickLook(a.kind) ? <FileThumb type="attachment" id={a.id} kind={a.kind} title={a.name} /> : <Icon name={kindIcon(a.kind)} size={14} />}
-                    <span className="truncate">{displayName(a.name)}</span>
-                    <span className="hint tnum">{a.pages ? `${a.pages} p` : fmtSize(a.size)}</span>
-                  </button>
+                  <DocCard key={a.id} name={displayName(a.name)} {...docCard('attachment', a.name, a.kind)} label={`${docCard('attachment', a.name, a.kind).label} · ${a.pages ? `${a.pages} p` : fmtSize(a.size)}`} onOpen={() => openInLibrary({ type: 'attachment', id: a.id, title: a.name, kind: a.kind }, entry.agentId)}
+                    thumb={<FileThumb large type="attachment" id={a.id} kind={a.kind} title={a.name} />} />
                 ))}
               </div>
             )}
