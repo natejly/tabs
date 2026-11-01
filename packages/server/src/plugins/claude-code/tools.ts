@@ -2,6 +2,7 @@ import type { CodeEvent } from '@boathouse/protocol'
 import { z } from 'zod'
 import { eventLine, quoted } from '../../eventline.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { HttpError } from '../../util.js'
 import { enqueue } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
 import { matchRepo, pickChoices } from './repos.js'
@@ -101,7 +102,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_steer',
     ...GATED,
-    description: 'Send an instruction to a live Claude Code session, delivered now (mid-turn, or it wakes an idle one into a new turn). Pass expectedTurnId from claude_code_status so you do not steer a turn that already ended. For FYI context that should not start work, use claude_code_note.',
+    description: 'Send an instruction to a live Claude Code session, delivered now (mid-turn, or it wakes an idle one into a new turn). A session that finished and was closed is resumed with your message. Pass expectedTurnId from claude_code_status so you do not steer a turn that already ended. For FYI context that should not start work, use claude_code_note.',
     properties: { id: S('Session id'), text: S('What to tell the session'), expectedTurnId: S('Turn id from claude_code_status; rejected if the session has moved on') },
     required: ['id', 'text'],
     write: true,
@@ -110,6 +111,13 @@ export const codeTools: ToolDef[] = [
     async run(i, c) {
       const s = own(c, i.id)
       mark(c, s)
+      if (!liveRec(c.ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) { // closed after its turn: the same gated resume path
+        const want = opt(i.expectedTurnId)
+        if (want && want !== s.turnId) throw new HttpError(409, `Stale turn: expected ${want} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
+        const r = await resume(c.ctx, s.id, str(i.text, 'text'))
+        if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Ask the owner whether to resume anyway; only if they agree, call claude_code_resume again with confirm: 'yes'.`
+        return `Resumed "${s.title}" with your message (it had finished and closed).`
+      }
       await steer(c.ctx, s.id, str(i.text, 'text'), 'now', undefined, opt(i.expectedTurnId))
       return `Sent to "${s.title}".`
     },

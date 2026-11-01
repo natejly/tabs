@@ -579,6 +579,8 @@ export interface Task {
   stalledAt?: number
   /** Set while the job is alive but waiting on the owner or between turns: not a stall. A normal touch clears it. */
   idleAt?: number
+  /** Set while the job waits on the owner (a terminal prompt or an approval card): shown as "needs you". Cleared by a touch that is not waiting. */
+  waitingAt?: number
   /** Newest commit the supervisor saw in `cwd` since the job started (`%h %s`). */
   commit?: string
   /** Failed because of a config error (no tools ran): the owner can tap Retry. Never retried automatically. */
@@ -1943,6 +1945,10 @@ export interface CodeConfig {
   repos: CodeRepo[]
   maxBudgetUsd: number
   idleCloseMin: number
+  /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
+  stallMin?: number
+  /** Fail a session whose single turn runs longer than this (an open approval is exempt). Default 120. */
+  turnCapMin?: number
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
