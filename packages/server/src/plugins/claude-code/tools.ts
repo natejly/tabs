@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { eventLine, quoted } from '../../eventline.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { enqueue } from './merge.js'
+import { guardQuickFile } from '../coding/gate.js'
 import { matchRepo, pickChoices } from './repos.js'
 import { create, interrupt, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
@@ -40,7 +41,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
     ...GATED,
-    description: "Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
+    description: "Real coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
     properties: {
       repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
       prompt: S('The brief for the session'),
@@ -52,6 +53,7 @@ export const codeTools: ToolDef[] = [
       confirm: S("'yes' only after the owner agreed to start despite low free memory"),
     },
     required: ['prompt'],
+    async prepare(i) { return guardQuickFile(i) },
     write: true,
     summary: (i) => `Start Claude Code in ${String(i.repo ?? 'a repo the owner picks')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}`,
     detail: (i) => JSON.stringify(i, null, 2),
