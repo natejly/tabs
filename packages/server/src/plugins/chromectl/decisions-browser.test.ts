@@ -241,7 +241,7 @@ test('unavailable: no key, or no reachable model', async () => {
 test('browse run: implicit default falls back to chrome text, explicit Decisions throws', async () => {
   const s = await setup()
   const orig = globalThis.fetch
-  globalThis.fetch = scripted([gone, gone]).fetch
+  globalThis.fetch = scripted([gone, gone, gone]).fetch // implicit = Ultrafast: its Decisions 404, then the Responses loop's two
   try {
     assert.match(String(await runTool(s, null)), /chrome tool/)
     s.t.agent = { ...s.t.agent, browserAgent: 'openai-decisions' }

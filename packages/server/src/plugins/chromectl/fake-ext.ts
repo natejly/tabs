@@ -21,7 +21,7 @@ export class FakeExt extends EventEmitter implements Sock {
   say(m: unknown) { this.emit('message', JSON.stringify(m)) }
 }
 
-export interface FakeEl { ref: string; role: string; name: string; go?: string; password?: boolean }
+export interface FakeEl { ref: string; role: string; name: string; go?: string; password?: boolean; /** appended to the read_page line, e.g. ' (checked)' */ extra?: string }
 export interface FakePage { title: string; text: string; els: FakeEl[] }
 
 /** A tiny web behind FakeExt: pages with refs, clicks that navigate, and a log of what was typed and clicked. */
@@ -37,7 +37,7 @@ export class FakeWeb {
     switch (cmd) {
       case 'navigate': case 'tab_new': return this.go(a.url)
       case 'info': return { url: this.url, ...(el ? { target: { text: el.name, type: el.role, isPassword: !!el.password } } : {}) }
-      case 'read_page': return { text: [this.page.title, this.url, ...this.page.els.map((e) => `[${e.ref}] ${e.role} "${e.name}"`)].join('\n') }
+      case 'read_page': return { text: [this.page.title, this.url, ...this.page.els.map((e) => `[${e.ref}] ${e.role} "${e.name}"${this.typed[e.ref] ? ` value "${this.typed[e.ref]}"` : ''}${e.extra ?? ''}`)].join('\n') }
       case 'get_text': return { text: this.page.text }
       case 'click': { if (!el) throw new Error(`No element [${a.ref}]. Run read_page again.`); this.log.push(`click ${el.name}`); return el.go ? { ...this.go(el.go), text: 'Clicked.' } : { text: 'Clicked.', url: this.url, tabId: 1 } }
       case 'type': this.typed[a.ref ?? 'focus'] = a.text; this.log.push(`type ${a.ref ?? 'focus'}`); return { text: 'Typed.' }
