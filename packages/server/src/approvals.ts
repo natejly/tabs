@@ -307,7 +307,7 @@ export class Approvals {
     signal: AbortSignal
     /** Who started this turn; non-user turns are unattended (H4). */
     source?: Initiator
-    /** The Bot's Skip permissions on an attended owner turn (caller-computed; derived from `source` when unset). Only a floor (send, payment, force-push, vault) still asks. */
+    /** The Bot's Skip permissions on an attended owner turn (caller-computed; derived from `source` when unset). Only a floor (send, payment, force-push, secret use) still asks. */
     skip?: boolean
     /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
     floor?: SkipFloor
