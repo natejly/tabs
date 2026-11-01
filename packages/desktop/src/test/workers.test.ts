@@ -63,3 +63,8 @@ test('a failed retryable worker shows Retry, which reports its id', () => {
   row[1].props.onClick()
   assert.deepEqual(calls, ['j1'])
 })
+
+test('a worker waiting on the owner reads "needs you", an idle one "idle"', () => {
+  assert.match(html(true, [job({ waitingAt: 50_000 })], 'chat'), /needs you/)
+  assert.match(html(true, [job({ idleAt: 50_000 })], 'chat'), /idle/)
+})

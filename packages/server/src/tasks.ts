@@ -76,7 +76,7 @@ export class Tasks {
     })
   }
 
-  touchHandle(handle: string, line = 'working', opts?: { idle?: boolean }): void {
+  touchHandle(handle: string, line = 'working', opts?: { idle?: boolean; waiting?: boolean }): void {
     const task = this.coll.list().find((t) => t.handle === handle && t.status === 'running')
     if (!task || task.where === 'box' || !task.logPath) return
     try {
@@ -88,6 +88,8 @@ export class Tasks {
       delete task.stalledAt
       if (opts?.idle) task.idleAt = Date.now()
       else delete task.idleAt
+      if (opts?.waiting) task.waitingAt ??= Date.now()
+      else delete task.waitingAt
       this.coll.put(task)
       this.ctx.hub.publish('task', task)
     } catch { /* log dir gone */ }
@@ -200,6 +202,7 @@ export class Tasks {
       t.logAt = now
       delete t.stalledAt
       delete t.idleAt
+      delete t.waitingAt
       this.coll.put(t)
       this.ctx.hub.publish('task', t)
       return
