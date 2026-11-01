@@ -30,6 +30,7 @@ import { OutboxCard } from './OutboxCard'
 import { SuggestionCard } from './SuggestionCard'
 import { CanvasCard } from './CanvasCard'
 import { FileMenu, useLiveFile } from '../FileMenu'
+import { PopOutButton } from '../PopOutButton'
 import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
@@ -135,7 +136,8 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
         <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatRelative(entry.createdAt, now)}</span>
         <span className="spacer" />
         {history}
-        <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open']} />
+        <PopOutButton item={{ type: b.type as 'file', id: b.id, title: live.name, version: b.version, kind }} />
+        <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={['open', 'popout']} />
       </>} />
   )
 }

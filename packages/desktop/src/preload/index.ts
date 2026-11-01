@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { parsePopItem } from '../renderer/src/lib/popout'
 import type { AppleSttEvent, DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
@@ -110,6 +111,9 @@ const api: DesktopApi = {
       openMain: (agentId) => ipcRenderer.invoke('quick:openMain', agentId),
     },
   },
+  popOut: (item) => ipcRenderer.invoke('desktop:popOut', item),
+  dock: (item) => ipcRenderer.invoke('desktop:dock', item),
+  onDock: (cb) => sub('desktop:dock', (raw: unknown) => { const item = parsePopItem(raw); if (item) cb(item) }),
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
