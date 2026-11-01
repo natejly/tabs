@@ -1,9 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getRemoteServer } from './local-settings'
 import { isServerCommand, pidAlive, sseBackoffMs } from './logic'
 import { app } from 'electron'
+import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
@@ -14,6 +15,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let spawned: { kill(): unknown; pid?: number } | null = null
 let stopping = false
 let failures = 0 // consecutive short-lived server runs
+
+/** Sandboxed canvas thumbnail renderer + the canvas kit runtime, for whichever exist (dev: next to the package; packaged: Resources). */
+function renderEnv(): Record<string, string> {
+  const [bin, kit] = app.isPackaged
+    ? [join(process.resourcesPath, 'bin/boathouse-render'), join(process.resourcesPath, 'canvas-kit/runtime.js')]
+    : [join(app.getAppPath(), 'resources/native/boathouse-render'), join(app.getAppPath(), 'out/canvas-kit/runtime.js')]
+  return { ...(existsSync(bin) && { BOATHOUSE_RENDER_BIN: bin }), ...(existsSync(kit) && { BOATHOUSE_CANVAS_KIT: kit }) }
+}
 
 const pidFile = () => dataFile('server.pid')
 /** A live pid that is not a Boathouse server (pid reuse after a reboot or force-kill) is a stale lock. */
@@ -50,7 +59,7 @@ export async function ensureServer(): Promise<void> {
     throw new Error('Quit while waiting for the remote server')
   }
   const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
-  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot() })
+  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), ...renderEnv() })
   // A live pid on the lock means another server owns this data folder (maybe still booting): wait for it, never start a second.
   const other = lockedPid()
   let waitingOnOther = !!other && ownsLock(other)
