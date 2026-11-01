@@ -24,6 +24,7 @@ const RESPONSES_URL = 'https://api.openai.com/v1/responses'
 const OPS = ['CLICK', 'TYPE_TEXT', 'SELECT', 'SCROLL_UP', 'SCROLL_DOWN', 'WAIT', 'DONE', 'BLOCKED'] as const
 type Op = (typeof OPS)[number]
 const TYPE_ROLES = new Set(['textbox', 'searchbox', 'textarea', 'combobox']) // password is never offered: the model must not invent one
+const HINT_ROLES = new Set(['button', 'tab', 'menuitem', 'checkbox', 'radio', 'option', 'combobox', 'switch'])
 const SELECT_ROLES = new Set(['combobox', 'listbox', 'select'])
 const NOT_CLICK = new Set(['textbox', 'searchbox', 'textarea', 'password', 'listbox', 'select'])
 const KNOWN = new Set(['button', 'link', 'textbox', 'searchbox', 'textarea', 'combobox', 'listbox', 'select', 'checkbox', 'radio', 'tab', 'menuitem', 'option', 'switch', 'password'])
@@ -111,6 +112,8 @@ export async function runUltrafast(o: BrowseOpts): Promise<BrowseResult> {
   }
   const done = (text: string, extra?: Partial<BrowseResult>): BrowseResult => ({ text, steps: actions, model, engine: 'ultrafast', decisions, ...extra })
   const post = async (url: string, body: unknown, ms: number) => (await (await postJson('OpenAI', f, url, key, body, AbortSignal.any([AbortSignal.timeout(ms), ...(o.signal ? [o.signal] : [])]))).json()) as any
+  /** `_label`: the control's name for the live status line, only for controls (links and text can hold private content); ignored by toChrome. */
+  const hint = (e: El) => (HINT_ROLES.has(e.role) && e.name ? { _label: e.name.slice(0, 30) } : {})
   const act = async (m: string, args: Record<string, unknown>) => JSON.parse((await runCall(o, m, JSON.stringify({ tab_id: null, ...args }), `u${++calls}`)).text)
   const observe = async (): Promise<Table> => {
     const tb = buildTable(((await act('read_page', { filter: 'all' })) as { text: string }).text)
@@ -172,12 +175,12 @@ export async function runUltrafast(o: BrowseOpts): Promise<BrowseResult> {
       const label = target ? `${o_} [${target.index}] ${target.role} ${JSON.stringify(target.name)}` : o_
       try {
         if (o_ === 'WAIT') await sleep(o.pollMs ?? 300, o.signal)
-        else if (o_ === 'CLICK') await act('click', { target: target!.ref })
+        else if (o_ === 'CLICK') await act('click', { target: target!.ref, ...hint(target!) })
         else if (o_ === 'SCROLL_UP' || o_ === 'SCROLL_DOWN') await act('scroll', { direction: o_ === 'SCROLL_UP' ? 'up' : 'down', amount: 1 })
         else {
           const text = await writeText(o_ === 'SELECT' ? 'select' : 'text', target!, tb)
           if (text === null) { if (++fails >= FAILS) return await fallback('the text helper gave no usable value'); continue }
-          await act('type', { text, target: target!.ref })
+          await act('type', { text, target: target!.ref, ...hint(target!) })
           history.push(`${label} <- ${JSON.stringify(cap(text, 40))}`); actions++; fails = 0
           continue
         }
