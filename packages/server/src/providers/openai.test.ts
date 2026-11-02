@@ -166,3 +166,25 @@ test('plan path: a 429 is one request (no retries) before the key fallback; the 
   assert.equal(auth.filter((a) => a === 'Bearer plan-tok').length, 1)
   assert.ok(auth.filter((a) => a === 'Bearer sk-key').length > 1) // API key keeps the 429 retries
 })
+
+const parallel = (): TurnRequest => req({ messages: [
+  { role: 'user', content: 'go' },
+  { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'computer', input: {} }, { type: 'tool_use', id: 'b', name: 'box_shell', input: {} }] },
+  { role: 'user', content: [
+    { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'shot' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }] },
+    { type: 'tool_result', tool_use_id: 'b', content: 'out' },
+  ] },
+] as TurnRequest['messages'] })
+
+test('Responses: result images follow the last function_call_output as one user item', () => {
+  const r: any = toResponsesRequest(parallel(), 'gpt-5')
+  assert.deepEqual(r.input.map((m: any) => m.type ?? m.role), ['user', 'function_call', 'function_call', 'function_call_output', 'function_call_output', 'user'])
+  assert.equal(r.input.at(-1).content.length, 1)
+})
+
+test('review passes a timeout signal to fetch', async () => {
+  let signal: AbortSignal | undefined
+  const f = (async (_u: string, init: any) => { signal = init.signal; return new Response(ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: '{}' }] } }) + ev('response.completed', { response: { output: [] } })) }) as unknown as typeof fetch
+  await createOpenAI({ key: () => 'k', fetch: f }).review({ model: 'openai:gpt-5-mini', system: 's', user: 'u', schema: {} })
+  assert.ok(signal instanceof AbortSignal && !signal.aborted)
+})

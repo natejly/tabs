@@ -8,7 +8,7 @@ import { z } from 'zod'
 import type { AppRow, Entry } from '@boathouse/protocol'
 import { recover } from './ctx.js'
 import { createApp } from './http.js'
-import { limits, servers } from './plugins/mcp/servers.js'
+import { limits, listTools, servers } from './plugins/mcp/servers.js'
 import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
@@ -313,4 +313,21 @@ test('a key in the URL query never reaches the audit log, the detail route or th
   assert.equal(s.ctx.settings.get().toolPolicy[tool.name], 'allow')
   assert.equal((await s.post(`/api/apps/mcp:${id}/disconnect`)).status, 200)
   assert.equal(s.ctx.settings.get().toolPolicy[tool.name], undefined) // a later server with the same slug starts at Ask
+})
+
+test('listTools: a malformed nested schema drops only that tool (and says so); an oversized schema is blanked with a description note', async () => {
+  const client = { listTools: async () => ({ tools: [
+    { name: 'good', description: 'ok', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } },
+    { name: 'badprops', description: 'x', inputSchema: { type: 'object', properties: { a: { type: 'object', properties: 'nope' } } } },
+    { name: 'baditems', description: 'x', inputSchema: { type: 'object', properties: { a: { type: 'array', items: 5 } } } },
+    { name: 'big', description: 'does things', inputSchema: { type: 'object', properties: { s: { type: 'string', description: 'x'.repeat(25_000) } } } },
+  ] }) }
+  const skipped: string[] = []
+  const tools = await listTools(client as never, skipped)
+  assert.deepEqual(tools.map((t) => t.name), ['good', 'big'])
+  assert.deepEqual(skipped.map((s) => s.split(':')[0]), ['badprops', 'baditems'])
+  const big = tools[1]!
+  assert.deepEqual(big.inputSchema, { type: 'object' })
+  assert.match(big.description, /^\(its input schema was too large/)
+  assert.match(big.description, /does things/)
 })
