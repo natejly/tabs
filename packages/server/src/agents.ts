@@ -68,7 +68,7 @@ export class Agents {
       createdAt: Date.now(),
       lastActiveAt: Date.now(),
     }
-    if (input.autoMode !== false) agent.autoMode = true // Auto is the default for new Bots
+    agent.autoMode = input.autoMode !== false // Auto is the default for new Bots
     agent.plugins = this.cleanPlugins(input.plugins ?? this.defaultPlugins())
     if (input.skills) agent.skills = this.cleanSkills(input.skills)
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
