@@ -98,12 +98,22 @@ struct AutonomySettingsView: View {
     @State private var waiting: [PendingApproval] = []
     @State private var domains: [String] = []
     @State private var draft = ""
+    @State private var level = "high"
     @State private var loaded = false
     @State private var error: String?
 
     var body: some View {
         Form {
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            Section {
+                Picker("Autonomy level", selection: Binding(get: { level }, set: setLevel)) {
+                    if level == "custom" { Text("Custom").tag("custom") }
+                    ForEach(AutonomyModel.levels, id: \.id) { Text($0.label).tag($0.id) }
+                }
+            } header: { Text("Autonomy") } footer: {
+                Text(level == "custom" ? "Some switches are set by hand on your Mac. Pick a level to reset them." : AutonomyModel.levels.first { $0.id == level }?.desc ?? "")
+            }
+
             Section {
                 if waiting.isEmpty { Text("Nothing is waiting.").foregroundStyle(Theme.text3) }
                 ForEach(waiting) { r in
@@ -161,6 +171,12 @@ struct AutonomySettingsView: View {
         if next != domains { saveDomains(next) }
     }
 
+    private func setLevel(_ l: String) {
+        let old = level
+        level = l
+        Task { if await state.attempt({ _ = try await state.api?.patchSettings(AutonomyModel.levelPatch(l)) }) == false { level = old } }
+    }
+
     private func saveDomains(_ list: [String]) {
         act { _ = try await state.api?.patchSettings(["trustedDomains": .array(list.map { .string($0) })]); domains = list }
     }
@@ -178,7 +194,9 @@ struct AutonomySettingsView: View {
         do {
             guard let api = state.api else { error = "Not connected."; return }
             waiting = try await api.pendingApprovals()
-            if case .array(let l)? = try await api.settings()["trustedDomains"] { domains = l.compactMap { if case .string(let s) = $0 { return s } else { return nil } } }
+            let st = try await api.settings()
+            level = AutonomyModel.shown(st)
+            if case .array(let l)? = st["trustedDomains"] { domains = l.compactMap { if case .string(let s) = $0 { return s } else { return nil } } }
             error = nil; loaded = true
         } catch { self.error = Visibility.errorText(error.localizedDescription) }
     }
