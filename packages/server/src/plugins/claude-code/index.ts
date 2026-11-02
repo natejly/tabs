@@ -6,7 +6,8 @@ import { enqueue, push, recoverMerges } from './merge.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
 import { liveRec, recoverSessions, resume, steer, stop, tick, watch } from './runner.js'
-import { config, merges, sessions } from './store.js'
+import { config, merges, repoOf, sessions } from './store.js'
+import { git } from './git.js'
 import { pickRepoWidget } from './pickrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
@@ -91,6 +92,11 @@ const plugin: PluginManifest = {
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
       if (s.live) await stop(ctx, s.id).catch(() => {})
+      // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
+      const repo = repoOf(ctx, s.repoId)
+      if (repo && s.branch && s.cwd !== repo.path && s.cwd.includes('/worktrees/')) {
+        await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
+      }
       sessions(ctx).del(s.id)
     }
   },
