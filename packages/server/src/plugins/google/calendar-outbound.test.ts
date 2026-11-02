@@ -12,3 +12,12 @@ test('calendar_update with attendees is outbound; without them it is a plain wri
   assert.equal(def.outboundIf!({ id: 'e1', attendees: [] }), false)
   assert.equal(def.outboundIf!({ id: 'e1', title: 'New title' }), false)
 })
+
+test('E13: calendar_create is a write, outbound only with attendees', () => {
+  makeCtx(new FakeClaude([])).cleanup()
+  const def = google.tools.find((t) => t.name === 'calendar_create')!
+  assert.equal(def.write, true)
+  assert.ok(google.outbound?.includes('calendar_create'))
+  assert.equal(def.outboundIf!({ attendees: ['a@b.com'] }), true)
+  assert.equal(def.outboundIf!({}), false)
+})

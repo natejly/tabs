@@ -47,8 +47,8 @@ test('isDestructive: flags delete/reset/force shapes, not ordinary commands', ()
 })
 
 test('gitForceOrReset: argv after git; force spellings and hard reset only', () => {
-  const yes = ['push --force origin main', 'push -f', 'push -fu', 'push origin +main', 'push --force-with-lease', 'push --force-w origin main', 'push --force-if-includes', 'push --fo', '-C repo push -f', '-c a=b --git-dir=x push -f', 'reset --hard', 'reset --hard HEAD~1']
-  const no = ['push origin main', 'push --no-verify', 'push -u origin main', 'checkout main', 'reset --soft HEAD~1', 'push --delete origin x', 'push origin :branch', 'push --fox']
+  const yes = ['push --force origin main', 'push -f', 'push -fu', 'push origin +main', 'push --force-with-lease', 'push --force-w origin main', 'push --force-if-includes', 'push --fo', '-C repo push -f', '-c a=b --git-dir=x push -f', 'reset --hard', 'reset --hard HEAD~1', 'push --delete origin x', 'push -d origin x', 'push origin :branch', 'push --mirror backup']
+  const no = ['push origin main', 'push --no-verify', 'push -u origin main', 'checkout main', 'reset --soft HEAD~1', 'push --fox']
   for (const c of yes) assert.equal(gitForceOrReset(c.split(' ')), true, c)
   for (const c of no) assert.equal(gitForceOrReset(c.split(' ')), false, c)
 })

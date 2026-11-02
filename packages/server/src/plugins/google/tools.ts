@@ -291,6 +291,7 @@ const calendarTools: GTool[] = [
       calendarId: S('Calendar id (default primary)'), meet: { type: 'boolean', description: 'Add a Google Meet link' },
     },
     required: ['title', 'start', 'end'],
+    write: true,
     outboundIf: (i) => strs(i.attendees).length > 0, // invitations email other people; an event on his own calendar is just a write
     undo(i, output) {
       if (strs(i.attendees).length) return undefined // invitations already went out; a silent delete would leave guests confused
