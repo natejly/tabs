@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { COMMANDS, composerMode, modePatch, nextComposerMode, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { SKIP_COPY, COMMANDS, composerMode, modePatch, nextComposerMode, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -82,4 +82,8 @@ test('/auto is a listed command and calls env.auto', () => {
   let n = 0
   void findCommand('auto', false)!.run('', { auto: () => { n++ } } as never)
   assert.equal(n, 1)
+})
+
+test('P14: the Skip dialog names the four floors and says routines still ask', () => {
+  for (const floor of ['sending as you', 'payments', 'force pushes / hard resets', 'saved secrets', 'Routines and background runs still ask']) assert.ok(SKIP_COPY.includes(floor), floor)
 })

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACCENTS, THEMES } from './themes.js';
-import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, closeReason, statusLabel, tabRows, toRows } from './panel-core.js';
+import { accentFgOn, chatUrl, approvalActions, approvalsByBot, bubbleTone, contrast, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, agentMode, isModeKey, modePatch, nextMode, skipNeedsConfirm, pendingCounts, pickerBots, resolveTheme, retrying, retryDelay, shortError, closeReason, statusLabel, tabRows, toRows } from './panel-core.js';
 
 const e = (entryId, seq, updatedSeq, body) => ({ entryId, seq, updatedSeq, agentId: 'a', sessionId: 's', createdAt: 0, body });
 const text = (t, streaming) => ({ kind: 'assistant_text', text: t, streaming });
@@ -242,4 +242,13 @@ test('toRows: attachments become chips with kind and size or pages, not "(attach
 
 test('closeReason says plainly when another browser is connected', () => {
   assert.equal(closeReason({ code: 4002, reason: 'x' }), 'Another browser is connected');
+});
+
+test('Shift+Tab from Plan asks before Skip, once per session', () => {
+  const ok = new Set();
+  assert.equal(skipNeedsConfirm(nextMode('plan'), ok, 's1'), true);
+  ok.add('s1');
+  assert.equal(skipNeedsConfirm('skip', ok, 's1'), false);
+  assert.equal(skipNeedsConfirm('skip', ok, 's2'), true);
+  assert.equal(skipNeedsConfirm('plan', ok, 's2'), false);
 });

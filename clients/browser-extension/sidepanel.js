@@ -1,10 +1,11 @@
 // Boathouse chat in Chrome's side panel. Talks to the same server transcript and Bot ids as desktop and iOS, so threads match everywhere.
 // Looks and navigates like the iOS app: a Bot list, then a chat. Auth is a device token (Settings > Devices > "Chrome side panel") minted by the local, Origin-checked pairing in control.js.
 import { parseMarkdown } from './markdown.js';
-import { APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
+import { skipNeedsConfirm, APPROVAL_WAITING, MODE_LABEL, agentMode, chatUrl, isModeKey, modePatch, nextMode, approvalsByBot, bubbleTone, controlLabel, eventsUrl, isBusy, maxUpdatedSeq, mergeEntry, pendingCounts, pickerBots, resolveTheme, shortError, retrying, retryDelay, STALL_MS, statusLabel, tabRows, toRows, uuid } from './panel-core.js';
 import { avatarSvg } from './avatar.js';
 
 const api = typeof browser !== 'undefined' ? browser : chrome;
+const skipOk = new Set(); // chat sessions where the owner already confirmed Skip
 const $ = (id) => document.getElementById(id);
 const LOCAL = 'http://localhost:4000';
 const isLocal = (url) => { try { const u = new URL(url); return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1'); } catch { return false; } };
@@ -322,7 +323,13 @@ async function send() {
 const fit = () => { $('text').style.height = 'auto'; $('text').style.height = Math.min($('text').scrollHeight, 132) + 'px'; drawButtons(); };
 $('text').oninput = fit;
 $('text').onkeydown = (e) => {
-  if (isModeKey(e) && bot()) { e.preventDefault(); call('PATCH', `/api/agents/${encodeURIComponent(S.botId)}`, modePatch(nextMode(agentMode(bot())))).then(refresh).catch(fail); return; }
+  if (isModeKey(e) && bot()) {
+    e.preventDefault();
+    const next = nextMode(agentMode(bot())), sid = bot().currentSessionId || '';
+    if (skipNeedsConfirm(next, skipOk, sid)) { if (!confirm('Skip permissions?\n\nThe Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.')) return; skipOk.add(sid); }
+    call('PATCH', `/api/agents/${encodeURIComponent(S.botId)}`, modePatch(next)).then(refresh).catch(fail);
+    return;
+  }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
 };
 $('send').onclick = send;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { kvSet } from './db.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 test('new Bots and the main Bot have no default emoji', () => {
@@ -29,4 +30,20 @@ test('per-Bot agentBox: create/update persist, null or empty clears to the globa
   assert.equal(ctx.agents.update(a.id, { agentBox: null }).agentBox, undefined)
   assert.equal(ctx.agents.update(a.id, { agentBox: 'box3' }).agentBox, 'box3')
   assert.equal(ctx.agents.update(a.id, { agentBox: '' }).agentBox, undefined)
+})
+
+test('P11: a Bot from before autoMode existed gets Auto once; an explicit Normal survives New chat and reboot', () => {
+  const { ctx } = makeCtx(new FakeClaude([]))
+  const old = ctx.agents.create({ name: 'Old', autoMode: false })
+  ctx.agents.update(old.id, { autoMode: false })
+  const legacy = ctx.agents.create({ name: 'Legacy' })
+  ;(ctx.agents as any).coll.put({ ...legacy, autoMode: undefined }) // stored before the flag existed
+  kvSet(ctx.db, 'migrated:autoMode', '') // makeCtx already ran boot-time work
+  ctx.agents.migrateAutoMode()
+  assert.equal(ctx.agents.get(legacy.id)!.autoMode, true)
+  assert.equal(ctx.agents.get(old.id)!.autoMode, false)
+  ctx.agents.fresh(old.id)
+  assert.equal(ctx.agents.get(old.id)!.autoMode, false)
+  ctx.agents.fresh(legacy.id)
+  assert.equal(ctx.agents.get(legacy.id)!.autoMode, true)
 })

@@ -153,7 +153,7 @@ export const DANGER_IDS = ['delete-outside', 'force-push', 'send', 'payment', 's
 export type DangerId = (typeof DANGER_IDS)[number]
 export const DANGER_LABELS: Record<DangerId, string> = {
   'delete-outside': 'Deleting files outside the workspace',
-  'force-push': 'Force pushes',
+  'force-push': 'Force pushes and hard resets',
   send: 'Sending as you (emails, messages, posts, invites to other people)',
   payment: 'Money and payments',
   secrets: 'Passwords and secrets',
