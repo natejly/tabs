@@ -40,6 +40,7 @@
   --accent: #7c93f0;
   --accent-hover: #93a6f4;
   --accent-fg: #0b0d18;
+  --bad-fg: #0b0d18;
   --accent-soft: rgba(124, 147, 240, 0.14);
   --ok: #4cc38a;
   --warn: #e5a93d;
@@ -101,6 +102,7 @@
   --accent: #3a55c8;
   --accent-hover: #2f47ab;
   --accent-fg: #ffffff;
+  --bad-fg: #ffffff;
   --accent-soft: rgba(58, 85, 200, 0.10);
   --ok: #17794a;
   --warn: #8f5f00;
@@ -226,7 +228,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); background: transparent; }
 .btn.danger:hover:not(:disabled) { background: var(--bad-soft); }
-.btn.danger.primary { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.danger.primary { background: var(--bad); border-color: var(--bad); color: var(--bad-fg); }
 .btn.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
 .btn.ghost:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
 .btn.sm, .btn.small { height: 26px; padding: 0 var(--s-2); font-size: var(--fs-1); border-radius: var(--radius-sm); }
@@ -384,6 +386,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .dot.waiting, .dot.warn { background: var(--st-waiting); }
 .dot.bad { background: var(--bad); }
 .dot.thinking, .dot.working, .dot.waiting { animation: dot-pulse 1.4s ease-in-out infinite; }
+/* Stream down for 3 s: nothing is really working, so status dots go quiet. */
+[data-offline] :is(.dot.thinking, .dot.working, .dot.waiting, .dot.ok, .rail-dot.live, .dock-dot.live) { animation: none; background: var(--st-idle); opacity: 0.5; }
 .unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; display: inline-block; }
 
 /* ---------- overlay ---------- */
