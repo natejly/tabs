@@ -17,6 +17,7 @@ export function toChatRequest(req: TurnRequest, model: string): Record<string, u
   const messages: any[] = [{ role: 'system', content: sysText(req.system) }]
   for (const m of req.messages) {
     let pend: any[] = []
+    const rimg: any[] = [] // result images: one user message after the last tool message, so tool messages stay adjacent
     const flush = () => {
       if (!pend.length) return
       messages.push({ role: 'user', content: pend.every((p) => p.type === 'text') ? pend.map((p) => p.text).join('\n') : pend })
@@ -35,11 +36,12 @@ export function toChatRequest(req: TurnRequest, model: string): Record<string, u
         else if (p.k === 'result') {
           flush()
           messages.push({ role: 'tool', tool_call_id: p.id, content: p.text })
-          pend.push(...p.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } })))
+          rimg.push(...p.images.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mediaType};base64,${i.data}` } })))
         }
       } else if (p.k === 'text') text += (text ? '\n' : '') + p.text
       else if (p.k === 'call') calls.push({ id: p.id, type: 'function', function: { name: p.name, arguments: p.args } })
     }
+    pend.push(...rimg)
     flush()
     endAssistant()
   }
