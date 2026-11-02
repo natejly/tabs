@@ -76,6 +76,8 @@ test('approvalsByBot: splits the open Bot from the others and counts the rest', 
 test('controlLabel: off, not connected, stopped, controlling, ready; never an amber tone', () => {
   assert.deepEqual(controlLabel({ enabled: false }), ['off', 'Off']);
   assert.deepEqual(controlLabel({ enabled: true, connected: false }), ['bad', 'Not connected']);
+  assert.deepEqual(controlLabel({ enabled: true, connected: false, lastClose: { code: 1006, reason: '' } }), ['bad', 'Not connected']);
+  assert.match(controlLabel({ enabled: true, connected: false, lastClose: { code: 4401, reason: 'bad token' } })[1], /^Not connected: .*token.*bad token/);
   assert.deepEqual(controlLabel({ enabled: true, connected: true, stopped: true }), ['off', 'Stopped']);
   assert.deepEqual(controlLabel({ enabled: true, connected: true, controlling: true }), ['use', 'Controlling a tab']);
   assert.deepEqual(controlLabel({ enabled: true, connected: true }), ['ok', 'Connected, ready']);

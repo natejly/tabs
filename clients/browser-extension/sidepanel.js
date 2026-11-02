@@ -373,11 +373,12 @@ async function drawChrome() {
   S.st = st;
   const [tone, label] = controlLabel(st);
   document.querySelectorAll('.chromeBtn .dot').forEach((d) => (d.className = 'dot ' + (tone === 'off' ? '' : tone)));
-  document.querySelectorAll('.chromeLabel').forEach((l) => (l.textContent = 'Chrome · ' + label));
+  document.querySelectorAll('.chromeLabel').forEach((l) => { l.textContent = 'Chrome · ' + label; l.title = label; });
   if (!S.sheet) return;
   $('on').checked = st.enabled;
   $('cc').hidden = !st.enabled;
   if (!st.enabled) return;
+  if (!st.connected && st.lastClose) say(label); // the full reason; the pill truncates
   $('stop').textContent = st.stopped ? 'Resume' : 'Stop';
   $('stop').onclick = async () => { await ctl({ type: 'control:stop', on: !st.stopped }); drawChrome(); };
   const [g] = api.tabGroups ? await api.tabGroups.query({ title: 'Boathouse' }) : []; // absent until the owner grants Chrome control
