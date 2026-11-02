@@ -165,6 +165,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           else setToast('Plan mode on')
         },
         skip: async () => { if (isCrew) return setToast('Skip permissions works in a Bot chat'); await setMode('skip') },
+        auto: async () => { if (isCrew) return setToast('Auto works in a Bot chat'); await setMode('auto') },
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
         setModel: (m) => api.updateAgent(agentId, { model: m }),
@@ -401,7 +402,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {mode !== 'normal' && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={`Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Normal, Plan, Skip permissions`}>{MODE_LABEL[mode]}</button>}
+          {mode !== 'normal' && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={`Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Auto, Plan, Skip permissions, Normal`}>{MODE_LABEL[mode]}</button>}
           {devMode && !isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />

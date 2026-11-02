@@ -5,6 +5,7 @@ import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { ChatRules, scopeFor, type Scope } from './chatrules.js'
 import { QUICK_SURE, quickChecksActive, triage } from './decisions.js'
+import { autoCached, autoFloor, autoRemember, classify, type AutoVerdict } from './automode.js'
 import { isDestructive } from './destructive.js'
 import { skipFloor, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
@@ -360,6 +361,21 @@ export class Approvals {
       ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'chat-rule', rule: ruled.label })
       return { ok: true, authorizedBy: 'standing' }
     }
+    // Auto mode: a classifier may allow or deny a gated call on an attended owner turn. Floors, forced cards and blocked / always-allow surfaces never reach it; unsure falls through to the normal card.
+    let autoV: AutoVerdict | undefined
+    if (p.source === 'user' && !skipOn && ctx.agents.get(t.agent.id)?.autoMode && (mode === 'needs-approval' || mode === 'auto-review')) {
+      const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor
+      const forced = p.force || p.strict || p.strength === 'touchid' || p.secret
+      const log = (v: Pick<AutoVerdict, 'verdict' | 'reason'> & Partial<AutoVerdict>, cached = false) => ctx.audit.log('auto_mode_verdict', t.agent.id, { tool: p.toolName, surface: p.surface, verdict: v.verdict, reason: v.reason, p: v.p, ms: v.ms, cached, actionHash: hash })
+      if (floor || forced) log({ verdict: 'ask', reason: floor ? `floor:${floor}` : 'forced' })
+      else if (autoCached(hash)) { log({ verdict: 'allow', reason: 'cached' }, true); return { ok: true, authorizedBy: 'auto-mode' } }
+      else {
+        autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: redactValue(p.auditInput ?? p.input) as Record<string, unknown>, ownerMessages: ownerTexts(ctx, t.tAgentId, 3), intent: p.intent?.trim() || deterministicIntent(p.toolName, p.input), agentId: t.agent.id })
+        log(autoV)
+        if (autoV.verdict === 'allow') { autoRemember(hash); return { ok: true, authorizedBy: 'auto-mode' } }
+      }
+      mode = 'needs-approval' // an Auto ask is always a card; the older auto-review must not turn it into an allow
+    }
     let d = decide(p.surface, p.strict ? 'needs-approval' : mode)
     let reviewIntent: string | undefined
     if (d.outcome === 'review') {
@@ -372,7 +388,7 @@ export class Approvals {
     let intent = p.intent?.trim() ? sanitizeText(p.intent.trim(), 160) : reviewIntent || deterministicIntent(p.toolName, p.input)
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
-    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
+    const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; rule?: string; review?: { type: string; data: unknown } }, approvalId = uid()) => {
@@ -385,6 +401,10 @@ export class Approvals {
       return approvalId
     }
 
+    if (autoV?.verdict === 'deny') {
+      addEntry('auto_blocked', { decidedBy: 'auto-mode', reason: autoV.reason })
+      return { ok: false, reason: `Blocked by Auto: ${autoV.reason}` }
+    }
     if (d.outcome === 'allow') {
       if (d.status) addEntry(d.status, { decidedBy: d.decidedBy, reason: d.reason })
       return { ok: true, authorizedBy: d.authorizedBy }

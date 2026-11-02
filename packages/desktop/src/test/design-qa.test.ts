@@ -49,10 +49,10 @@ test('plain Shift+Tab and Mod+Shift+M are the mode chords', () => {
   assert.equal(isModeCycleKey(key({ key: 'm', shiftKey: true, ctrlKey: true }), true), false)
 })
 
-test('the mode cycle is normal -> plan -> skip -> normal', () => {
-  let m: ComposerMode = 'normal'
-  const seen = [1, 2, 3].map(() => (m = nextComposerMode(m)))
-  assert.deepEqual(seen, ['plan', 'skip', 'normal'])
+test('the mode cycle is auto -> plan -> skip -> normal -> auto', () => {
+  let m: ComposerMode = 'auto'
+  const seen = [1, 2, 3, 4].map(() => (m = nextComposerMode(m)))
+  assert.deepEqual(seen, ['plan', 'skip', 'normal', 'auto'])
 })
 
 test('mode label is plain text, no pill, no glow', () => {

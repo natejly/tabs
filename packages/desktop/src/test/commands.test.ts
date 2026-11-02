@@ -63,13 +63,23 @@ test('/plan passes the remaining text, trimmed, and never reaches the model alon
   assert.deepEqual(got, ['', 'add dark mode'])
 })
 
-test('composer mode cycles Normal <-> Plan (Skip is explicit) and patches both flags', () => {
+test('composer mode: precedence plan > skip > auto > normal, cycle keeps Normal reachable, patch is exclusive', () => {
   assert.equal(composerMode(undefined), 'normal')
+  assert.equal(composerMode({ autoMode: true }), 'auto')
   assert.equal(composerMode({ planMode: true }), 'plan')
   assert.equal(composerMode({ skipPermissions: true }), 'skip')
-  assert.equal(composerMode({ planMode: true, skipPermissions: true }), 'plan')
-  assert.deepEqual((['normal', 'plan', 'skip'] as const).map(nextComposerMode), ['plan', 'skip', 'normal'])
-  assert.deepEqual(modePatch('plan'), { planMode: true, skipPermissions: false })
-  assert.deepEqual(modePatch('skip'), { planMode: false, skipPermissions: true })
-  assert.deepEqual(modePatch('normal'), { planMode: false, skipPermissions: false })
+  assert.equal(composerMode({ skipPermissions: true, autoMode: true }), 'skip')
+  assert.equal(composerMode({ planMode: true, skipPermissions: true, autoMode: true }), 'plan')
+  assert.deepEqual((['auto', 'plan', 'skip', 'normal'] as const).map(nextComposerMode), ['plan', 'skip', 'normal', 'auto'])
+  assert.deepEqual(modePatch('auto'), { planMode: false, skipPermissions: false, autoMode: true })
+  assert.deepEqual(modePatch('plan'), { planMode: true, skipPermissions: false, autoMode: false })
+  assert.deepEqual(modePatch('skip'), { planMode: false, skipPermissions: true, autoMode: false })
+  assert.deepEqual(modePatch('normal'), { planMode: false, skipPermissions: false, autoMode: false })
+})
+
+test('/auto is a listed command and calls env.auto', () => {
+  assert.ok(matchCommands('au', false).some((c) => c.name === 'auto'))
+  let n = 0
+  void findCommand('auto', false)!.run('', { auto: () => { n++ } } as never)
+  assert.equal(n, 1)
 })

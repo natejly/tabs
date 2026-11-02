@@ -403,6 +403,8 @@ export interface Agent {
   browserFallbackModel?: string
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
   skipPermissions?: boolean
+  /** Auto: a classifier allows, asks or denies each gated call on owner turns; floors always ask. Default for new Bots and new chats. */
+  autoMode?: boolean
   /** Tools the owner chose to always allow for this Bot ("Always allow" on an approval card). Never waives taint, destructive, danger-list, Ask, blocked or vault. */
   allowTools?: string[]
   lastHeartbeatAt?: number
@@ -463,7 +465,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 3_600_000
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'browserAgent' | 'browserFallbackModel' | 'skipPermissions' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** null removes the Bot from its crew folder. */ homeCrewId?: string | null; /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -876,7 +878,7 @@ export interface Presentation {
 }
 /** 'skipped': the owner replied in chat while it was pending (steering); nothing ran. */
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'auto_approved' | 'auto_blocked' | 'expired' | 'skipped'
-export type DecidedBy = 'user' | 'auto-review' | 'mode'
+export type DecidedBy = 'user' | 'auto-review' | 'auto-mode' | 'mode'
 /** 'touchid' approvals need a proof from the enrolled Mac; a plain click never satisfies one. */
 export type ApprovalStrength = 'normal' | 'touchid'
 /** What the turn has used so far, stamped on its assistant text when that text is final (Dev-mode footer). usd is 0 when the model has no known price. */
@@ -965,6 +967,8 @@ export type EntryBody =
       status: ApprovalStatus
       decidedBy?: DecidedBy
       reason?: string
+      /** Auto mode: the classifier's one-line reason for asking, shown on the card. */
+      autoReason?: string
       expiresAt?: number
       unattended?: boolean
       /** sha256 hex of the exact action the card shows (tool, surface, Bot, chat, input); clients echo it when resolving. Absent only on pre-upgrade entries. */
@@ -1292,7 +1296,7 @@ export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 
 // ---- 2. Bridge frames ----
 /** 'owner': a direct click on a widget. */
-export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'owner'
+export type AuthorizedBy = 'approval' | 'standing' | 'auto-review' | 'auto-mode' | 'owner'
 
 export type RequestFrame =
   | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
