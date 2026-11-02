@@ -34,6 +34,7 @@
   --surface-hover: #23262b;
   --border: #25282d;
   --border-strong: #363a41;
+  --control-border: #6d6e71; /* form controls, >= 3:1 (WCAG 1.4.11); themeVars derives it per theme */
   --text: #ececee;
   --text-2: #b4b8bf;
   --text-3: #8d929b;
@@ -41,15 +42,15 @@
   --accent-hover: #93a6f4;
   --accent-fg: #0b0d18;
   --bad-fg: #0b0d18;
-  --accent-soft: rgba(124, 147, 240, 0.14);
+  --accent-soft: rgba(124, 147, 240, 0.09);
   --ok: #4cc38a;
   --warn: #e5a93d;
   --bad: #f2706b;
   --info: #62a8ff;
-  --ok-soft: rgba(76, 195, 138, 0.14);
-  --warn-soft: rgba(229, 169, 61, 0.14);
-  --bad-soft: rgba(242, 112, 107, 0.14);
-  --info-soft: rgba(98, 168, 255, 0.14);
+  --ok-soft: rgba(76, 195, 138, 0.09);
+  --warn-soft: rgba(229, 169, 61, 0.09);
+  --bad-soft: rgba(242, 112, 107, 0.09);
+  --info-soft: rgba(98, 168, 255, 0.09);
   --st-idle: var(--border-strong);
   --st-thinking: var(--info);
   --st-working: var(--ok);
@@ -96,6 +97,7 @@
   --surface-hover: #e6e8eb;
   --border: #e3e5e8;
   --border-strong: #c9cdd3;
+  --control-border: #848587;
   --text: #17181a;
   --text-2: #45494f;
   --text-3: #636873;
@@ -103,13 +105,13 @@
   --accent-hover: #2f47ab;
   --accent-fg: #ffffff;
   --bad-fg: #ffffff;
-  --accent-soft: rgba(58, 85, 200, 0.10);
+  --accent-soft: rgba(58, 85, 200, 0.09);
   --ok: #17794a;
   --warn: #8f5f00;
   --bad: #c62a30;
   --info: #0b62c4;
-  --ok-soft: rgba(23, 121, 74, 0.1);
-  --warn-soft: rgba(143, 95, 0, 0.11);
+  --ok-soft: rgba(23, 121, 74, 0.09);
+  --warn-soft: rgba(143, 95, 0, 0.09);
   --bad-soft: rgba(198, 42, 48, 0.09);
   --info-soft: rgba(11, 98, 196, 0.09);
   --backdrop: rgba(20, 22, 26, 0.4);
@@ -217,7 +219,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
   height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+  border: 1px solid var(--control-border); background: var(--surface-2); color: var(--text);
   font-size: var(--fs-2); font-weight: 500; line-height: 1; white-space: nowrap; user-select: none;
   transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
 }
@@ -245,7 +247,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not([type='file']),
 .input, .select, .textarea, select, textarea {
   width: 100%; height: 32px; padding: 0 var(--s-3); border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  border: 1px solid var(--control-border); background: var(--surface); color: var(--text);
   font-size: var(--fs-2); line-height: var(--lh-2);
   transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
@@ -263,7 +265,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 input:disabled, select:disabled, textarea:disabled { opacity: 0.5; cursor: default; }
 input[aria-invalid='true'], .invalid { border-color: var(--bad) !important; }
 input[type='time'], input[type='number'] { font-variant-numeric: tabular-nums; }
-input[type='color'] { width: 32px; height: 32px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--surface); }
+input[type='color'] { width: 32px; height: 32px; padding: 2px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); }
 input.narrow { width: 88px; }
 .field { display: flex; flex-direction: column; gap: var(--s-1); font-size: var(--fs-1); }
 .field > label, .field > .label { font-size: var(--fs-1); font-weight: 500; color: var(--text-2); display: block; }
@@ -278,7 +280,7 @@ legend { padding: 0 var(--s-1); font-size: var(--fs-1); color: var(--text-3); fo
 .check { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: var(--s-2); font-size: var(--fs-2); color: var(--text) !important; font-weight: 400 !important; cursor: pointer; }
 input[type='checkbox'], input[type='radio'] {
   appearance: none; width: 16px; height: 16px; margin: 0; flex: none; display: inline-grid; place-content: center;
-  border: 1px solid var(--border-strong); background: var(--surface); cursor: pointer; border-radius: var(--radius-icon); padding: 0;
+  border: 1px solid var(--control-border); background: var(--surface); cursor: pointer; border-radius: var(--radius-icon); padding: 0;
   transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
 input[type='radio'] { border-radius: 50%; }
@@ -290,7 +292,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 
 .switch, input[type='checkbox'].switch {
   appearance: none; position: relative; flex: none; width: 34px; height: 20px; padding: 0; margin: 0; display: inline-block;
-  border-radius: var(--radius-full); border: 1px solid var(--border-strong); background: var(--surface-hover);
+  border-radius: var(--radius-full); border: 1px solid var(--control-border); background: var(--surface-hover);
   transition: background var(--dur-2) var(--ease), border-color var(--dur-2) var(--ease);
 }
 .switch::after, input[type='checkbox'].switch::after {
@@ -716,7 +718,7 @@ button.sysline:hover { color: var(--text-2); }
 
 /* empty / starters */
 
-.chip { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); font-size: var(--fs-1); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
+.chip { height: 30px; padding: 0 var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text-2); font-size: var(--fs-1); transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease); }
 .chip:hover { background: var(--surface-hover); color: var(--text); }
 
 /* composer */
@@ -724,7 +726,7 @@ button.sysline:hover { color: var(--text-2); }
 /* The wrap is height:0 (it floats over the transcript), so children must not flex-shrink or the slash popup collapses to an empty bar. */
 .composer-wrap > * { pointer-events: auto; flex-shrink: 0; }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
-.composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--border-strong); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
+.composer { display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
 .composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
 .composer-row { display: flex; gap: var(--s-1); align-items: center; min-width: 0; }
 .voice-mic { position: relative; }
@@ -1121,7 +1123,7 @@ button.sysline:hover { color: var(--text-2); }
 .right-pane .card { background: var(--surface-2); }
 .modal-head, .modal-foot { border: 0; }
 .modal-foot { background: transparent; }
-.composer { border-color: var(--border-strong); box-shadow: var(--shadow-2); }
+.composer { border-color: var(--control-border); box-shadow: var(--shadow-2); }
 .tool-row.open { border: 0; }
 .tool-body pre { border: 0; background: var(--surface); }
 .tool-group-body { border-left: 0; }

@@ -1,4 +1,4 @@
-import { ACCENTS, BAD_FG, contrast, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
+import { ACCENTS, BAD_FG, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth'>
 
@@ -25,9 +25,10 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
     const pref = def.base === 'dark' ? INK : WHITE
     v['--accent-fg'] = contrast(pref, a[0]) >= 4.5 ? pref : pref === INK ? WHITE : INK // the swatch must stay readable under its own label
   }
-  const dark = def.base === 'dark'
-  v['--accent-soft'] = mix(v['--accent'], dark ? 14 : 11)
-  for (const k of ['ok', 'warn', 'bad', 'info']) v[`--${k}-soft`] = mix(def.t[k as 'ok'], dark ? 14 : 10)
+  v['--control-border'] = controlBorder(def.t)
+  // 9% tint: strong enough to read, light enough that status/text3 keep 4.5:1 on it over every surface (themes.test.ts)
+  v['--accent-soft'] = mix(v['--accent'], 9)
+  for (const k of ['ok', 'warn', 'bad', 'info']) v[`--${k}-soft`] = mix(def.t[k as 'ok'], 9)
   return v
 }
 
