@@ -132,20 +132,28 @@ test('migration: an old data dir with an active cron routine keeps firing on its
   } finally { t.cleanup() }
 })
 
-test('cron: plain cron runs in the main session, cron with until runs isolated and quiet', async () => {
-  const t = mk([[text('hi')], [text('quiet')]])
+test('cron: plain cron and cron with until both run isolated and quiet (A14); a reminder is unchanged', async () => {
+  const t = mk([[text('quiet')], [toolUse('x', 'routine_report', { message: 'disk is full' })], [text('ok')]])
   try {
     const plain = t.ctx.scheduler.create(t.main, { name: 'plain', prompt: 'p', cron: '0 9 * * *' })
-    const watch = t.ctx.scheduler.create(t.main, { name: 'watch', prompt: 'p', cron: '0 9 * * *', until: true })
-    t.ctx.scheduler.runNow(watch.id)
-    await waitFor(() => get(t.ctx, watch.id).lastResult !== null)
-    assert.equal(get(t.ctx, watch.id).lastResult?.outcome, 'quiet')
-    assert.ok(!t.ctx.tx.page(t.main).some((e) => e.body.kind === 'routine_event' && e.body.event === 'fired'))
     t.ctx.scheduler.runNow(plain.id)
-    await waitFor(() => t.ctx.tx.page(t.main).some((e) => e.body.kind === 'routine_event' && e.body.event === 'fired'))
-    assert.equal(get(t.ctx, plain.id).lastResult, null)
-    await waitFor(() => t.claude.calls.length === 2)
-    await t.ctx.loop.idle(t.main)
+    await waitFor(() => get(t.ctx, plain.id).lastResult !== null)
+    assert.equal(get(t.ctx, plain.id).lastResult?.outcome, 'quiet')
+    assert.equal(get(t.ctx, plain.id).runs, 1)
+    assert.ok(t.claude.calls[0]!.tools.some((x) => 'name' in x && x.name === 'routine_report'))
+    assert.ok(!t.ctx.tx.page(t.main).some((e) => e.body.kind === 'routine_event' && e.body.event === 'fired'))
+    // a report arrives as the result
+    t.ctx.scheduler.runNow(plain.id)
+    await waitFor(() => get(t.ctx, plain.id).lastResult?.outcome === 'reported')
+    assert.equal(get(t.ctx, plain.id).lastResult?.text, 'disk is full')
+    assert.equal(get(t.ctx, plain.id).runs, 2)
+    // reminders never call the model
+    const rem = t.ctx.scheduler.create(t.main, { name: 'rem', prompt: 'p', reminder: 'stand up', cron: '0 9 * * *' })
+    const calls = t.claude.calls.length
+    t.ctx.scheduler.runNow(rem.id)
+    await waitFor(() => get(t.ctx, rem.id).lastResult !== null)
+    assert.equal(get(t.ctx, rem.id).lastResult?.text, 'stand up')
+    assert.equal(t.claude.calls.length, calls)
   } finally { t.cleanup() }
 })
 

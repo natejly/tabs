@@ -172,22 +172,8 @@ export class Scheduler {
     const r = this.get(id)
     const agent = r && this.ctx.agents.get(r.agentId)
     if (!r || !agent) return
-    // Everything but a plain cron routine (and every reminder) runs as an isolated quiet run.
-    if (r.trigger.kind !== 'cron' || r.until || r.reminder || r.isolated) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
-    if (!manual && this.ctx.usage.isPaused(agent.id)) {
-      this.coll.put({ ...r, nextRunAt: this.jobs.get(id)?.nextRun()?.getTime() ?? null, lastResult: { at: Date.now(), outcome: 'rejected', text: 'skipped (budget)' } })
-      return void this.ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason: 'usage_paused' })
-    }
-    r.lastRunAt = Date.now()
-    r.nextRunAt = this.jobs.get(id)?.nextRun()?.getTime() ?? null
-    this.coll.put(r)
-    this.ctx.hub.publish('routine', r)
-    this.event(r, 'fired')
-    this.ctx.audit.log('routine_fired', r.agentId, { routineId: r.id, name: r.name })
-    if (this.ctx.settings.get().halted) return
-    const at = new Date().toLocaleTimeString('en-GB', { timeZone: r.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    void this.ctx.loop
-      .sendPrompt({ agentId: r.agentId, messageId: uid(), text: r.prompt, initiator: 'routine', why: `Routine "${r.name}" ran at ${at}`, wrapAs: r.name }).catch((e) => log.warn('routine', '[routine] failed to queue turn:', { extra: e }))
+    // Every routine (cron, once, webhook, plugin, reminder) runs as an isolated quiet run; overlap, budget, halt and errors are handled in fireRoutine/admit.
+    void this.ctx.triggers.fireRoutine(id, undefined, { manual })
   }
 
   private event(r: Routine, event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'done'): void {
