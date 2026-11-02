@@ -45,6 +45,8 @@ export interface ToolCtx {
   ctx: Ctx
   t: Target
   signal: AbortSignal
+  /** Aborted when the owner sends a message into this turn while the call runs: a tool that only waits (a poll, a foreground worker) returns early. Not a cancel; the turn goes on. */
+  steerSignal?: AbortSignal
   toolUseId: string
   /** The transcript entry of this call. */
   toolEntryId: string
@@ -111,6 +113,8 @@ export interface ToolDef {
   plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */
   endsTurn?: boolean
+  /** Waits on the owner by design (a hand-off): exempt from the loop's per-call deadline. */
+  noDeadline?: true
   /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
   poll?: true
   /** Not offered to subagent children (no recursion, no owner-facing cards). */

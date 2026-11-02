@@ -32,6 +32,7 @@ export const handoffTool: ToolDef = {
     message: { type: 'string', description: 'What you need them to do, in one or two sentences' },
   },
   required: ['reason', 'message'],
+  noDeadline: true, // waits for the owner
   summary: (i) => `Ask the owner to take the screen (${String(i.reason ?? 'help')})`,
   async run(i, c) {
     const reason = String(i.reason ?? '')

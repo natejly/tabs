@@ -3,6 +3,11 @@ import { test } from 'node:test'
 import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { createApp } from './http.js'
+import { loadCheckpoint } from './checkpoint.js'
+import { floorIdle } from './plugins/crew/driver.js'
+import { createCrew } from './plugins/crew/store.js'
+import { Cast } from './plugins/crew/testcast.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
 
 const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
@@ -344,4 +349,176 @@ test('loop: plan mode offers only read-only tools + ask_owner + submit_plan, ref
   } finally {
     cleanup()
   }
+})
+
+// ---- loop-turn-lifecycle audit batch ----
+
+for (const [label, second] of [['empty content', []], ['thinking only', [thinking('hmm')]], ['whitespace text', [text('  ')]], ['NO_REPLY', [text('NO_REPLY')]]] as const) {
+  test(`L2: an owner turn that ends with ${label} after a tool is nudged once, then says so`, async () => {
+    const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], second as never, second as never])
+    const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+    try {
+      const main = ctx.agents.ensureMain()
+      ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+      await send(ctx, main.id, 'a', 'list files')
+      await ctx.loop.idle(main.id)
+      assert.equal(claude.calls.length, 3)
+      assert.match(JSON.stringify(claude.calls[2].messages.at(-1)), /Your reply was empty/)
+      const notice = ctx.tx.page(main.id).find((e) => e.body.kind === 'notice')
+      assert.ok(notice, 'a notice entry is posted when the nudge did not help')
+      assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+    } finally { cleanup() }
+  })
+}
+
+test('L2: the nudge works: a reply after it is posted and no notice appears', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [], [text('Listed it.')]])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'list files')
+    await ctx.loop.idle(main.id)
+    const es = ctx.tx.page(main.id)
+    assert.ok(es.some((e) => e.body.kind === 'assistant_text' && e.body.text === 'Listed it.'))
+    assert.ok(!es.some((e) => e.body.kind === 'notice'))
+    // history stays valid: the empty reply is stored as text, never as an empty assistant message
+    assert.ok(claude.calls[2].messages.every((m) => typeof m.content === 'string' || m.content.length > 0))
+  } finally { cleanup() }
+})
+
+test('L2: NO_REPLY stays silent on a proactive (routine) turn', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('NO_REPLY')]])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'r', text: 'tick', initiator: 'routine', why: 'r' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2)
+    assert.ok(!ctx.tx.page(main.id).some((e) => e.body.kind === 'notice'))
+  } finally { cleanup() }
+})
+
+test('L3: crew member and host are idle once the floor finishes', async () => {
+  const cast = new Cast()
+  const { ctx, cleanup } = makeCtx(cast)
+  try {
+    const a = ctx.agents.create({ name: 'Ann', instructions: 'Ann things' })
+    const b = ctx.agents.create({ name: 'Ben', instructions: 'Ben things' })
+    const crew = createCrew(ctx, { name: 'Trip', memberIds: [a.id, b.id] })
+    cast.route = () => []
+    cast.say(a.id, { text: 'hello' })
+    await ctx.loop.sendPrompt({ agentId: crew.id, messageId: 'm1', text: '@Ann hi' })
+    await floorIdle(ctx, crew.id)
+    await waitFor(() => ctx.agents.get(a.id)!.status === 'idle' && ctx.agents.get(b.id)!.status === 'idle', 100)
+    assert.equal(ctx.agents.get(a.id)!.status, 'idle')
+  } finally { cleanup() }
+})
+
+test('L4: the kill switch stops background workers of an idle Bot and running shell jobs', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const { task, signal } = ctx.tasks.start(main.id, 'subagent', 'long research')
+    const job = ctx.tasks.start(main.id, 'shell', 'sleep 999', undefined, { watchPid: false })
+    const coding = ctx.tasks.start(main.id, 'cli', 'coding', undefined, { handle: 'claude-code:x' })
+    assert.ok(ctx.loop.interruptAll() >= 2)
+    assert.equal(ctx.tasks.get(task.id)!.status, 'cancelled')
+    assert.equal(signal.aborted, true)
+    assert.equal(ctx.tasks.get(job.task.id)!.status, 'cancelled')
+    assert.equal(job.signal.aborted, true)
+    assert.equal(ctx.tasks.get(coding.task.id)!.status, 'running') // coding sessions belong to their plugin
+  } finally { cleanup() }
+})
+
+test('L5: a slow turnEnd hook does not hold the Bot: idle at once, the next message starts a new turn', async () => {
+  const claude = new FakeClaude([[text('Hello Nate, noted!')], [text('second')]])
+  const orig = claude.review.bind(claude)
+  claude.review = async (r) => { if (r.source === 'memory-capture') await new Promise((res) => setTimeout(res, 2500)); return orig(r) }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'My name is Nate and I live in Boston')
+    await waitFor(() => ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming))
+    await waitFor(() => ctx.agents.get(main.id)!.status === 'idle' && !ctx.loop.hasActiveRun(main.id), 1000)
+    const r = await send(ctx, main.id, 'b', 'thanks')
+    assert.equal(r.mode, 'started')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2)
+  } finally { cleanup() }
+})
+
+test('T2: Stop frees the turn within 500 ms even when the tool ignores the signal', async () => {
+  const plugin = {
+    id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_slow'], outbound: [], defaultEnabled: false,
+    tools: [{ name: 'acme_slow', description: 'slow tool ignoring the abort signal', required: [], properties: {}, summary: () => 's', run: () => new Promise<string>((r) => setTimeout(() => r('late result'), 4000)) }],
+  }
+  const claude = new FakeClaude([[toolUse('t1', 'acme_slow', {})], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    await send(ctx, main.id, 'm', 'go')
+    await waitFor(() => ctx.tx.page(main.id).some((e) => e.body.kind === 'tool_call'))
+    const t0 = Date.now()
+    ctx.loop.interrupt(main.id)
+    await ctx.loop.idle(main.id)
+    assert.ok(Date.now() - t0 < 500, `idle after ${Date.now() - t0} ms`)
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+    const call = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call')
+    assert.ok(call && call.kind === 'tool_call' && call.status === 'cancelled')
+  } finally { cleanup() }
+})
+
+test('T2/L12: a tool past the deadline fails as a timeout and is not retried inside an open plan', async () => {
+  let runs = 0
+  const plugin = {
+    id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_hang'], outbound: [], defaultEnabled: false,
+    tools: [{ name: 'acme_hang', description: 'never answers', required: [], properties: {}, summary: () => 's', run: () => { runs++; return new Promise<string>(() => {}) } }],
+  }
+  const claude = new FakeClaude([
+    [toolUse('p', 'todo_write', { todos: [{ content: 'one', status: 'in_progress' }] })],
+    [toolUse('t1', 'acme_hang', {})],
+    [text('it timed out')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    ctx.loop.toolDeadlineMs = 100
+    await send(ctx, main.id, 'm', 'go')
+    await ctx.loop.idle(main.id)
+    assert.equal(runs, 1)
+    const call = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call' && b.name === 'acme_hang')
+    assert.ok(call && call.kind === 'tool_call' && call.status === 'error' && /timed out/.test(call.output ?? ''))
+  } finally { cleanup() }
+})
+
+test('A2: Build after submit_plan continues the same plan card with the checkpoint open', async () => {
+  const box = new FakeBox()
+  let cpAtBuild: ReturnType<typeof loadCheckpoint>
+  let main!: { id: string }
+  const claude = new FakeClaude([
+    [toolUse('sp', 'submit_plan', { title: 'T', summary: 's', steps: ['one', 'two'] })],
+    () => { cpAtBuild = loadCheckpoint(ctx.db, main.id); return [toolUse('x1', 'box_shell', { command: 'echo one' })] },
+    [toolUse('t2', 'todo_write', { todos: [{ id: 's1', content: 'one', status: 'completed' }, { id: 's2', content: 'two', status: 'in_progress' }] })],
+    [text('done')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { planMode: true })
+    const app = createApp(ctx, 'tok')
+    await send(ctx, main.id, 'u', 'plan it')
+    await ctx.loop.idle(main.id)
+    const w = ctx.tx.page(main.id).find((e) => e.body.kind === 'widget' && e.body.type === 'core.plan')!
+    const r = await app.request(`/api/widgets/${w.entryId}/action`, { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'build' }) })
+    assert.equal(r.status, 200)
+    await ctx.loop.idle(main.id)
+    assert.ok(cpAtBuild && cpAtBuild.todos.length === 2, 'the checkpoint is still open when the build turn starts')
+    const plans = ctx.tx.page(main.id).filter((e) => e.body.kind === 'plan')
+    assert.equal(plans.length, 1, 'one plan card, updated in place')
+    assert.deepEqual((plans[0].body as { todos: { id?: string; status: string }[] }).todos.map((t) => [t.id, t.status]), [['s1', 'completed'], ['s2', 'in_progress']])
+  } finally { cleanup() }
 })
