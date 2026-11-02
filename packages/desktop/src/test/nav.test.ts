@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
-import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
+import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, currentSettingsPage, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
 
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
@@ -65,4 +65,12 @@ test('connect links carry an optional (encoded) account id', () => {
   assert.deepEqual(parseConnect('google:a%40x.com'), { id: 'google', account: 'a@x.com' })
   assert.deepEqual(parseConnect('google:%E0%A4%A'), { id: 'google', account: '%E0%A4%A' })
   assert.deepEqual(parseConnect('google:'), { id: 'google' })
+})
+
+test('View activity stays renderable in plain mode (hidden from the list, not from links)', () => {
+  const plain = visibleSettingsPages(false)
+  assert.ok(!plain.includes('activity'))
+  assert.equal(currentSettingsPage('activity', plain), 'activity')
+  assert.equal(currentSettingsPage('context', plain), 'general') // Dev-mode pages still fall back
+  assert.equal(currentSettingsPage('nope', plain), 'general')
 })

@@ -1,5 +1,5 @@
 import { SSE_CHANNELS, SSE_PING, SSE_STALL_MS } from '@boathouse/protocol'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, getConnection } from './api'
 import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/sse'
 
@@ -28,7 +28,9 @@ interface Options {
 }
 
 /** EventSource with a one-shot ticket, manual reconnect (so `since` is refreshed each time) and backoff. */
-export function useEvents(opts: Options, deps: unknown[]): void {
+/** Returns whether the stream is currently open. */
+export function useEvents(opts: Options, deps: unknown[]): boolean {
+  const [connected, setConnected] = useState(false)
   const ref = useRef(opts)
   ref.current = opts
   useEffect(() => {
@@ -52,12 +54,13 @@ export function useEvents(opts: Options, deps: unknown[]): void {
         const mine = es
         const arm = () => {
           clearTimeout(watchdog)
-          watchdog = setTimeout(() => { mine.close(); retry() }, SSE_STALL_MS)
+          watchdog = setTimeout(() => { mine.close(); setConnected(false); retry() }, SSE_STALL_MS)
         }
-        es.onopen = () => { attempt = 0; arm(); if (opened) noteReconnect(); opened = true; ref.current.onOpen?.() }
+        es.onopen = () => { attempt = 0; setConnected(true); arm(); if (opened) noteReconnect(); opened = true; ref.current.onOpen?.() }
         es.onerror = () => {
           clearTimeout(watchdog)
           es?.close()
+          setConnected(false)
           retry()
         }
         es.addEventListener(SSE_PING, arm)
@@ -69,6 +72,7 @@ export function useEvents(opts: Options, deps: unknown[]): void {
           })
         }
       } catch {
+        setConnected(false)
         retry()
       }
     }
@@ -85,4 +89,5 @@ export function useEvents(opts: Options, deps: unknown[]): void {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
+  return connected
 }
