@@ -112,6 +112,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       {row.kind === 'mcp' && mcp && (
         <Sec title="Server">
           <div className="card"><span className="mono pre-wrap">{mcp.url}</span>{mcp.lastConnectedAt && <span className="hint">Last connected {formatRelative(mcp.lastConnectedAt, Date.now())}</span>}</div>
+          {mcp.skipped?.length ? <div className="card"><span className="hint">Some tools were skipped because their schema is invalid:</span>{mcp.skipped.map((n) => <div key={n} className="mono pre-wrap">{n}</div>)}</div> : null}
           {row.state === 'needs_review' && mcp.diff && (
             <div className="card app-review" role="group" aria-label="Review changes">
               <strong>This server's tools changed since you approved them</strong>

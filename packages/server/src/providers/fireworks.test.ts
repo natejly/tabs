@@ -121,3 +121,15 @@ test('stream: reasoning_effort sent for Fireworks only, tool name announced once
     assert.deepEqual(seen, ['voice_task'])
   }
 })
+
+test('chat: parallel tool results stay adjacent; result images come as one user message after them', () => {
+  const r: any = toChatRequest({ ...req(), messages: [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'a', name: 'computer', input: {} }, { type: 'tool_use', id: 'b', name: 'box_shell', input: {} }] },
+    { role: 'user', content: [
+      { type: 'tool_result', tool_use_id: 'a', content: [{ type: 'text', text: 'shot' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }] },
+      { type: 'tool_result', tool_use_id: 'b', content: 'out' },
+    ] },
+  ] as any }, 'accounts/fireworks/models/qwen2p5-vl-72b-instruct')
+  assert.deepEqual(r.messages.map((m: any) => m.role + (m.tool_call_id ? `(${m.tool_call_id})` : '')), ['system', 'user', 'assistant', 'tool(a)', 'tool(b)', 'user'])
+})

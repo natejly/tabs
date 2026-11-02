@@ -121,7 +121,15 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
   })
 }
 
-export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Providers (turn on Dev mode in Settings → General), or set ANTHROPIC_API_KEY in .env'
+export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env'
+/** Owner-fixable setup problem (missing key): describeApiError shows the real text with code `config`. */
+/** A 400 that blames strict tool use. A bare `tools.N` (some other tool schema problem) must not switch strict off for every tool. */
+export const STRICT_REJECTED = /strict|additionalproperties/
+export class ConfigError extends Error {}
+/** Spend cap reached: describeApiError shows the real text with code `budget`. */
+export class BudgetError extends Error {}
+/** Boathouse is stopped: describeApiError shows the real text with code `halted`. */
+export class HaltedError extends Error {}
 
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
 const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
@@ -133,7 +141,7 @@ const MAX_RETRY_AFTER_MS = 30_000
 
 export function createClaude(apiKey: string | undefined): ClaudeClient {
   if (!apiKey) {
-    const fail = () => Promise.reject(new Error(NO_KEY_MESSAGE))
+    const fail = () => Promise.reject(new ConfigError(NO_KEY_MESSAGE))
     return { stream: fail, review: fail, prewarm: fail }
   }
   const client = new Anthropic({ apiKey, maxRetries: 3 })
@@ -206,7 +214,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             log.warn('claude', '[claude] server-side fallback beta rejected (400); continuing without it')
             continue
           }
-          if (strictOn && /strict|additionalproperties|tools\.\d+/.test(m)) {
+          if (strictOn && STRICT_REJECTED.test(m)) {
             strictOn = false
             log.warn('claude', `[claude] strict tools rejected (400: ${e.message}); continuing without strict`)
             continue
@@ -285,16 +293,16 @@ export interface Guards {
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   const before = (agentId: string | undefined, source: string, model?: string): void => {
-    if (g.settings().halted) throw new Error('Boathouse is stopped. Resume in Settings.')
+    if (g.settings().halted) throw new HaltedError('Boathouse is stopped. Resume in Settings.')
     const over = g.usage.check(agentId, { source, model })
     if (!over) return
-    if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new Error(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
+    if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
     if (over.scope === 'total' || over.scope === 'bot') {
       g.usage.pause(over.scope === 'total' ? '' : agentId!)
       g.onBudgetRefusal(over.scope, agentId, over.message)
     }
-    throw new Error(over.message)
+    throw new BudgetError(over.message)
   }
   const billingOf = (model: string, paid?: { billing: BillingSource }): BillingSource => paid?.billing ?? (model.startsWith('local:') ? 'local' : 'api_key')
   const why = (paid?: { reason?: PayReason }) => ({ reason: paid?.reason })
@@ -466,6 +474,9 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     const m = safeProviderText((e as any).error?.error?.message ?? (e as any).error?.message)
     return { message: `${e.status ? `Model error (${e.status})` : 'Anthropic error'}${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
+  if (e instanceof ConfigError) return { message: e.message, code: 'config' }
+  if (e instanceof BudgetError) return { message: e.message, code: 'budget' }
+  if (e instanceof HaltedError) return { message: e.message, code: 'halted' }
   if (e instanceof PlanStop) return { message: e.message, code: e.code }
   if (e instanceof ProviderError) {
     if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
