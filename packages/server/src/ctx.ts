@@ -128,6 +128,7 @@ export async function recover(ctx: Ctx): Promise<void> {
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
   ctx.tx.closeStreaming()
   ctx.approvals.recover()
+  ctx.loop.resume() // P6; runs first, before tasks.recover or catch-up routines can start a fresh Run, which would drop the persisted queue and the interrupted-turn marker
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
@@ -149,5 +150,4 @@ export async function recover(ctx: Ctx): Promise<void> {
   }
   ctx.outputs.sweep() // L3: 7-day expiry
   ctx.scheduler.start()
-  ctx.loop.resume() // P6
 }

@@ -115,6 +115,10 @@ const GATE_MIN = 0.3
 
 /** One heartbeat run: isolated session `hb:<agentId>`, low effort, read-only tools. Reply NO_REPLY = show nothing. */
 export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: AbortSignal, why: string): Promise<void> {
+  if (ctx.usage.check(agent.id, { source: 'heartbeat' })) { // over a cap: skip quietly and wait a full interval
+    ctx.agents.setHeartbeat(agent.id, Date.now())
+    return void ctx.audit.log('heartbeat', agent.id, { result: 'skipped_budget' })
+  }
   const sid = `hb:${agent.id}`
   ctx.msgs.repair(sid)
   ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
