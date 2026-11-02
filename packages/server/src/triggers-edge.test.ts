@@ -340,3 +340,45 @@ test('boot catch-up: a daily routine due during downtime fires once when under 1
     t.ctx.scheduler.stop()
   } finally { t.cleanup() }
 })
+
+test('E25: routine_report notify pushes only "Report from <name>", never the report text', async () => {
+  const t = mk([[toolUse('r', 'routine_report', { message: 'SECRET invoice total 4200', notify: true })], [text('ok')]])
+  try {
+    const pushed: { title: string; message: string; click?: string }[] = []
+    t.ctx.triggers.notifier = { push: async (_c: unknown, _a: unknown, m: { title: string; message: string; click?: string }) => (pushed.push(m), 'sent') } as never
+    t.ctx.agents.update(t.main, { proactivity: { ...t.ctx.agents.get(t.main)!.proactivity!, activeHours: null } })
+    const r = t.ctx.scheduler.create(t.main, { name: 'Invoices', prompt: 'p', trigger: { kind: 'webhook' } })
+    await t.ctx.triggers.fireRoutine(r.id)
+    assert.equal(pushed.length, 1)
+    assert.equal(pushed[0]!.message, 'Report from Invoices')
+    assert.ok(!JSON.stringify(pushed[0]).includes('SECRET'))
+    assert.match(pushed[0]!.click ?? '', /^boathouse:\/\/inbox\//)
+  } finally { t.cleanup() }
+})
+
+test('E27: a run past the wall clock is stopped with "stopped (30 min limit)" and a chat notice', async () => {
+  const t = mk([])
+  try {
+    t.ctx.triggers.maxMs = 40
+    const r = t.ctx.scheduler.create(t.main, { name: 'slow', prompt: 'p', trigger: { kind: 'webhook' } })
+    t.claude.script.push([text('never')])
+    t.claude.stream = async (req) => new Promise((_, rej) => { req.signal?.addEventListener('abort', () => rej(new Error('aborted'))) })
+    await t.ctx.triggers.fireRoutine(r.id)
+    assert.equal(get(t.ctx, r.id).lastResult?.text, 'stopped (30 min limit)')
+    assert.equal(get(t.ctx, r.id).errStreak ?? 0, 0)
+    assert.ok(t.ctx.tx.page(t.main).some((e) => e.body.kind === 'notice' && /30 minutes/.test(e.body.text)))
+  } finally { t.cleanup() }
+})
+
+test('E27: a Bot is capped at 50 active routines; pausing one lets routine_create succeed', async () => {
+  const t = mk([])
+  try {
+    const { routineTools } = await import('./tools/routines.js')
+    const tool = routineTools.find((x) => x.name === 'routine_create')!
+    const c = { ctx: t.ctx, t: { agent: t.ctx.agents.get(t.main)!, tAgentId: t.main, tSessionId: 's' }, turn: { tainted: false }, source: 'user', widget: () => undefined, tail() {} } as unknown as ToolCtx
+    const ids = Array.from({ length: 50 }, (_, i) => t.ctx.scheduler.create(t.main, { name: `r${i}`, prompt: 'p', trigger: { kind: 'webhook' } }).id)
+    await assert.rejects(tool.run({ name: 'one more', prompt: 'p', trigger: { kind: 'webhook' } }, c), /50 active routines/)
+    t.ctx.scheduler.update(ids[0]!, { paused: true })
+    assert.match(String(await tool.run({ name: 'one more', prompt: 'p', trigger: { kind: 'webhook' } }, c)), /^Created routine/)
+  } finally { t.cleanup() }
+})

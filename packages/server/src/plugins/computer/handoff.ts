@@ -1,6 +1,5 @@
-import { str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { str, type ToolDef } from '../../tools/types.js'
 import { controlFor } from './control.js'
-import { sandboxFor } from './sandbox.js'
 import { push } from '../notify/push.js'
 
 export const HANDOFF_REASONS = ['login', '2fa', 'captcha', 'payment', 'help'] as const
@@ -8,17 +7,6 @@ export type HandoffReason = (typeof HANDOFF_REASONS)[number]
 
 /** Tests swap this. The real one is ntfy. */
 export const notify = { send: push }
-
-/** A small screenshot for the push, or undefined when the screen is off, slow or broken. */
-async function snapshot(ctx: ToolCtx['ctx'], id: string): Promise<Buffer | undefined> {
-  try {
-    const d = sandboxFor(ctx, id).display
-    if (!d || (await d.status(id)) !== 'ready') return undefined
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const s = await Promise.race([d.screenshot(id, { maxWidth: 480 }), new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('timeout')), 4000) })]).finally(() => clearTimeout(timer))
-    return s.jpegBase64 ? Buffer.from(s.jpegBase64, 'base64') : undefined
-  } catch { return undefined }
-}
 
 const REASON = new Set<string>(HANDOFF_REASONS)
 
@@ -47,14 +35,12 @@ export const handoffTool: ToolDef = {
     if (!card) return 'No owner view here, so the screen cannot be handed over now. Continue without them, or report that this step needs the owner.'
     c.ctx.audit.log('display_handoff', id, { agentId: id, reason, outcome: 'asked', messageChars: message.length })
     void (async () => {
-      // Text-only for payment, login and 2fa: card details, passwords and codes may be on screen and ntfy.sh is a third party.
-      const image = reason === 'payment' || reason === 'login' || reason === '2fa' ? undefined : await snapshot(c.ctx, id)
+      // Text-only for every reason: the screen can show anything and ntfy.sh is a third party (E25).
       await notify.send(c.ctx, id, {
         title: 'Boathouse needs you',
         message: message.slice(0, 180),
         urgent: reason === 'login' || reason === '2fa' || reason === 'payment',
         click: `boathouse://screen/${id}`,
-        ...(image ? { image } : {}),
       })
     })().catch(() => {})
     const result = await ctl.waitHandoff(id, c.signal)

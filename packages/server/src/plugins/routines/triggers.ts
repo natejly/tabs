@@ -14,6 +14,9 @@ import { ntfyNotifier, type PushResult } from '../notify/push.js'
 
 // Limits (constants, see the triggers spec).
 export const MAX_RUNS_PER_HOUR = 30
+/** E27: wall clock for one isolated run; a stuck model or tool must not hold the Bot (and its budget) forever. */
+export const ROUTINE_MAX_MS = 30 * 60_000
+const LIMIT_TEXT = 'stopped (30 min limit)'
 export const WATCH_MAX_RUNS = 200
 export const WATCH_MAX_MS = 30 * 24 * 3_600_000
 export const ONCE_GRACE_MS = 3_600_000
@@ -138,6 +141,7 @@ interface Report { message: string; done: boolean; note?: string }
 /** `ctx.triggers`: fires routines for every trigger kind, and carries the run limits and timers. */
 export class Triggers {
   now = (): number => Date.now()
+  maxMs = ROUTINE_MAX_MS // tests shorten it
   notifier: Notifier = ntfyNotifier
   private running = new Set<string>()
   private starts = new Map<string, number[]>()
@@ -264,19 +268,24 @@ export class Triggers {
     let result: RoutineResult
     let failed = false
     let report: Report | undefined
+    let timedOut = false
+    // ponytail: interrupt() is per Bot, so it also stops an owner chat turn running at that moment; a per-run signal needs loop.ts.
+    const cap = setTimeout(() => { timedOut = true; ctx.loop.interrupt(agent.id) }, this.maxMs)
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: t })
       await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool] })
       report = this.reports.get(runId)
-      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'quiet' }
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : timedOut ? { at: this.now(), outcome: 'error', text: LIMIT_TEXT } : { at: this.now(), outcome: 'quiet' }
     } catch (e) {
       const err = scrub(errMsg(e))
       report = this.reports.get(runId) // a denied card after routine_report: the report is still the result
       const over = !report && e instanceof BudgetError // A7: a spent cap is a skip, not an error: no streak, no pause
       if (!over) ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
-      failed = !report && !over
+      failed = !report && !over && !timedOut // a timeout is a stop, not an error streak
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err }
+      if (timedOut && !report) result = { at: this.now(), outcome: 'error', text: LIMIT_TEXT }
     } finally {
+      clearTimeout(cap)
       this.reports.delete(runId)
       ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // tool cards of the hidden run scope
       this.release(r.id)
@@ -293,6 +302,7 @@ export class Triggers {
       notice = `Watch "${cur.name}" ended after reaching its limit (${WATCH_MAX_RUNS} runs or 30 days).`
     }
     if (failed) notice = `Routine "${cur.name}" stopped: ${result.text}`
+    else if (timedOut) notice = `Routine "${cur.name}" was stopped after running for 30 minutes.`
     if (errStreak >= ERRORS_TO_PAUSE && state === 'active') {
       state = 'paused'
       notice = `Routine "${cur.name}" paused after repeated errors. Last error: ${result.text}`
@@ -344,7 +354,8 @@ export class Triggers {
     if (i.notify) {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'
       else {
-        const res = await this.notifier.push(ctx, agent.id, { title: r.name, message: i.message, click: `boathouse://inbox/${item.id}` })
+        // Headline only: the report text stays in the app (E25).
+        const res = await this.notifier.push(ctx, agent.id, { title: agent.name, message: `Report from ${r.name}`, click: `boathouse://inbox/${item.id}` })
         if (res !== 'sent') rep.note = res === 'failed' ? 'Report saved; phone push failed' : res === 'limited' ? 'Report saved; push limit reached' : 'Report saved; phone notifications are not set up'
       }
       tail = rep.note ? ` (${rep.note})` : ' and sent to the phone'
