@@ -71,6 +71,8 @@ interface AppState {
   stopAll(): Promise<void>
   resume(): Promise<void>
   waitingCount: number
+  /** False once the live stream has been down for 3 s after it first opened (server restart, network drop). */
+  offline: boolean
   unread: Set<string>
   /** Raw newest owner/assistant text per Bot (expanded sidebar preview); live from 'entry' events. */
   previews: Record<string, string>
@@ -350,7 +352,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [ready])
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
-  useEvents({
+  const connected = useEvents({
     activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
@@ -379,6 +381,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])
+  // Offline = the stream is down for 3 s (not at boot, where the splash covers it).
+  const [offline, setOffline] = useState(false)
+  useEffect(() => {
+    if (connected || !ready) { setOffline(false); return }
+    const t = setTimeout(() => setOffline(true), 3000)
+    return () => clearTimeout(t)
+  }, [connected, ready])
 
   const value = useMemo<AppState>(() => ({
     toast: (m) => { setToastMs(2000); setToast(m) },
@@ -400,6 +409,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     halted: settings.halted === true,
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
+    offline,
     unread, previews, botEvents, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
@@ -426,7 +436,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, unread, previews, botEvents, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, botEvents, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
