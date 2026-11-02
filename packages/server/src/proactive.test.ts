@@ -68,7 +68,7 @@ test('inActiveHours: same-day and overnight windows, timezones, null', () => {
 })
 
 test('P1: an owner message preempts a running routine turn', async () => {
-  const claude = new FakeClaude([[], [text('hi owner')]])
+  const claude = new FakeClaude([[], [text('hi owner')], [text('NO_REPLY')]])
   hangFirst(claude)
   const { ctx, cleanup } = makeCtx(claude)
   try {
@@ -78,7 +78,7 @@ test('P1: an owner message preempts a running routine turn', async () => {
     assert.equal(ctx.loop.hasActiveRun(main.id), true)
     assert.equal((await send(ctx, main.id, 'u1', 'hello')).mode, 'started') // routine run was torn down, fresh run started
     await ctx.loop.idle(main.id)
-    assert.deepEqual(claude.calls.map((c) => c.source), ['routine', 'user'])
+    assert.deepEqual(claude.calls.map((c) => c.source), ['routine', 'user', 'routine']) // L7: the preempted routine runs again after the owner's turn
     const texts = bodies(ctx.tx.page(main.id)).flatMap((b) => (b.kind === 'assistant_text' ? [b.text] : []))
     assert.deepEqual(texts, ['hi owner'])
     assert.ok(auditKinds(ctx).includes('preempted'))
@@ -135,7 +135,7 @@ test('P3/P5: routine NO_REPLY is suppressed; other routine output is marked proa
     ctx.scheduler.create(main.id, { name: 'Weather', prompt: 'check weather', cron: '0 9 * * *' })
     const r = ctx.scheduler.list(main.id)[0]
     ctx.scheduler.runNow(r.id)
-    await waitFor(() => ctx.loop.hasActiveRun(main.id))
+    await waitFor(() => auditKinds(ctx).includes('no_reply')) // (the run is gone as soon as the reply is in: turnEnd hooks no longer hold it)
     await ctx.loop.idle(main.id)
     assert.equal(bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'assistant_text').length, 0)
     assert.ok(auditKinds(ctx).includes('no_reply'))
