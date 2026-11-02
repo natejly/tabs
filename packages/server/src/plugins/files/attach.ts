@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { AttachmentRef, UploadKind } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { diskFiles } from './disk.js'
-import { BOX_FILES, filesDir } from './paths.js'
+import { assertUnder, BOX_FILES, filesDir } from './paths.js'
 import { HttpError, uid } from '../../util.js'
 import { blobPath, commitBlob, discardStaged, readBlob, readRange, stageBuffer, sweepBlobs, type Staged } from '../../uploads/blobs.js'
 import { type Detected } from '../../uploads/detect.js'
@@ -33,12 +33,22 @@ export const boxPath = (a: { id: string; name: string }) => `${BOX_FILES}/${ATT_
 /** Copy of the original in the Bot's files folder (hidden), so its computer can open it. A copy, not a link: the box can write there and must not touch the blob. Best effort; returns the file or undefined. */
 export function materialize(ctx: Ctx, a: Attachment): string | undefined {
   try {
-    const dir = path.join(filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false }), ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
+    const root = filesDir(ctx.cfg.dataRoot, { id: a.agentId, shared: false })
+    const dir = path.join(root, ATT_DIR, a.id), dst = path.join(dir, path.basename(a.name))
+    // The box writes this folder: a link planted for .attachments, <id> or the file would make the host write outside it. Remove the link itself, never its target (as disk.ts hidden()).
+    let cur = root
+    for (const seg of [ATT_DIR, a.id, path.basename(a.name)]) {
+      cur = path.join(cur, seg)
+      const st = fs.lstatSync(cur, { throwIfNoEntry: false })
+      if (!st) break
+      if (st.isSymbolicLink() || (cur !== dst && !st.isDirectory())) { fs.rmSync(cur, { force: true }); break }
+    }
     if (fs.existsSync(dst)) return dst
     const src = a.blobId ? blobPath(ctx.cfg.dataRoot, a.blobId) : undefined
     if (!src && !a.text) return undefined
     fs.mkdirSync(dir, { recursive: true })
-    if (src) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE); else fs.writeFileSync(dst, a.text)
+    assertUnder(root, dir)
+    if (src) fs.copyFileSync(src, dst, fs.constants.COPYFILE_FICLONE | fs.constants.COPYFILE_EXCL); else fs.writeFileSync(dst, a.text, { flag: 'wx' })
     return dst
   } catch { return undefined }
 }

@@ -4,6 +4,7 @@ import type { ToolDef } from '../../tools/types.js'
 // ponytail: small table on the first word; anything chained, piped or unknown gets no summary rather than a misleading one.
 const TABLE: [RegExp, string][] = [
   [/^rm\s/, 'Deletes files'],
+  [/^git\s+push\b.*(\s-f\b|\s--force|\s\+\S)/, 'Force-pushes (overwrites remote history)'],
   [/^git\s+push\b/, 'Pushes commits'],
   [/^npm\s+(install|i|add)\b|^pnpm\s+(install|i|add)\b|^yarn\s+add\b/, 'Installs packages'],
   [/^mkdir\b/, 'Creates a folder'],
