@@ -49,3 +49,14 @@ test('breakdown respects the range', () => {
   assert.equal(u.report(7).breakdown!.day.length, 0)
   assert.equal(u.report(30).breakdown!.day.length, 1)
 })
+
+test('A10: an unpriced model counts at a fallback price while a hard-stop cap is set', () => {
+  const settings = { ...DEFAULT_SETTINGS, budget: { ...DEFAULT_SETTINGS.budget, hardStop: true, dailyUsdTotal: 0.01 } }
+  const u = new Usage(new Database(':memory:') as never, () => settings)
+  u.now = () => Date.parse('2026-10-26T12:00:00Z')
+  u.record({ agentId: 'x', source: 'routine', model: 'openai:some-new-model-2027', tokens: t(50_000_000, 5_000_000) })
+  assert.ok(u.spentToday().total > 0.01)
+  assert.equal(u.check('x', { source: 'routine', model: 'openai:some-new-model-2027' })?.scope, 'total')
+  u.record({ agentId: 'y', source: 'routine', model: 'local:llama', tokens: t(50_000_000) }) // local stays free
+  assert.equal(u.spentToday().perBot.y, 0)
+})

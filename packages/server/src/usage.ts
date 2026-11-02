@@ -2,7 +2,7 @@ import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protoc
 import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
 import { kvGet, kvSet, type DB } from './db.js'
-import { priceOf, providerOf } from './providers/models.js'
+import { FALLBACK_PRICE, priceOf, providerOf } from './providers/models.js'
 
 const WEB_REQUEST_USD = 0.01 // server tool uses (web search/fetch), per request
 
@@ -14,9 +14,9 @@ export interface Tokens {
   serverTools: number
 }
 
-/** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". */
-export function estimateUsd(model: string, t: Tokens): number {
-  const p = priceOf(model)
+/** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". `capped` charges them FALLBACK_PRICE so a hard-stop cap still trips. */
+export function estimateUsd(model: string, t: Tokens, capped = false): number {
+  const p = priceOf(model) ?? (capped ? FALLBACK_PRICE : undefined)
   return p ? ((t.input + t.cacheRead * p.cr + t.cacheWrite * p.cw) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD : 0
 }
 export const isPriced = (model: string): boolean => !!priceOf(model)
@@ -84,7 +84,7 @@ export class Usage {
 
   record(o: { agentId?: string; source?: string; model: string; tokens: Tokens; billing?: BillingSource; sessionId?: string; reason?: PayReason }): number {
     const billing: BillingSource = o.billing ?? (o.model.startsWith('local:') ? 'local' : 'api_key')
-    const cost = billing === 'subscription' ? 0 : estimateUsd(o.model, o.tokens)
+    const cost = billing === 'subscription' || billing === 'local' ? 0 : estimateUsd(o.model, o.tokens, this.settings().budget.hardStop)
     const t = o.tokens
     this.db
       .prepare(

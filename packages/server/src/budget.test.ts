@@ -211,3 +211,16 @@ test('raising a cap mid-day lets alerts fire again', () => {
     assert.deepEqual(pcts(), [50])
   } finally { cleanup() }
 })
+
+test('A7: a heartbeat is skipped while a cap is reached', async () => {
+  const inner = new Metered()
+  const { ctx, cleanup } = makeCtx(inner)
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 3, ntfy: false } })
+    spend(ctx, 4)
+    await ctx.loop.heartbeat(a.id)
+    assert.equal(inner.calls, 0)
+    assert.ok(ctx.audit.list().some((e) => e.kind === 'heartbeat' && e.data.result === 'skipped_budget'))
+  } finally { cleanup() }
+})
