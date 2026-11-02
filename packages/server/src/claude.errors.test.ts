@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
-import { describeApiError, errorDetails, guardTiming, isTransient, retryDelay, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
+import { createClaude, describeApiError, errorDetails, STRICT_REJECTED, guardTiming, isTransient, retryDelay, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
 import { createOpenAI } from './providers/openai.js'
 import { ProviderError, StreamStall, failure } from './providers/wire.js'
 import { HttpError } from './util.js'
@@ -177,4 +177,29 @@ test('sse idle watchdog throws the typed StreamStall', async () => {
   const { sse } = await import('./providers/wire.js')
   const res = new Response(new ReadableStream({ start() {} }))
   await assert.rejects(async () => { for await (const _ of sse(res, 20)) void _ }, (e) => e instanceof StreamStall && /stalled/.test((e as Error).message))
+})
+
+test('budget and halted refusals show their real text', async () => {
+  const over = { message: 'Daily spend limit reached ($5.00 of $5.00).', scope: 'total', key: 'k' }
+  const budget = withGuards(clientFailing([]).c, { ...guards(), usage: { check: () => over, record() {}, pause() {} } as any })
+  await assert.rejects(budget.stream(R(), H), (e: unknown) => { assert.deepEqual(describeApiError(e), { message: over.message, code: 'budget' }); return true })
+  const halted = withGuards(clientFailing([]).c, { ...guards(), settings: () => ({ halted: true }) as any })
+  await assert.rejects(halted.stream(R(), H), (e: unknown) => { assert.deepEqual(describeApiError(e), { message: 'Boathouse is stopped. Resume in Settings.', code: 'halted' }); return true })
+})
+
+test('a missing Claude key shows the real hint (Settings → Models)', async () => {
+  const c = createClaude(undefined)
+  await assert.rejects(c.stream(R(), H), (e: unknown) => {
+    const d = describeApiError(e)
+    assert.equal(d.code, 'config')
+    assert.match(d.message, /Settings → Models/)
+    assert.doesNotMatch(d.message, /Dev mode|Providers/)
+    return true
+  })
+})
+
+test('strict fallback regex: a bare tools.N 400 does not disable strict', () => {
+  assert.ok(!STRICT_REJECTED.test('tools.3.custom.input_schema: invalid'))
+  assert.ok(STRICT_REJECTED.test('strict tool use is not supported'))
+  assert.ok(STRICT_REJECTED.test('tools.0: additionalproperties must be false'))
 })
