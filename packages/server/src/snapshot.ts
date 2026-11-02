@@ -184,7 +184,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const hinted = scoped && o.hint ? intentNames(docs, o.hint).filter((n) => !persisted.includes(n)).sort() : []
   // A tool with `when` that passed is on because the owner opted in. It follows the breakpoint so the prefix stays put.
   const opted = entries.filter((e) => e.def?.when && !e.hot).map((e) => e.name).sort()
-  const suffix = [...persisted, ...hinted, ...opted.filter((n) => !persisted.includes(n) && !hinted.includes(n))].filter((n) => entries.some((e) => e.name === n && !e.hot))
+  const suffix = [...opted.filter((n) => !persisted.includes(n) && !hinted.includes(n)), ...persisted, ...hinted].filter((n) => entries.some((e) => e.name === n && !e.hot))
   const isDeferred = (e: Entry) => !o.all && !e.hot && !!e.def && (scoped ? !suffix.includes(e.name) : anth ? search || (mode !== 'off' && !!e.def.inputSchema) : local && !persisted.includes(e.name))
   const lazy = entries.filter(isDeferred)
   const stable = entries.filter((e) => !isDeferred(e) && !suffix.includes(e.name))
