@@ -7,7 +7,7 @@ import { classifyControl } from '../computer/password.js'
 export type Sensitive = 'payment' | 'send' | 'login' | 'password'
 export const READ_ONLY = new Set(['screenshot', 'read_page', 'find', 'get_text', 'tabs_list'])
 /** Actions that touch no page (tab housekeeping inside the Boathouse group). */
-const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch'])
+const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch', 'handoff'])
 
 /** Shape of a trusted-domains list; the owner PUT route and the extension's sites:set both parse with it, so neither can apply a partial or oversized list. */
 export const sitesSchema = z.array(z.string().max(255)).max(500)
@@ -32,9 +32,18 @@ export interface Info {
   /** The page acted on, or the destination for navigate/tab_new. */
   url?: string
   /** Element under the action (click) or focused (type/key). */
-  target?: { text?: string; type?: string; isPassword?: boolean }
+  target?: { text?: string; type?: string; isPassword?: boolean; /** textarea / contenteditable / role=textbox: Enter here usually sends */ composer?: boolean }
+  /** For action 'key': the key combination pressed. */
+  keys?: string
   sites: string[]
 }
+
+const SEND_VERBS = /\b(send|post|submit|reply|publish|tweet|share|comment|enviar|envoyer|senden|invia)\b/i
+/** Enter / Return, optionally with ctrl/cmd/meta (but not bare shift+enter, which is a newline in most composers). */
+const SEND_KEYS = /^((ctrl|control|cmd|command|meta)\+)?(enter|return)$/i
+/** Chromectl-local send detection on top of classifyControl (login/payment keep priority there). */
+const sendLike = (action: string, t: Info['target'], keys?: string): Sensitive | undefined =>
+  SEND_VERBS.test(t?.text ?? '') || (action === 'key' && t?.composer === true && SEND_KEYS.test((keys ?? '').replace(/\s+/g, ''))) ? 'send' : undefined
 
 /** Which site an action touches, whether it is allowed, and whether it is sensitive. A page we can't name is not allowed. */
 export function classify(action: string, info: Info): { site: string; allowed: boolean; sensitive?: Sensitive } {
@@ -42,7 +51,7 @@ export function classify(action: string, info: Info): { site: string; allowed: b
   const host = info.url ? hostOf(info.url) : undefined
   const allowed = PAGELESS.has(action) && !info.url ? true : !!host && domainTrusted(host, info.sites)
   const t = info.target
-  const sensitive: Sensitive | undefined = (action === 'type' || action === 'key') && t?.isPassword ? 'password' : action === 'click' || action === 'key' ? classifyControl(t?.text ?? '') : undefined
+  const sensitive: Sensitive | undefined = (action === 'type' || action === 'key') && t?.isPassword ? 'password' : action === 'click' || action === 'key' ? classifyControl(t?.text ?? '') ?? sendLike(action, t, info.keys) : undefined
   return { site, allowed, ...(sensitive ? { sensitive } : {}) }
 }
 

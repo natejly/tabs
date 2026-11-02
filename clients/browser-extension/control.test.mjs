@@ -65,7 +65,10 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
       onUpdated: ev(), onCreated: ev(), query: async () => tabs,
       get: async (id) => tabs.find((t) => t.id === id) || { id, status: 'complete', url: 'https://a.test/', title: 'A' },
       update: async (id, p) => { chrome.tabs.updated = [id, p]; return { id }; },
+      group: async () => 1, create: async (o) => { chrome.tabs.createdWith = o; return { id: 77 }; },
     },
+    alarms: { created: [], create(n, o) { this.created.push([n, o]); }, clear() {}, onAlarm: { addListener(f) { chrome.alarms.fire = f; } } },
+    windows: { update: async (id, p) => { chrome.windows.updated = [id, p]; } },
     scripting: { executeScript: async () => [{ result: undefined }] },
   };
   const sb = {
@@ -238,4 +241,61 @@ test('type replaces by default and echoes the value, masked for sensitive fields
   assert.deepEqual({ ...p.sb.pageScript('value', {}) }, { has: true, value: 'old' });
   p.doc.activeElement = pw;
   assert.equal(p.sb.pageScript('value', {}).value, '[hidden]');
+});
+
+test('4002 stores lastClose, never reconnects (timer or alarm); an explicit enable lifts it; 4000 still reconnects', async () => {
+  const b = boot();
+  await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.alarms.created[0])), ['bh-reconnect', { periodInMinutes: 0.5 }]);
+  b.socks[0].onclose({ code: 4002, reason: 'Another browser is connected' });
+  await tick(30);
+  assert.equal(b.store.lastClose.code, 4002);
+  assert.equal(b.ev('retry'), null);
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 1); // alarm skipped
+  b.sb.connect(); // an explicit trigger (startup, permission change) does connect
+  await tick(30);
+  assert.equal(b.socks.length, 2);
+  b.socks[1].onclose({ code: 4000, reason: 'replaced' });
+  await tick(30);
+  assert.notEqual(b.ev('retry'), null);
+});
+
+test('the alarm reconnects when there is no socket, and not while connected', async () => {
+  const b = boot();
+  await tick();
+  open(b.socks[0]);
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 1);
+  b.socks[0].onclose({ code: 1006, reason: '' });
+  await tick(30);
+  clearTimeout(b.ev('retry'));
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 2);
+});
+
+test('tab_new opens inactive; handoff activates the tab and focuses its window; detect_gate and composer flag', async () => {
+  const tabs = [{ id: 10, windowId: 5, status: 'complete', url: 'https://a.test/', title: 'A' }];
+  const b = boot({ tabs });
+  await b.sb.run('tab_new', { url: 'https://b.test/' });
+  assert.equal(b.chrome.tabs.createdWith.active, false);
+  const r = await b.sb.run('handoff', { tabId: 10 });
+  assert.equal(r.tabId, 10);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.tabs.updated)), [10, { active: true }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.windows.updated)), [5, { focused: true }]);
+  const gate = (build) => { const p = page(build); p.doc.body = { innerText: p.doc.bodyText || '' }; return p.sb.pageScript('gate', {}).kind; };
+  assert.equal(gate((d) => d.el('input', { type: 'password' })), 'login');
+  assert.equal(gate((d) => d.el('input', { autocomplete: 'one-time-code' })), '2fa');
+  assert.equal(gate((d) => d.el('iframe', { src: 'https://www.google.com/recaptcha/api2/anchor' })), 'captcha');
+  assert.equal(gate((d) => d.el('p', { text: 'hi' })), null);
+  const p = page((d) => { d.el('textarea'); d.el('button', { text: 'x' }); });
+  p.read();
+  const [ta, btn] = p.doc.root.children;
+  p.doc.hit = ta;
+  assert.equal(p.sb.pageScript('info', { ref: '1' }).target.composer, true);
+  p.doc.hit = btn;
+  assert.equal(p.sb.pageScript('info', { ref: '2' }).target.composer, false);
 });
