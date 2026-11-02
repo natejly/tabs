@@ -17,14 +17,16 @@ function appAs(kind: string | undefined) {
 }
 const post = (app: Hono, path: string, body: unknown) => app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
-test('a paired phone can type into and resize a live coding terminal, like the desktop owner', async () => {
-  for (const kind of ['owner', 'device']) {
-    const { app, sent, sizes } = appAs(kind)
-    assert.equal((await post(app, '/api/coding/terminals/t1/input', { data: '\x1b[Z' })).status, 200)
-    assert.equal((await post(app, '/api/coding/terminals/t1/resize', { cols: 44, rows: 30 })).status, 200)
-    assert.deepEqual(sent, ['\x1b[Z'])
-    assert.deepEqual(sizes, ['44x30'])
-  }
+test('the owner can type into and resize a live coding terminal; a paired phone gets 403 (E22)', async () => {
+  const { app, sent, sizes } = appAs('owner')
+  assert.equal((await post(app, '/api/coding/terminals/t1/input', { data: '\x1b[Z' })).status, 200)
+  assert.equal((await post(app, '/api/coding/terminals/t1/resize', { cols: 44, rows: 30 })).status, 200)
+  assert.deepEqual(sent, ['\x1b[Z'])
+  assert.deepEqual(sizes, ['44x30'])
+  const d = appAs('device')
+  assert.equal((await post(d.app, '/api/coding/terminals/t1/input', { data: 'rm -rf x\r' })).status, 403)
+  assert.equal((await post(d.app, '/api/coding/terminals/t1/resize', { cols: 44, rows: 30 })).status, 403)
+  assert.deepEqual([d.sent, d.sizes], [[], []])
 })
 
 test('anyone else is refused keystrokes and resize', async () => {

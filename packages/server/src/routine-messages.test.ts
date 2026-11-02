@@ -70,8 +70,8 @@ test('work routine: result is a routine_report named for the routine; quiet post
     await ctx.triggers.fireRoutine(r.id)
     const cards = bodies(ctx, main).filter((b) => b.kind === 'routine_report')
     assert.equal(cards.length, 1)
-    assert.equal(pushes[0]!.title, 'Morning inbox check')
-    assert.equal(pushes[0]!.message, 'Mom emailed.')
+    assert.equal(pushes[0]!.title, ctx.agents.get(main)!.name)
+    assert.equal(pushes[0]!.message, 'Report from Morning inbox check') // E25: headline only
     const prompt = JSON.stringify(claude.calls[0]!.messages)
     assert.match(prompt, /speaking directly to the owner/)
     assert.match(prompt, /no meta narration/i)

@@ -288,6 +288,8 @@ export const api = {
     if (window.desktop.resume) await window.desktop.resume()
     else await req('POST', '/api/resume')
   },
+  /** E29: un-pause exactly the routines Stop all paused (the server tags them). */
+  resumeHaltPaused: async (): Promise<void> => { await req('POST', '/api/resume', { resumeHaltPaused: true }) },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
   inbox: async () => (isMock() ? mockInboxList((await api.agents()).map((a) => a.id)) : req<InboxList>('GET', '/api/inbox?includeArchived=1')),

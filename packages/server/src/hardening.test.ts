@@ -149,7 +149,7 @@ test('H7 + H6 + H11: kill switch over HTTP, audit rows without secrets, credenti
     await assert.rejects(ctx.bridge.request({ type: 'read', requestId: 'r', path: '/x', authorizedBy: 'approval' }, { timeoutMs: 100 }), /stopped/)
 
     const res = await (await call('POST', '/api/resume')).json()
-    assert.deepEqual(res, { halted: false, pausedRoutineIds: [routine.id] }) // routines stay paused
+    assert.deepEqual(res, { halted: false, pausedRoutineIds: [routine.id], haltPausedRoutineIds: [routine.id] }) // routines stay paused
     assert.equal(ctx.settings.get().halted, false)
     await ctx.claude.stream(sonnet(main.id), h.handlers)
 

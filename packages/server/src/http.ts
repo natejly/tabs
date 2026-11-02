@@ -11,6 +11,7 @@ import type { Agent, AmbitionLevel, CredentialResponse, Entry, InboxList, Machin
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
+import { actorOf } from './scheduler.js'
 import { denyNonOwner, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
@@ -196,7 +197,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json(a, 201)
   })
   app.patch('/api/agents/:id', async (c) => {
-    const patch = agentPatch.partial().parse(await c.req.json())
+    const raw = await c.req.json()
+    // E22: a paired device reads autonomy but never raises it.
+    if (raw && typeof raw === 'object' && ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride'].some((k) => k in raw)) { const no = denyNonOwner(c); if (no) return no }
+    const patch = agentPatch.partial().parse(raw)
     const cur = ctx.agents.get(c.req.param('id'))
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
     const out = ctx.agents.update(c.req.param('id'), patch)
@@ -251,16 +255,21 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const interrupted = loop.interruptAll?.()
     const deniedApprovals = ctx.approvals.denyAll('Stopped by the kill switch')
     let pausedRoutines = 0
-    for (const r of ctx.scheduler.list()) if (!r.paused) (ctx.scheduler.update(r.id, { paused: true }), pausedRoutines++)
-    ctx.audit.log('kill_switch', undefined, { action: 'stop-all', interrupted: interrupted ?? null, deniedApprovals, pausedRoutines })
+    for (const r of ctx.scheduler.list()) if (!r.paused) (ctx.scheduler.update(r.id, { paused: true, pausedBy: 'halt' }), pausedRoutines++)
+    ctx.audit.log('kill_switch', undefined, { action: 'stop-all', interrupted: interrupted ?? null, deniedApprovals, pausedRoutines, ...actorOf(pc(c)) })
     return c.json({ halted: true, deniedApprovals, pausedRoutines })
   })
-  app.post('/api/resume', (c) => {
+  app.post('/api/resume', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // E22: lifting the kill switch is the owner's call
+    const body = (await c.req.json().catch(() => null)) as { resumeHaltPaused?: unknown } | null
     ctx.settings.setHalted(false)
     ctx.usage.clearPauses()
-    const stillPaused = ctx.scheduler.list().filter((r) => r.paused).map((r) => r.id) // routines stay paused until resumed one by one
-    ctx.audit.log('kill_switch', undefined, { action: 'resume', stillPausedRoutines: stillPaused.length })
-    return c.json({ halted: false, pausedRoutineIds: stillPaused })
+    // E29: only routines Stop all paused; owner-paused ones stay paused.
+    const haltPausedRoutineIds = ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt').map((r) => r.id)
+    if (body?.resumeHaltPaused === true) for (const id of haltPausedRoutineIds) ctx.scheduler.update(id, { paused: false })
+    const stillPaused = ctx.scheduler.list().filter((r) => r.paused).map((r) => r.id) // otherwise routines stay paused until resumed one by one
+    ctx.audit.log('kill_switch', undefined, { action: 'resume', stillPausedRoutines: stillPaused.length, resumedHaltPaused: body?.resumeHaltPaused === true ? haltPausedRoutineIds.length : 0, ...actorOf(pc(c)) })
+    return c.json({ halted: false, pausedRoutineIds: stillPaused, haltPausedRoutineIds })
   })
   app.post('/api/agents/:id/prewarm', async (c) => {
     const id = c.req.param('id')
@@ -421,6 +430,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
     // Clients PUT the whole Settings back; engines change only through /api/capabilities (validated against readiness and platform).
     const raw = (await c.req.json()) as unknown
+    // E22: a device may PUT the page back, but not change the trust fields (compared to stored: clients send whole Settings).
+    if (pc(c).get('principal').kind !== 'owner' && raw && typeof raw === 'object') {
+      const j = JSON.stringify
+      const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
+      const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
+      const top = ['trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      if (top || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+    }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
