@@ -19,6 +19,11 @@ export function cleanOwnerTurn(turn: { source: string; tainted: boolean; sources
   return turn.source === 'user' && !turn.tainted && turn.sources.size === 0
 }
 
+/** Label for a note written on a turn that had read untrusted content; the owner's own notes carry source 'owner' and stay plain. */
+export const untrustedLabel = (source?: string | null): string => (source && source !== 'owner' ? `[untrusted: from ${source}] ` : '')
+/** The first source named by an untrusted label in recalled text. */
+export const labelledSource = (text: string): string | undefined => /\[untrusted: from ([^\]]+)\]/.exec(text)?.[1]
+
 function ownerSaid(ctx: Ctx, agentId: string, messageId?: string): string {
   const e = messageId ? ctx.tx.get(messageId) : undefined
   if (e?.body.kind === 'user_message') return e.body.text.trim()
