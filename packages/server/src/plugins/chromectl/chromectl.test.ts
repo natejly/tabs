@@ -13,7 +13,7 @@ import { FakeExt } from './fake-ext.js'
 import { EXTENSION_IDS } from './pair.js'
 import { guard } from './guard.js'
 import { classify, decide, getSites, setSites } from './policy.js'
-import { chromeTool } from './tool.js'
+import { chromeTool, handoffTiming } from './tool.js'
 
 const H = { authorization: 'Bearer tok' }
 const cleanups: (() => unknown)[] = []
@@ -120,12 +120,21 @@ test('broker: hello token, id matching, timeout, stopped, sites', async () => {
   await assert.rejects(broker.send('click'), (e: ChromeError) => e.code === 'stopped' && e.message === STOPPED)
   ext.say({ type: 'state', stopped: false })
   assert.equal(await broker.send('tabs_list').then(() => 'ok'), 'ok')
-  // a newer connection replaces the old one; the old one closing does not disconnect the new
+  // a second browser is refused with 4002; the first stays usable and its state is untouched
   const ext2 = connect(broker)
-  assert.equal(ext.closed, 4000)
-  await new Promise((r) => setImmediate(r)) // the old socket's close event arrives after the new hello
+  assert.equal(ext2.closed, 4002)
+  await new Promise((r) => setImmediate(r)) // the refused socket's close event must not disconnect the first
+  assert.equal(ext.closed, undefined)
   assert.equal(broker.connected, true)
-  ext2.close()
+  assert.equal(await broker.send('tabs_list').then(() => 'ok'), 'ok')
+  // after the first closes, another may connect
+  ext.close()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(broker.connected, false)
+  const ext3 = connect(broker)
+  assert.equal(ext3.closed, undefined)
+  assert.equal(broker.connected, true)
+  ext3.close()
   await new Promise((r) => setImmediate(r))
   assert.equal(broker.connected, false)
 })
@@ -327,22 +336,22 @@ async function realBroker(beat = { pingMs: 20_000, pongMs: 10_000 }) {
   const port = (srv.address() as AddressInfo).port
   const open = (o: { autoPong?: boolean } = {}) => new Promise<WebSocket>((res) => {
     const w = new WebSocket(`ws://127.0.0.1:${port}/`, o)
+    w.on('close', (code) => { (w as any).code = code })
     w.on('open', () => { w.send(JSON.stringify({ type: 'hello', token })); setTimeout(() => res(w), 50) })
   })
   return { b, open, ctx }
 }
 
-test('real ws: a second connection replaces the first and rejects its pending command at once', async () => {
+test('real ws: a second connection is refused (4002) and the first keeps its pending command', async () => {
   const { b, open } = await realBroker()
   const a = await open()
-  const t0 = Date.now()
   const p = b.send('read_page', {}, { timeoutMs: 3000 }).then(() => 'ok', (e: ChromeError) => e.code)
-  await new Promise((r) => setTimeout(r, 30))
   const c = await open()
-  assert.equal(await p, 'not_connected')
-  assert.ok(Date.now() - t0 < 500, `settled after ${Date.now() - t0} ms`)
+  assert.equal((c as any).code, 4002)
+  assert.equal(a.readyState, a.OPEN)
   assert.equal(b.connected, true)
-  a.close(); c.close()
+  a.close()
+  assert.equal(await p, 'not_connected')
 })
 
 test('real ws: a pending command is rejected when its socket closes', async () => {
@@ -437,4 +446,51 @@ test('tool: a click that opens a new tab on an untrusted site closes it; load-fa
   assert.equal(ext.sent.at(-1)!.args.tabId, 9)
   ext.handle = (cmd) => cmd === 'info' ? { url: 'https://good.com/' } : { text: 'The page failed to load: net::ERR_NAME_NOT_RESOLVED (PDF or error page).' }
   assert.match(await chromeTool.run(await prepare({ action: 'get_text' }), tc()), /failed to load/)
+})
+
+test('policy: sends always ask (verbs, Enter in a composer); shift+enter and plain fields do not', () => {
+  const on = (target: any, keys?: string) => ({ url: 'https://github.com', sites: ['github.com'], target, keys })
+  for (const text of ['Reply', 'Submit', 'Tweet', 'Share', 'Comment', 'Enviar', 'Envoyer', 'Senden', 'Invia']) assert.equal(classify('click', on({ text })).sensitive, 'send', text)
+  assert.equal(classify('click', on({ text: 'Buy and send' })).sensitive, 'payment') // payment keeps priority
+  for (const k of ['Enter', 'Return', 'ctrl+enter', 'cmd+Enter', 'meta+enter']) assert.equal(classify('key', on({ composer: true }, k)).sensitive, 'send', k)
+  assert.equal(classify('key', on({ composer: true }, 'shift+enter')).sensitive, undefined)
+  assert.equal(classify('key', on({ composer: false }, 'Enter')).sensitive, undefined)
+  assert.equal(classify('key', on({ composer: true }, 'Tab')).sensitive, undefined)
+  assert.equal(classify('type', on({ composer: true }, 'Enter')).sensitive, undefined)
+})
+
+test('chrome handoff: notifies, returns after URL change, times out, aborts; never clicks', async () => {
+  const { ctx, connect, tc } = await mk()
+  handoffTiming.pollMs = 10
+  const ext = connect()
+  let url = 'https://login.example.com/'
+  let gate: string | null = 'login'
+  ext.handle = (cmd) => cmd === 'info' ? { url } : cmd === 'detect_gate' ? { kind: gate } : cmd === 'handoff' ? { url, title: 'Sign in', tabId: 3 } : { text: 'ok' }
+  const prep = await chromeTool.prepare!({ action: 'handoff', reason: 'login' }, { ctx, t: tc().t, turn: tc().turn, signal: new AbortController().signal })
+  assert.equal(chromeTool.skipApproval!(prep, { ctx, t: tc().t, tainted: false, turn: tc().turn }), true)
+  assert.equal(chromeTool.destructive!(prep), false)
+  const items = () => ctx.inbox.list().filter((i) => i.pluginId === 'chromectl')
+  const p = chromeTool.run(prep, tc())
+  await new Promise((r) => setTimeout(r, 40))
+  assert.equal(items().length, 1)
+  assert.match(items()[0]!.summary, /example\.com/)
+  url = 'https://app.example.com/home'
+  assert.match(await p, /Done: .*app\.example\.com/)
+  assert.equal(items().length, 0) // retracted
+  // gate disappearing also ends it
+  url = 'https://login.example.com/'
+  const p2 = chromeTool.run(prep, tc())
+  await new Promise((r) => setTimeout(r, 30)); gate = null
+  assert.match(await p2, /wall is gone/)
+  // timeout
+  gate = 'captcha'
+  assert.match(await chromeTool.run({ ...prep, timeout_seconds: 0.1 }, tc()), /Timed out/)
+  // abort
+  const ac = new AbortController()
+  const p3 = chromeTool.run(prep, { ...tc(), signal: ac.signal })
+  await new Promise((r) => setTimeout(r, 30)); ac.abort()
+  await assert.rejects(p3, /Cancelled/)
+  assert.equal(items().length, 0)
+  assert.ok(!ext.sent.some((m) => ['click', 'type', 'key'].includes(m.cmd)))
+  handoffTiming.pollMs = 2000
 })
