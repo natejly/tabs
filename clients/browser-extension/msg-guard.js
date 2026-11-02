@@ -39,6 +39,8 @@ const BH_ARGS = {
   click: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate),
   type: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && (a.text === undefined || BH_STR(a.text, 100000)) && (BH_OPT(a.append) || typeof a.append === 'boolean'),
   key: (a) => BH_TAB(a.tabId) && BH_STR(a.keys, 64),
+  handoff: (a) => BH_TAB(a.tabId),
+  detect_gate: (a) => BH_TAB(a.tabId),
   scroll: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate) && (a.direction === undefined || ['up', 'down', 'left', 'right'].includes(a.direction)) && (a.amount === undefined || Number.isFinite(a.amount)),
 };
 
