@@ -18,7 +18,7 @@ export interface Checkpoint {
   sessionId: string
   source: Initiator
   todos: DagStep[]
-  /** Successful side effects already performed. A matching call returns the stored result. */
+  /** Successful irreversible (outbound/destructive) calls already performed. A matching call returns the stored result; reversible calls always re-run. */
   effects: { key: string; result: string }[]
 }
 
@@ -129,9 +129,9 @@ export function toPlanItems(todos: DagStep[]): PlanItem[] {
   return todos.map((t) => ({ content: t.content, status: t.status, id: t.id, dependsOn: t.dependsOn, ...(t.result ? { result: t.result } : {}) }))
 }
 
-export function rememberEffect(cp: Checkpoint, key: string, result: string, stepId?: string): Checkpoint {
+export function rememberEffect(cp: Checkpoint, key: string, result: string, stepId?: string, keep = true): Checkpoint {
   const short = result.slice(0, 500)
-  const effects = [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000) }]
+  const effects = keep ? [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000) }] : cp.effects
   const todos = cp.todos.map((t) => (t.id === stepId ? { ...t, result: short } : t))
   return { ...cp, effects, todos }
 }
