@@ -43,13 +43,14 @@ test('P10/S15: PATCH skipPermissions writes an agent_mode_change row naming fiel
   const main = ctx.agents.ensureMain().id
   try {
     const patch = (token: string, body: unknown) => fetch(`${base}/api/agents/${main}`, { method: 'PATCH', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    assert.equal((await patch('dev-token', { skipPermissions: true })).status, 200)
+    assert.equal((await patch('dev-token', { skipPermissions: true })).status, 403) // E22: a device never raises autonomy
+    assert.equal((await patch(ensureToken(root), { skipPermissions: true })).status, 200)
     assert.equal((await patch(ensureToken(root), { autoMode: true })).status, 200)
     assert.equal((await patch('dev-token', { name: 'Renamed' })).status, 200) // not a mode field: no row
     const rows = ctx.audit.list({ agentId: main, kinds: ['agent_mode_change'] })
     const by = (f: string) => rows.find((r) => (r.data as any).field === f)
     assert.equal(rows.length, 2)
-    assert.equal((by('skipPermissions')!.data as any).principal, 'device')
+    assert.equal((by('skipPermissions')!.data as any).principal, 'owner')
     assert.equal((by('autoMode')!.data as any).principal, 'owner')
   } finally { server.close(); cleanup() }
 })

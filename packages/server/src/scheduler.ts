@@ -12,6 +12,13 @@ type RoutineInput = { name: string; prompt: string; reminder?: string; reminderU
 
 const CATCH_UP_MS = 12 * 3_600_000
 
+/** Who acted, for the audit row (E26): the route's principal; the device id rides along when a device did it. */
+export type Actor = { principal: 'owner' | 'device'; deviceId?: string }
+export const actorOf = (c: { get(k: string): unknown }): Actor => {
+  const p = c.get('principal') as { kind?: string; deviceId?: string } | undefined
+  return p?.kind === 'device' ? { principal: 'device', ...(p.deviceId ? { deviceId: p.deviceId } : {}) } : { principal: 'owner' }
+}
+
 /** One croner job per active routine. On fire: routine_event + a queued turn. */
 export class Scheduler {
   private coll: Coll<Stored>
@@ -82,7 +89,7 @@ export class Scheduler {
     this.ctx.triggers.stop()
   }
 
-  create(agentId: string, i: RoutineInput): Routine {
+  create(agentId: string, i: RoutineInput, by?: Actor): Routine {
     const timezone = i.timezone || this.ctx.settings.timezone()
     const trigger: RoutineTrigger = i.trigger ?? { kind: 'cron', cron: i.cron ?? '' }
     checkTrigger(this.ctx, trigger, timezone)
@@ -93,14 +100,14 @@ export class Scheduler {
     }
     this.save(r)
     this.event(r, 'created')
-    this.ctx.audit.log('routine_created', agentId, { routineId: r.id, name: r.name, trigger: trigger.kind, cron: r.cron, timezone })
+    this.ctx.audit.log('routine_created', agentId, { routineId: r.id, name: r.name, trigger: trigger.kind, cron: r.cron, timezone, ...by })
     return r
   }
 
-  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'reminder' | 'reminderUntrusted' | 'cron' | 'timezone' | 'paused' | 'until'>> & { trigger?: RoutineTrigger }): Routine {
+  update(id: string, patch: Partial<Pick<Routine, 'name' | 'prompt' | 'reminder' | 'reminderUntrusted' | 'cron' | 'timezone' | 'paused' | 'until'>> & { trigger?: RoutineTrigger; pausedBy?: 'halt' }, by?: Actor): Routine {
     const r = this.get(id)
     if (!r) throw new HttpError(404, 'No such routine')
-    const { paused, trigger, cron, ...rest } = patch
+    const { paused, trigger, cron, pausedBy, ...rest } = patch
     const next: Stored = { ...r, ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) }
     const t: RoutineTrigger | undefined = trigger ?? (cron !== undefined && r.trigger.kind === 'cron' ? { kind: 'cron', cron } : undefined)
     if (t) {
@@ -110,10 +117,11 @@ export class Scheduler {
       if (t.kind !== 'webhook') dropSecret(next)
     }
     if (paused !== undefined && next.state !== 'done') next.state = paused ? 'paused' : 'active'
+    if (paused !== undefined) { if (paused && pausedBy) next.pausedBy = pausedBy; else delete next.pausedBy } // any explicit pause/resume replaces the Stop-all tag
     next.paused = next.state !== 'active'
     if (t || next.timezone !== r.timezone || (r.state !== 'active' && next.state === 'active')) checkTrigger(this.ctx, next.trigger, next.timezone)
     this.save(next)
-    this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch: { ...patch, ...(trigger ? { trigger: trigger.kind } : {}) } })
+    this.ctx.audit.log('routine_updated', r.agentId, { routineId: r.id, patch: { ...patch, ...(trigger ? { trigger: trigger.kind } : {}) }, ...by })
     if (next.state !== r.state && next.state !== 'done') this.event(next, next.paused ? 'paused' : 'resumed')
     return next
   }

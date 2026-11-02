@@ -602,6 +602,8 @@ export type RoutineTrigger =
 export interface RoutineResult { at: number; outcome: 'reported' | 'quiet' | 'error' | 'rejected'; text?: string }
 export interface Routine {
   id: string
+  /** Set by Stop all on the routines it paused, so Resume can offer exactly those back (E29); cleared by any owner pause/resume. */
+  pausedBy?: 'halt'
   agentId: string
   name: string
   prompt: string

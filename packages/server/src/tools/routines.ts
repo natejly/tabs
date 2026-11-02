@@ -28,6 +28,8 @@ const latestUser = (c: GuardCtx) => { const e = c.turn?.messageId ? c.ctx.tx.get
 const guard = (c: GuardCtx, p: string) => { if (pointerOnlyPrompt(p, latestUser(c))) throw new Error(POINTER_PROMPT_ERROR) }
 const sid = (c: ToolCtx) => c.t.tSessionId || c.t.agent.currentSessionId
 
+export const MAX_ACTIVE_ROUTINES = 50
+
 export const routineTools: ToolDef[] = [
   {
     name: 'routine_create',
@@ -53,6 +55,8 @@ export const routineTools: ToolDef[] = [
       const reminder = typeof i.reminder === 'string' && i.reminder.trim() ? i.reminder.trim().slice(0, 500) : undefined
       const prompt = reminder ? 'Reminder' : str(i.prompt, 'prompt')
       if (!reminder) guard(c, prompt)
+      // E27: a soft cap so a runaway Bot cannot pile up schedules; pausing one frees a slot.
+      if (c.ctx.scheduler.list(c.t.tAgentId).filter((x) => x.state === 'active').length >= MAX_ACTIVE_ROUTINES) throw new Error(`This Bot already has ${MAX_ACTIVE_ROUTINES} active routines, the limit. Pause or delete one before creating another.`)
       const r = c.ctx.scheduler.create(c.t.tAgentId, {
         name: str(i.name, 'name'), prompt, reminder, reminderUntrusted: reminder && c.turn.tainted ? true : undefined, cron: typeof i.cron === 'string' ? i.cron : undefined,
         trigger: trig(i.trigger), until: i.until === true, timezone: typeof i.timezone === 'string' ? i.timezone : undefined,
