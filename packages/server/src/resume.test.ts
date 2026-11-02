@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Agent } from '@boathouse/protocol'
 import { kvGet, kvSet } from './db.js'
-import { saveCheckpoint, stepsFrom } from './checkpoint.js'
+import { loadCheckpoint, saveCheckpoint, stepsFrom } from './checkpoint.js'
 import type { Ctx } from './ctx.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolDef } from './tools/types.js'
@@ -18,7 +18,7 @@ const PLAN = {
   ],
 }
 
-test('plan: a repeated side effect is not run again', async () => {
+test('plan: a repeated reversible call runs again and returns fresh output', async () => {
   const box = new FakeBox()
   const claude = new FakeClaude([
     [toolUse('p', 'todo_write', PLAN)],
@@ -31,10 +31,72 @@ test('plan: a repeated side effect is not run again', async () => {
     const main = ctx.agents.ensureMain()
     await send(ctx, main.id, 'u', 'do both')
     await ctx.loop.idle(main.id)
-    assert.deepEqual(box.commands, ['echo one'])
+    assert.deepEqual(box.commands, ['echo one', 'echo one'])
     const calls = bodies(ctx, main.id).filter((b) => b.kind === 'tool_call')
     const second = calls.find((b) => b.kind === 'tool_call' && b.toolUseId === 'b')
-    assert.ok(second && second.kind === 'tool_call' && second.status === 'done' && /not run again/.test(second.output ?? ''))
+    assert.ok(second && second.kind === 'tool_call' && second.status === 'done' && !/not run again/.test(second.output ?? ''))
+  } finally { cleanup() }
+})
+
+function sendPlugin(run: ToolDef['run']): Parameters<Ctx['plugins']['register']>[0] {
+  const tool: ToolDef = { name: 'send_it', description: 'Irreversible send', properties: {}, required: [], summary: () => 'send', irreversible: () => true, run }
+  return { id: 'sendplug', name: 'Send', icon: 'x', version: '1', description: 'send', hot: ['send_it'], outbound: ['send_it'], defaultEnabled: false, tools: [tool] }
+}
+
+async function withSend(run: ToolDef['run'], script: ConstructorParameters<typeof FakeClaude>[0], body: (ctx: Ctx, agentId: string) => void | Promise<void>): Promise<void> {
+  const { ctx, cleanup } = makeCtx(new FakeClaude(script))
+  try {
+    ctx.plugins.register(sendPlugin(run))
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'sendplug'] })
+    await send(ctx, main.id, 'u', 'send it')
+    let done = false
+    void ctx.loop.idle(main.id).then(() => { done = true })
+    const seen = new Set<string>()
+    while (!done) { // an irreversible step stops for one approval each time
+      for (const b of bodies(ctx, main.id)) if (b.kind === 'approval' && b.status === 'pending' && !seen.has(b.approvalId)) { seen.add(b.approvalId); ctx.approvals.resolve(b.approvalId, 'allow-once') }
+      await new Promise((r) => setTimeout(r, 10))
+    }
+    await body(ctx, main.id)
+  } finally { cleanup() }
+}
+
+test('plan: a repeated irreversible call runs once and is recorded in effects', async () => {
+  let n = 0
+  await withSend(async () => `sent ${++n}`, [
+    [toolUse('p', 'todo_write', PLAN)],
+    [toolUse('a', 'send_it', {})],
+    [toolUse('b', 'send_it', {})],
+    [text('done')],
+  ], (ctx, id) => {
+    assert.equal(n, 1)
+    const second = bodies(ctx, id).find((b) => b.kind === 'tool_call' && b.toolUseId === 'b')
+    assert.ok(second && second.kind === 'tool_call' && /not run again/.test(second.output ?? ''))
+    assert.equal(loadCheckpoint(ctx.db, id)?.effects.length, 1)
+  })
+})
+
+test('plan: a refusal while the owner holds the screen is not memoised', async () => {
+  let n = 0
+  await withSend(async () => (++n === 1 ? 'The owner is controlling the screen right now. Stop and wait.' : 'sent'), [
+    [toolUse('p', 'todo_write', PLAN)],
+    [toolUse('a', 'send_it', {})],
+    [toolUse('b', 'send_it', {})],
+    [text('done')],
+  ], (ctx, id) => {
+    assert.equal(n, 2)
+    assert.deepEqual(loadCheckpoint(ctx.db, id)?.effects.map((e) => e.result), ['sent'])
+  })
+})
+
+test('plan: a reversible call leaves effects empty', async () => {
+  const box = new FakeBox()
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[toolUse('p', 'todo_write', PLAN)], [toolUse('a', 'box_shell', { command: 'echo one' })], [text('done')]]), box)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'u', 'go')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(loadCheckpoint(ctx.db, main.id)?.effects, [])
   } finally { cleanup() }
 })
 

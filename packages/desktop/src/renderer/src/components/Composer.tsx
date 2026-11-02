@@ -149,7 +149,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (confirm && m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: 'This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).', confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
     await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
   }
-  const cycleMode = () => { setMode(nextComposerMode(mode), false).catch((e) => setError(errText(e))) }
+  const cycleMode = () => { setMode(nextComposerMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
   const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
     setText('')
     try {
