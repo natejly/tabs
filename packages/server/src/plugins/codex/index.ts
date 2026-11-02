@@ -34,16 +34,13 @@ function sinkFor(ctx: Ctx, agentId: string, taskId: string, handle: string, titl
   }
 }
 
-const FINISH = 'Finish protocol: commit, merge the latest integration branch, push (re-merge if rejected, never force), and report what git shows.'
-
-async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox'>): Promise<string> {
-  const sandbox = sandboxFor(codeConfig(ctx).permissions, ctx.agents.get(job.agentId))
+async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox' | 'approval'>, run: { source?: string; tainted?: boolean }): Promise<string> {
+  const mode = sandboxFor(ctx.agents.get(job.agentId), run)
   if (hasCodingSkill(ctx.agents.get(job.agentId))) {
     const free = mem.level()
     if (free < CODING_PAUSE_PCT && pauseLive(ctx, job.agentId)) throw new Error(`Paused the newest coding job; only ${Math.round(free)}% memory is free.`)
     if (free < CODING_FREE_PCT) throw new Error(`Only ${Math.round(free)}% memory is free. Coding runs start at ${CODING_FREE_PCT}% or more.`)
-    // The workspace-write sandbox cannot write the main repo's .git or reach the network, so commit/push only makes sense without it.
-    if (sandbox === 'bypass') job = { ...job, prompt: `${job.prompt}\n\n${FINISH}` }
+    // The workspace-write sandbox cannot write the main repo's .git or reach the network, so Codex only commits; Boathouse pushes after merge.
   }
   const { task, signal } = ctx.tasks.start(job.agentId, 'cli', job.title, undefined, {
     sessionId: ctx.agents.get(job.agentId)?.currentSessionId, where: 'host', watchPid: false, cwd: job.repo,
@@ -52,11 +49,11 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox'>): P
   ctx.tasks.attach(task.id, { handle })
   const sink = sinkFor(ctx, job.agentId, task.id, handle, job.title, signal)
   let how: 'started' | 'queued'
-  try { how = await beginRun(ctx, { ...job, sandbox, interactive: codeConfig(ctx).interactive !== false, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
+  try { how = await beginRun(ctx, { ...job, ...mode, interactive: codeConfig(ctx).interactive !== false, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
   catch (e) { ctx.tasks.finish(task.id, 'failed', errMsg(e), false); throw e }
   return how === 'queued'
     ? `Queued a resumed codex run (${task.id}). It starts with exec resume when the current run exits. Do not type into a terminal, and do not claim it has started.`
-    : `Started codex (${task.id}) in a git worktree, sandbox ${sandbox === 'bypass' ? 'OFF (owner bypass)' : sandbox}. The result will list files from git status and the run output. Do not describe progress this result has not confirmed.`
+    : `Started codex (${task.id}) in a git worktree, sandbox ${mode.sandbox}, approvals ${mode.approval}${mode.approval === 'never' ? ', network off. Codex cannot push; Boathouse pushes after merge' : ''}. The result will list files from git status and the run output. Do not describe progress this result has not confirmed.`
 }
 
 const realRepo = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
@@ -76,7 +73,7 @@ const tools: ToolDef[] = [{
   },
   required: ['repo', 'prompt'],
   async prepare(i) { return guardQuickFile(i) },
-  summary: (i) => `Codex: ${String(i.title || i.prompt || '').slice(0, 80)}`,
+  summary: (i) => `Codex (sandboxed to its worktree, no network, cannot push): ${String(i.title || i.prompt || '').slice(0, 80)}`,
   async run(i, c) {
     const repo = realRepo(str(i.repo, 'repo').trim()) // symlinks resolved so the checked path is the one git runs in
     const prompt = str(i.prompt, 'prompt').trim()
@@ -89,7 +86,7 @@ const tools: ToolDef[] = [{
     if (st.installed && !st.loggedIn) throw new Error('Codex is not signed in. Ask the owner to run `codex login` in a terminal.')
     const resume = typeof i.resume === 'string' && i.resume.trim() ? i.resume.trim() : undefined
     const title = (typeof i.title === 'string' && i.title.trim() ? i.title.trim() : prompt).slice(0, 80)
-    const out = await go(c.ctx, { agentId: c.t.agent.id, repo, prompt, ...(model ? { model } : {}), title, resume })
+    const out = await go(c.ctx, { agentId: c.t.agent.id, repo, prompt, ...(model ? { model } : {}), title, resume }, { source: c.source, tainted: c.turn.tainted })
     if (out.startsWith('Started codex (')) {
       const id = out.slice(out.indexOf('(') + 1, out.indexOf(')'))
       eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(title)}`, { kind: 'code', id })

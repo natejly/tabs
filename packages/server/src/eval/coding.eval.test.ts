@@ -43,7 +43,7 @@ test('coding request: ack, headless worktree, supervisor row, git report', async
   try {
     await recover(ctx)
     const main = ctx.agents.ensureMain()
-    const c = { ctx, t: { agent: main }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
+    const c = { ctx, t: { agent: main }, turn: { tainted: false }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
     const ack = String(await tool.run({ repo: REPO, prompt: 'Fix the login bug', title: 'Fix login' }, c))
     assert.match(ack, /^Started cursor-agent /)
     assert.match(ack, /worktree/)
@@ -80,7 +80,7 @@ test('coding runs wait at 30% free and pause the newest under 15%', async () => 
   try {
     await recover(ctx)
     const main = ctx.agents.ensureMain()
-    const c = { ctx, t: { agent: main }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
+    const c = { ctx, t: { agent: main }, turn: { tainted: false }, signal: new AbortController().signal, tail() {} } as unknown as ToolCtx
     mem.level = () => 50
     await tool.run({ repo: REPO, prompt: 'one', title: 'One' }, c)
     mem.level = () => 20

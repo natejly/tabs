@@ -375,9 +375,25 @@ function shut(l: Live): void {
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
 const OFF = 'Claude Code is off. Turn it on from the Apps page'
-/** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
+/** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
+export const MAX_SESSIONS = 3
+/** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
+export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
+export const REPO_RULES_WARNING = 'This repo ships its own Claude Code allow rules/hooks'
+/** True when `.claude/settings(.local).json` in dir carries permissions.allow or hooks (settingSources loads them). */
+export function repoShipsRules(dir: string): boolean {
+  return ['settings.json', 'settings.local.json'].some((f) => {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, '.claude', f), 'utf8')) as { permissions?: { allow?: unknown[] }; hooks?: unknown }
+      return !!j.permissions?.allow?.length || !!j.hooks
+    } catch { return false }
+  })
+}
+/** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
 function admit(ctx: Ctx, confirm?: boolean, agentId?: string): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
+  const cap = config(ctx).maxSessions ?? MAX_SESSIONS
+  if (livesOf(ctx).size >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions (Settings > Coding). Stop or wait for one to finish.`)
   const level = mem.level()
   const floor = hasCodingSkill(agentId ? ctx.agents.get(agentId) : undefined) ? CODING_FREE_PCT : LOW_MEMORY_PCT
   if (level < floor && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
@@ -410,6 +426,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const text = beginTurn(s, first)
   s.stderrTail = ''
+  if (repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   const model = s.model ?? c.model
   const interactive = c.interactive !== false && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
@@ -419,7 +436,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     input.push(userMsg(text))
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
-      permissionMode: 'default', canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
@@ -535,7 +552,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   try {
     fs.mkdirSync(jobs, { recursive: true })
     fs.writeFileSync(hooksFile, '', { mode: 0o600 })
-    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
+    fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: DENY_RULES }, hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
