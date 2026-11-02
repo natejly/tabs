@@ -39,7 +39,7 @@ export class ApiError extends Error {
 }
 
 /** `GET /api/apps/mcp/servers/:id` */
-export interface McpServerInfo { url: string; lastConnectedAt?: number; diff?: { added: string[]; removed: string[]; changed: string[] } }
+export interface McpServerInfo { url: string; lastConnectedAt?: number; skipped?: string[]; diff?: { added: string[]; removed: string[]; changed: string[] } }
 export type GoogleLevel = 'off' | 'read' | 'draft' | 'full'
 export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */

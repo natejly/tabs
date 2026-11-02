@@ -16,7 +16,7 @@ const LABELS: [RegExp, string][] = [
   [/^gmail_(search|read|attachment)$|^messages_(threads|read|search)$/, 'Reading email'],
   [/^gmail_(send|draft|modify)$|^messages_send$/, 'Writing an email'],
   [/^calendar_/, 'Checking the calendar'],
-  [/^memory_|^conversation_search$|^ctx_search$/, 'Checking memory'],
+  [/^memory_|^conversation_search$|^ctx_search$|^ctxtree_search$/, 'Checking memory'],
   [/^(grep|glob|search|file_search|drive_search)$|_(grep|glob)$|_list_directory$|^file_list$/, 'Finding files'],
   [/^(docs|sheets|drive)_read$/, 'Reading a document'],
   [/^read$|read_file$|^file_read$|^output_read$|^attachment_read$|^document_read$|^canvas_read$/, 'Reading a file'],
