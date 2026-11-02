@@ -3,7 +3,7 @@ import type { BoxInfo, CapabilitySlot } from '@boathouse/protocol'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { BOX_BADGE, clickConfirm, fmtBytes, fmtMem, fmtPct, MEMORY_CHOICES, resetCopy, UPDATE_COPY, type Danger } from '../lib/boxes'
-import { EmptyState, Switch } from '../ui'
+import { Banner, EmptyState, Switch } from '../ui'
 import { Sec } from './common'
 import { SettingRow } from './settingRow'
 
@@ -87,7 +87,7 @@ function BotComputers() {
   const [armed, setArmed] = useState<{ id: string; kind: Danger } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
-  const load = useCallback(() => api.computerBoxes().then(setRows).catch((e) => setErr(errText(e))), [])
+  const load = useCallback((keepErr?: boolean) => api.computerBoxes().then((r) => { setRows(r); if (keepErr !== true) setErr(null) }).catch((e) => setErr(errText(e))), [])
   useEffect(() => { void load(); const t = setInterval(() => void load(), 5000); return () => clearInterval(t) }, [load])
   useEffect(() => () => clearTimeout(timer.current), [])
   const arm = (id: string, kind: Danger, go: () => Promise<void>) => {
@@ -99,13 +99,13 @@ function BotComputers() {
   }
   const run = async (id: string, fn: () => Promise<void>) => {
     setBusy(id); setErr(null); setNote(null)
-    try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(null); void load() }
+    try { await fn() } catch (e) { setErr(errText(e)) } finally { setBusy(null); void load(true) }
   }
   const orphan = armed?.id === '' && armed.kind === 'orphans'
   return (
     <>
       <h3 className="item-title">Bot computers</h3>
-      {err && <p className="error-text" role="alert">{err}</p>}
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {note && <p className="hint" role="status">{note}</p>}
       {!rows ? null : rows.length === 0 ? <EmptyState title="No Bots yet" /> : (
         <ul className="plain">
