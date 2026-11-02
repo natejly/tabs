@@ -11,7 +11,7 @@ import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
 import { chromeimportDesktop, codingDesktop, desktopPlugins, meetingsDesktop, notchDesktop, voiceDesktop } from './lib/pluginHost'
 import { clearHelp, useHelpLine } from './lib/helpme'
-import { Avatar, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
+import { Avatar, Banner, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
 
 function HelpNote() {
   const text = useHelpLine()
@@ -41,7 +41,7 @@ desktopPlugins.setEnabled('chromeimport', true)
 desktopPlugins.setEnabled('coding', true)
 
 function Shell() {
-  const { view, selected, selectedCrew, editor, setEditor } = useApp()
+  const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
   // An unfocused window pauses every CSS animation (html.blurred in styles.css): idle avatars otherwise burn CPU and GPU in the background.
   useEffect(() => {
     const el = document.documentElement
@@ -51,10 +51,11 @@ function Shell() {
     return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); el.classList.remove('blurred') }
   }, [])
   return (
-    <div className="app">
+    <div className="app" data-offline={offline || undefined}>
       <Sidebar />
       <main className="main">
         <div className="main-drag" />
+        {offline && <Banner kind="warn">Reconnecting…</Banner>}
         <HaltedBanner />
         <RecoveryBanner />
         <HelpNote />

@@ -1,7 +1,7 @@
 import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
-import { Spinner } from '../ui'
+import { Banner, Spinner } from '../ui'
 import { TAILSCALE_DOWNLOAD } from './onboarding/cards'
 
 interface RowT { title: string; line: string; ok: boolean; busy?: boolean; action?: { label: string; run: () => Promise<unknown> }; progress?: { step: number; steps: number }; lines?: string[] }
@@ -21,12 +21,13 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
   const [err, setErr] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [tsErr, setTsErr] = useState(false)
-  const load = useCallback(() => { api.boxSetup().then(setS).catch((e) => setErr(errText(e))) }, [])
+  const polled = useRef(false) // only a failed poll's own error is cleared by the next good poll
+  const load = useCallback(() => { api.boxSetup().then((v) => { setS(v); if (polled.current) setErr(null); polled.current = false }).catch((e) => { polled.current = true; setErr(errText(e)) }) }, [])
   const busy = !!s && (s.starting || s.image.state === 'building')
   useEffect(() => { load(); const t = setInterval(load, busy ? 1500 : 6000); return () => clearInterval(t) }, [load, busy])
   const loadTs = useCallback(() => { setTsErr(false); window.desktop.tailscaleStatus?.().then(setTs).catch(() => setTsErr(true)) }, [])
   useEffect(loadTs, [loadTs])
-  if (!s) return err ? <div className="error-text" role="alert">{err}</div> : null
+  if (!s) return err ? <Banner kind="error" onRetry={load} onDismiss={() => setErr(null)}>{err}</Banner> : null
 
   const act = (a: 'start' | 'install' | 'image') => () => api.boxSetup(a).then(setS)
   const { r: rt, act: rtAct } = runtimeRow(s)
@@ -50,7 +51,7 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
   return (
     <div className="stack gap">
       {rows.map((r) => <Row key={r.title} r={r} onErr={setErr} open={open} setOpen={setOpen} />)}
-      {err && <div className="error-text" role="alert">{err}</div>}
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
     </div>
   )
 }
