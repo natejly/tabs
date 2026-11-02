@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import type { CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { alwaysHuman, EXPIRED_REASON } from '../../approvals.js'
+import { alwaysHuman, EXPIRED_REASON, ownerTexts } from '../../approvals.js'
+import { classify as autoClassify } from '../../automode.js'
 import { cap, HttpError, uid } from '../../util.js'
 import { deterministicIntent } from '../../approvals.js'
 import { redactSecrets } from '../../redact.js'
@@ -210,14 +211,15 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     || (!!rec.tainted && outbound(pi)) || leak
   if (!risky) {
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
-    // The Coding-config switch gets the Bot Skip's limits: attended only, never past the floors or the never-auto calls.
-    const cfgSkip = perms.skipPermissions && rec.source === 'user' && !never && !skipFloor(`claude_code.${toolName}`, input)
-    if (!noAuto && (cfgSkip || autoAllowed(perms, rec.cwd, toolName, input))) return allow('rule', cfgSkip ? 'skip permissions' : 'allowed by the Coding permissions')
+    // E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
+    if (!noAuto && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
   }
   // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
-  if (autoOn(ctx)) {
+  // E2: shell and network calls get the same classifier as Approvals before the agent may auto-allow them; unsure or no key = the owner's card.
+  const screened = autoOn(ctx) && (plan || !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
+  if (screened) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
     if (plan) {
       const j = level === 'high' ? await attempt(() => judgePlan(ctx, rec, typeof input.plan === 'string' ? input.plan : '')) : undefined

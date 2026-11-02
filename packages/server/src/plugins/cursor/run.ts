@@ -16,12 +16,16 @@ export function cursorModel(agentModel?: string, settingsModel?: string): string
 
 /**
  * cursor-agent argv. Default is non-interactive: the prompt is an argument and stdin is not used.
- * `interactive` drops -p/--output-format so the TUI runs in a pty; --force stays (it is today's flag, not a new bypass).
+ * `interactive` drops -p/--output-format so the TUI runs in a pty; --force only when `force` (E15: Bot Skip on, user source, clean turn); without it prompts surface in the terminal.
  */
-export function cursorArgs(o: { prompt: string; model: string; resume?: string; format?: 'stream-json' | 'text'; interactive?: boolean }): string[] {
-  if (o.interactive) return ['--force', '--model', o.model, ...(o.resume ? ['--resume', o.resume] : []), '--', o.prompt]
-  return ['-p', '--force', '--output-format', o.format ?? 'stream-json', '--model', o.model, ...(o.resume ? ['--resume', o.resume] : []), '--', o.prompt]
+export function cursorArgs(o: { prompt: string; model: string; resume?: string; format?: 'stream-json' | 'text'; interactive?: boolean; force?: boolean }): string[] {
+  const f = o.force ? ['--force'] : []
+  if (o.interactive) return [...f, '--model', o.model, ...(o.resume ? ['--resume', o.resume] : []), '--', o.prompt]
+  return ['-p', ...f, '--output-format', o.format ?? 'stream-json', '--model', o.model, ...(o.resume ? ['--resume', o.resume] : []), '--', o.prompt]
 }
+
+/** E15: --force (commands run unsandboxed, no prompts) only on the Bot's Skip, a user-started turn and a clean one. */
+export const forceFor = (agent: { skipPermissions?: boolean } | undefined, run: { source?: string; tainted?: boolean }): boolean => !!agent?.skipPermissions && run.source === 'user' && !run.tainted
 
 export interface Parsed {
   sessionId?: string
@@ -124,6 +128,8 @@ export interface Job {
   model: string
   title: string
   resume?: string
+  /** Pass --force (run commands without asking). Set only by `go` from the E15 rule. */
+  force?: boolean
   taskId: string
   /** Run the TUI in a pty (owner can watch and type) instead of -p. Needs tmux; without it the run is non-interactive. */
   interactive?: boolean
@@ -182,6 +188,7 @@ interface Live {
   taskId: string
   agentId: string
   model: string
+  force?: boolean
   title: string
   cols?: number
   rows?: number
@@ -209,7 +216,7 @@ export function runView(ctx: Ctx, taskId: string): { live: boolean; lines: strin
 
 function ownerJob(live: Live, text: string): Job & { cwd: string } {
   return {
-    agentId: live.agentId, repo: live.cwd, cwd: live.cwd, prompt: text, model: live.model, title: live.title, taskId: live.taskId,
+    agentId: live.agentId, repo: live.cwd, cwd: live.cwd, prompt: text, model: live.model, force: live.force, title: live.title, taskId: live.taskId,
     ...(live.sessionId ? { resume: live.sessionId } : {}), ...(live.cols && live.rows ? { term: { cols: live.cols, rows: live.rows } } : {}),
   }
 }
@@ -269,11 +276,11 @@ export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks)
 
 function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): void {
   if (sink.signal.aborted) return sink.finish(false, 'Cancelled')
-  const pty = job.interactive ? h.spawnPty?.('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume, interactive: true }), job.cwd, job.term) ?? null : null
-  const proc: Proc = pty ?? h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd, job.term)
+  const pty = job.interactive ? h.spawnPty?.('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume, interactive: true, force: job.force }), job.cwd, job.term) ?? null : null
+  const proc: Proc = pty ?? h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume, force: job.force }), job.cwd, job.term)
   if ((proc as { pty?: boolean }).pty) termSource(ctx, job.taskId, 'pty')
   job.onSpawn?.(proc, job.cwd)
-  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, title: job.title, cols: job.term?.cols, rows: job.term?.rows, interactive: !!pty, pendingOwner: [] }
+  const live: Live = { cwd: job.cwd, sessionId: job.resume, queue: [], proc, taskId: job.taskId, agentId: job.agentId, model: job.model, force: job.force, title: job.title, cols: job.term?.cols, rows: job.term?.rows, interactive: !!pty, pendingOwner: [] }
   livesOf(ctx).set(job.agentId, live)
   termRegister(ctx, {
     id: job.taskId, agentId: job.agentId, cli: 'Cursor', title: job.title, startedAt: Date.now(),

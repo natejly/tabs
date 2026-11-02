@@ -77,14 +77,24 @@ function update(ctx: Ctx, job: CodeMergeJob, patch: Partial<CodeMergeJob>): void
 const ping = (ctx: Ctx, agentId: string, message: string): void =>
   void Promise.resolve(ntfyNotifier.push(ctx, agentId, { title: 'Claude Code', message })).catch(() => {})
 
-/** `repo.qa`, else `pnpm typecheck && pnpm test` from package.json scripts (or whichever exists). */
-function qaCommandFor(cwd: string, configured?: string): string | undefined {
-  if (configured) return configured
+/** `repo.qa` (owner-set, origin 'repo'), else `pnpm typecheck && pnpm test` from the session worktree's package.json scripts (origin 'worktree': the agent could have written them). */
+export function qaCommandFor(cwd: string, configured?: string): { cmd: string; origin: 'repo' | 'worktree' } | undefined {
+  if (configured) return { cmd: configured, origin: 'repo' }
   try {
     const scripts = (JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {}
     const cmds = ['typecheck', 'test'].filter((k) => scripts[k]).map((k) => `pnpm ${k}`)
-    return cmds.length ? cmds.join(' && ') : undefined
+    return cmds.length ? { cmd: cmds.join(' && '), origin: 'worktree' } : undefined
   } catch { return undefined }
+}
+
+const QA_INPUTS = /(^|\/)(package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|(^|\/)scripts\//
+/** E20: the exact QA command when running it unasked would run something the agent could have written (worktree-derived, or the diff touches package.json, a lockfile or scripts/). */
+export async function qaReview(ctx: Ctx, s: Rec): Promise<string | undefined> {
+  const repo = repoOf(ctx, s.repoId)
+  const q = qaCommandFor(s.cwd, repo?.qa)
+  if (!repo || !q) return undefined
+  const touched = q.origin === 'worktree' || (await diffFiles(s.cwd, repo.base).catch(() => [])).some((f) => QA_INPUTS.test(f.path))
+  return touched ? q.cmd : undefined
 }
 
 /** Drains the queue: oldest queued job first, until none is left. */
@@ -114,7 +124,7 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
   if (!(await isClean(job.cwd))) return fail(`Uncommitted changes on ${branch}; steer the session to commit first`)
 
   // 2. QA
-  const qa = qaCommandFor(job.cwd, repo.qa)
+  const qa = qaCommandFor(job.cwd, repo.qa)?.cmd
   if (!qa) return fail('No QA command for this repo')
   update(ctx, job, { qaCommand: qa })
   const head = (await git(job.cwd, ['rev-parse', 'HEAD'])).trim()

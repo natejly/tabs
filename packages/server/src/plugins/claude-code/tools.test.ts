@@ -16,7 +16,8 @@ import { mem } from './memory.js'
 import { idle } from './merge.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { create, liveRec, stop } from './runner.js'
-import { addEvent, DEFAULT_CONFIG, events, originOf, pub, saveConfig, sessions } from './store.js'
+import { codeTools } from './tools.js'
+import { addEvent, config, DEFAULT_CONFIG, events, originOf, pub, saveConfig, sessions } from './store.js'
 
 const devPlugin: PluginManifest = {
   id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
@@ -158,6 +159,22 @@ t('claude_code_merge enqueues for an own session', () => [[init(), done()]], asy
   await idle(x.ctx)
 })
 
+t('E20: claude_code_merge with a worktree-derived QA command raises a card with the exact command first; Skip waives it', () => [[init(), done()]], async (x) => {
+  const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'work', worktree: 'none' }))
+  await waitFor(() => sessions(x.ctx).get(id)!.state === 'idle')
+  fs.writeFileSync(path.join(x.repo, 'package.json'), JSON.stringify({ scripts: { test: 'echo hi' } }))
+  const p = x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' })
+  await waitFor(() => x.ctx.approvals.pending().length === 1)
+  const card = x.ctx.approvals.pending()[0]!
+  assert.match(JSON.stringify(card), /pnpm test/)
+  assert.equal(sessions(x.ctx).get(id)!.merge, undefined) // nothing queued before the owner says yes
+  await x.ctx.approvals.resolve(card.approvalId, 'deny')
+  assert.match(await p, /Not queued.*pnpm test/)
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  assert.match(await x.call(x.agentId, 'claude_code_merge', { id, mode: 'qa' }), /Queued QA job/)
+  await idle(x.ctx)
+})
+
 // ---- routes ----
 t('routes: config validation rejects a path that is not a git work tree', () => [], async (x) => {
   const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
@@ -187,16 +204,23 @@ t('routes: worktrees list for the picker', () => [], async (x) => {
   assert.equal((await x.http('/repos/nope/worktrees')).status, 404)
 })
 
-t('start below 20% free memory asks the Bot to ask the owner; confirm yes starts it', hold, async (x) => {
+t('E21: start below 20% free memory is refused with no confirm path; the tool no longer takes confirm', hold, async (x) => {
   mem.level = () => 15
-  for (const extra of [{}, { confirm: 'no' }]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', ...extra }), /free memory is 15%.*Ask the owner.*confirm: 'yes'/)
+  for (const extra of [{}, { confirm: 'yes' }]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', ...extra }), /free memory is 15%.*cannot be overridden/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
-  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'low-mem', confirm: 'yes' }), /Started session/)
-  assert.equal(x.fakes.length, 1)
+  for (const n of ['claude_code_start', 'claude_code_resume']) assert.ok(!('confirm' in (codeTools.find((d) => d.name === n)!.properties ?? {})), n)
   mem.level = () => 20
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'y', branch: 'at-20' }), /Started session/)
-  assert.equal(x.fakes.length, 2)
+  assert.equal(x.fakes.length, 1)
+})
+
+t('E21: a fourth concurrent start is refused naming the cap; maxSessions in the config changes it', hold, async (x) => {
+  for (const n of [1, 2, 3]) assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: `cap-${n}` }), /Started session/)
+  await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'cap-4' }), /limit of 3 concurrent sessions/)
+  assert.equal(x.fakes.length, 3)
+  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 4 })
+  assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'cap-4' }), /Started session/)
 })
 
 t('there is no HTTP route to start a session', hold, async (x) => {
@@ -204,15 +228,17 @@ t('there is no HTTP route to start a session', hold, async (x) => {
   assert.equal(x.fakes.length, 0)
 })
 
-t('claude_code_resume resumes an own stopped session, asks first when memory is low', hold, async (x) => {
+t('claude_code_resume resumes an own stopped session, refuses when memory is low', hold, async (x) => {
   const id = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', worktree: 'none' }))
   await assert.rejects(x.call(x.agentId, 'claude_code_resume', { id: 'nope' }), /No such session/)
   await assert.rejects(x.call(x.other, 'claude_code_resume', { id }), /No such session/)
   await stop(x.ctx, id)
   mem.level = () => 15
-  assert.match(await x.call(x.agentId, 'claude_code_resume', { id }), /free memory is 15%.*confirm: 'yes'/)
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id }), /free memory is 15%.*cannot be overridden/)
   assert.equal(x.fakes.length, 1)
-  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'go on', confirm: 'yes' }), /Resumed/)
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'go on' }), /free memory is 15%/)
+  mem.level = () => 20
+  assert.match(await x.call(x.agentId, 'claude_code_resume', { id, prompt: 'go on' }), /Resumed/)
   await waitFor(() => x.fakes[1]!.pushed.length === 1)
   assert.equal(x.fakes[1]!.pushed[0]!.message.content, 'go on')
 })
