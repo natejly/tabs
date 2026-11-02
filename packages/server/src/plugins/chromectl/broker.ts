@@ -32,7 +32,7 @@ export const BEAT = { pingMs: 20_000, pongMs: 10_000 }
 
 interface Pending { sock: Sock; resolve(v: any): void; reject(e: Error): void; timer: NodeJS.Timeout; off?(): void }
 
-/** The one connected extension. A newer connection replaces the older one. */
+/** The one connected extension. A second connection is refused (4002) while the first is open. */
 export class Broker {
   private sock?: Sock
   private pending = new Map<string, Pending>()
@@ -64,8 +64,9 @@ export class Broker {
       if (!ready) {
         clearTimeout(hello)
         if (m.type !== 'hello' || !verifyCaptureToken(this.ctx, m.token)) return ws.close(4401, 'bad token')
+        // One browser at a time: the newcomer is refused, the working connection stays (a dead one is reaped by the heartbeat).
+        if (this.sock && this.sock !== ws) return ws.close(4002, 'Another browser is connected')
         ready = true
-        if (this.sock && this.sock !== ws) { const old = this.sock; old.close(4000, 'replaced'); this.failPending(old) }
         this.sock = ws
         this.seen = true
         this.stopped = false

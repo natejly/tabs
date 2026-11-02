@@ -70,7 +70,7 @@ test('server commands: allowlist and field types', () => {
 
 test('every command run() handles is in the validator, and every permission request uses the shared set', () => {
   const cases = [...read('control.js').matchAll(/case '([a-z_]+)':/g)].map((m) => m[1]);
-  const known = ['confirm', 'navigate', 'tab_new', 'tabs_list', 'tab_close', 'tab_switch', 'info', 'read_page', 'get_text', 'screenshot', 'click', 'type', 'key', 'scroll'];
+  const known = ['confirm', 'navigate', 'tab_new', 'tabs_list', 'tab_close', 'tab_switch', 'info', 'read_page', 'get_text', 'screenshot', 'click', 'type', 'key', 'scroll', 'handoff', 'detect_gate'];
   for (const c of known) assert.ok(cases.includes(c), c);
   for (const c of cases.filter((x) => known.includes(x))) assert.equal(ctx.c(c, {}) === 'unknown command', false, c);
   for (const f of ['options.js', 'onboarding.js', 'sidepanel.js']) assert.doesNotMatch(read(f), /permissions\.request\(\{[^)]*all_urls/, f);
@@ -83,7 +83,7 @@ test('every command run() handles is in the validator, and every permission requ
 test('manifest: minimal, locked down, no external connections', () => {
   const m = JSON.parse(read('manifest.json'));
   assert.equal(m.version, '0.4.0');
-  assert.deepEqual(m.permissions.sort(), ['activeTab', 'contextMenus', 'scripting', 'sidePanel', 'storage', 'tabs']);
+  assert.deepEqual(m.permissions.sort(), ['activeTab', 'alarms', 'contextMenus', 'scripting', 'sidePanel', 'storage', 'tabs']);
   assert.deepEqual(m.optional_permissions.sort(), ['debugger', 'tabGroups']);
   assert.deepEqual(m.externally_connectable, { ids: [], matches: [] });
   assert.match(m.content_security_policy.extension_pages, /script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'/);
