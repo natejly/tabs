@@ -71,3 +71,10 @@ test('run_in_background: a failed check retries on the medium model and audits b
     cleanup()
   }
 })
+
+test('checkOutput: a catastrophic pattern is cut off and reported invalid', () => {
+  const t0 = Date.now()
+  const r = checkOutput(`${'a'.repeat(30)}!`, { pattern: '(a+)+$' })
+  assert.deepEqual(r, { ok: false, why: 'invalid pattern' })
+  assert.ok(Date.now() - t0 < 1000)
+})

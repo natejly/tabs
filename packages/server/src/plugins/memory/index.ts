@@ -76,11 +76,15 @@ const tools: ToolDef[] = [
       const scope = scopeOf(i.scope)
       // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
       const query = str(i.query ?? i.regex, 'query')
-      if (!/[\\|()\[\]^$*+?{}]/.test(query)) {
-        const hybrid = await recallHybrid(c, query, scope)
-        if (hybrid) return hybrid
+      const hybrid = await recallHybrid(c, query, scope)
+      if (hybrid) return hybrid
+      // Nothing by meaning: the query may be a regular expression. A pattern that does not compile, or runs too long, is "no match", never an error.
+      try { return await store(c).recall(c.t.agent.id, query, scope ? { scope } : {}) } catch (e) {
+        const m = errMsg(e)
+        if (/^bad regex/.test(m)) return 'No match.'
+        if (m === 'invalid pattern') return m
+        throw e
       }
-      return store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
     },
   },
 ]
