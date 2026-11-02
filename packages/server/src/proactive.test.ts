@@ -129,22 +129,18 @@ test('P2: owner messages inside the batch window become one Claude message; each
   })
 })
 
-test('P3/P5: routine NO_REPLY is suppressed; other routine output is marked proactive with a why', async () => {
-  await withCtx([[text(' NO_REPLY ')], [text('Rain tomorrow, bring a coat.')]], async ({ ctx, main }) => {
+test('P3/P5: a cron routine is an isolated quiet run: NO_REPLY shows nothing, a routine_report is the result', async () => {
+  await withCtx([[text(' NO_REPLY ')], [toolUse('rr', 'routine_report', { message: 'Rain tomorrow, bring a coat.' })], [text('ok')]], async ({ ctx, main }) => {
     setPro(ctx, main.id, { activeHours: null })
     ctx.scheduler.create(main.id, { name: 'Weather', prompt: 'check weather', cron: '0 9 * * *' })
     const r = ctx.scheduler.list(main.id)[0]
     ctx.scheduler.runNow(r.id)
-    await waitFor(() => auditKinds(ctx).includes('no_reply')) // (the run is gone as soon as the reply is in: turnEnd hooks no longer hold it)
-    await ctx.loop.idle(main.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult !== null)
+    assert.equal(ctx.scheduler.get(r.id)!.lastResult?.outcome, 'quiet')
     assert.equal(bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'assistant_text').length, 0)
-    assert.ok(auditKinds(ctx).includes('no_reply'))
-    await send(ctx, main.id, 't1', '[task done]', 'task', undefined)
-    await ctx.loop.idle(main.id)
-    const a = bodies(ctx.tx.page(main.id)).find((b) => b.kind === 'assistant_text')
-    assert.ok(a && a.kind === 'assistant_text')
-    assert.deepEqual(a.proactive, { source: 'task', why: 'A background task finished' })
-    assert.equal(a.held, undefined)
+    ctx.scheduler.runNow(r.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult?.outcome === 'reported')
+    assert.equal(ctx.scheduler.get(r.id)!.lastResult?.text, 'Rain tomorrow, bring a coat.')
   })
 })
 
@@ -160,15 +156,12 @@ test('NO_REPLY never reaches the chat on an owner turn; a trailing token is stri
   })
 })
 
-test('P3: routine prompt reaches the model wrapped as data (H10) and the why names the routine', async () => {
+test('P3: routine prompt reaches the model wrapped as data (H10)', async () => {
   await withCtx([[text('done')]], async ({ ctx, claude, main }) => {
     const r = ctx.scheduler.create(main.id, { name: 'Brief', prompt: 'summarize news', cron: '0 9 * * *' })
     ctx.scheduler.runNow(r.id)
-    await waitFor(() => claude.calls.length === 1)
-    await ctx.loop.idle(main.id)
+    await waitFor(() => ctx.scheduler.get(r.id)!.lastResult !== null)
     assert.match(JSON.stringify(claude.calls[0].messages.at(-1)), /routine-fire-payload name=\\"Brief\\"/)
-    const a = bodies(ctx.tx.page(main.id)).find((b) => b.kind === 'assistant_text')
-    assert.ok(a && a.kind === 'assistant_text' && /^Routine "Brief" ran at \d\d:\d\d$/.test(a.proactive?.why ?? ''))
   })
 })
 
