@@ -35,6 +35,7 @@ export function termRoutes(app: Hono, ctx: Ctx): void {
     if (!canDrive(c)) return c.json({ error: 'Only the owner can do that' }, 403)
     const p = Input.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, 'Nothing to send')
+    if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.') // E19
     const e = live(c)
     if (!e.write) throw new HttpError(409, 'This session has no interactive terminal')
     e.write(p.data.data)
@@ -89,7 +90,7 @@ export function termUpgrades(ctx: Ctx) {
         const poll = setInterval(() => { if (alive && !e.live()) { alive = false; flush(); send({ t: 'exit' }) } }, 500)
         if (!alive) send({ t: 'exit' })
         ws.on('message', (raw) => {
-          if (!drive || !e.live()) return
+          if (!drive || !e.live() || ctx.settings.get().halted) return // E19: halted drops terminal input
           let j: unknown
           try { j = JSON.parse(String(raw)) } catch { return }
           const p = Msg.safeParse(j)

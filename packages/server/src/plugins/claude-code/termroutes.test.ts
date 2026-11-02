@@ -5,8 +5,8 @@ import type { Ctx } from '../../ctx.js'
 import { termRegister } from './term.js'
 import { termRoutes } from './termroutes.js'
 
-function appAs(kind: string | undefined) {
-  const ctx = {} as Ctx
+function appAs(kind: string | undefined, halted = false) {
+  const ctx = { settings: { get: () => ({ halted }) } } as unknown as Ctx
   const sent: string[] = []
   const sizes: string[] = []
   termRegister(ctx, { id: 't1', agentId: 'a1', cli: 'Claude Code', title: 'x', startedAt: 1, live: () => true, write: (d) => sent.push(d), resize: (c, r) => sizes.push(`${c}x${r}`) })
@@ -55,7 +55,7 @@ test('terminal websocket: replay, live output, input only when it may drive', as
   const { termAppend } = await import('./term.js')
   const { termUpgrades } = await import('./termroutes.js')
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tws-'))
-  const ctx = { cfg: { dataRoot }, plugins: { list: () => [] }, audit: { log() {} } } as unknown as Ctx
+  const ctx = { cfg: { dataRoot }, plugins: { list: () => [] }, settings: { get: () => ({ halted: false }) }, audit: { log() {} } } as unknown as Ctx
   const sent: string[] = []
   termRegister(ctx, { id: 't1', agentId: 'a1', cli: 'Claude Code', title: 'x', startedAt: 1, live: () => true, write: (d) => sent.push(d) })
   termAppend(ctx, 't1', 'old')
@@ -78,4 +78,15 @@ test('terminal websocket: replay, live output, input only when it may drive', as
   assert.deepEqual(sent, ['ls\r'])
   ws.close()
   srv.close()
+})
+
+test('E19: terminal input is refused while halted; resize stays', async () => {
+  const { app, sent, sizes } = appAs('owner', true)
+  app.onError((e, c) => c.json({ error: e.message }, (e as { status?: number }).status as 409 ?? 500))
+  const r = await post(app, '/api/coding/terminals/t1/input', { data: 'hi' })
+  assert.equal(r.status, 409)
+  assert.match(await r.text(), /Boathouse is stopped/)
+  assert.equal((await post(app, '/api/coding/terminals/t1/resize', { cols: 44, rows: 30 })).status, 200)
+  assert.deepEqual(sent, [])
+  assert.deepEqual(sizes, ['44x30'])
 })

@@ -1059,3 +1059,18 @@ t('E21: admit refuses the fourth live session naming the cap', [[init(), { wait:
   for (let n = 0; n < 3; n++) await x.start()
   await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p4', worktree: 'none' }), /limit of 3 concurrent sessions/)
 })
+
+t('E19: halted refuses start, resume and steer; status and stop stay open; resuming Boathouse restores them', [[init(), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).sdkSessionId === 'sdk-1')
+  x.ctx.settings.setHalted(true)
+  const stopped = /Boathouse is stopped/
+  await assert.rejects(() => create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'nope', prompt: 'go' }), stopped)
+  await assert.rejects(() => steer(x.ctx, id, 'hi'), stopped)
+  await assert.rejects(() => resume(x.ctx, id), stopped)
+  assert.equal(x.get(id).state, 'running') // live session is not killed, status readable
+  await stop(x.ctx, id) // stopping is always allowed
+  assert.equal(x.get(id).state, 'stopped')
+  x.ctx.settings.setHalted(false)
+  await assert.rejects(() => create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'nope', prompt: 'go' }), /No such repo/) // past the halt gate
+})
