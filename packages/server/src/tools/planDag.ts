@@ -158,14 +158,12 @@ export function applyPlan(raw: unknown, prev?: PlanItem[]): PlanResult {
   }).map((d) => d.id))
   for (const id of downstream(drafts, retried)) status.set(id, 'pending')
 
+  const met = (dep: string) => status.get(dep) === 'completed' || status.get(dep) === 'cancelled'
   const blockedBy = new Map<string, string>()
   const reason = new Map<string, string>()
   const byIndex = (a: string, b: string) => index.get(a)! - index.get(b)!
   for (const id of topo(drafts)) {
-    const blockers = byId.get(id)!.dependsOn.filter((dep) => {
-      const s = status.get(dep)
-      return s === 'failed' || s === 'cancelled'
-    }).sort(byIndex)
+    const blockers = byId.get(id)!.dependsOn.filter((dep) => status.get(dep) === 'failed').sort(byIndex) // a cancelled step is skipped, not failed: what waits on it can go
     if (blockers.length) {
       const b = blockers[0]!
       status.set(id, 'failed')
@@ -176,7 +174,7 @@ export function applyPlan(raw: unknown, prev?: PlanItem[]): PlanResult {
 
   for (const d of drafts) {
     if (status.get(d.id) !== 'in_progress') continue
-    const unmet = d.dependsOn.filter((dep) => status.get(dep) !== 'completed').sort(byIndex)
+    const unmet = d.dependsOn.filter((dep) => !met(dep)).sort(byIndex)
     if (unmet.length) fail(`"${d.id}" can be in_progress only when ${unmet.join(', ')} ${unmet.length === 1 ? 'is' : 'are'} completed. Fix it and send the full list again.`)
   }
   if (drafts.filter((d) => status.get(d.id) === 'in_progress').length > PLAN_PARALLEL_CAP) {
@@ -188,7 +186,7 @@ export function applyPlan(raw: unknown, prev?: PlanItem[]): PlanResult {
   for (const d of drafts) {
     if (slots <= 0) break
     if (status.get(d.id) !== 'pending') continue
-    if (!d.dependsOn.every((dep) => status.get(dep) === 'completed')) continue
+    if (!d.dependsOn.every(met)) continue
     status.set(d.id, 'in_progress')
     started.push(d.id)
     slots--
@@ -199,7 +197,7 @@ export function applyPlan(raw: unknown, prev?: PlanItem[]): PlanResult {
     let state: PlanState = st === 'pending' ? 'ready' : st
     let why = reason.get(d.id)
     if (st === 'pending') {
-      const waiting = d.dependsOn.filter((dep) => status.get(dep) !== 'completed').sort(byIndex)
+      const waiting = d.dependsOn.filter((dep) => !met(dep)).sort(byIndex)
       if (waiting.length) { state = 'waiting'; why = `waiting on ${waiting.join(', ')}` }
       else state = 'ready'
     }
