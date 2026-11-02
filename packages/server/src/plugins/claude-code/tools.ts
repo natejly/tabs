@@ -4,10 +4,10 @@ import { z } from 'zod'
 import { eventLine, quoted } from '../../eventline.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { HttpError } from '../../util.js'
-import { enqueue } from './merge.js'
+import { enqueue, qaReview } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
 import { addRepo, matchRepo, pickChoices } from './repos.js'
-import { create, interrupt, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
+import { create, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
@@ -35,7 +35,7 @@ const row = (s: Rec): string => {
   const p = s.parent
   const by = !p ? '' : p.agentId === 'owner' ? 'owner' : `${p.name ?? p.agentId}${p.sessionId ? ` (chat ${p.sessionId})` : ''}`
   const brief = s.lastBrief ? `brief: "${s.lastBrief.replace(/\s+/g, ' ').slice(0, 120)}"` : ''
-  return `${s.id} · ${s.title} · ${s.state} · ${usd(s.costUsd)}${s.step ? ` · ${s.step}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
+  return `${s.id} · ${s.title} · ${s.state} · ${usd(s.costUsd)}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
 }
 const NEWS = new Set(['waiting', 'idle', 'failed', 'stopped'])
 
@@ -52,12 +52,11 @@ export const codeTools: ToolDef[] = [
       branch: S("Branch/worktree name for 'new' (default: from the title)"),
       model: S('Model id (default: the configured one)'),
       resume: S('Resume an existing Claude Code session id (a terminal run); use with worktree set to its folder'),
-      confirm: S("'yes' only after the owner agreed to start despite low free memory"),
     },
     required: ['prompt'],
     async prepare(i) { return guardQuickFile(i) },
     write: true,
-    summary: (i) => `Start Claude Code in ${String(i.repo ?? 'a repo the owner picks')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}`,
+    summary: (i, x) => `Start Claude Code in ${String(i.repo ?? 'a repo the owner picks')}: ${String(i.title ?? i.prompt ?? '').slice(0, 80)}${x && repoShipsRules(matchRepo(x.ctx, opt(i.repo))?.path ?? '') ? `. ${REPO_RULES_WARNING}` : ''}`,
     detail: (i) => JSON.stringify(i, null, 2),
     async run(i, c) {
       const resume = opt(i.resume)
@@ -74,8 +73,8 @@ export const codeTools: ToolDef[] = [
         if (!posted) return 'Not started: no repo is configured for this request and no card could be shown. Ask the owner to open the Claude Code app and add a repo folder.'
         return "Waiting for the owner to choose which repo folder to use: a 'Choose repo' card is in the chat. The session starts as soon as they pick one. Do not retry or ask again."
       }
-      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, origin: 'agent', tainted: c.turn.tainted || undefined, confirm: i.confirm === 'yes', parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
-      if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Ask the owner whether to start anyway; only if they agree, call claude_code_start again with confirm: 'yes'.`
+      const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, origin: 'agent', tainted: c.turn.tainted || undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
+      if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
       eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(s.title)}`, { kind: 'code', id: s.id })
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}. Check progress with claude_code_status.`
     },
@@ -118,7 +117,7 @@ export const codeTools: ToolDef[] = [
         const want = opt(i.expectedTurnId)
         if (want && want !== s.turnId) throw new HttpError(409, `Stale turn: expected ${want} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
         const r = await resume(c.ctx, s.id, str(i.text, 'text'))
-        if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Ask the owner whether to resume anyway; only if they agree, call claude_code_resume again with confirm: 'yes'.`
+        if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
         return `Resumed "${s.title}" with your message (it had finished and closed).`
       }
       await steer(c.ctx, s.id, str(i.text, 'text'), 'now', undefined, opt(i.expectedTurnId))
@@ -192,7 +191,7 @@ export const codeTools: ToolDef[] = [
     name: 'claude_code_resume',
     ...GATED,
     description: 'Start a new turn on a stopped or closed Claude Code session (optionally with a new prompt). Queued notes are delivered with it. On a session that is still live (even idle, waiting for input) a prompt is delivered to it as a new turn.',
-    properties: { id: S('Session id'), prompt: S('What to do next (default: continue)'), confirm: S("'yes' only after the owner agreed to resume despite low free memory") },
+    properties: { id: S('Session id'), prompt: S('What to do next (default: continue)') },
     required: ['id'],
     write: true,
     summary: (i) => `Resume coding session ${String(i.id)}`,
@@ -205,8 +204,8 @@ export const codeTools: ToolDef[] = [
         await steer(c.ctx, s.id, p, 'now')
         return `Sent to live session "${s.title}" as a new turn. Check progress with claude_code_status.`
       }
-      const r = await resume(c.ctx, s.id, opt(i.prompt), i.confirm === 'yes')
-      if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Ask the owner whether to resume anyway; only if they agree, call claude_code_resume again with confirm: 'yes'.`
+      const r = await resume(c.ctx, s.id, opt(i.prompt))
+      if (r) return `Not resumed: free memory is ${r.freeMemoryPct}%, below 20%. Close other apps or sessions and try again; this cannot be overridden from here.`
       return `Resumed "${s.title}". Check progress with claude_code_status.`
     },
   },
@@ -247,6 +246,11 @@ export const codeTools: ToolDef[] = [
       const s = own(c, i.id)
       mark(c, s)
       const mode = i.mode === 'qa' ? 'qa' : 'merge'
+      const cmd = await qaReview(c.ctx, s)
+      if (cmd) { // E20: the command comes from the worktree or the diff touches what it runs; the owner sees it first (Skip on an attended turn waives, inside gate)
+        const g = await c.ctx.approvals.gate({ t: c.t, surface: 'host_shell', toolName: 'claude_code_merge', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { id: s.id, mode, command: cmd }, intent: `Run the QA command ${cmd}`, summary: `Run QA command: ${cmd}`.slice(0, 300), detail: `This command comes from the session's own files, or the session changed package.json, a lockfile or scripts/:\n\n${cmd}`, title: 'Claude Code: run QA command', strict: true, signal: c.signal, source: c.source })
+        if (!g.ok) return `Not queued: the owner did not approve running "${cmd}".`
+      }
       const job = enqueue(c.ctx, s.id, mode)
       return `Queued ${mode === 'qa' ? 'QA' : 'QA and merge'} job ${job.id} for "${s.title}". Check claude_code_status for the result.`
     },

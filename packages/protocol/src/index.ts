@@ -1949,7 +1949,7 @@ export interface CodePermissions {
   mode: 'ask' | 'auto' | 'allowed'
   /** For 'allowed': SDK tool names (Edit, WebFetch, mcp__x__y) or shell command prefixes (git, gh, pnpm test). */
   allowedTools: string[]
-  /** Owner-only switch, off by default: run everything without asking. Force-push and hard reset still ask. */
+  /** Ignored since E16 (kept so stored configs parse): only the Bot's own Skip waives prompts. */
   skipPermissions: boolean
   /** Live (terminal) sessions: the agent approves routine tool calls through a PreToolUse hook and escalates only real decisions. Off = every prompt goes to the owner. */
   agentDecides: boolean
@@ -1972,6 +1972,8 @@ export interface CodeConfig {
   permissions?: CodePermissions
   /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
+  /** Global cap on live Claude Code sessions. Default 3. */
+  maxSessions?: number
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
 export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }

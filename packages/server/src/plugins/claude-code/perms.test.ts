@@ -140,13 +140,14 @@ t('reads inside the session folder run without a card in every mode', async (x) 
   assert.equal(x.pushes.length, 0)
 })
 
-t('skipPermissions allows everything, but a force push still asks (strict, flagged)', async (x) => {
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true, agentDecides: true } })
-  assert.equal((await x.use('Bash', { command: 'rm -rf build' })).behavior, 'allow')
-  assert.equal(x.approvals().length, 0)
+t('E16: a stored Coding-config skipPermissions: true allows nothing; the force push still asks', async (x) => {
+  saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true, agentDecides: false } })
+  const q = x.use('Bash', { command: 'python3 gen.py' })
+  x.ctx.approvals.resolve(await pending(x), 'deny')
+  assert.equal((await q).behavior, 'deny')
   const p = x.use('Bash', { command: 'git push --force origin main' })
   const id = await pending(x)
-  assert.equal(x.approvals()[0]!.body.title, 'Claude Code: Bash (force-push/hard reset)')
+  assert.equal(x.approvals().at(-1)!.body.title, 'Claude Code: Bash (force-push/hard reset)')
   x.ctx.approvals.resolve(id, 'deny')
   assert.equal((await p).behavior, 'deny')
 })
@@ -316,10 +317,10 @@ const FLOORED: [string, Record<string, unknown>][] = [
   ['mcp__stripe__create_charge', { amount: 5000 }],
 ]
 
-t('Coding-config skipPermissions: sends and payments still card, pnpm test is auto-allowed (attended)', async (x) => {
+t('E16: Coding-config skipPermissions is ignored: sends and payments card, and so does pnpm test (attended)', async (x) => {
   cfgSkip(x)
   for (const [tool, input] of FLOORED) assert.equal(await outcome(x, tool, input), 'CARD', tool)
-  assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'ALLOW')
+  assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'CARD')
 })
 
 t('Coding-config skipPermissions: a routine-started session gets a card for every gated call', async (x) => {
