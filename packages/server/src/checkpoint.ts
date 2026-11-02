@@ -4,7 +4,7 @@ import { isDestructive } from './destructive.js'
 import type { ToolDef } from './tools/types.js'
 
 /** One retry, then the step and everything that waits on it are failed. */
-export const PLAN_RETRY_MS = 50
+export const PLAN_RETRY_MS = 1500
 
 export interface DagStep {
   id: string
@@ -49,7 +49,7 @@ const open = (s: DagStep) => s.status === 'pending' || s.status === 'in_progress
 
 /** First step that is not finished and whose dependencies are all completed. */
 export function nextStep(todos: DagStep[]): DagStep | undefined {
-  const done = new Set(todos.filter((t) => t.status === 'completed').map((t) => t.id))
+  const done = new Set(todos.filter((t) => t.status === 'completed' || t.status === 'cancelled').map((t) => t.id))
   return todos.find((t) => open(t) && t.dependsOn.every((d) => done.has(d)))
 }
 

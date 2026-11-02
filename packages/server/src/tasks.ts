@@ -126,6 +126,13 @@ export class Tasks {
     return true
   }
 
+  /** Kill switch: cancel every running shell/build job and every job in a Bot's computer (killing its process). Coding sessions belong to their plugin. */
+  cancelJobs(): number {
+    let n = 0
+    for (const t of this.coll.list()) if (t.status === 'running' && (t.kind === 'shell' || t.kind === 'build' || t.where === 'box') && this.cancel(t.id)) n++
+    return n
+  }
+
   /** Owner tapped Retry on a config-error failure: ask the owning Bot to make the same call again, so every gate and approval applies as usual. */
   retry(id: string): boolean {
     const task = this.coll.get(id)

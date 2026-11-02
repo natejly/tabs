@@ -189,6 +189,7 @@ t('auto mode on boot resumes claude-code but leaves an interrupted routine for t
 t('held plan continuation is also released by resumeHeld', async ({ ctx, agentId }) => {
   const s = ctx.agents.get(agentId)!.currentSessionId
   saveCheckpoint(ctx.db, agentId, { sessionId: s, source: 'user', todos: stepsFrom([{ id: 'a', content: 'first', status: 'pending', dependsOn: [] }]), effects: [] })
+  kvSet(ctx.db, `inflight:${agentId}`, JSON.stringify({ session: s, source: 'user' })) // a crashed turn leaves its marker
   ctx.loop.resume()
   assert.equal(ctx.loop.hasActiveRun(agentId), false)
   assert.equal(ctx.loop.resumeHeld(agentId), true)

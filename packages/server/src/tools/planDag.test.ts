@@ -84,9 +84,16 @@ test('failure and cancel fail every transitive dependent, naming the upstream', 
   assert.equal(failed.todos[1]!.state, 'failed')
   assert.equal(failed.todos[1]!.blockedBy, 'a')
   assert.equal(failed.todos[2]!.reason, 'failed because b (failed)')
-  const cancelled = applyPlan([item('a', 'cancelled'), item('b', 'pending', ['a'])])
-  assert.equal(cancelled.todos[1]!.status, 'failed')
-  assert.equal(cancelled.todos[1]!.reason, 'failed because a (cancelled)')
+})
+
+test('a cancelled step is skipped: what waits on it still runs (A3)', () => {
+  const r = applyPlan([item('a', 'completed'), item('b', 'cancelled', ['a']), item('c', 'pending', ['b']), item('d', 'pending', ['c'])])
+  assert.deepEqual(r.todos.map((t) => t.status), ['completed', 'cancelled', 'in_progress', 'pending'])
+  assert.deepEqual(r.started, ['c'])
+  assert.equal(r.todos[3]!.state, 'waiting')
+  // a real failure upstream still fails everything below it
+  const f = applyPlan([item('a', 'failed'), item('b', 'cancelled', ['a']), item('c', 'pending', ['b'])])
+  assert.deepEqual(f.todos.map((t) => t.status), ['failed', 'failed', 'failed'])
 })
 
 test('when several upstreams have failed, the reason names the earliest in list order', () => {
