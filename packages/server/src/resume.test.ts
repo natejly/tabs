@@ -154,6 +154,7 @@ test('plan: an interrupted run resumes at the first unfinished step', async () =
     await ctx.loop.idle(main.id)
     assert.equal(ctx.loop.hasActiveRun(main.id), false)
     ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' }) // default 'ask' holds the turn
+    kvSet(ctx.db, `inflight:${main.id}`, JSON.stringify({ session: main.currentSessionId, source: 'user' })) // a crash leaves its marker (a Stop does not)
     ctx.loop.resume()
     await ctx.loop.idle(main.id)
     const last = JSON.stringify(claude.calls.at(-1)!.messages)
