@@ -32,6 +32,10 @@ export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: strin
   isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
   kill: (pid: number): void => killPid(pid) }
 
+/** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
+export const HALTED = 'Boathouse is stopped. Resume in Settings.'
+const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
+
 export const CLI_MISSING = 'Claude Code CLI not found. Install it with `curl -fsSL https://claude.ai/install.sh | bash` (or `npm i -g @anthropic-ai/claude-code`), then run `claude` once to sign in, or set the CLI path in Settings → Claude Code.'
 /** The SDK\'s "native binary not found" error becomes an actionable repair message. */
 export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
@@ -638,6 +642,7 @@ const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').re
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
 export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent'] }): Promise<Rec | CodeNeedsConfirm> {
+  assertRunning(ctx)
   const ask = admit(ctx, o.confirm, o.agentId)
   if (ask) return ask
   const repo = repoOf(ctx, o.repoId)
@@ -678,6 +683,7 @@ const need = (ctx: Ctx, id: string): Rec => {
 }
 
 export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string): Promise<void> {
+  assertRunning(ctx)
   const s = need(ctx, id)
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
@@ -746,6 +752,7 @@ export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx
 
 /** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
 export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined> {
+  assertRunning(ctx)
   const s = need(ctx, id)
   if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with claude_code_steer')
   const ask = admit(ctx, confirm, s.agentId)
