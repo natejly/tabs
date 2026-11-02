@@ -1,6 +1,7 @@
 import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet, type DB } from '../../db.js'
+import { untrustedLabel } from '../memory/facts.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
 export const WAKE_LINES = DEFAULT_CONTEXT.ownWakeLines
@@ -76,7 +77,7 @@ export function parseBlock(s: string): Range {
   return [lo, hi]
 }
 
-interface Row { idx: number; text: string; created_at: number; dead: number; superseded_by: number | null }
+interface Row { idx: number; text: string; created_at: number; dead: number; superseded_by: number | null; source: string | null }
 const current = (r: Row) => !r.dead && r.superseded_by == null
 
 export class OptMem {
@@ -94,9 +95,9 @@ export class OptMem {
     })()
   }
   private rows(agent: string, lo: number, hi: number): Row[] {
-    return this.db.prepare('SELECT idx,text,created_at,dead,superseded_by FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? ORDER BY idx').all(agent, lo, hi) as Row[]
+    return this.db.prepare('SELECT idx,text,created_at,dead,superseded_by,source FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? ORDER BY idx').all(agent, lo, hi) as Row[]
   }
-  private line = (r: Row) => `#${r.idx} ${date(r.created_at)} ${r.dead ? '(removed)' : r.text}`
+  private line = (r: Row) => `#${r.idx} ${date(r.created_at)} ${r.dead ? '(removed)' : untrustedLabel(r.source) + r.text}`
 
   node(agent: string, lo: number, hi: number): string | undefined {
     return (this.db.prepare('SELECT text FROM mem_tree WHERE agent_id=? AND lo=? AND hi=?').get(agent, lo, hi) as { text: string } | undefined)?.text

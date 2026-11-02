@@ -10,7 +10,7 @@ import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
 import { snippet } from '../../search.js'
 import { rememberLine } from './decide.js'
-import { captureTurn } from './facts.js'
+import { captureTurn, labelledSource, untrustedLabel } from './facts.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) when you learn something new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall {query} searches every memory word for word when the block lacks the detail. Subagents have no memory tools.
@@ -36,7 +36,7 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
     const shared: string[] = [], own: string[] = []
     for (const h of hits) {
       const l = lines.get(h.ref)
-      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${day(l.createdAt)} ${l.text}`)
+      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${day(l.createdAt)} ${untrustedLabel(l.source)}${l.text}`)
     }
     const n = shared.length + own.length
     if (!n) return undefined
@@ -76,11 +76,12 @@ const tools: ToolDef[] = [
       const scope = scopeOf(i.scope)
       // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
       const query = str(i.query ?? i.regex, 'query')
-      if (!/[\\|()\[\]^$*+?{}]/.test(query)) {
-        const hybrid = await recallHybrid(c, query, scope)
-        if (hybrid) return hybrid
-      }
-      return store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
+      const hybrid = /[\\|()\[\]^$*+?{}]/.test(query) ? undefined : await recallHybrid(c, query, scope)
+      const out = hybrid ?? await store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
+      // A note written on a tainted turn is untrusted content: recalling it taints this turn like reading the source would.
+      const src = labelledSource(out)
+      if (src) (c.turn.tainted = true, c.turn.sources.add(src))
+      return out
     },
   },
 ]
