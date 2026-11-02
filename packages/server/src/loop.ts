@@ -25,7 +25,7 @@ import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
-import { describeEdits } from './approvals.js'
+import { autoVets, describeEdits } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
@@ -1571,7 +1571,7 @@ export class Loop {
       }
       const destructive = !!def.destructive?.(input)
       const hard = irreversible(def, input, { outbound, destructive })
-      const planned = planOpen(ctx.db, t.agent.id, t.mSessionId, turn.planEntryId)
+      const planned = planOpen(ctx.db, t.agent.id, t.mSessionId)
       const side = u.name !== 'todo_write' && !!(def.write || outbound || surface || hard)
       const ek = effectKey(u.name, input)
       const cp0 = loadCheckpoint(ctx.db, t.agent.id)
@@ -1593,12 +1593,14 @@ export class Loop {
         const floor = skipFloor(u.name, input, { send: snap.outbound.has(u.name) && (def?.outboundIf?.(input) ?? true) })
         // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
         const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
+        // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
+        const autoVet = gd.kind === 'decide' && source === 'user' && mode !== 'blocked' && !!ctx.agents.get(t.agent.id)?.autoMode && autoVets(u.name, snap.owner.get(u.name), input, !!def.write || !!surface)
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
         } else if (deckAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'deck-sandbox' }) // no-network sandbox, writes only to versioned files
-        } else if (gd.kind === 'decide') {
+        } else if (gd.kind === 'decide' && !autoVet) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
           const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
@@ -1613,14 +1615,14 @@ export class Loop {
           // A standing grant ("Always allow <tool> for this Bot") waives the card on any source, but never past taint, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
           const grantable = !tainted && !destructive && !hit && policy !== 'ask' && mode !== 'blocked'
           const standing = grantable && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name)
-          const skip = standing || !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
-            || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId))
+          const skip = standing || !autoVet && (!askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+            || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId)))
           if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : {}) })
           if (!skip) {
             const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] })
             const g = await ctx.approvals.gate({
               t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-              ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
+              ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
               skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
               review: def.review && (() => def.review!(ctx, t, input)),
               recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
@@ -1675,7 +1677,7 @@ export class Loop {
         out = scrub(await this.locked(lock, call))
       } catch (e) {
         // L12: one retry, never of an irreversible call (the approval covered one run) or after a timeout (the first may still be running).
-        if (signal.aborted || !planned || hard || TIMEOUT.test(errMsg(e))) throw e
+        if (signal.aborted || !(planned || turn.planEntryId || planOpen(ctx.db, t.agent.id, t.mSessionId, true)) || hard || TIMEOUT.test(errMsg(e))) throw e
         await new Promise((r) => setTimeout(r, PLAN_RETRY_MS))
         if (signal.aborted) throw e
         try {
