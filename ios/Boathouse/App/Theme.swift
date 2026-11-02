@@ -39,7 +39,7 @@ enum Theme {
         let t = tokens(trait)
         return Appearance.accent == "default" ? hex(t.accentFg) : hex(ThemeSync.accentFg(on: accentHex(t), preferDark: t.dark))
     })
-    static let accentSoft = accentDyn { c, t in c.withAlphaComponent(t.dark ? 0.14 : 0.11) }
+    static let accentSoft = accentDyn { c, t in c.withAlphaComponent(0.09) }
     static let ok = dyn(\.ok)
     static let warn = dyn(\.warn)
     static let bad = dyn(\.bad)

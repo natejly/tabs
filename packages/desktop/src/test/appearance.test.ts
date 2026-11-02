@@ -31,7 +31,7 @@ test('a chosen accent uses the variant for the theme base, with a readable fg', 
   assert.equal(themeVars(themeById('catppuccin-latte'), 'pink')['--accent'], ACCENTS.pink.l[0])
   assert.equal(themeVars(dark, 'blue')['--accent-fg'], '#0b0d18')
   assert.equal(themeVars(light, 'blue')['--accent-fg'], '#ffffff')
-  assert.match(themeVars(dark, 'blue')['--accent-soft'], new RegExp(`${ACCENTS.blue.d[0]} 14%`))
+  assert.match(themeVars(dark, 'blue')['--accent-soft'], new RegExp(`${ACCENTS.blue.d[0]} 9%`))
   assert.equal(themeVars(light, 'default')['--accent'], light.t.accent)
 })
 
