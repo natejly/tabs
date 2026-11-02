@@ -10,7 +10,7 @@ import { proactiveExtras, runHeartbeat, type ProactiveSource } from './heartbeat
 import { wrapRoutinePayload } from './payload.js'
 import { jobBlocks } from './jobs.js'
 import { autorecall } from './autorecall.js'
-import { contextLine, stampHistoryCache } from './prompt.js'
+import { contextLine, SKIP_LINE, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { cachedModels } from './providers/keys.js'
@@ -1022,6 +1022,7 @@ export class Loop {
         const head: Content = [
           { type: 'text', text: contextLine(ctx.settings.timezone(), new Date(), loadMemo(ctx.db, t.mSessionId)?.updatedAt) },
           ...(recalled ? [{ type: 'text' as const, text: recalled.text }] : []),
+          ...(source === 'user' && (ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions ? [{ type: 'text' as const, text: SKIP_LINE }] : []), // same condition the gate uses for skip
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
