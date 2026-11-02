@@ -315,3 +315,32 @@ t('a merge worker error outside the job marks it failed and tells the owner', as
   assert.ok(x.ctx.inbox.get(`merge-worker:${j.id}`))
   assert.ok(recentErrors().some((r) => r.surface === 'job' && r.level === 'loud' && /store down/.test(r.msg))) // counted by the Health summary
 })
+
+t('QA failing on the merged result resets the target to its pre-merge commit', async (x) => {
+  const before = g(x.target, 'rev-parse', 'HEAD').trim()
+  x.setQa('test "$(git rev-parse --show-toplevel)" != "' + x.target + '"') // passes in the worktree, fails in the target
+  const j = await run(x, x.session('feat').id)
+  assert.equal(j.state, 'failed')
+  assert.match(j.error!, /merged result/)
+  assert.equal(g(x.target, 'rev-parse', 'HEAD').trim(), before)
+  assert.equal(fs.existsSync(path.join(x.target, 'feat.txt')), false)
+})
+
+t('typecheck-only QA warns that no tests ran', async (x) => {
+  x.setQa(undefined)
+  const s = x.session('feat')
+  fs.writeFileSync(path.join(s.cwd, 'package.json'), JSON.stringify({ scripts: { typecheck: 'true' } }))
+  g(s.cwd, 'add', '.')
+  g(s.cwd, 'commit', '-q', '-m', 'pkg')
+  const { env } = await import('./merge.js')
+  const orig = env.sh
+  env.sh = async () => ({ exit: 0, out: 'ok' })
+  try {
+    const j = await run(x, s.id)
+    assert.equal(j.state, 'merged')
+    assert.match(j.qaTail!, /no tests ran/)
+    assert.match(x.ctx.inbox.get(`merge:${j.id}`)!.summary, /no tests ran/)
+  } finally {
+    env.sh = orig
+  }
+})
