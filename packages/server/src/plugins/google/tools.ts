@@ -337,6 +337,7 @@ const calendarTools: GTool[] = [
     },
     required: ['id'],
     write: true,
+    outboundIf: (i) => strs(i.attendees).length > 0, // Google adds the event to a guest's calendar even with sendUpdates:none
     review: preview('update'),
     summary: (i, a) => `Update event ${i.id}${from(a)}`,
     async run(i, c) {
