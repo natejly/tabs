@@ -63,6 +63,8 @@ const AUX: Record<string, Price> = {
   'gpt-transcribe': O(2.5, 10), 'gpt-live-transcribe': O(2.5, 10), 'gpt-4o-transcribe': O(2.5, 10),
   'gpt-4o-mini-tts': O(66, 0),
 }
+/** Cap accounting only (A10): an unpriced paid model must still count against a daily cap, so assume a frontier-class price. */
+export const FALLBACK_PRICE: Price = { in: 5, out: 25, cr: 0.5, cw: 5 }
 /** Known price, or undefined (cost then counts as $0 and Usage shows "—"). Fireworks has no table: always unpriced. */
 export function priceOf(model: string): Price | undefined {
   const { provider, id } = splitModel(model)

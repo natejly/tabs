@@ -13,6 +13,8 @@ import { sync } from './sync.js'
 export type AutoResume = 'ask' | 'auto'
 const TICK_MS = 5000
 const SLEEP_GAP_MS = 2 * 60_000
+/** A14: a turn that keeps dying is auto-resumed this many boots, then held for the owner. */
+export const MAX_AUTO_RESUMES = 2
 
 interface St { j: Journal; last: number; shown: string; live: boolean; busy: boolean }
 const states = new WeakMap<Ctx, St>()
@@ -62,10 +64,11 @@ function holdResume(ctx: Ctx, agent: Agent, info: { source: string }): boolean {
   const id = `turn:${agent.id}`
   const now = Date.now()
   const cur = j.get(id)
-  const auto = mayAuto(ctx)
+  const resumes = cur && cur.status !== 'finished' && cur.status !== 'dismissed' ? Number(cur.data.resumes ?? 0) : 0
+  const auto = mayAuto(ctx) && resumes < MAX_AUTO_RESUMES
   j.upsert({
     id, kind: 'turn', title: `${agent.name} was mid-turn`, agentId: agent.id, chatId: agent.currentSessionId, startedAt: cur?.startedAt ?? now,
-    status: cur?.status === 'dismissed' ? 'dismissed' : auto ? 'resumed' : 'interrupted', interruptedAt: cur?.interruptedAt ?? now, data: { agentId: agent.id, sessionId: agent.currentSessionId, source: info.source },
+    status: cur?.status === 'dismissed' ? 'dismissed' : auto ? 'resumed' : 'interrupted', interruptedAt: cur?.interruptedAt ?? now, data: { agentId: agent.id, sessionId: agent.currentSessionId, source: info.source, resumes: resumes + (auto ? 1 : 0) },
   }, now)
   flush(ctx)
   return !auto
@@ -93,7 +96,7 @@ const recovery: PluginManifest = {
     const st = stateOf(ctx)
     void (async () => {
       for (const i of itemsOf(ctx)) {
-        if (i.kind === 'turn' || i.kind === 'routine') continue
+        if (i.kind === 'turn' || i.kind === 'routine' || i.kind === 'task') continue // tasks: tasks.recover already woke the Bot
         try { await resumeEntry(ctx, st.j, i.id) } catch (e) { log.warn('recovery', `[recovery] auto-resume ${i.id}: ${errMsg(e)}`) }
       }
       flush(ctx)
