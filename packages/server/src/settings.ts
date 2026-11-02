@@ -76,7 +76,7 @@ const patchSchema = z
         spillChars: contextFields.shape.spillChars,
         contextEditing: z.boolean(),
         compaction: z.boolean(),
-        ctxtree: z.boolean(),
+        ctxtree: z.boolean().optional(),
         codeMode: z.boolean(),
         subagentMaxConcurrent: z.number().int().min(1).max(10),
         subagentMaxRounds: z.number().int().min(1).max(100),

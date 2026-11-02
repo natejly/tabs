@@ -14,6 +14,7 @@ export interface ShellOpts {
 export interface ShellResult { exitCode: number | null; signal: string | null; timedOut: boolean }
 
 const FLUSH_MS = 100
+const DRAIN_MS = 1000
 const live = new Set<number>() // pgids of running shells
 process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
 
@@ -43,14 +44,25 @@ export function startShell(o: ShellOpts): { done: Promise<ShellResult>; cancel: 
     child[s].on('end', () => { bufs[s] += dec.end() })
   }
   const done = new Promise<ShellResult>((res) => {
+    let finished = false
     const fin = (exitCode: number | null, signal: string | null) => {
+      if (finished) return
+      finished = true
       clearInterval(tick); clearTimeout(timer); flush(); if (child.pid) live.delete(child.pid)
       res({ exitCode, signal, timedOut })
     }
     child.on('error', (e) => { bufs.stderr += `spawn failed: ${e.message}\n`; fin(127, null) })
     child.on('spawn', () => o.onStarted?.())
-    // 'close' (not 'exit') so all stdio has been drained
+    // 'close' fires once stdio drains. A backgrounded child (`cmd &`) can hold the pipes open forever, so also
+    // finish DRAIN_MS after the shell itself exits, drop the pipes and leave that child running.
     child.on('close', (code, signal) => fin(code, signal))
+    child.on('exit', (code, signal) => {
+      clearTimeout(timer) // the shell is gone: nothing left to time out
+      setTimeout(() => {
+        child.stdout.destroy(); child.stderr.destroy()
+        fin(code, signal)
+      }, DRAIN_MS).unref()
+    })
   })
   return { done, cancel: kill }
 }

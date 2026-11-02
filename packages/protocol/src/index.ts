@@ -219,8 +219,8 @@ export interface LoopSettings {
   spillChars: number
   contextEditing: boolean
   compaction: boolean
-  /** Fold older turns into summaries the Bot writes. Off leaves the transcript as it is. */
-  ctxtree: boolean
+  /** Fold older turns into summaries the Bot writes. Unset: on for providers without server-side compaction (not Anthropic). Only the model's view changes. */
+  ctxtree?: boolean
   codeMode: boolean
   subagentMaxConcurrent: number
   subagentMaxRounds: number
@@ -293,7 +293,6 @@ export const DEFAULT_LOOP: LoopSettings = {
   spillChars: 25_000,
   contextEditing: true,
   compaction: true,
-  ctxtree: false,
   codeMode: true,
   subagentMaxConcurrent: 4,
   subagentMaxRounds: 30,

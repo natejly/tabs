@@ -4,7 +4,7 @@ import type { Msg } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { cachePrefix } from '../../snapshot.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
-import { EMERGENCY_AT, NUDGE_AT, compress, expand, fold, openTokens, refOf, search } from './tree.js'
+import { EMERGENCY_AT, NUDGE_AT, compress, enabled, expand, fold, openTokens, refOf, search } from './tree.js'
 
 const sidOf = (ctx: Ctx) => ctx.agents.ensureMain().currentSessionId
 const on = (ctx: Ctx) => ctx.settings.put({ loop: { ctxtree: true } })
@@ -168,5 +168,48 @@ test('soak: a long session keeps an append-only summary prefix and a high cache-
     assert.ok(last >= 70, `fold turns cache-read ${pcts.join('%, ')}%`)
     assert.ok(quietPct >= 80, `quiet turn cache-read ${quietPct}% (folds were ${pcts.join('%, ')}%)`)
     assert.equal(ctx.msgs.load(sid).length, 6 * 3 + 5 + 1) // 6 folds of user/reply/live, plus 5 acks between, plus the quiet line
+  } finally { cleanup() }
+})
+
+test('unset ctxtree defaults on for non-Anthropic models, off for Anthropic; an explicit setting wins', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const sid = sidOf(ctx)
+    const agent = ctx.agents.ensureMain()
+    const plugin = ctx.plugins.get('ctxtree')!
+    const view = () => plugin.viewMessages!(ctx, agent, sid, ctx.msgs.load(sid))
+    say(ctx, sid, 'hello')
+    const model = (m: string) => ctx.settings.put({ model: m } as never)
+    ctx.settings.put({ loop: { ctxtree: undefined } } as never)
+    model('anthropic:claude-sonnet-5-5')
+    assert.equal(enabled(ctx, agent), false)
+    assert.equal(view(), undefined)
+    model('openai:gpt-5')
+    assert.equal(enabled(ctx, agent), true)
+    assert.match(flat(view()!), /<m id="m00000"\/>/)
+    ctx.settings.put({ loop: { ctxtree: false } })
+    assert.equal(enabled(ctx, agent), false)
+    model('anthropic:claude-sonnet-5-5')
+    ctx.settings.put({ loop: { ctxtree: true } })
+    assert.equal(enabled(ctx, agent), true)
+  } finally { cleanup() }
+})
+
+test('default-on fold keeps tool_use/tool_result paired and leaves the stored transcript alone', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const sid = sidOf(ctx)
+    ctx.settings.put({ model: 'openai:gpt-5' } as never)
+    say(ctx, sid, 'go')
+    ctx.msgs.append(sid, { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'x', input: {} }] } as Msg)
+    ctx.msgs.append(sid, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'z'.repeat(NUDGE_AT * 4) }] } as Msg)
+    reply(ctx, sid)
+    say(ctx, sid, 'next')
+    const stored = JSON.stringify(ctx.msgs.load(sid))
+    compress(ctx, sid, ['m00000-m00003'], 'ran x')
+    const view = fold(ctx, sid, ctx.msgs.load(sid))
+    const ids = (role: string, type: string) => view.filter((m) => m.role === role).flatMap((m) => (m.content as { type: string; id?: string; tool_use_id?: string }[]).filter((b) => b.type === type).map((b) => b.id ?? b.tool_use_id))
+    assert.deepEqual(ids('assistant', 'tool_use'), ids('user', 'tool_result'))
+    assert.equal(JSON.stringify(ctx.msgs.load(sid)), stored)
   } finally { cleanup() }
 })
