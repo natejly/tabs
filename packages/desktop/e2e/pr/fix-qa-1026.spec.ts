@@ -26,7 +26,8 @@ test('#253 composer: Mod+Shift+M cycles Auto -> Plan -> Skip -> Normal -> Auto w
   await expect(composer).toHaveClass(/mode-plan/)
   expect(await flags()).toEqual([true, false, false])
 
-  await box.press(CHORD) // Plan -> Skip: no confirm
+  await box.press(CHORD) // Plan -> Skip: asks to confirm
+  await page.getByRole('dialog', { name: 'Skip permissions?' }).getByRole('button', { name: 'Turn on' }).click()
   await expect(label).toHaveText('Skip permissions')
   expect(await flags()).toEqual([false, true, false])
   await box.press(CHORD)
@@ -35,9 +36,7 @@ test('#253 composer: Mod+Shift+M cycles Auto -> Plan -> Skip -> Normal -> Auto w
 
   // /skip is explicit (/skip) and asks once per chat per run: accept the confirm.
   await box.fill('/skip'); await box.press('Enter')
-  const dlg = page.getByRole('dialog', { name: /Skip permissions/ })
-  await expect(dlg).toBeVisible()
-  await dlg.getByRole('button', { name: 'Turn on' }).click()
+  // The cycle above already confirmed Skip for this chat, so /skip does not ask again.
   await expect(label).toHaveText('Skip permissions')
   await expect(composer).toHaveClass(/mode-skip/)
   expect(await flags()).toEqual([false, true, false])
