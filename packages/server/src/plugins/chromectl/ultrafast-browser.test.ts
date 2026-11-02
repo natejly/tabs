@@ -323,3 +323,17 @@ test('default dispatch: an unset browserAgent runs Ultrafast, explicit openai-de
     assert.equal(a.calls.decisions.length, 0)
   } finally { globalThis.fetch = orig }
 })
+
+test('BLOCKED on a login wall returns "Blocked: <reason>" and does not start the slower loop', async () => {
+  const s = await setup({ 'https://shop.example.com/': { title: 'Sign in', text: 'Please sign in', els: [{ ref: '1', role: 'password', name: 'Password' }] } })
+  const a = api(seq(D('BLOCKED')))
+  const r = await run(s, a)
+  assert.match(r.text, /^Blocked: .*sign in/)
+  assert.equal(r.engine, 'ultrafast')
+  assert.equal(a.calls.responses.length, 0) // runBrowse never started
+  // an error page too
+  const e = await setup({ 'https://shop.example.com/': { title: '404 Not Found', text: 'Nothing here', els: [] } })
+  const a2 = api(seq(D('BLOCKED')))
+  assert.match((await run(e, a2)).text, /^Blocked: .*error page/)
+  assert.equal(a2.calls.responses.length, 0)
+})

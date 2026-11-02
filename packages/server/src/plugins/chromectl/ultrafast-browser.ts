@@ -83,6 +83,15 @@ export function pick(answers: unknown, name: string, values: string[]): { option
   return typeof p === 'number' && p >= 0 && p <= 1 ? { option, p } : { option, p: 1 }
 }
 
+/** Why the page cannot be worked on by any agent (login wall, captcha, error page), or null. Slower fallback loops cannot get past these either; the owner has to. */
+export function blockedReason(tb: Table): string | null {
+  const head = `${tb.title}\n${tb.text.slice(0, 400)}`
+  if (/captcha|verify (that )?you('| a)re (a )?human|are you a robot|unusual traffic/i.test(head)) return 'the page shows a captcha'
+  if (tb.els.some((e) => e.role === 'password') || /\b(sign|log)[ -]?in\b/i.test(tb.title)) return 'the page needs the owner to sign in (login wall)'
+  if (/\b(404|403|500|502|503)\b|not found|can.t be reached|access denied|forbidden|err_[a-z_]+|site can.t be reached/i.test(head)) return 'the page is an error page'
+  return null
+}
+
 const hash = (s: string) => createHash('sha1').update(s).digest('hex')
 
 /** The first JSON object's string `text`, or null. */
@@ -157,7 +166,11 @@ export async function runUltrafast(o: BrowseOpts): Promise<BrowseResult> {
       }
       const op = pick(answers, 'operation', questions[0]!.choices.map((c) => c.value))
       if (!op || op.p < MIN_P) { if (++fails >= FAILS) return await fallback('the model gave no usable answer'); continue }
-      if (op.option === 'BLOCKED') return await fallback('the model reported it was blocked')
+      if (op.option === 'BLOCKED') {
+        const why = blockedReason(tb)
+        if (why) return done(`Blocked: ${why} at ${tb.url}. Ask the owner to deal with it in Chrome, then try again.\n\nActions: ${history.join('; ') || 'none'}`)
+        return await fallback('the model reported it was blocked')
+      }
       if (op.option === 'DONE') return await finish()
       const o_ = op.option as Op
       const key_ = hash(`${tb.url}\n${tb.els.map(line).join('\n')}\n${o_}`)

@@ -265,3 +265,15 @@ test('an implicit-default Bot still gets an approval gate on a non-allowed site'
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: f.fetch, source: 'user' })
   assert.equal(s.gates.length, 1)
 })
+
+test('runBrowse keeps only the last 2 page observations in full; earlier ones become a stub', async () => {
+  const s = await setup()
+  setSites(s.ctx, ['example.com'])
+  const rp = (id: string) => fc('read_page', T({ filter: 'all' }), id)
+  const { fetch, reqs } = scripted([[rp('c1')], [rp('c2')], [rp('c3')], [rp('c4')], [say('done')]])
+  await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch, source: 'user' })
+  const outs = reqs[4]!.body.input.filter((i: any) => i.type === 'function_call_output')
+  assert.deepEqual(outs.map((o: any) => o.call_id), ['c1', 'c2', 'c3', 'c4'])
+  assert.deepEqual(outs.map((o: any) => o.output === '[earlier page observation omitted]'), [true, true, false, false])
+  assert.ok(!JSON.stringify(reqs[4]!.body.input).includes('Buy now') || outs[3].output[0].text.includes('Buy now'))
+})

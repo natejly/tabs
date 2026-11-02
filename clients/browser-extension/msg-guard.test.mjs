@@ -53,7 +53,7 @@ test('server commands: allowlist and field types', () => {
   const ok = [
     ['navigate', { url: 'https://example.com/a?b=1', tabId: 4 }], ['navigate', { url: 'http://x.test' }], ['tab_new', {}], ['tab_new', { url: 'https://a.test' }], ['tabs_list'],
     ['click', { ref: '12' }], ['click', { coordinate: [10.5, 20] }], ['type', { ref: '3', text: 'hello' }], ['key', { keys: 'ctrl+a' }],
-    ['scroll', { direction: 'down', amount: 2 }], ['info', { tabId: 1, ref: null }], ['screenshot', {}], ['read_page', { tabId: 2 }], ['get_text', {}],
+    ['scroll', { direction: 'down', amount: 2 }], ['info', { tabId: 1, ref: null }], ['screenshot', {}], ['read_page', { tabId: 2 }], ['read_page', { offset: 300, viewport_only: true, query: 'Sign in' }], ['type', { ref: '2', text: 'x', append: true }], ['get_text', {}],
     ['confirm', { text: 'Click on x.com', site: 'x.com', offerAllowSite: true }], ['tab_close', { tabId: 1 }], ['tab_switch', { tabId: 1 }],
   ];
   for (const [cmd, args] of ok) assert.equal(ctx.c(cmd, args), null, cmd);
@@ -62,6 +62,7 @@ test('server commands: allowlist and field types', () => {
     ['navigate', { url: 5 }], ['navigate', { url: 'https://a.test', tabId: '4' }], ['navigate', { tabId: 1.5 }], ['type', { text: 'x'.repeat(100001) }], ['type', { text: 5 }], ['click', { ref: 'x'.repeat(17) }],
     ['click', { coordinate: [1] }], ['click', { coordinate: [1, NaN] }], ['click', { coordinate: ['1', 2] }], ['click', { coordinate: [Infinity, 2] }], ['key', { keys: 'x'.repeat(65) }], ['key', {}],
     ['scroll', { direction: 'sideways' }], ['scroll', { amount: NaN }], ['scroll', { amount: '2' }], ['confirm', { text: 5 }],
+    ['read_page', { offset: -1 }], ['read_page', { offset: 1.5 }], ['read_page', { viewport_only: 'yes' }], ['read_page', { query: 'x'.repeat(201) }], ['read_page', { query: 5 }], ['type', { text: 'x', append: 'yes' }],
   ];
   for (const [cmd, args] of bad) assert.ok(ctx.c(cmd, args), `${cmd} ${JSON.stringify(args)?.slice(0, 40)}`);
   assert.equal(ctx.c('tabs_list', undefined), null);
@@ -107,7 +108,7 @@ function boot() {
     permissions: { contains: async () => true, onAdded: ev(), onRemoved: ev() },
     action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
     sidePanel: { setPanelBehavior: async () => {} }, commands: { onCommand: ev() }, contextMenus: { onClicked: ev(), create() {} },
-    tabs: { onUpdated: ev(), query: async () => [] }, scripting: {},
+    tabs: { onUpdated: ev(), onCreated: ev(), query: async () => [] }, scripting: {},
   };
   const sb = { chrome, navigator: { userAgent: 'Chrome' }, console, setTimeout, clearTimeout, setInterval, crypto, fetch: async () => { calls.fetch++; return { ok: true, status: 200 }; }, WebSocket: class { constructor() { calls.ws++; } } };
   sb.importScripts = (...fs) => fs.forEach((f) => vm.runInContext(read(f), sb, { filename: f }));

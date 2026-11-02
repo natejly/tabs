@@ -112,10 +112,17 @@ export function approvalsByBot(pending, botId) {
   return { mine: mine.sort((a, b) => a.createdAt - b.createdAt), others };
 }
 
+/** Why the control socket last closed, in plain words ('' when there is nothing useful to say). */
+export function closeReason(c) {
+  if (c.code === 4401) return 'Boathouse rejected this browser\'s token (' + (c.reason || 'unauthorized') + '). Open options to pair again';
+  if (c.code === 4000) return 'another browser took over';
+  return c.reason || '';
+}
+
 /** Control state -> [tone, label]. Tones: off, ok, use, bad. Never the permission (amber) tone: that is for approval cards only. */
 export function controlLabel(st) {
   if (!st.enabled) return ['off', 'Off'];
-  if (!st.connected) return ['bad', 'Not connected'];
+  if (!st.connected) return ['bad', st.lastClose ? 'Not connected' + (closeReason(st.lastClose) ? ': ' + closeReason(st.lastClose) : '') : 'Not connected'];
   if (st.stopped) return ['off', 'Stopped'];
   return st.controlling ? ['use', 'Controlling a tab'] : ['ok', 'Connected, ready'];
 }
