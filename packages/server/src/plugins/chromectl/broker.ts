@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { verifyCaptureToken } from '../capture/index.js'
+import { extensionPaired } from '../capture/index.js'
 import { allowedOrigins } from './pair.js'
 import { getSites, setSites, sitesSchema } from './policy.js'
 
@@ -13,16 +14,23 @@ export interface Sock {
   send(data: string): void
   close(code?: number, reason?: string): void
   on(event: string, cb: (...args: any[]) => void): unknown
+  /** Real websockets only: protocol-level ping and a hard close, for half-open detection. */
+  ping?(): void
+  terminate?(): void
 }
 export class ChromeError extends Error {
   constructor(public code: 'not_connected' | 'stopped' | 'timeout' | 'failed', message: string) { super(message) }
 }
 export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to install the Boathouse extension in Chrome (Apps > Your Chrome has the steps), open its side panel and turn on "Let Boathouse use Chrome".'
+/** The extension has been paired or seen on this server: it is installed, just not connected right now. */
+export const NOT_CONNECTED_PAIRED = 'Your Chrome is installed but not connected right now. Ask the owner to open Chrome (or its Boathouse side panel) so the extension reconnects, then try again.'
 export const ACTIVE_MS = 15_000
 export const STOPPED = "The owner stopped Chrome control. Stop and wait; don't retry until they resume."
 export const HELLO_MS = 5_000
+/** ws ping every 20 s; no pong within 10 s means a half-open socket (sleep, dead network): terminate it. */
+export const BEAT = { pingMs: 20_000, pongMs: 10_000 }
 
-interface Pending { resolve(v: any): void; reject(e: Error): void; timer: NodeJS.Timeout; off?(): void }
+interface Pending { sock: Sock; resolve(v: any): void; reject(e: Error): void; timer: NodeJS.Timeout; off?(): void }
 
 /** The one connected extension. A newer connection replaces the older one. */
 export class Broker {
@@ -30,7 +38,13 @@ export class Broker {
   private pending = new Map<string, Pending>()
   stopped = false
   lastCommandAt = 0
-  constructor(private ctx: Ctx, private helloMs = HELLO_MS) {}
+  private seen = false
+  constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT) {}
+  /** Why a command can't go out: install steps only while the extension was never paired or seen. */
+  notConnected(): string { return this.seen || extensionPaired(this.ctx) ? NOT_CONNECTED_PAIRED : NOT_CONNECTED }
+  private failPending(ws: Sock): void {
+    for (const p of [...this.pending.values()]) if (p.sock === ws) p.reject(new ChromeError('not_connected', 'Chrome disconnected'))
+  }
   get connected(): boolean { return !!this.sock }
   /** A command went out recently: Boathouse is using Chrome right now. */
   get active(): boolean { return !!this.sock && !this.stopped && Date.now() - this.lastCommandAt < ACTIVE_MS }
@@ -40,6 +54,9 @@ export class Broker {
     let ready = false
     const hello = setTimeout(() => ws.close(4401, 'hello timeout'), this.helloMs)
     hello.unref()
+    let beat: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
+    const stopBeat = () => { clearInterval(beat); clearTimeout(deadline) }
+    ws.on('pong', () => clearTimeout(deadline))
     ws.on('message', (raw: unknown) => {
       let m: any
       try { m = JSON.parse(String(raw)) } catch { return }
@@ -48,20 +65,30 @@ export class Broker {
         clearTimeout(hello)
         if (m.type !== 'hello' || !verifyCaptureToken(this.ctx, m.token)) return ws.close(4401, 'bad token')
         ready = true
-        if (this.sock && this.sock !== ws) this.sock.close(4000, 'replaced')
+        if (this.sock && this.sock !== ws) { const old = this.sock; old.close(4000, 'replaced'); this.failPending(old) }
         this.sock = ws
+        this.seen = true
         this.stopped = false
+        if (ws.ping) {
+          beat = setInterval(() => {
+            ws.ping!()
+            clearTimeout(deadline)
+            deadline = setTimeout(() => (ws.terminate ?? ws.close).call(ws), this.beat.pongMs)
+            deadline.unref()
+          }, this.beat.pingMs)
+          beat.unref()
+        }
         return
       }
       this.onMessage(ws, m)
     })
     ws.on('close', () => {
       clearTimeout(hello)
+      stopBeat()
+      this.failPending(ws)
       if (this.sock !== ws) return
       this.sock = undefined
       this.stopped = false
-      for (const p of this.pending.values()) p.reject(new ChromeError('not_connected', 'Chrome disconnected'))
-      this.pending.clear()
     })
     ws.on('error', () => {})
   }
@@ -87,7 +114,7 @@ export class Broker {
 
   /** Run a command in the extension and wait for its reply. */
   send<T = any>(cmd: string, args: Record<string, unknown> = {}, o: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<T> {
-    if (!this.sock) return Promise.reject(new ChromeError('not_connected', NOT_CONNECTED))
+    if (!this.sock) return Promise.reject(new ChromeError('not_connected', this.notConnected()))
     if (this.stopped) return Promise.reject(new ChromeError('stopped', STOPPED))
     const id = uid()
     this.lastCommandAt = Date.now()
@@ -97,8 +124,9 @@ export class Broker {
       const timer = setTimeout(() => { done(); reject(new ChromeError('timeout', `Chrome did not answer ${cmd} in time`)) }, o.timeoutMs ?? 30_000)
       if (o.signal?.aborted) return onAbort()
       o.signal?.addEventListener('abort', onAbort, { once: true })
-      this.pending.set(id, { resolve: (v) => (done(), resolve(v)), reject: (e) => (done(), reject(e)), timer })
-      this.sock!.send(JSON.stringify({ id, cmd, args }))
+      const sock = this.sock!
+      this.pending.set(id, { sock, resolve: (v) => (done(), resolve(v)), reject: (e) => (done(), reject(e)), timer })
+      sock.send(JSON.stringify({ id, cmd, args }))
     })
   }
 }
