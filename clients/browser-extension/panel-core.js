@@ -115,6 +115,7 @@ export function approvalsByBot(pending, botId) {
 /** Why the control socket last closed, in plain words ('' when there is nothing useful to say). */
 export function closeReason(c) {
   if (c.code === 4401) return 'Boathouse rejected this browser\'s token (' + (c.reason || 'unauthorized') + '). Open options to pair again';
+  if (c.code === 4002) return 'Another browser is connected';
   if (c.code === 4000) return 'another browser took over';
   return c.reason || '';
 }
