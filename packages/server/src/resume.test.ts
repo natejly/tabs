@@ -4,6 +4,7 @@ import type { Agent } from '@boathouse/protocol'
 import { kvGet, kvSet } from './db.js'
 import { loadCheckpoint, saveCheckpoint, stepsFrom } from './checkpoint.js'
 import type { Ctx } from './ctx.js'
+import { runOwnerTool, targetOf } from './toolpipeline.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolDef } from './tools/types.js'
 
@@ -111,7 +112,9 @@ test('plan: reversible steps skip approval; a delete still waits for one approva
   try {
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'needs-approval' } })
-    await send(ctx, main.id, 'u', 'list it')
+    // Only the owner pressing Build opens a plan for gating; the model's own todo_write below keeps that approval.
+    await runOwnerTool(ctx, { t: targetOf(ctx, { agentId: main.id, sessionId: main.currentSessionId }), plugin: 'core', tool: 'todo_write', input: PLAN })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'u', text: 'list it', initiator: 'user', keepPlan: true })
     await ctx.loop.idle(main.id)
     assert.deepEqual(box.commands, ['echo hi'])
     assert.equal(bodies(ctx, main.id).some((b) => b.kind === 'approval'), false)
