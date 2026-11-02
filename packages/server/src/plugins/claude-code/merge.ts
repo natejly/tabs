@@ -15,6 +15,7 @@ import { env as clock, merges, repoOf, sessions, type Rec } from './store.js'
 
 const QA_TIMEOUT_MS = 20 * 60_000
 const TAIL = 20 * 1024
+const NO_TESTS = 'Warning: no tests ran (the repo has no test script, only typecheck ran).'
 
 /** Test seam: the QA command runner (stdout and stderr interleaved; `out` is the last 20 KB). */
 export const env = {
@@ -143,11 +144,21 @@ async function runJob(ctx: Ctx, job: CodeMergeJob): Promise<void> {
     if (!paths.length) throw e
     return update(ctx, job, { state: 'conflict', error: `Conflicts: ${paths.join(', ')}` })
   }
-  update(ctx, job, { state: 'merged', mergedInto: into })
+  // 4. QA again on the merged tree: the branch passing says nothing about the combination. Failure undoes the merge commit.
+  const post = await env.sh(qa, target, QA_TIMEOUT_MS, buildEnv(ctx, 'cli'))
+  if (post.exit !== 0) {
+    await git(target, ['reset', '--hard', 'ORIG_HEAD']) // set by the merge just above; target was clean before it
+    fail(`QA failed on the merged result in ${into} (exit ${post.exit}); the merge was undone`, { qaExit: post.exit, qaTail: scrub(ctx, tailOf(post.out, TAIL)) })
+    ping(ctx, s.agentId, `QA failed after merge: ${s.title}`.slice(0, 100))
+    return
+  }
+  const noTests = !repo.qa && !/\btest\b/.test(qa) // auto-detected and no test script: only typecheck ran
+  const tail = scrub(ctx, tailOf(post.out, TAIL))
+  update(ctx, job, { state: 'merged', mergedInto: into, qaTail: noTests ? `${NO_TESTS}\n${tail}`.trim() : tail })
   try { // the merge is done: a failing notification must not flip the job to failed
     ctx.inbox.publish({
       id: `merge:${job.id}`, pluginId: 'claude-code', agentId: s.agentId, kind: 'result', title: `Ready to push: ${s.title}`,
-      summary: `Merged ${branch} into ${into}. Push?`, actionable: true, href: s.cardId ? `chat/${s.agentId}?entry=${s.cardId}` : `chat/${s.agentId}`,
+      summary: `Merged ${branch} into ${into}. Push?${noTests ? ` ${NO_TESTS}` : ''}`, actionable: true, href: s.cardId ? `chat/${s.agentId}?entry=${s.cardId}` : `chat/${s.agentId}`,
       actions: [{ id: 'push', label: 'Push' }],
     })
     ping(ctx, s.agentId, 'QA passed, ready to push')
