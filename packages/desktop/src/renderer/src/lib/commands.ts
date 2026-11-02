@@ -20,12 +20,15 @@ export interface CommandEnv {
   toggleTalk(): void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
-  /** `/skip`: turn Skip permissions on (asks to confirm first; the Shift+Tab cycle does not). */
+  /** `/skip`: turn Skip permissions on (asks to confirm first, like the Shift+Tab cycle). */
   skip(): Promise<void> | void
   /** `/auto`: turn Auto mode on (a classifier allows, asks or denies each gated call). */
   auto(): Promise<void> | void
   notify(msg: string): void
 }
+/** The Skip confirm dialog; names the four floors the gate still asks for (P14). */
+export const SKIP_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.'
+
 /** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Auto -> Plan -> Skip permissions -> Normal -> Auto. Both the cycle and /skip ask to confirm before turning Skip on. */
 export type ComposerMode = 'normal' | 'auto' | 'plan' | 'skip'
 export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : a?.autoMode ? 'auto' : 'normal')

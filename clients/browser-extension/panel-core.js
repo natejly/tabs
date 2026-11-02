@@ -148,6 +148,8 @@ export function pickerBots(agents, openId) {
 export const agentMode = (a) => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : 'normal');
 export const nextMode = (m) => (m === 'normal' ? 'plan' : m === 'plan' ? 'skip' : 'normal');
 export const modePatch = (m) => ({ planMode: m === 'plan', skipPermissions: m === 'skip' });
+/** Entering Skip asks once per chat session (mirrors desktop skipOk); `ok` is a Set of session ids. */
+export const skipNeedsConfirm = (next, ok, sessionId) => next === 'skip' && !ok.has(sessionId);
 export const MODE_LABEL = { normal: '', plan: 'Plan', skip: 'Skip permissions' };
 /** Plain Shift+Tab, not mid-IME. */
 export const isModeKey = (e) => e.key === 'Tab' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing;

@@ -1,6 +1,6 @@
 import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
 import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
-import { Coll, type DB } from './db.js'
+import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Transcript } from './transcript.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
@@ -38,7 +38,7 @@ export class Agents {
   lookup?: { plugin(id: string): boolean; skill(name: string): boolean }
   /** Defaults for new Bots (manifests with defaultEnabled). Wired by createCtx. */
   defaultPlugins: () => string[] = () => LEGACY_PLUGINS
-  constructor(db: DB, private hub: Hub, private tx: Transcript) {
+  constructor(private db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
     for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; this.coll.put(a) } // skip permissions resets to Normal on restart
   }
@@ -109,7 +109,7 @@ export class Agents {
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
     if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' || patch.browserAgent === 'openai-ultrafast' || patch.browserAgent === 'model' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
     if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
-    if (patch.autoMode !== undefined) patch.autoMode ? (next.autoMode = true) : delete next.autoMode
+    if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
@@ -165,7 +165,7 @@ export class Agents {
     a.currentSessionId = uid()
     delete a.planMode // plan mode never carries into a new chat
     delete a.skipPermissions
-    a.autoMode = true // Auto is the default for every new chat
+    a.autoMode = a.autoMode !== false // Auto is the default for every new chat; an explicit Normal stays
     this.coll.put(a)
     this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
     this.hub.publish('agent', a)
@@ -187,6 +187,13 @@ export class Agents {
       a.plugins = [...LEGACY_PLUGINS]
       this.coll.put(a)
     }
+  }
+
+  /** One-time: Bots from before autoMode existed (key absent) get Auto; an explicit false is the owner's Normal. */
+  migrateAutoMode(): void {
+    if (kvGet(this.db, 'migrated:autoMode')) return
+    for (const a of this.list()) if (a.kind === 'bot' && a.autoMode === undefined) this.coll.put({ ...a, autoMode: true })
+    kvSet(this.db, 'migrated:autoMode', '1')
   }
 
   /** Boot-time, idempotent: a Bot on an OpenAI model that is no longer offered moves to gpt-6.1-sol; still-listed models are kept. */

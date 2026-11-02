@@ -116,7 +116,7 @@ struct ChatView: View {
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
         .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
             Button("Turn on", role: .destructive) { setMode(plan: false, skip: true) }
-        } message: { Text("This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).") }
+        } message: { Text("The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.") }
         .confirmationDialog("Stop this crew?", isPresented: $confirmStop, titleVisibility: .visible) {
             Button("Stop crew", role: .destructive) { Task { await state.stopCrew(id) } }
             Button("Cancel", role: .cancel) {}

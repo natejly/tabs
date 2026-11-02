@@ -131,6 +131,7 @@ export async function recover(ctx: Ctx): Promise<void> {
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
+  ctx.agents.migrateAutoMode()
   ctx.agents.migrateModels()
   ctx.settings.migrateOpenAiModels()
   for (const p of ctx.plugins.list()) {
