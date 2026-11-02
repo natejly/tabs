@@ -1,7 +1,7 @@
 import { wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { ChildProcess } from 'node:child_process'
+import { execFileSync, type ChildProcess } from 'node:child_process'
 import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -20,6 +20,11 @@ export interface JobBind {
   boxAgentId?: string
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
+}
+
+/** ps identity check so a recycled pid is never killed (same idea as the claude-code runner). */
+export const recoverEnv = {
+  isCoder: (pid: number): boolean => { try { return /codex|cursor/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
 }
 
 /** Async work the agent started. Exit comes from the child process or a pid check, never a name search. */
@@ -153,6 +158,11 @@ export class Tasks {
   recover(): void {
     for (const t of this.coll.list()) {
       if (t.status !== 'running') continue
+      if (/^(codex|cursor):/.test(t.handle ?? '')) { // the run's sink and queue died with the old server: no reattach, so stop the orphan and close the task
+        if (t.pid && t.where !== 'box' && pidAlive(t.pid) && recoverEnv.isCoder(t.pid)) killPid(t.pid)
+        this.finish(t.id, 'failed', 'server restarted')
+        continue
+      }
       if (t.watchPid && t.pid && t.where === 'box') continue
       if (t.watchPid && t.pid && pidAlive(t.pid)) continue
       if (t.watchPid && t.pid) this.close(t, 'failed', readExit(t.logPath), 'process was gone after restart')
