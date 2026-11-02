@@ -2,7 +2,7 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
-import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, type PaneTab } from '../lib/commands'
+import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -146,7 +146,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const mode = isCrew ? 'normal' : composerMode(agents.find((x) => x.id === agentId))
   const sessionId = agents.find((x) => x.id === agentId)?.currentSessionId ?? ''
   const setMode = async (m: ComposerMode, confirm = true) => {
-    if (confirm && m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: 'This Bot will run tools without asking in this chat (risky actions and unattended runs still ask).', confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
+    if (confirm && m === 'skip' && !skipOk.has(sessionId)) { if (!await askConfirm({ title: 'Skip permissions?', body: SKIP_COPY, confirmLabel: 'Turn on' })) return; skipOk.add(sessionId) }
     await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
   }
   const cycleMode = () => { setMode(nextComposerMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
