@@ -43,6 +43,7 @@ export const hostTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
@@ -92,6 +93,7 @@ export const hostTools: ToolDef[] = [
     properties: { path: S('Path on the owner computer'), content: S('Full file contents') },
     required: ['path', 'content'],
     surface: 'host_write',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Write ${i.path}`,
     detail: raw,
@@ -107,6 +109,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
     required: ['name', 'command'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Start terminal session ${i.name}: ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
@@ -138,6 +141,7 @@ export const hostTools: ToolDef[] = [
     },
     required: ['name'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Send to terminal session ${i.name}`,
     detail: raw,
@@ -152,6 +156,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name'), lines: { type: 'number', description: 'Lines of scrollback to include (default 100, max 2000)' } },
     required: ['name'],
     surface: 'host_read',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Read terminal session ${i.name}`,
     detail: raw,
@@ -166,6 +171,7 @@ export const hostTools: ToolDef[] = [
     properties: { name: S('Session name') },
     required: ['name'],
     surface: 'host_shell',
+    gateWhenTainted: true, // injected content must not run commands on the Mac unasked (Skip waives)
     prepare,
     summary: (i) => `Stop terminal session ${i.name}`,
     detail: raw,
