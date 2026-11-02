@@ -33,11 +33,11 @@ const BH_ARGS = {
   tab_close: (a) => BH_TAB(a.tabId),
   tab_switch: (a) => BH_TAB(a.tabId),
   info: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate),
-  read_page: (a) => BH_TAB(a.tabId),
+  read_page: (a) => BH_TAB(a.tabId) && (BH_OPT(a.offset) || (Number.isInteger(a.offset) && a.offset >= 0)) && (BH_OPT(a.viewport_only) || typeof a.viewport_only === 'boolean') && (BH_OPT(a.query) || BH_STR(a.query, 200)),
   get_text: (a) => BH_TAB(a.tabId),
   screenshot: (a) => BH_TAB(a.tabId),
   click: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate),
-  type: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && (a.text === undefined || BH_STR(a.text, 100000)),
+  type: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && (a.text === undefined || BH_STR(a.text, 100000)) && (BH_OPT(a.append) || typeof a.append === 'boolean'),
   key: (a) => BH_TAB(a.tabId) && BH_STR(a.keys, 64),
   scroll: (a) => BH_TAB(a.tabId) && BH_REF(a.ref) && BH_COORD(a.coordinate) && (a.direction === undefined || ['up', 'down', 'left', 'right'].includes(a.direction)) && (a.amount === undefined || Number.isFinite(a.amount)),
 };
