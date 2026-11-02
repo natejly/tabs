@@ -79,7 +79,8 @@ test('routine intent: watches and daily asks create; unsure ones offer; question
   assert.equal(rem?.action, 'create')
   assert.equal(rem?.onceAt, now + 60 * 60_000)
   assert.match(rem?.reminder ?? '', /call the bank/)
-  assert.equal(routineIntent('remind me sometime'), null)
+  assert.equal(routineIntent('remind me sometime')?.action, 'offer')
+  assert.equal(routineIntent('remind me sometime')?.cron, '')
 })
 
 test('routine intent: statements and time-less asks create nothing (A10)', () => {

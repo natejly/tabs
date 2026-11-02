@@ -332,8 +332,9 @@ export function routineIntent(text: string, now = Date.now(), tz = 'UTC'): Routi
   }
   if (rem) {
     const at = remindAt(line, now, tz)
-    if (!at) return null // no usable time: the model asks once; never default to a daily cron
     const what = rem[1].replace(DURATION, '').replace(/\b(?:(?:on|next)\s+)?(?:tomorrow|tonight|today|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/ig, '').replace(new RegExp(CLOCK.source, 'ig'), '').replace(/[.!]+$/, '').replace(/\s+/g, ' ').replace(/^(?:to|about|that)\s+/i, '').replace(/\s+(?:to|about|that)$/i, '').trim().slice(0, 60)
+    // no usable time: only an offer (creates nothing, the model asks once); never default to a daily cron
+    if (!at) return { action: 'offer', name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: '', prompt: line }
     const base = { name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: '', prompt: line, onceAt: at, reminder: `Time to ${what || 'do that'}.`.slice(0, 200) }
     return { action: unsure ? 'offer' : 'create', ...base }
   }
