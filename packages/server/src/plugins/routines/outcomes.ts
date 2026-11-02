@@ -30,7 +30,7 @@ export const outcomeTools: ToolDef[] = [
     detail: (i) => `${i.goal}\ncheck: ${i.check}\ncron: ${i.cron ?? '0 8 * * *'}`,
     async run(i, c) {
       const o: Outcome = { id: '', agentId: c.t.tAgentId, goal: str(i.goal, 'goal').trim().slice(0, 300), check: str(i.check, 'check').trim().slice(0, 1000) }
-      const r = c.ctx.scheduler.create(o.agentId, { name: name(o.goal), prompt: '-', cron: typeof i.cron === 'string' && i.cron.trim() ? i.cron : '0 8 * * *' })
+      const r = c.ctx.scheduler.create(o.agentId, { name: name(o.goal), prompt: '-', isolated: true, cron: typeof i.cron === 'string' && i.cron.trim() ? i.cron : '0 8 * * *' })
       o.id = r.id
       c.ctx.scheduler.update(r.id, { prompt: promptOf(o) })
       outcomes(c.ctx).put(o)

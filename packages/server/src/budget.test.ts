@@ -151,6 +151,30 @@ test('check order total, bot, provider, feature; only total/bot pause routines',
   } finally { cleanup() }
 })
 
+test('a budget refusal pauses no routine; the next day runs and a reminder is never blocked (A12)', async () => {
+  const { ctx, cleanup } = makeCtx(new Metered())
+  try {
+    const a = ctx.agents.ensureMain()
+    const cron = ctx.scheduler.create(a.id, { name: 'Morning brief', prompt: 'brief me', cron: '0 9 * * *' })
+    const rem = ctx.scheduler.create(a.id, { name: 'Reminder: pills', prompt: 'Reminder', reminder: 'Take pills', cron: '0 21 * * *' })
+    ctx.settings.put({ budget: { dailyUsdTotal: 1, ntfy: false } })
+    spend(ctx, 2)
+    await assert.rejects(ctx.claude.stream(req(a.id, SONNET), h.handlers), /Daily spend limit/)
+    assert.equal(ctx.scheduler.get(cron.id)!.state, 'active')
+    assert.equal(ctx.scheduler.get(rem.id)!.state, 'active')
+    // still paused today: the run is skipped and recorded, the reminder still fires
+    await ctx.triggers.fireRoutine(cron.id)
+    assert.equal(ctx.scheduler.get(cron.id)!.lastResult?.text, 'skipped (budget)')
+    await ctx.triggers.fireRoutine(rem.id)
+    assert.equal(ctx.scheduler.get(rem.id)!.lastResult?.text, 'Take pills')
+    // next day
+    ctx.usage.clearPauses()
+    ctx.settings.put({ budget: { dailyUsdTotal: 1000, ntfy: false } })
+    await ctx.triggers.fireRoutine(cron.id)
+    assert.equal(ctx.scheduler.get(cron.id)!.runs, 1)
+  } finally { cleanup() }
+})
+
 test('featureOf source map', async () => {
   const { featureOf } = await import('@boathouse/protocol')
   const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-router': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
