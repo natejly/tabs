@@ -4,7 +4,6 @@ import type { ReviewRequest } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import type { Target, TurnState } from '../../tools/types.js'
-import { setDecider } from './decide.js'
 import { captureTurn } from './facts.js'
 
 const send = (ctx: Ctx, agentId: string, id: string, msg: string, initiator: 'user' | 'routine' = 'user') =>
@@ -15,6 +14,7 @@ const ownerLines = async (ctx: Ctx, id: string) =>
 
 const reviewer = (facts: string[]) => (r: ReviewRequest) => {
   if (r.source === 'memory-capture') return { facts }
+  if (r.source === 'memory') { const id = /^- (\S+): /m.exec(r.user)?.[1]; return id ? { op: 'NOOP', id, text: '' } : { op: 'ADD', id: '', text: '' } } // the deciding model: a near line is the same fact
   if (r.source === 'botid') return { role: 'Helper' }
   return { verdict: 'allow', reason: 'ok' }
 }
@@ -77,7 +77,7 @@ test('an empty proposal stores nothing', async () => {
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
-    await send(ctx, main.id, 'u1', 'hello')
+    await send(ctx, main.id, 'u1', 'my day was long')
     await ctx.loop.idle(main.id)
     assert.equal(claude.reviews.filter((r) => r.source === 'memory-capture').length, 1)
     assert.deepEqual(await ownerLines(ctx, main.id), [])
@@ -95,20 +95,16 @@ test('questions and overlong proposals are dropped', async () => {
   } finally { cleanup() }
 })
 
-test('capture routes each proposal through the installed decider', async () => {
-  const claude = new FakeClaude([[text('ok')]], reviewer(['Lives in Brooklyn']))
+test('small talk is not sent to the extraction model', async () => {
+  const claude = new FakeClaude([[text('ok')]], reviewer(['Sister is Ada']))
   const { ctx, cleanup } = makeCtx(claude)
-  setDecider(() => ({ action: 'NOOP', text: 'Lives in Brooklyn' }))
   try {
     const main = ctx.agents.ensureMain()
-    await send(ctx, main.id, 'u1', 'I live in Brooklyn.')
+    await send(ctx, main.id, 'u1', 'hi')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.reviews.filter((r) => r.source === 'memory-capture').length, 1)
+    assert.equal(claude.reviews.filter((r) => r.source === 'memory-capture').length, 0)
     assert.deepEqual(await ownerLines(ctx, main.id), [])
-  } finally {
-    setDecider(undefined)
-    cleanup()
-  }
+  } finally { cleanup() }
 })
 
 })

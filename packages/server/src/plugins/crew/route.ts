@@ -3,10 +3,14 @@ import type { Ctx } from '../../ctx.js'
 import { runOwnerTool } from '../../toolpipeline.js'
 import type { Target } from '../../tools/types.js'
 import { errMsg } from '../../util.js'
+import { sizeOf } from '../ambition/size.js'
 import { refusal } from '../agents/exchange.js'
 import { capabilities } from './concierge.js'
 import { roleOf } from './floor.js'
 import { mentionedIds } from './mentions.js'
+
+/** Openers of a message that is only a greeting or thanks. */
+const SMALL_TALK = /^(hi|hello|hey|thanks?|thank you|thx|ok(ay)?|cool|nice|great|got it|sure|yes|no|yep|nope|lol|good (morning|night|evening)|sounds good|perfect|awesome)\b/i
 
 /** Picks below this confidence are answered by the main Bot itself. */
 export const ROUTE_MIN = 0.75
@@ -62,6 +66,7 @@ export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Ta
   if (!bot) {
     if (mode === 'off') return log('self', 'concierge off'), undefined
     if (!bots.length) return log('self', 'no other Bots'), undefined
+    if (sizeOf(m.text) === 'chat' && SMALL_TALK.test(m.text.trim()) && !m.text.includes('?') && m.text.trim().split(/\s+/).length <= 6) return log('self', 'small talk'), undefined // a greeting or thanks is never a hand-off: no model call before the turn starts
     const p = await pickBot(ctx, bots, m.text)
     if (!p || p.confidence < ROUTE_MIN) return log('self', p ? 'low confidence' : 'no clear Bot', p ? { to: p.id, confidence: p.confidence } : {}), undefined
     bot = bots.find((a) => a.id === p.id)!
