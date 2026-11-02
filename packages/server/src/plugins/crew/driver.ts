@@ -4,6 +4,8 @@ import type { ThreadDriver } from '../types.js'
 import { Floor } from './floor.js'
 import { crews } from './store.js'
 
+/** Longest wait for a stopped floor to wind down before a new one opens. */
+const UNWIND_MS = 10_000
 const floors = new WeakMap<Ctx, Map<string, Floor>>()
 const of = (ctx: Ctx) => floors.get(ctx) ?? (floors.set(ctx, new Map()), floors.get(ctx)!)
 
@@ -43,7 +45,10 @@ export const crewThreads: ThreadDriver = {
     }
     if (open) {
       open.stop() // a new owner message halts everything in flight
-      await open.done
+      // L10: the message is already stored; a member stuck in a call that ignores the abort cannot hold the thread (the old floor is left behind, stopped).
+      let tm: NodeJS.Timeout | undefined
+      await Promise.race([open.done, new Promise<void>((r) => { tm = setTimeout(r, UNWIND_MS) })])
+      clearTimeout(tm)
     }
     const floor = new Floor(ctx, crew, msg)
     map.set(crew.id, floor)
