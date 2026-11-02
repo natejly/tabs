@@ -1004,3 +1004,21 @@ t('restart orphan: only a live claude process is killed', [[]], async (x) => {
     assert.ok(events(x.ctx, b.id).some((e) => e.kind === 'note' && /left over from before the restart/.test(e.text)))
   } finally { runnerEnv.isClaude = o.c; runnerEnv.kill = o.k }
 })
+
+test('the hidden report to the Bot redacts token shapes in the last message', () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const sk = `sk-ant-api03-${'x'.repeat(40)}`
+    const sent: string[] = []
+    ;(ctx as unknown as { loop: unknown }).loop = { sendPrompt: async (r: { text: string }) => void sent.push(r.text) }
+    report(ctx, newRec('a', root, { title: 't', lastText: `the key is ${sk}` }), 'finished its turn')
+    assert.ok(sent[0] && !sent[0].includes(sk))
+  } finally { cleanup() }
+})
+
+ti('interactive: the hooks settings file (it carries the hook secret) is created 0600', async (x, pty) => {
+  await x.start()
+  const settings = pty().argv[pty().argv.indexOf('--settings') + 1]!
+  assert.equal(fs.statSync(settings).mode & 0o777, 0o600)
+  assert.equal(fs.statSync(pty().hooks()).mode & 0o777, 0o600)
+})

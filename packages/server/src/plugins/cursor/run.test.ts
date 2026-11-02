@@ -8,7 +8,7 @@ import { PRODUCT_PROMPT } from '../../prompt.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { termEntry, type PtyProc } from '../claude-code/term.js'
-import { beginRun, cursorArgs, ownerInput, cursorModel, ingest, reportOf, runView, type Job, type Sink } from './run.js'
+import { beginRun, cursorArgs, ownerInput, pauseLive, resumeLive, cursorModel, ingest, reportOf, runView, type Job, type Sink } from './run.js'
 
 const devPlugin: PluginManifest = {
   id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
@@ -186,4 +186,42 @@ test('cursor child env is scrubbed but keeps CURSOR_API_KEY and size', async () 
   assert.equal(a[0], '-i')
   assert.ok(a.includes('HOME=/h') && !a.some((x) => /fake-secret|=cur$|fake-tok|fake-pw|_KEY=|TOKEN=|PASSWORD=/.test(x)))
   assert.deepEqual(a.slice(-2), ['cursor-agent', '-p'])
+})
+
+test('queued follow-ups whose controllers were aborted (kill switch) are never spawned', async () => {
+  const ctx = {} as Ctx
+  const spawned: string[] = []
+  const procs: { stdout: PassThrough; close: (c: number) => void }[] = []
+  const h = {
+    spawn(_c: string, args: string[]) { spawned.push(args.join(' ')); const ee = new EventEmitter(); const stdout = new PassThrough(); procs.push({ stdout, close: (c) => ee.emit('close', c) }); return Object.assign(ee, { stdout, stderr: new PassThrough(), kill: () => true }) },
+    worktree: async () => '/wt', gitFiles: async () => [], cwdFor: () => '/wt', remember: () => {}, bin: () => '/fake/cursor',
+  }
+  const ac1 = new AbortController(), ac2 = new AbortController()
+  const done: string[] = []
+  const sink = (tag: string, ac: AbortController): Sink => ({ signal: ac.signal, progress: () => {}, finish: (ok, s) => void done.push(`${tag}:${ok}:${s}`) })
+  const job = (taskId: string): Job => ({ agentId: 'a', repo: '/repo', prompt: 'p', model: 'm', title: 'Fix', taskId } as Job)
+  await beginRun(ctx, job('t1'), sink('t1', ac1), h as never)
+  procs[0]!.stdout.write(`${JSON.stringify({ type: 'thread.started', thread_id: 'tid', session_id: 'tid' })}\n`)
+  assert.equal(await beginRun(ctx, job('t2'), sink('t2', ac2), h as never), 'queued')
+  ac1.abort(); ac2.abort()
+  procs[0]!.close(143)
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(spawned.length, 1)
+  assert.ok(done.includes('t2:false:Cancelled'))
+})
+
+test('pauseLive SIGSTOPs once and resumeLive sends SIGCONT', async () => {
+  const ctx = {} as Ctx
+  const sigs: string[] = []
+  const h = {
+    spawn() { const ee = new EventEmitter(); return Object.assign(ee, { stdout: new PassThrough(), stderr: new PassThrough(), kill: (s?: string) => (sigs.push(String(s)), true) }) },
+    worktree: async () => '/wt', gitFiles: async () => [], cwdFor: () => '/wt', remember: () => {}, bin: () => '/fake/cursor',
+  }
+  const sink: Sink = { signal: new AbortController().signal, progress: () => {}, finish: () => {} }
+  await beginRun(ctx, { agentId: 'p1', repo: '/repo', prompt: 'p', model: 'm', title: 'Fix', taskId: 't1' } as Job, sink, h as never)
+  assert.equal(resumeLive(ctx, 'p1'), false)
+  assert.equal(pauseLive(ctx, 'p1'), true)
+  assert.equal(pauseLive(ctx, 'p1'), false)
+  assert.equal(resumeLive(ctx, 'p1'), true)
+  assert.deepEqual(sigs, ['SIGSTOP', 'SIGCONT'])
 })
