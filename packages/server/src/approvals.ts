@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { ntfyNotifier } from './plugins/notify/push.js'
 import { ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
@@ -273,6 +274,8 @@ export class Approvals {
   private told = new Set<string>()
   /** Chats (by session) where the owner allowed their Mac: in memory, so a restart asks again. */
   private macChats = new Set<string>()
+  /** E23: runs that already sent their one push. */
+  private pushed = new Set<string>()
   /** Chats whose current turn the owner pinned to the Bot's own computer. */
   private boxChats = new Set<string>()
   /** The owner's "always approve in this chat" choices. */
@@ -314,6 +317,8 @@ export class Approvals {
     signal: AbortSignal
     /** Who started this turn; non-user turns are unattended (H4). */
     source?: Initiator
+    /** E23: the run this call belongs to; an unattended card pushes one generic ntfy line per run. */
+    run?: string
     /** The Bot's Skip permissions on an attended owner turn (caller-computed; derived from `source` when unset). Only a floor (send, payment, force-push, secret use) still asks. */
     skip?: boolean
     /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
@@ -448,6 +453,11 @@ export class Approvals {
         : {}),
     })
     publish()
+    // E23: nothing but "needs you" leaves the machine (ntfy topics are public): no card text, tool name or arguments. One per run.
+    if (unattended && p.run && !this.pushed.has(p.run)) {
+      this.pushed.add(p.run)
+      void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox' })).catch(() => {})
+    }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
     const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown>; always?: boolean }>((resolve) => {
