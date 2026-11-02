@@ -17,6 +17,8 @@ export interface DagStep {
 export interface Checkpoint {
   sessionId: string
   source: Initiator
+  /** Set only when the owner approved the plan card (Build). A model's own todo_write never waives a gate. */
+  approvedBy?: 'owner'
   todos: DagStep[]
   /** Successful irreversible (outbound/destructive) calls already performed. A matching call returns the stored result; reversible calls always re-run. */
   effects: { key: string; result: string }[]
@@ -110,7 +112,7 @@ export function loadCheckpoint(db: DB, agentId: string): Checkpoint | undefined 
   try {
     const c = JSON.parse(raw) as Checkpoint
     if (!c || c.sessionId === undefined || !Array.isArray(c.todos)) return undefined
-    return { sessionId: c.sessionId, source: c.source, todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
+    return { sessionId: c.sessionId, source: c.source, ...(c.approvedBy === 'owner' ? { approvedBy: 'owner' as const } : {}), todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
   } catch {
     return undefined
   }
@@ -136,8 +138,8 @@ export function rememberEffect(cp: Checkpoint, key: string, result: string, step
   return { ...cp, effects, todos }
 }
 
-export function planOpen(db: DB, agentId: string, sessionId: string, planEntryId?: string): boolean {
-  if (planEntryId) return true
+/** Does this chat have a plan with unfinished steps? A gate is waived only by an owner-approved one (`anyone` is for retry, which waives nothing); `planEntryId` is for the UI card. */
+export function planOpen(db: DB, agentId: string, sessionId: string, anyone = false): boolean {
   const cp = loadCheckpoint(db, agentId)
-  return !!cp && cp.sessionId === sessionId && !!nextStep(cp.todos)
+  return !!cp && (anyone || cp.approvedBy === 'owner') && cp.sessionId === sessionId && !!nextStep(cp.todos)
 }
