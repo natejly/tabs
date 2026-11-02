@@ -260,9 +260,11 @@ export class Triggers {
       report = this.reports.get(runId)
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'quiet' }
     } catch (e) {
-      failed = true
-      result = { at: this.now(), outcome: 'error', text: scrub(errMsg(e)) }
-      ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: result.text })
+      const err = scrub(errMsg(e))
+      ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
+      report = this.reports.get(runId) // a denied card after routine_report: the report is still the result
+      failed = !report
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'error', text: err }
     } finally {
       this.reports.delete(runId)
       ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // tool cards of the hidden run scope
@@ -279,8 +281,10 @@ export class Triggers {
       state = 'done'
       notice = `Watch "${cur.name}" ended after reaching its limit (${WATCH_MAX_RUNS} runs or 30 days).`
     }
+    if (failed) notice = `Routine "${cur.name}" stopped: ${result.text}`
     if (errStreak >= ERRORS_TO_PAUSE && state === 'active') {
       state = 'paused'
+      notice = `Routine "${cur.name}" paused after repeated errors. Last error: ${result.text}`
       result = { at: result.at, outcome: 'error', text: 'Paused after repeated errors' }
     }
     ctx.scheduler.put({ ...cur, state, errStreak, lastResult: result }, state === 'done' && cur.state !== 'done' ? 'done' : undefined)

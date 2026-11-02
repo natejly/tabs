@@ -35,7 +35,12 @@ export function sanitizePresentation(p: Presentation): Presentation {
       return r
     })
   }
-  if (p.fields) out.fields = p.fields.slice(0, 12).map((f) => ({ label: sanitizeText(f.label, 60), value: sanitizeText(f.value, NEWLINE_LABELS.test(f.label) ? 2000 : 200, NEWLINE_LABELS.test(f.label)) }))
+  if (p.fields) {
+    out.fields = p.fields.slice(0, 12).map((f) => ({ label: sanitizeText(f.label, 60), value: sanitizeText(f.value, NEWLINE_LABELS.test(f.label) ? 2000 : 200, NEWLINE_LABELS.test(f.label)) }))
+    // A cut command hides its tail from the owner; say so (the full text still runs).
+    const cut = p.fields.find((f) => NEWLINE_LABELS.test(f.label) && f.value.length > 2000)
+    if (cut) out.warning = sanitizeText([out.warning, `Showing first 2000 of ${cut.value.length} chars`].filter(Boolean).join(' '), 300)
+  }
   return out
 }
 

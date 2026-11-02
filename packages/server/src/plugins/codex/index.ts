@@ -1,11 +1,13 @@
 import { wakeFailed } from '../../errors.js'
 import { eventLine, quoted } from '../../eventline.js'
+import fs from 'node:fs'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { mem } from '../claude-code/memory.js'
+import { isRepo } from '../claude-code/repos.js'
 import { CODING_FREE_PCT, CODING_PAUSE_PCT, guardQuickFile, hasCodingSkill } from '../coding/gate.js'
 import { termRead, termReady, termSeed } from '../claude-code/term.js'
 import { config as codeConfig } from '../claude-code/store.js'
@@ -57,10 +59,13 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'sandbox'>): P
     : `Started codex (${task.id}) in a git worktree, sandbox ${sandbox === 'bypass' ? 'OFF (owner bypass)' : sandbox}. The result will list files from git status and the run output. Do not describe progress this result has not confirmed.`
 }
 
+const realRepo = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+
 const tools: ToolDef[] = [{
   name: 'codex_run',
   description: 'Start the OpenAI Codex CLI in a new git worktree (workspace-write sandbox). Only for real coding work in a repo; never for quick file or shell tasks. Follow the codex_run rules. resume continues a session. Report only what this call returns.',
   parentOnly: true,
+  outboundWhenTainted: true, // same shape as claude_code_start's GATED: injected content must not start an unsandboxed agent unasked
   surface: 'host_shell',
   properties: {
     repo: S('Absolute path of the git repo'),
@@ -73,9 +78,10 @@ const tools: ToolDef[] = [{
   async prepare(i) { return guardQuickFile(i) },
   summary: (i) => `Codex: ${String(i.title || i.prompt || '').slice(0, 80)}`,
   async run(i, c) {
-    const repo = str(i.repo, 'repo').trim()
+    const repo = realRepo(str(i.repo, 'repo').trim()) // symlinks resolved so the checked path is the one git runs in
     const prompt = str(i.prompt, 'prompt').trim()
     if (!repo.startsWith('/') || prompt.length === 0) throw new Error('repo must be an absolute path and prompt must not be empty')
+    if (!repo.startsWith('/') || !isRepo(repo)) throw new Error('repo must be an absolute path to a git work tree')
     const model = typeof i.model === 'string' ? i.model.trim() : ''
     if (model && !/^[\w.:-]{1,80}$/.test(model)) throw new Error('model must be a plain model id such as gpt-5-codex')
     if (!resolveCodexBin()) throw new Error('The Codex CLI is not installed. Ask the owner to install it (brew install --cask codex, or the ChatGPT app) and run `codex login`.')

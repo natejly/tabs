@@ -17,6 +17,9 @@ const HOME_REL: { rel: string; prefix?: boolean }[] = [
   { rel: 'Library/Application Support/Firefox' },
   { rel: 'Library/Safari' }, { rel: 'Library/Cookies' }, { rel: 'Library/Messages' }, { rel: 'Library/Application Support/AddressBook' },
   { rel: '.claude/.credentials', prefix: true },
+  { rel: '.npmrc' }, { rel: '.netrc' }, { rel: '.git-credentials' }, { rel: '.config/gh' }, { rel: '.docker/config.json' }, { rel: '.kube/config' },
+  { rel: '.pypirc' }, { rel: '.cargo/credentials.toml' }, { rel: '.config/op' }, { rel: '.claude.json' }, { rel: 'Library/Mail' },
+  { rel: 'Library/Application Support/Arc' }, { rel: 'Library/Application Support/Microsoft Edge' }, { rel: 'Library/Application Support/Slack' }, { rel: 'Library/Application Support/1Password' },
 ]
 
 const real = (p: string) => { try { return realpathSync(p) } catch { return p } }

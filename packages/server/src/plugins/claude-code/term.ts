@@ -14,7 +14,7 @@ export function childEnv(base: Record<string, string | undefined> = process.env)
   delete e.CLAUDE_KEY
   const gk = Object.keys(e).filter((k) => /^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)$/.test(k)) // a git config set is kept whole or dropped whole
   const dropGit = gk.some((k) => k.startsWith('GIT_CONFIG_VALUE_') && /(TOKEN|SECRET|PASSWORD|PASSWD|authorization|bearer|^(ghp|gho|github_pat|sk)[-_])/i.test(e[k] ?? ''))
-  for (const k of Object.keys(e)) if (gk.includes(k) ? dropGit : /^(CLAUDECODE|CLAUDE_PID|CLAUDE_JOB_DIR|AI_AGENT|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|EXECPATH|REMOTE_SESSION_ID|CONTAINER_ID|MESSAGING_.*))$/.test(k) || /(KEY|TOKEN|SECRET|PASSWORD|PASSWD)/i.test(k)) delete e[k]
+  for (const k of Object.keys(e)) if (gk.includes(k) ? dropGit : /^(CLAUDECODE|CLAUDE_PID|CLAUDE_JOB_DIR|AI_AGENT|CLAUDE_EFFORT|CLAUDE_CODE_(ENTRYPOINT|SESSION_ID|CHILD_SESSION|SESSION_ATTENDED|EXECPATH|REMOTE_SESSION_ID|CONTAINER_ID|MESSAGING_.*))$/.test(k) || /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|_SK$|_DSN$|_CREDENTIALS$)/i.test(k) || k === 'KUBECONFIG' || (/^BOATHOUSE_/.test(k) && k !== 'BOATHOUSE_SESSION') || /:\/\/[^/\s:@]+:[^/\s@]+@/.test(e[k] ?? '')) delete e[k]
   return e
 }
 
@@ -234,6 +234,7 @@ export function spawnTmux(cmd: string, args: string[], cwd: string, cols = 120, 
     ended = true
     if (timer) clearInterval(timer)
     try { execFileSync('tmux', ['kill-session', '-t', name], { stdio: 'ignore', timeout: 2000 }) } catch { /* already gone */ }
+    try { fs.unlinkSync(log) } catch { /* never created */ }
     stdout.end()
     for (const f of closeFns) f(code)
   }
