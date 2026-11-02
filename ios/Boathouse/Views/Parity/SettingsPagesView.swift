@@ -166,7 +166,7 @@ struct AutonomySettingsView: View {
     }
 
     private func answer(_ r: PendingApproval, _ res: ApprovalResolution) {
-        guard let h = r.actionHash else { return }
+        guard let h = r.actionHash else { state.toast = "Can't approve this here. Open it in its chat or on your Mac."; return }
         act { try await state.api?.resolveApproval(r.approvalId, res, actionHash: h) }
     }
 

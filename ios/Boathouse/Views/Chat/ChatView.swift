@@ -47,6 +47,15 @@ struct ChatView: View {
                             Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
+                        if let err = state.transcriptErrors[id] {
+                            LoadNote(error: err, empty: nil, retry: { Task { await state.loadTranscript(id) } })
+                        } else if visible.isEmpty, queued.isEmpty, state.transcriptLoads[id] != nil, let a = agent {
+                            VStack(spacing: 8) {
+                                BotAvatar(agent: a, size: 48)
+                                Text("No messages yet").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)
+                                Text("Say something below to start the conversation.").font(.footnote).foregroundStyle(Theme.text3)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 48)
+                        }
                         ForEach(visible) { e in
                             entryRow(e, raw: raw, stopIds: stopIds, marks: marks, proxy: proxy).id(e.entryId)
                         }
