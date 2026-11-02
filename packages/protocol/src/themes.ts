@@ -33,6 +33,11 @@ export const THEMES: readonly ThemeDef[] = [
   T('catppuccin-latte', 'Catppuccin Latte', 'light', '#eff1f5 #e6e9ef #dce0e8 #d4d8e1 #ccd0da #acb0be #4c4f69 #4f5266 #5a5d75 #7239d5 #6a30c8 #ffffff #286c1c #825500 #ba143b #1956cd #e6e9ef #713bd0 #276a1a #5a5d75 #9a430c'),
   T('high-contrast', 'High Contrast', 'dark', '#000000 #0a0a0a #141414 #1a1a1a #4d4d4d #8c8c8c #ffffff #ffffff #e0e0e0 #ffd60a #ffe45c #000000 #3dff8a #ffd60a #ff6b6b #5cc8ff #0a0a0a #ff9eff #3dff8a #cfcfcf #ffb454'),
 ]
+/** Label color on a filled --bad button (danger confirm). Kept outside THEME_TOKENS so the generated iOS/extension tables stay unchanged; themes.test + theme-contrast.test check >= 4.5:1 on bad. */
+export const BAD_FG: Readonly<Record<string, string>> = {
+  dark: '#0b0d18', light: '#ffffff', cream: '#fffaf0', midnight: '#0b0d18', 'solarized-light': '#fdf6e3', 'solarized-dark': '#002b36',
+  nord: '#2e3440', 'rose-pine': '#191724', 'catppuccin-mocha': '#1e1e2e', 'catppuccin-latte': '#ffffff', 'high-contrast': '#000000',
+}
 export const THEME_IDS = THEMES.map((t) => t.id) as [string, ...string[]]
 export type ThemeId = string
 export const themeById = (id: string): ThemeDef => THEMES.find((t) => t.id === id) ?? THEMES[0]

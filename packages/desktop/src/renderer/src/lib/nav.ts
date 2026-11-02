@@ -15,6 +15,11 @@ export function visibleSettingsPages(advanced: boolean): SettingsPage[] {
   return SETTINGS_PAGES.filter((p) => advanced || (!ADVANCED_PAGES.includes(p) && !PLAIN_HIDDEN.includes(p)))
 }
 
+/** Page to render: a listed page, or a plain-mode page that is hidden from the list but still opened by a link (Autonomy > View activity). */
+export function currentSettingsPage(page: string, listed: readonly string[]): SettingsPage {
+  return (listed.includes(page) || page === 'routines' || page === 'memory' || page === 'activity') && isPage(page) ? page : 'general'
+}
+
 export const AUTONOMY: { id: Mode; label: string }[] = [
   { id: 'needs-approval', label: 'Ask me first' },
   { id: 'auto-review', label: 'Review, then act' },
