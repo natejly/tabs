@@ -26,7 +26,7 @@ export interface CommandEnv {
   auto(): Promise<void> | void
   notify(msg: string): void
 }
-/** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Auto -> Plan -> Skip permissions -> Normal -> Auto; /skip asks to confirm. */
+/** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Auto -> Plan -> Skip permissions -> Normal -> Auto. Both the cycle and /skip ask to confirm before turning Skip on. */
 export type ComposerMode = 'normal' | 'auto' | 'plan' | 'skip'
 export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : a?.autoMode ? 'auto' : 'normal')
 export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'auto' ? 'plan' : m === 'plan' ? 'skip' : m === 'skip' ? 'normal' : 'auto')
