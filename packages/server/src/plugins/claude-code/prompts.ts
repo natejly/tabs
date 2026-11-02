@@ -13,7 +13,7 @@ import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, word
 import { QUICK_SURE } from '../../decisions.js'
 import { skipFloor } from '../../feel.js'
 import { getSites } from '../web/gate.js'
-import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, webLeak, type Judged } from './policy.js'
+import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -157,7 +157,7 @@ const pending = new Map<string, { rec: Rec; toolName: string; input: Record<stri
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (rec.source !== 'user' || !ctx.agents.get(rec.agentId)?.skipPermissions || dangerous(toolName, input)) return false
-  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input)
+  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, input) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string): void {
@@ -204,15 +204,17 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
-  if (!risky) {
-    if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
-    if (!noAuto && (perms.skipPermissions || autoAllowed(perms, rec.cwd, toolName, input))) return allow('rule', perms.skipPermissions ? 'skip permissions' : 'allowed by the Coding permissions')
-  }
-  // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
   const level = ctx.settings.get().autonomy
   const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
     || (!!rec.tainted && outbound(pi)) || leak
+  if (!risky) {
+    if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
+    // The Coding-config switch gets the Bot Skip's limits: attended only, never past the floors or the never-auto calls.
+    const cfgSkip = perms.skipPermissions && rec.source === 'user' && !never && !skipFloor(`claude_code.${toolName}`, input)
+    if (!noAuto && (cfgSkip || autoAllowed(perms, rec.cwd, toolName, input))) return allow('rule', cfgSkip ? 'skip permissions' : 'allowed by the Coding permissions')
+  }
+  // The Bot's autonomy: careful = the model never decides; balanced = a quick check on simple calls and the main model on read-only closer-look calls (localCheck); high = the main model, and closer-look calls (rule ask, tainted Bash, long input) auto-approve only when it is >= 0.9 sure AND localCheck agrees. Never-auto calls always get the card (with the suggestion).
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
   if (autoOn(ctx)) {
@@ -251,7 +253,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let pid = ''
   const g = await ctx.approvals.gate({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : detailOf(toolName, input)), title: heading, strict: true,
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : detailOf(toolName, input)), title: heading, strict: true, secret: touchesOwnerData(ctx, input),
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     ...(m?.by === 'model' ? { card: { model: { decision: m.decision, reason: m.reason, by: m.by } } } : {}),
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
