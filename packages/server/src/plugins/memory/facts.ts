@@ -67,7 +67,7 @@ export async function captureTurn(ctx: Ctx, t: Target, turn: TurnState, info: { 
   let n = 0
   for (const fact of facts) {
     try {
-      if (!(await rememberLine(ctx, t.agent, fact, { scope: 'owner', source: 'owner' })).startsWith('Already remembered')) n++
+      if (!(await rememberLine(ctx, t.agent, fact, { scope: 'owner', source: 'owner', keepPin: true })).startsWith('Already remembered')) n++
     } catch (e) {
       log.error('plugin', `[plugin memory] fact skipped: ${errMsg(e)}`)
     }

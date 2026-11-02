@@ -97,7 +97,8 @@ function store(ctx: Ctx): MemoryStore {
   return {
     async note(agentId, text, o = {}) {
       const key = keyOf(o.scope, agentId), owner = o.scope === 'owner'
-      const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined)
+      const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined, !o.keepPin)
+      if (!o.keepPin) m.touch(key)
       if (o.at !== undefined) scheduleCompress(ctx, [key]) // an import: summarise the backlog on the low model
       const old = o.supersedes ? m.supersede(key, o.supersedes, n) : undefined
       const nap = m.nextNap(key)

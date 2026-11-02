@@ -70,6 +70,15 @@ const clean = (source?: string) => !source || source === 'owner'
 
 export async function decideMemory(ctx: Ctx, o: { agent: Agent; text: string; scope: MemoryScope; source?: string }): Promise<MemoryDecision> {
   const text = o.text
+  // The same line again is a NOOP without asking a model (and without needing retrieval).
+  const norm = (x: string) => x.toLowerCase().replace(/\s+/g, ' ').trim()
+  try {
+    const rows = await ctx.slots.get('memory', { agent: o.agent }).list(o.scope === 'owner' ? { scope: 'owner' } : { agentId: o.agent.id, scope: 'bot' })
+    const same = rows.find((l) => norm(l.text) === norm(text))
+    if (same) return { op: 'NOOP', id: same.id, text }
+  } catch (e) {
+    if (!(e instanceof SlotError)) throw e
+  }
   const near = await nearest(ctx, o.agent, text, o.scope)
   if (!near.length) return add(text)
   try {
@@ -113,13 +122,13 @@ function publish(ctx: Ctx, agentId: string, scope: MemoryScope, text: string, re
 }
 
 /** Decide, then write through the memory slot. Capture and memory_note share this. */
-export async function rememberLine(ctx: Ctx, agent: Agent, text: string, o: { scope?: MemoryScope; source?: string } = {}): Promise<string> {
+export async function rememberLine(ctx: Ctx, agent: Agent, text: string, o: { scope?: MemoryScope; source?: string; keepPin?: boolean } = {}): Promise<string> {
   const scope = o.scope ?? 'bot'
   const d = await decideMemory(ctx, { agent, text, scope, ...(o.source ? { source: o.source } : {}) })
   if (d.op === 'NOOP' && d.id) return `Already remembered as ${d.id}.`
   const store = ctx.slots.get('memory', { agent })
   const supersedes = d.op === 'UPDATE' || d.op === 'SUPERSEDE' ? d.id : undefined
-  const opts = { scope, ...(o.source ? { source: o.source } : {}), ...(supersedes ? { supersedes } : {}) }
+  const opts = { scope, ...(o.keepPin ? { keepPin: true } : {}), ...(o.source ? { source: o.source } : {}), ...(supersedes ? { supersedes } : {}) }
   const body = d.op === 'UPDATE' ? d.text : text
   let result: string, stored = body
   try {

@@ -85,7 +85,7 @@ export class OptMem {
   constructor(private db: DB) {}
 
   /** Bumped by every change to a scope's lines or summaries, so a wake pinned for a chat knows when it went stale. */
-  private bump(agent: string): void {
+  touch(agent: string): void {
     const k = `optmem.ver:${agent}`
     kvSet(this.db, k, String(Number(kvGet(this.db, k) ?? 0) + 1))
   }
@@ -98,10 +98,10 @@ export class OptMem {
     return (this.db.prepare('SELECT COUNT(*) n FROM mem_log WHERE agent_id=?').get(agent) as { n: number }).n
   }
   /** `by`: the Bot or 'owner' that wrote a shared line. */
-  append(agent: string, text: string, source?: string, at = Date.now(), by?: string): number {
+  append(agent: string, text: string, source?: string, at = Date.now(), by?: string, touch = true): number {
     return this.db.transaction(() => {
-      this.bump(agent)
       const idx = this.len(agent)
+      if (idx > 0 && touch) this.touch(agent) // the first line into an empty scope only replaces the placeholder wake: not worth breaking the cached prefix (note() still touches)
       this.db.prepare('INSERT INTO mem_log(agent_id,idx,text,created_at,source,by,valid_from) VALUES(?,?,?,?,?,?,?)').run(agent, idx, oneLine(text), at, source ?? null, by ?? null, at)
       return idx
     })()
@@ -117,11 +117,11 @@ export class OptMem {
   }
   putNode(agent: string, lo: number, hi: number, text: string): void {
     this.db.prepare('INSERT OR REPLACE INTO mem_tree(agent_id,lo,hi,text) VALUES(?,?,?,?)').run(agent, lo, hi, text)
-    this.bump(agent)
+    this.touch(agent)
   }
   /** Drop a summary and every ancestor built from it; the log is untouched. */
   forget(agent: string, lo: number, hi: number): number {
-    this.bump(agent)
+    this.touch(agent)
     return this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>=?').run(agent, lo, hi).changes
   }
 
@@ -143,8 +143,9 @@ export class OptMem {
 
   /** The start of a block's live lines, shown until the block has a summary. */
   private head(agent: string, lo: number, hi: number): string {
-    const t = this.rows(agent, lo, hi).filter(current).map((r) => r.text).join(' / ')
-    return t.length > 100 ? `${t.slice(0, 99)}…` : t || '(empty)'
+    const t = this.rows(agent, lo, hi).find(current)?.text ?? ''
+    const n = lo ? 14 : 32 // the oldest block gets a longer taste; the rest only enough to tell them apart (prompt budget)
+    return t.length > n ? `${t.slice(0, n - 1)}…` : t || '(empty)'
   }
 
   /** OptMem's nap prompt for the next due merge, or undefined. */
@@ -212,7 +213,7 @@ export class OptMem {
     if (!m || m[1] !== agent || Number(m[2]) === byIdx) return undefined
     const idx = Number(m[2])
     return this.db.transaction(() => {
-      this.bump(agent)
+      this.touch(agent)
       const changes = this.db.prepare('UPDATE mem_log SET superseded_by=? WHERE agent_id=? AND idx=? AND dead=0 AND superseded_by IS NULL').run(byIdx, agent, idx).changes
       if (!changes) return undefined
       this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, idx, idx)
@@ -221,7 +222,7 @@ export class OptMem {
   }
   tombstone(agent: string, idxs: number[]): void {
     this.db.transaction(() => {
-      this.bump(agent)
+      this.touch(agent)
       for (const i of idxs) {
         this.db.prepare("UPDATE mem_log SET text='', dead=1 WHERE agent_id=? AND idx=?").run(agent, i)
         this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, i, i)
@@ -248,12 +249,12 @@ export class OptMem {
     const live = this.db.prepare('SELECT 1 x FROM mem_log WHERE agent_id=? AND idx=? AND dead=0').get(agent, idx)
     if (!live) return false
     this.db.prepare('UPDATE mem_log SET text=? WHERE agent_id=? AND idx=?').run(oneLine(text), agent, idx)
-    this.bump(agent)
+    this.touch(agent)
     this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, idx, idx)
     return true
   }
   delByAgent(agent: string): void {
-    this.bump(agent)
+    this.touch(agent)
     this.db.prepare('DELETE FROM mem_log WHERE agent_id=?').run(agent)
     this.db.prepare('DELETE FROM mem_tree WHERE agent_id=?').run(agent)
   }
