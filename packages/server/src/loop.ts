@@ -368,7 +368,7 @@ export class Loop {
   private bursts = new Map<string, { qs: Queued[]; first: number; last: number; done: Promise<SendPromptResponse>; stopped?: boolean }>()
   /** Write locks, per Bot and `<plugin>:<resource>`. */
   private locks = new Map<string, Promise<void>>()
-  /** L3: turns running now per agent id (the Bot and the thread that hosts it), so a finished crew turn can set both idle. */
+  /** L3: turns running now per agent id (the Bot and the thread that hosts it), so a finished thread turn can set both idle. */
   private live = new Map<string, number>()
   /** L11: one controller per running tool call, by model session; a steer landing aborts them so waiting tools return early. */
   private steerAcs = new Map<string, Set<AbortController>>()
@@ -1054,7 +1054,7 @@ export class Loop {
       return ''
     } finally {
       if (!side) kvSet(ctx.db, inflight, '')
-      // L3: the Bot and the thread that hosts its turn (a crew) are idle once their last turn is over and no queued run or side turn holds them.
+      // L3: the Bot and the thread that hosts its turn (a conversation driver) are idle once their last turn is over and no queued run or side turn holds them.
       for (const id of ids) {
         const n = (this.live.get(id) ?? 1) - 1
         if (n > 0) { this.live.set(id, n); continue }
