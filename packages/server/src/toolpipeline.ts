@@ -22,11 +22,11 @@ export const isOutbound = (def: ToolDef | undefined, listed: boolean, input: Rec
  * The approval decision for a gated call, as the loop makes it. 'plan' / 'decide': runs unasked. 'gate': goes to approvals.gate,
  * where `force` means the owner is asked whatever the surface mode says.
  */
-export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boolean; tainted: boolean; destructive: boolean; hard: boolean; planned: boolean; blocked: boolean; policy: string }): { kind: 'plan' | 'decide' | 'gate'; force: boolean } {
-  const auto = f.decide && !f.hit && !f.outbound && !f.tainted && !f.blocked && f.policy !== 'ask' && f.policy !== 'block'
-  if (f.planned && !f.hard && !f.blocked && f.policy !== 'block') return { kind: 'plan', force: false }
+export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boolean; tainted: boolean; destructive: boolean; hard: boolean; planned: boolean; blocked: boolean; policy: string; floor?: boolean }): { kind: 'plan' | 'decide' | 'gate'; force: boolean } {
+  const auto = f.decide && !f.hit && !f.outbound && !f.tainted && !f.blocked && f.policy !== 'ask' && f.policy !== 'block' && !f.floor
+  if (f.planned && !f.hard && !f.hit && !f.tainted && !f.floor && f.policy !== 'ask' && !f.blocked && f.policy !== 'block') return { kind: 'plan', force: false }
   if (auto) return { kind: 'decide', force: false }
-  return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) }
+  return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) || !!f.floor }
 }
 
 /** The deck plugin's sandboxed tools: exact names, and only when the built-in `deck` plugin owns the call (a same-named tool from another plugin is not covered). */

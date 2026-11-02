@@ -782,7 +782,7 @@ test('imessage: a routine run (starts tainted, unattended) asks even for an allo
   try {
     s.addRec('+14155550100', 'Sam', true)
     let asked = 0
-    const iv = setInterval(() => { for (const e of s.ctx.tx.page('rt:r1')) if (e.body.kind === 'approval' && e.body.status === 'pending') { asked++; assert.equal(e.body.unattended, true); s.ctx.approvals.resolve(e.body.approvalId, 'deny') } }, 5)
+    const iv = setInterval(() => { for (const e of s.ctx.tx.page(s.main.id)) if (e.body.kind === 'approval' && e.body.status === 'pending') { asked++; assert.equal(e.body.unattended, true); s.ctx.approvals.resolve(e.body.approvalId, 'deny') } }, 5)
     try { await s.ctx.loop.runIsolated({ agent: s.ctx.agents.get(s.main.id)!, text: 'go', wrapAs: 'r', why: 'r', routine: { id: 'r1', runId: 'x1' } }) } catch { /* denied run may stop */ } finally { clearInterval(iv) }
     assert.equal(asked, 1)
     assert.equal(outbox(s.ctx).list().length, 0)

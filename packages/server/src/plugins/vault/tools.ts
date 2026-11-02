@@ -83,14 +83,14 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']
 export const vaultToolDefs: ToolDef[] = [
   {
     name: 'vault_list',
-    description: 'List the saved secrets you may use: name, kind, hint, note, and the tools and sites each is allowed for. Never shows values.',
+    description: 'List the saved secrets you may use: name, kind, note, and the tools and sites each is allowed for. Never shows values.',
     properties: {},
     required: [],
     summary: () => 'List saved secrets',
     async run(_i, c) {
       const rows = secrets(c.ctx).list().filter((s) => !s.agents.length || s.agents.includes(c.t.tAgentId))
       if (!rows.length) return 'No saved secrets. Use vault_request to ask the owner to save one.'
-      return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${p.hint ? `, ${p.hint}` : ''}${FIELDS[p.kind] ? `, fields: ${fieldList(s).join('/')}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
+      return rows.map((s) => { const p = pub(s); return `{{vault:${p.name}}} (${p.kind}${FIELDS[p.kind] ? `, fields: ${fieldList(s).join('/')}` : ''}) tools: ${p.tools.join(', ') || 'none yet'}; sites: ${p.sites.join(', ') || 'any'}${p.note ? ` - ${p.note}` : ''}` }).join('\n')
     },
   },
   {

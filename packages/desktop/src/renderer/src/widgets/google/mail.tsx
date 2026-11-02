@@ -70,7 +70,8 @@ const Thread: FC<WidgetProps> = ({ data: d, state, act }) => (
 
 const Draft: FC<WidgetProps> = ({ data: d, state, act }) => {
   const blocked = useBlocked('gmail_send')
-  const initial = useMemo(() => fromDraft(d), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const more = typeof d?.more === 'number' ? d.more : 0
+  const initial = useMemo(() => fromDraft(d), [more]) // eslint-disable-line react-hooks/exhaustive-deps
   const base = useRef(initial) // what the server has (so a From change is only sent when it changed)
   if (state !== 'active') {
     return (
@@ -92,10 +93,12 @@ const Draft: FC<WidgetProps> = ({ data: d, state, act }) => {
   return (
     <Card>
       {blocked && <Row><Meta>Sending is turned off in Apps</Meta></Row>}
+      {more > 0 && <Row><Meta>+{more} more characters not shown</Meta><ActionButton label="Show full text" onClick={() => void act('expand')} /></Row>}
       <EmailComposer
+        key={more}
         initial={initial} quoted={typeof d?.quoted === 'string' ? d.quoted : undefined} attachments={Array.isArray(d?.attachments) ? d.attachments : undefined}
         autosave={save} onDiscard={() => void act('discard')} autoFocusTo={!initial.to.length}
-        primary={{ label: 'Send', confirm: true, onClick: (_s, ctx) => (blocked ? undefined : ctx.flush().then((ok) => ok && act('send'))) }}
+        primary={{ label: 'Send', confirm: true, onClick: (_s, ctx) => (blocked || more > 0 ? undefined : ctx.flush().then((ok) => ok && act('send'))) }}
       />
     </Card>
   )

@@ -3,6 +3,7 @@ import { presentRoutineCreate, presentRoutineDelete, presentRoutineUpdate } from
 import { triggerSchema } from '../plugins/routines/triggers.js'
 import { pointerOnlyPrompt, POINTER_PROMPT_ERROR } from '../feel.js'
 import { eventLine, quoted } from '../eventline.js'
+import { kvGet, kvSet } from '../db.js'
 import { S, str, type ToolCtx, type ToolDef } from './types.js'
 
 const TZ = S('IANA timezone, e.g. America/New_York (defaults to the owner setting)')
@@ -102,14 +103,34 @@ export const routineTools: ToolDef[] = [
     properties: { id: S('Routine id') },
     required: ['id'],
     surface: 'automation_write',
+    gateWhenTainted: true,
     present: presentRoutineDelete,
     summary: (i) => `Delete routine ${i.id}`,
+    undo: (i, output) => output === 'Deleted' && typeof i.id === 'string' ? { label: 'Restore routine', tool: 'routine_restore', input: { id: i.id } } : undefined,
     async run(i, c) {
       const mine = c.ctx.scheduler.get(str(i.id, 'id'))
       if (!mine || mine.agentId !== c.t.tAgentId) throw new Error('No such routine')
+      kvSet(c.ctx.db, `routine_snapshot:${mine.id}`, JSON.stringify(mine)) // the inverse re-saves it whole
       c.ctx.scheduler.remove(mine.id)
       eventLine(c.ctx, c.t.tAgentId, sid(c), `Deleted routine ${quoted(mine.name)}`)
       return 'Deleted'
+    },
+  },
+  {
+    name: 'routine_restore',
+    description: 'Put back a routine you just deleted (the Undo on routine_delete).',
+    properties: { id: S('Routine id') },
+    required: ['id'],
+    surface: 'automation_write',
+    gateWhenTainted: true,
+    summary: (i) => `Restore routine ${i.id}`,
+    async run(i, c) {
+      const id = str(i.id, 'id')
+      const snap = kvGet(c.ctx.db, `routine_snapshot:${id}`)
+      const r = snap ? JSON.parse(snap) : undefined
+      if (!r || r.agentId !== c.t.tAgentId || c.ctx.scheduler.get(id)) throw new Error('Nothing to restore')
+      c.ctx.scheduler.put(r)
+      return `Restored routine ${r.name}.`
     },
   },
   {

@@ -226,7 +226,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'text' && b.text?.trim()) {
-        s.lastText = b.text.slice(0, 2048)
+        s.lastText = redactSecrets(b.text.slice(0, 2048))
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
@@ -275,7 +275,7 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
 /** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
 export function report(ctx: Ctx, s: Rec, what: string): void {
   try {
-    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${(s.lastText ?? '(none)').slice(0, 600)}. Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
+    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets((s.lastText ?? '(none)').slice(0, 600))}. Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
     void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
   } catch { /* no loop (tests) */ }
 }
@@ -313,7 +313,7 @@ const oneLine = (t?: string): string => t?.split('\n').map((x) => x.trim()).find
 /** A turn ended cleanly (SDK result, Stop hook, or the watchdog saw it finish). An agent-run session is closed (Resume continues it); an owner-opened one stays live. */
 function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   const s = l.rec
-  if (text?.trim()) s.lastText = text.slice(0, 2048)
+  if (text?.trim()) s.lastText = redactSecrets(text.slice(0, 2048))
   delete s.step
   delete l.toolSince
   l.idleAt = clock.now()
@@ -498,14 +498,14 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
   } else if (ev === 'Stop') {
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
-      s.lastText = h.last_assistant_message.slice(0, 2048)
+      s.lastText = redactSecrets(h.last_assistant_message.slice(0, 2048))
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
     turnEnded(ctx, l)
   } else if (ev === 'StopFailure') {
     const err = typeof h.error === 'string' ? h.error : 'unknown error'
     const detail = (typeof h.error_details === 'string' && h.error_details) || err
-    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = h.last_assistant_message.slice(0, 2048)
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = redactSecrets(h.last_assistant_message.slice(0, 2048))
     s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
     note(ctx, s, s.error)
     delete s.step
@@ -534,8 +534,10 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
   try {
     fs.mkdirSync(jobs, { recursive: true })
-    fs.writeFileSync(hooksFile, '')
-    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }))
+    fs.writeFileSync(hooksFile, '', { mode: 0o600 })
+    fs.writeFileSync(settings, JSON.stringify({ hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
+    fs.chmodSync(settings, 0o600)
+    fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
   const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
