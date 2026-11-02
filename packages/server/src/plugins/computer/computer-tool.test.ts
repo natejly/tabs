@@ -423,3 +423,8 @@ test('box_shell description: browsing sentences only where the computer tool is 
     assert.match(desc('openai'), /background=true/)
   } finally { cleanup() }
 })
+
+test('E14: the box computer tool flags the same send verbs as chromectl', () => {
+  for (const t of ['Publish', 'Confirm', 'Place order', 'Book']) assert.ok(classifyControl(t), t)
+  assert.equal(classifyControl('Cancel'), undefined)
+})

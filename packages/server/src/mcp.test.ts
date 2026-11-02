@@ -331,3 +331,11 @@ test('listTools: a malformed nested schema drops only that tool (and says so); a
   assert.match(big.description, /^\(its input schema was too large/)
   assert.match(big.description, /does things/)
 })
+
+test('E11: a write MCP tool whose name or description reads as a send is outbound', async () => {
+  const { sendLike } = await import('./plugins/mcp/servers.js')
+  assert.equal(sendLike({ name: 'slack_post_message', write: true }), true)
+  assert.equal(sendLike({ name: 'notify', description: 'Send an email', write: true }), true)
+  assert.equal(sendLike({ name: 'search_docs', write: false, description: 'Send a query' }), false)
+  assert.equal(sendLike({ name: 'db_write', write: true, description: 'Update a row' }), false)
+})
