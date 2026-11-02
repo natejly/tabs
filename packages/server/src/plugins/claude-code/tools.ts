@@ -163,18 +163,23 @@ export const codeTools: ToolDef[] = [
       const ms = Math.min(Math.max(Math.floor(Number(i.timeoutMs)) || 60_000, 1000), 300_000)
       const cur = (id: string): Rec => liveRec(c.ctx, id) ?? sessions(c.ctx).get(id)!
       let news = ids.filter((id) => cur(id).state === 'waiting')
+      let steered = false
       if (!news.length) {
         let h!: (sid: string, e: CodeEvent) => void
         let tm!: NodeJS.Timeout
         news = await new Promise<string[]>((res) => {
-          const end = (r: string[]) => (clearTimeout(tm), c.signal.removeEventListener('abort', ab), codeBus.off('event', h), res(r))
+          const end = (r: string[]) => (clearTimeout(tm), c.signal.removeEventListener('abort', ab), c.steerSignal?.removeEventListener('abort', st), codeBus.off('event', h), res(r))
           const ab = () => end([])
+          const st = () => { steered = true; end([]) }
           h = (sid, e) => { if (ids.includes(sid) && (e.kind === 'result' || (e.kind === 'status' && NEWS.has(e.state)) || (e.kind === 'note' && e.text.startsWith('Owner')))) end([sid]) }
           tm = setTimeout(() => end([]), ms)
           codeBus.on('event', h)
           if (c.signal.aborted) ab()
           else c.signal.addEventListener('abort', ab, { once: true })
+          if (c.steerSignal?.aborted) st() // L11: the owner wrote; stop waiting
+          else c.steerSignal?.addEventListener('abort', st, { once: true })
         })
+        if (steered) return 'interrupted by owner message; answer them, then wait again if you still need to'
       }
       const line = (id: string) => { const s = cur(id); return `${s.id} · ${s.title} · ${s.state} · turn ${s.turnId ?? '-'}${s.step ? ` · ${s.step}` : ''}${s.error ? ` · error: ${s.error.slice(-200)}` : ''}` }
       return [news.length ? `News: ${news.join(', ')}` : 'timed out', ...ids.map(line)].join('\n')

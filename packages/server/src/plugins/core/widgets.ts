@@ -183,7 +183,7 @@ export const coreWidgets: Record<string, WidgetType> = {
           ctx.agents.update(agentId, { planMode: false })
           const steps = (w.body.data as Plan).steps
           await runTool('todo_write', { todos: steps.map((content, i) => ({ id: `s${i + 1}`, content, status: 'pending' })) })
-          await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: 'Plan approved, implement it', replyTo: w.entryId, initiator: 'user', queue: true })
+          await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: 'Plan approved, implement it', replyTo: w.entryId, initiator: 'user', queue: true, keepPlan: true })
           return { state: 'done', note: 'Building' }
         },
       },
