@@ -253,3 +253,22 @@ t('A16: auto-resume on boot leaves task entries alone (tasks.recover already wok
   assert.equal(stateOf(ctx).j.get(e.id)?.status, 'interrupted')
   assert.equal(ctx.msgs.last(ctx.agents.get(agentId)!.currentSessionId), undefined) // no second wake queued
 })
+
+t('E19: auto mode on boot does not resume claude-code while halted; after Resume it behaves as before', async ({ ctx, root, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
+  ctx.settings.put({ autonomy: 'high' })
+  const e = cc(ctx, agentId, root)
+  Object.assign(renv, never)
+  stateOf(ctx).j.setStatus(e.id, 'interrupted', 5)
+  const seen: string[] = []
+  senv.resumeSession = (async (_c: unknown, id: string) => { seen.push(id); return undefined }) as typeof senv.resumeSession
+  ctx.settings.setHalted(true)
+  recovery.booted?.(ctx)
+  await new Promise((res) => setTimeout(res, 50))
+  assert.equal(seen.length, 0)
+  assert.equal(stateOf(ctx).j.get(e.id)?.status, 'interrupted')
+  ctx.settings.setHalted(false)
+  recovery.booted?.(ctx)
+  await new Promise((res) => setTimeout(res, 50))
+  assert.equal(seen.length, 1)
+})
