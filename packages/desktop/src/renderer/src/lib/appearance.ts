@@ -1,4 +1,4 @@
-import { ACCENTS, contrast, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
+import { ACCENTS, BAD_FG, contrast, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth'>
 
@@ -18,6 +18,7 @@ const WHITE = '#ffffff', INK = '#0b0d18'
 export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<string, string> {
   const v: Record<string, string> = {}
   for (const [k, c] of Object.entries(def.t)) v[`--${KEBAB(k)}`] = c
+  v['--bad-fg'] = BAD_FG[def.id] ?? (def.base === 'dark' ? INK : WHITE)
   const a = accent && accent !== 'default' ? ACCENTS[accent]?.[def.base === 'dark' ? 'd' : 'l'] : undefined
   if (a) {
     v['--accent'] = a[0]; v['--accent-hover'] = a[1]

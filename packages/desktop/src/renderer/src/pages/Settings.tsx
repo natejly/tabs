@@ -10,10 +10,10 @@ import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
 import { validateNewRule } from '../lib/rules'
-import { Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
+import { askConfirm, Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
-import { ADVANCED_PAGES, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { openAppNext, openAutomatedNext } from '../lib/tour'
 import { PRESET_LABELS, presetOf } from '../lib/context'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
@@ -82,7 +82,7 @@ export function Settings() {
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
-  const cur = pages.some((p) => p.id === page) || page === 'routines' || page === 'memory' ? page : 'general'
+  const cur = currentSettingsPage(page, pages.map((p) => p.id))
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
   const save: Save = async (patch) => {
@@ -610,14 +610,20 @@ function Waiting() {
   const { agents, openHref } = useApp()
   const [rows, setRows] = useState<PendingApproval[]>([])
   const [err, setErr] = useState<string | null>(null)
-  const load = useCallback(() => { api.pendingApprovals().then(setRows).catch((e) => setErr(errText(e))) }, [])
+  const [inflight, setInflight] = useState<string | null>(null)
+  /** A poll that succeeds clears the error; the refresh after an action keeps the action's own error. */
+  const load = useCallback((keepErr?: boolean) => { api.pendingApprovals().then((r) => { setRows(r); if (keepErr !== true) setErr(null) }).catch((e) => setErr(errText(e))) }, [])
   // ponytail: polls while open (approval entries don't ride the live stream as a list); upgrade path: subscribe to inbox events.
-  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t) }, [load])
-  const act = (f: () => Promise<unknown>) => { setErr(null); f().catch((e) => setErr(errText(e))).finally(load) }
+  useEffect(() => { load(); const t = setInterval(() => load(), 3000); return () => clearInterval(t) }, [load])
+  const act = (key: string, f: () => Promise<unknown>) => {
+    if (inflight) return
+    setErr(null); setInflight(key)
+    f().then(() => setErr(null), (e) => setErr(errText(e))).finally(() => { setInflight(null); load(true) })
+  }
   return (
     <>
       <p className="hint desc">Requests the Bots are waiting on. Answer them here or clear the lot.</p>
-      {err && <Banner kind="error">{err}</Banner>}
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {rows.length === 0 && <span className="hint">Nothing is waiting.</span>}
       {rows.map((r) => (
         <div key={r.approvalId} className="row gap">
@@ -627,13 +633,13 @@ function Waiting() {
           </div>
           {r.inline ? (
             <>
-              <button type="button" className="btn sm primary" onClick={() => act(() => api.inboxAction(`approval:${r.approvalId}`, 'allow-once'))}>Approve</button>
-              <button type="button" className="btn sm" onClick={() => act(() => api.inboxAction(`approval:${r.approvalId}`, 'deny'))}>Deny</button>
+              <button type="button" className="btn sm primary" disabled={!!inflight} onClick={() => act(r.approvalId, () => api.inboxAction(`approval:${r.approvalId}`, 'allow-once'))}>Approve</button>
+              <button type="button" className="btn sm" disabled={!!inflight} onClick={() => act(r.approvalId, () => api.inboxAction(`approval:${r.approvalId}`, 'deny'))}>Deny</button>
             </>
           ) : <button type="button" className="btn sm" onClick={() => openHref(r.href)}>Open</button>}
         </div>
       ))}
-      {rows.length > 0 && <div><button type="button" className="btn sm" onClick={() => act(api.denyAllApprovals)}>Deny all</button></div>}
+      {rows.length > 0 && <div><button type="button" className="btn sm" disabled={!!inflight} onClick={() => act('all', api.denyAllApprovals)}>Deny all</button></div>}
     </>
   )
 }
@@ -646,12 +652,12 @@ function StandingPermissions() {
   return (
     <>
       <p className="hint desc">Tools a Bot may use without asking. Sends and other forced requests still ask.</p>
-      {err && <Banner kind="error">{err}</Banner>}
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {rows.length === 0 && <span className="hint">None yet.</span>}
       {rows.map(({ a, tool }) => (
         <div key={`${a.id}:${tool}`} className="row gap">
           <span className="grow">{a.name}: <code>{tool}</code></span>
-          <button type="button" className="btn sm ghost" aria-label={`Remove ${tool} for ${a.name}`} onClick={() => api.updateAgent(a.id, { allowTools: (a.allowTools ?? []).filter((t) => t !== tool) }).catch((e) => setErr(errText(e)))}>Remove</button>
+          <button type="button" className="btn sm ghost" aria-label={`Remove ${tool} for ${a.name}`} onClick={() => api.updateAgent(a.id, { allowTools: (a.allowTools ?? []).filter((t) => t !== tool) }).then(() => setErr(null)).catch((e) => setErr(errText(e)))}>Remove</button>
         </div>
       ))}
     </>
@@ -725,15 +731,16 @@ function Corrections() {
   const [err, setErr] = useState<string | null>(null)
   const load = useCallback(() => {
     if (!main) return
-    api.memories(main.id).then((ms) => setRows(ms.filter((m) => m.scope === 'bot' && m.text.startsWith('Correction: ')).map((m) => ({ id: m.id, text: m.text, draft: m.text.slice('Correction: '.length) })))).catch((e) => setErr(errText(e)))
+    api.memories(main.id).then((ms) => { setErr(null); setRows(ms.filter((m) => m.scope === 'bot' && m.text.startsWith('Correction: ')).map((m) => ({ id: m.id, text: m.text, draft: m.text.slice('Correction: '.length) }))) }).catch((e) => setErr(errText(e)))
   }, [main])
   useEffect(() => { load() }, [load])
   if (!main) return null
   const saveRow = async (row: { id: string; draft: string }) => {
     const text = `Correction: ${row.draft.trim()}`.slice(0, 280)
     try {
+      await api.remember(main.id, text) // save first: a failed save must not lose the old correction
       await api.deleteMemory(row.id)
-      await api.remember(main.id, text)
+      setErr(null)
       load()
     } catch (e) { setErr(errText(e)) }
   }
@@ -741,13 +748,13 @@ function Corrections() {
     <div className="stack gap">
       <span className="item-title">Corrections</span>
       <span className="hint desc">Corrections this Bot picked up from chat. It applies them next time.</span>
-      {err && <Banner kind="error">{err}</Banner>}
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {rows.length === 0 && <span className="hint">None yet.</span>}
       {rows.map((row) => (
         <div key={row.id} className="row gap">
           <input className="grow" aria-label="Correction" value={row.draft} onChange={(e) => setRows((rs) => rs.map((r) => r.id === row.id ? { ...r, draft: e.target.value } : r))} />
           <button type="button" className="btn sm" onClick={() => void saveRow(row)}>Save</button>
-          <button type="button" className="btn sm ghost" onClick={() => void api.deleteMemory(row.id).then(load).catch((e) => setErr(errText(e)))}>Delete</button>
+          <button type="button" className="btn sm ghost" onClick={() => void askConfirm({ title: 'Delete this correction?', body: row.text.slice('Correction: '.length), confirmLabel: 'Delete', danger: true }).then((ok) => ok ? api.deleteMemory(row.id).then(load) : undefined).catch((e) => setErr(errText(e)))}>Delete</button>
         </div>
       ))}
     </div>
