@@ -86,10 +86,8 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
       settings: () => settings.get(),
       audit: (k, a, d) => audit.log(k, a, d),
       trace: (row) => trace.event(row),
-      // Pause routines of the Bot (or all Bots when the total cap is hit). Heartbeats read usage.isPaused().
-      onBudgetRefusal: (scope, agentId) => {
-        for (const r of ctx.scheduler.list(scope === 'total' ? undefined : agentId)) if (!r.paused) ctx.scheduler.update(r.id, { paused: true })
-      },
+      // Nothing is persisted: routines and heartbeats read usage.isPaused(), so the next day's runs fire again.
+      onBudgetRefusal: () => {},
     }),
     bridge: new Bridge(db, hub, { halted: () => settings.get().halted, audit: (k, a, d) => audit.log(k, a, d) }),
     store: <T extends object>(name: string) => {
