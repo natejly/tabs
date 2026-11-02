@@ -23,8 +23,10 @@ const builtinTrusted = (u: URL): boolean => [...BUILTIN_SITES].some((e) => {
   const i = e.indexOf('/'), host = i < 0 ? e : e.slice(0, i)
   return (u.hostname === host || u.hostname.endsWith(`.${host}`)) && (i < 0 || u.pathname.startsWith(e.slice(i)))
 })
+/** Two or more plain 4+ letter words joined by _ or -: a readable page slug, not a token. */
+const slug = (m: string): boolean => m.split(/[_-]/).filter((w) => /^[A-Za-z]{4,}$/.test(w)).length >= 2
 /** A hostname label or path segment that looks like a secret: key prefix, hex or mixed base64 run, or personal info. */
-const tokenish = (s: string): boolean => /^(sk-|AKIA)/i.test(s) || /[0-9a-f]{16,}/i.test(s) || (s.match(/[A-Za-z0-9+/_-]{20,}/g) ?? []).some((m) => /[A-Z]/.test(m) && /[a-z]/.test(m) && /\d/.test(m)) || pii(s)
+const tokenish = (s: string): boolean => /^(sk-|AKIA)/i.test(s) || (s.match(/[0-9a-f]{16,}/gi) ?? []).some((h) => /[a-f]/i.test(h)) || (s.match(/[A-Za-z0-9+/_-]{20,}/g) ?? []).some((m) => /[A-Z]/.test(m) && /[a-z]/.test(m) && /\d/.test(m) && !slug(m)) || pii(s)
 
 const TRACKING = /^(utm_.*|gclid|dclid|gbraid|wbraid|fbclid|msclkid|yclid|twclid|igshid|mc_cid|mc_eid|_hsenc|_hsmi|mkt_tok|li_fat_id)$/i
 const dec = (s: string): string => { try { return decodeURIComponent(s.replace(/\+/g, ' ')) } catch { return s } }
