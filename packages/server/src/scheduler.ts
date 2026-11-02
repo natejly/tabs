@@ -17,6 +17,7 @@ export class Scheduler {
   private coll: Coll<Stored>
   private jobs = new Map<string, Cron>()
   private timer?: NodeJS.Timeout
+  private caught = new Map<string, number>()
   constructor(private ctx: Ctx) {
     this.coll = new Coll<Stored>(ctx.db, 'routines')
   }
@@ -30,24 +31,32 @@ export class Scheduler {
     for (const j of this.jobs.values()) j.stop()
     this.jobs.clear()
     const rs = this.list()
-    // A repeating reminder missed while closed fires once (the latest), never a burst; fireRoutine reads the persisted nextRunAt as its due time.
-    // Any other cron routine fires once if under 12 h overdue, else the owner gets a notice.
-    const missed = rs.filter((r) => r.state === 'active' && r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now).map((r) => [r.id, now - r.nextRunAt!] as const)
     for (const r of rs) this.arm(r)
-    for (const [id, late] of missed) {
-      const r = this.get(id)!
-      if (r.reminder) void this.ctx.triggers.fireRoutine(id)
-      else if (late < CATCH_UP_MS) this.fire(id)
-      else {
-        const a = this.ctx.agents.get(r.agentId)
-        if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `Routine "${r.name}" was due while the app was closed and was skipped.` })
-        this.coll.put({ ...r, nextRunAt: this.jobs.get(id)?.nextRun()?.getTime() ?? null }) // so the next boot does not report it again
-      }
-    }
+    this.catchUp(now)
     // P3/P5: heartbeat + digest clock. ponytail: one 60 s tick for all Bots; fine into the hundreds of Bots.
     this.timer = setInterval(() => this.tick(), 60_000)
     this.timer.unref()
     this.ctx.triggers.tickOnce()
+  }
+
+  /**
+   * Cron routines whose persisted due time passed while closed or halted (A13: a dropped fire leaves nextRunAt alone, so Resume retries on the next tick).
+   * A repeating reminder fires once (the latest), never a burst; fireRoutine reads the persisted nextRunAt as its due time.
+   * Any other cron routine fires once if under 12 h overdue, else the owner gets a notice. Each due time is tried once.
+   */
+  private catchUp(now: number): void {
+    if (this.ctx.settings.get().halted) return
+    for (const r of this.list()) {
+      if (r.state !== 'active' || r.trigger.kind !== 'cron' || r.nextRunAt == null || r.nextRunAt > now || this.caught.get(r.id) === r.nextRunAt) continue
+      this.caught.set(r.id, r.nextRunAt)
+      if (r.reminder) void this.ctx.triggers.fireRoutine(r.id)
+      else if (now - r.nextRunAt < CATCH_UP_MS) this.fire(r.id)
+      else {
+        const a = this.ctx.agents.get(r.agentId)
+        if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `Routine "${r.name}" was due while the app was closed and was skipped.` })
+        this.coll.put({ ...r, nextRunAt: this.jobs.get(r.id)?.nextRun()?.getTime() ?? null }) // so the next boot does not report it again
+      }
+    }
   }
 
   /** Due heartbeats and digests. `now` is injectable for tests. */
@@ -55,6 +64,7 @@ export class Scheduler {
     const { ctx } = this
     if (ctx.settings.get().halted) return
     ctx.triggers.tickOnce(now.getTime())
+    this.catchUp(now.getTime())
     const tz = ctx.settings.timezone()
     for (const a of ctx.agents.list()) {
       if (a.kind !== 'bot') continue

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
 import type { Entry, Routine } from '@boathouse/protocol'
+import { BudgetError } from './claude.js'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { createApp } from './http.js'
@@ -330,5 +331,44 @@ test('a routine that reported and then hit an expired card ends with the report 
     await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
     assert.deepEqual({ o: get(ctx, r.id).lastResult?.outcome, t: get(ctx, r.id).lastResult?.text }, { o: 'reported', t: 'Found 3 invoices' })
     assert.equal(get(ctx, r.id).errStreak, 0)
+  })
+})
+
+test('A6: a once-routine that already started before a crash is marked done, not run again', async () => {
+  await withCtx([[text('re-ran')]], async ({ ctx, claude, main }) => {
+    const r = mkRoutine(ctx, main, { trigger: { kind: 'once', at: Date.now() + HOUR } })
+    new Coll<never>(ctx.db, 'routines').put({ ...get(ctx, r.id), trigger: { kind: 'once', at: Date.now() - 600_000 }, runs: 1, lastRunAt: Date.now() - 590_000 } as never)
+    ctx.scheduler.start()
+    await new Promise((res) => setTimeout(res, 200))
+    assert.equal(claude.calls.length, 0)
+    assert.equal(get(ctx, r.id).state, 'done')
+    assert.equal(get(ctx, r.id).runs, 1)
+  })
+})
+
+test('A7: a spent feature cap skips the routine instead of erroring it into a pause; it runs again next day', async () => {
+  await withCtx(Array.from({ length: 4 }, () => [text('ok')]), async ({ ctx, main }) => {
+    ctx.settings.put({ budget: { ...ctx.settings.get().budget, hardStop: true, perFeature: { routines: 0.01 } } })
+    ctx.usage.record({ agentId: main, source: 'routine', model: 'anthropic:claude-sonnet-4-5', tokens: { input: 1_000_000, output: 100_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+    const r = mkRoutine(ctx, main)
+    for (let i = 0; i < 6; i++) await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
+    assert.equal(get(ctx, r.id).state, 'active')
+    assert.equal(get(ctx, r.id).lastResult?.text, 'skipped (budget)')
+    ctx.usage.now = () => Date.now() + 86_400_000 * 1.5
+    await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
+    assert.equal(get(ctx, r.id).state, 'active')
+    assert.notEqual(get(ctx, r.id).lastResult?.text, 'skipped (budget)')
+  })
+})
+
+test('A7: a BudgetError thrown inside a run (cap crossed mid-flight) is a skip, not an error streak', async () => {
+  await withCtx([[text('ok')]], async ({ ctx, main }) => {
+    const r = mkRoutine(ctx, main)
+    ctx.loop.runIsolated = (async () => { throw new BudgetError('Daily spend limit reached') }) as never
+    for (let i = 0; i < 6; i++) await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
+    assert.equal(get(ctx, r.id).state, 'active')
+    assert.equal(get(ctx, r.id).errStreak, 0)
+    assert.equal(get(ctx, r.id).lastResult?.text, 'skipped (budget)')
+    assert.equal(audit(ctx, 'routine_error').length, 0)
   })
 })

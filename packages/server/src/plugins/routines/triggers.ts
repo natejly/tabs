@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { stripNoReply, type Agent, type Routine, type RoutineResult, type RoutineTrigger } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { Coll } from '../../db.js'
+import { BudgetError } from '../../claude.js'
 import { proactiveExtras } from '../../heartbeat.js'
 import { open, seal } from '../../secrets.js'
 import { worthReporting } from '../proactive/decide.js'
@@ -144,6 +145,8 @@ export class Triggers {
   private reports = new Map<string, Report>()
   /** Events that arrived while the routine's previous run was still going; drained one at a time as runs finish. */
   private pending = new Map<string, (Payload | null)[]>()
+  /** Event ids (Gmail message ids) each routine has already accepted. */
+  private delivered = new Map<string, Set<string>>()
   constructor(private ctx: Ctx) {}
 
   private get coll(): Coll<Stored> { return new Coll<Stored>(this.ctx.db, 'routines') }
@@ -171,7 +174,9 @@ export class Triggers {
     for (const r of this.ctx.scheduler.list()) {
       if (r.trigger.kind !== 'once' || r.state !== 'active' || this.running.has(r.id)) continue
       const late = now - r.trigger.at
-      if (late >= ONCE_GRACE_MS && !r.reminder) { // a missed reminder is still delivered, however late
+      if (r.lastRunAt != null && r.lastRunAt >= r.trigger.at) { // A6: it already started (the server died mid-run); never run it twice
+        this.ctx.scheduler.put({ ...r, state: 'done' }, 'done')
+      } else if (late >= ONCE_GRACE_MS && !r.reminder) { // a missed reminder is still delivered, however late
         this.ctx.scheduler.put({ ...r, state: 'done', lastResult: { at: now, outcome: 'rejected', text: 'Server was offline at the time' } }, 'done')
       } else if (late >= 0) void this.fireRoutine(r.id)
       else if (!this.timers.has(r.id)) this.armOnce(r)
@@ -180,7 +185,7 @@ export class Triggers {
 
   // ---- plugin events ----
   /** Wake the active routines subscribed to `pluginId`/`event` (and `key`, when they set one). `allow` (optional) can veto a routine by its Bot. Returns how many routines accepted it (started or queued) and how many dropped it. */
-  fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean): { started: number; dropped: number } {
+  fire(pluginId: string, event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[]): { started: number; dropped: number } {
     const m = this.ctx.plugins.get(pluginId)
     const n = { started: 0, dropped: 0 }
     if (!m?.triggers?.some((t) => t.event === event)) return n
@@ -188,14 +193,19 @@ export class Triggers {
     for (const r of this.ctx.scheduler.list()) {
       const t = r.trigger
       if (r.state !== 'active' || t.kind !== 'plugin' || t.pluginId !== pluginId || t.event !== event || (t.key && !keys.includes(t.key)) || (allow && !allow(r.agentId)) || needsOf(this.ctx, r)) continue
-      if (this.admit(r.id, { label: pluginId, text: asText(payload) })) n.started++
-      else n.dropped++
+      const seen = this.delivered.get(r.id) ?? new Set<string>()
+      if (dedupe?.length && dedupe.every((d) => seen.has(d))) continue // A5: this routine already got this mail; only the routines that dropped it retry
+      if (this.admit(r.id, { label: pluginId, text: asText(payload) })) {
+        n.started++
+        for (const d of dedupe ?? []) seen.add(d)
+        this.delivered.set(r.id, new Set([...seen].slice(-500))) // ponytail: in memory, so a restart may re-deliver once
+      } else n.dropped++
     }
     return n
   }
   /** A helper that can only emit this plugin's own events. */
   forPlugin(pluginId: string) {
-    return { fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean) => this.fire(pluginId, event, payload, key, allow) }
+    return { fire: (event: string, payload: unknown, key?: string | string[], allow?: (agentId: string) => boolean, dedupe?: string[]) => this.fire(pluginId, event, payload, key, allow, dedupe) }
   }
 
   // ---- one run ----
@@ -212,7 +222,7 @@ export class Triggers {
     if (!r || !agent || agent.kind !== 'bot' || (!o.manual && r.state !== 'active')) return false
     const drop = (reason: string): false => (ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason }), false)
     if (ctx.settings.get().halted) return drop('halted')
-    if (!r.reminder && ctx.usage.isPaused(agent.id)) { // a reminder never needs the model
+    if (!r.reminder && (ctx.usage.isPaused(agent.id) || ctx.usage.check(agent.id, { source: 'routine' }))) { // a reminder never needs the model
       ctx.scheduler.put({ ...r, lastResult: { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } })
       return drop('usage_paused')
     }
@@ -261,10 +271,11 @@ export class Triggers {
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'quiet' }
     } catch (e) {
       const err = scrub(errMsg(e))
-      ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
       report = this.reports.get(runId) // a denied card after routine_report: the report is still the result
-      failed = !report
-      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : { at: this.now(), outcome: 'error', text: err }
+      const over = !report && e instanceof BudgetError // A7: a spent cap is a skip, not an error: no streak, no pause
+      if (!over) ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
+      failed = !report && !over
+      result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err }
     } finally {
       this.reports.delete(runId)
       ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // tool cards of the hidden run scope

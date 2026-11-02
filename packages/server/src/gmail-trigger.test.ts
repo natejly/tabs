@@ -123,3 +123,20 @@ test('poller: the position does not move past mail whose event was dropped, and 
     await waitFor(() => t.ctx.scheduler.list()[0]!.lastResult !== null)
   } finally { t.cleanup() }
 })
+
+test('A5: one routine over budget does not re-deliver the same mail to the other routine every poll', async () => {
+  const t = setup(Array.from({ length: 6 }, () => [text('q')]))
+  try {
+    const b = t.ctx.agents.create({ name: 'Bot B' } as never).id
+    t.ctx.agents.update(b, { plugins: ['core', 'google'] })
+    const ra = t.watch()
+    t.ctx.scheduler.create(b, { name: 'B mail', prompt: 'p', trigger: { kind: 'plugin', pluginId: 'google', event: 'gmail.new_mail' } })
+    await pollGmail(t.ctx)
+    t.ctx.usage.pause(b)
+    history = { historyId: '120', history: [msg('a', 'x@evil.example', 'hi')] }
+    for (let i = 0; i < 3; i++) { await pollGmail(t.ctx); await new Promise((r) => setTimeout(r, 150)) }
+    await waitFor(() => (t.ctx.scheduler.get(ra.id)!.runs ?? 0) > 0)
+    assert.equal(t.ctx.scheduler.get(ra.id)!.runs, 1)
+    assert.equal(t.claude.calls.length, 1)
+  } finally { t.cleanup() }
+})
