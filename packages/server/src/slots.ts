@@ -51,9 +51,9 @@ export interface Sandbox {
   /** Short human label for the UI. */
   label(agentId: string): string
   exec(agentId: string, command: string, o?: ExecOpts): Promise<ExecResult>
-  readFile(agentId: string, path: string): Promise<string>
-  writeFile(agentId: string, path: string, content: string): Promise<void>
-  list(agentId: string, path: string): Promise<string>
+  readFile(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
+  writeFile(agentId: string, path: string, content: string, o?: { signal?: AbortSignal }): Promise<void>
+  list(agentId: string, path: string, o?: { signal?: AbortSignal }): Promise<string>
   reset(agentId: string): Promise<void>
   /** Stop the sandbox without erasing it; a later call starts it again. */
   stop?(agentId: string): Promise<void>
