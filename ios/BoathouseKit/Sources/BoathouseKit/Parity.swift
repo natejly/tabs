@@ -313,6 +313,21 @@ public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
 
 /// Trusted-domains list and voice-ack choices (`settings.trustedDomains`, `settings.voiceAckMs`).
 public enum AutonomyModel {
+    /// Autonomy levels, labels and descriptions as on desktop Settings > Autonomy (`LEVELS`).
+    public static let levels: [(id: String, label: String, desc: String)] = [
+        ("high", "High autonomy", "Acts on anything reversible and tells you after, with Undo."),
+        ("balanced", "Balanced", "A reviewer model checks writes and sends."),
+        ("careful", "Ask me first", "Asks before every write."),
+    ]
+    /// The level to show: "custom" when the owner set the switches by hand (`autonomyOverride`), else the stored level.
+    public static func shown(_ settings: JSONValue) -> String {
+        guard case .object(let o) = settings else { return "high" }
+        if case .bool(true)? = o["autonomyOverride"] { return "custom" }
+        if case .string(let l)? = o["autonomy"] { return l }
+        return "high"
+    }
+    /// PUT body for picking a level: the server applies the preset; override off so the level decides again.
+    public static func levelPatch(_ level: String) -> [String: JSONValue] { ["autonomy": .string(level), "autonomyOverride": .bool(false)] }
     /// Append a trimmed, non-empty, not-yet-listed domain.
     public static func adding(_ domain: String, to list: [String]) -> [String] {
         let d = domain.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -47,8 +47,8 @@ export const handoffTool: ToolDef = {
     if (!card) return 'No owner view here, so the screen cannot be handed over now. Continue without them, or report that this step needs the owner.'
     c.ctx.audit.log('display_handoff', id, { agentId: id, reason, outcome: 'asked', messageChars: message.length })
     void (async () => {
-      // Never for a payment: card details may be on screen and ntfy.sh is a third party.
-      const image = reason === 'payment' ? undefined : await snapshot(c.ctx, id)
+      // Text-only for payment, login and 2fa: card details, passwords and codes may be on screen and ntfy.sh is a third party.
+      const image = reason === 'payment' || reason === 'login' || reason === '2fa' ? undefined : await snapshot(c.ctx, id)
       await notify.send(c.ctx, id, {
         title: 'Boathouse needs you',
         message: message.slice(0, 180),

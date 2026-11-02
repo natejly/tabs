@@ -11,7 +11,7 @@ const rules = (c: string) => [...c.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => 
 
 test('composer border is neutral in every state', () => {
   for (const r of rules(css).filter((r) => /\.composer(?![\w-])/.test(r.sel) && /(^|;)\s*border-color:/.test(r.body) && !/dragging/.test(r.sel)))
-    assert.match(r.body, /border-color:\s*var\(--border(-strong)?\)/, r.sel)
+    assert.match(r.body, /border-color:\s*var\(--(border(-strong)?|control-border)\)/, r.sel)
   assert.doesNotMatch(css, /\.composer[^{]*:focus-within/)
   assert.doesNotMatch(css, /\.composer\.mode-(plan|skip)[^{]*\{[^}]*border-color/)
 })
