@@ -40,6 +40,7 @@ Desktop: `packages/desktop/src/renderer/src`. iOS: `ios/Boathouse` (app) and `io
 | #111 #126 #130 #131 #137 #149(drag) #167(window) #21 #28 | Traffic lights, ⌘K, Esc exits, ⌘ badges, split-screen and window drag, sidebar resize | | N/A | Desktop-only by nature. |
 
 ## Gaps left
+- Settings > Permissions has no autonomy level picker or "Always ask me before" list (desktop `Settings.tsx` Autonomy). Not built.
 - Routines toggle and grouped Routines card (#122/#129).
 - Trust-dialog `waiting` state for Claude Code sessions (#192). Optional.
 - Text-crop file thumbnails (#128) and Dev-mode todo ids/edges (#158).
