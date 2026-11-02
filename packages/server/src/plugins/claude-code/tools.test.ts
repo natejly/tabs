@@ -91,6 +91,19 @@ t('claude_code_start with worktree new creates the worktree and branch, starts t
   assert.equal(x.ctx.tx.get(s.cardId!)!.agentId, x.agentId)
 })
 
+t('claude_code_start: an unapproved absolute git repo path is accepted; missing path and non-git dir are rejected', hold, async (x) => {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-other-')))
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-'))
+  try {
+    g(other, 'init', '-q', '-b', 'main')
+    g(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    const s = sessions(x.ctx).get(idOf(await x.call(x.agentId, 'claude_code_start', { repo: other, prompt: 'p', worktree: 'none' })))!
+    assert.equal(s.cwd, other)
+    await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: path.join(other, 'nope-missing'), prompt: 'p' }), /git repo/)
+    await assert.rejects(x.call(x.agentId, 'claude_code_start', { repo: plain, prompt: 'p' }), /git repo/)
+  } finally { fs.rmSync(other, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true }) }
+})
+
 t('claude_code_start: none runs in the repo, an existing worktree path works, bad input is refused', hold, async (x) => {
   const a = await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'p', worktree: 'none' })
   assert.equal(sessions(x.ctx).get(idOf(a))!.cwd, x.repo)
@@ -410,7 +423,7 @@ t('status: ready with zero repos; apiKey without a key needs a key (connectVia k
 
 const cards = (x: X) => x.ctx.tx.page(x.agentId).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.pick_repo')
 
-for (const [name, repo] of [['no repo', undefined], ['an unknown repo', 'nope'], ['a path outside the list', '/tmp']] as const) {
+for (const [name, repo] of [['no repo', undefined], ['an unknown repo', 'nope']] as const) {
   t(`claude_code_start with ${name} posts a pick_repo card and starts nothing`, hold, async (x) => {
     const out = await x.call(x.agentId, 'claude_code_start', { ...(repo ? { repo } : {}), prompt: 'Do it', title: 'T', worktree: 'none' })
     assert.match(out, /Waiting for the owner to choose which repo folder/)

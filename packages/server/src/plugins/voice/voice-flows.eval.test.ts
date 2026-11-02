@@ -81,6 +81,7 @@ test('a voice utterance that also calls voice_speak is still one reply', async (
   const { ctx, cleanup } = makeCtx(claude)
   try {
     storeKey(ctx, 'openai', KEY) // voice is ready, so voice_speak is actually in the turn
+    ctx.settings.put({ loop: { toolSearch: 'off' } }) // ctxtree's tools (on by default off Anthropic) push the list past the search threshold, which would defer voice_speak
     const id = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['voice'] }).id
     await ctx.loop.sendPrompt({ agentId: id, messageId: 'v1', text: 'hey how are you', voice: { model: 'fast' } })
     await ctx.loop.idle(id)

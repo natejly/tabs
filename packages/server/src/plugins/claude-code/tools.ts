@@ -1,3 +1,4 @@
+import path from 'node:path'
 import type { CodeEvent } from '@boathouse/protocol'
 import { z } from 'zod'
 import { eventLine, quoted } from '../../eventline.js'
@@ -5,7 +6,7 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { HttpError } from '../../util.js'
 import { enqueue } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
-import { matchRepo, pickChoices } from './repos.js'
+import { addRepo, matchRepo, pickChoices } from './repos.js'
 import { create, interrupt, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
@@ -42,7 +43,7 @@ export const codeTools: ToolDef[] = [
   {
     name: 'claude_code_start',
     ...GATED,
-    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a configured repo. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not configured, the owner gets a 'Choose repo' card to pick the folder and the session starts when they do; you cannot add repos yourself.",
+    description: "Real multi-file coding work in a repo (code changes, bug fixes, features, tests). Never for quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. Start a Claude Code session on the owner's Mac in a repo: a configured one by id or label, or any git repo by absolute path. Give a clear brief. It runs in its own new git worktree by default. Sessions run in the background and show in the Coding tab; you get a message when a turn ends. The owner approves risky steps on the approval card. If repo is missing or not a known id/label (and not an absolute git repo path), the owner gets a 'Choose repo' card to pick the folder and the session starts when they do.",
     properties: {
       repo: S('Repo id or label (optional; omit to let the owner choose the folder)'),
       prompt: S('The brief for the session'),
@@ -63,7 +64,9 @@ export const codeTools: ToolDef[] = [
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
       const prompt = str(i.prompt, 'prompt')
       const brief = { prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), resume }
-      const repo = matchRepo(c.ctx, opt(i.repo))
+      const asked0 = opt(i.repo)
+      // Any absolute git repo path is allowed (the approval card already gated this call); addRepo validates it and registers it so the session has a repo record.
+      const repo = matchRepo(c.ctx, asked0) ?? (asked0 && path.isAbsolute(asked0) ? (await addRepo(c.ctx, asked0)).repo : undefined)
       if (!repo) {
         const asked = opt(i.repo)
         const choices = await pickChoices(c.ctx)

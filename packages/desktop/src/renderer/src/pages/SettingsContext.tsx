@@ -106,8 +106,8 @@ export function ContextPage({ save }: { save: Save }) {
   const reset = (id: string) => api.updateAgent(id, { context: {} }).then(refreshAgents).catch((e) => setErr(errText(e)))
   return (
     <Sec title="Context">
-      <SettingRow label="Conversation tree" desc="Older messages fold into summaries the Bot writes.">
-        <Switch checked={settings.loop.ctxtree} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
+      <SettingRow label="Conversation tree" desc="Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.">
+        <Switch checked={settings.loop.ctxtree ?? false} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </SettingRow>
       <ContextFields value={global} onChange={(v) => save(toPatch(settings, v))} />
       <SettingRow label="Rerank search results" desc="Reorders the top hits with a local model when one is configured.">
