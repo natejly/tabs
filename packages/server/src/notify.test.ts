@@ -112,8 +112,8 @@ test('routine_report notify: push on, chat card stays when push fails; held repo
     const r = t.ctx.scheduler.create(t.main.id, { name: 'W', prompt: 'p', trigger: { kind: 'webhook' } })
     await t.ctx.triggers.fireRoutine(r.id)
     assert.equal(calls.length, 1)
-    assert.equal((calls[0]!.init.headers as Record<string, string>).Title, 'W')
-    assert.equal(calls[0]!.init.body, 'Package arrived')
+    assert.equal((calls[0]!.init.headers as Record<string, string>).Title, t.main.name)
+    assert.equal(calls[0]!.init.body, 'Report from W') // E25: headline only, the text stays in the app
     assert.equal(t.ctx.scheduler.get(r.id)!.lastResult?.text, 'Package arrived')
     reply = () => new Response('x', { status: 503 })
     await t.ctx.triggers.fireRoutine(r.id)
