@@ -73,3 +73,17 @@ test('streamed input is scrubbed: secret shapes and vault values never reach the
     assert.ok(seen.at(-1)!.input.includes('[secret hidden]') && seen.at(-1)!.done)
   } finally { cleanup() }
 })
+
+test('validateInput coerces numeric and boolean strings in place; junk is still rejected', async () => {
+  const { validateInput } = await import('./tools/validate.js')
+  const def = { name: 't', required: [], properties: { n: { type: 'number' }, i: { type: 'integer' }, b: { type: 'boolean' }, s: { type: 'string' }, u: { type: ['string', 'number'] } } } as never
+  const input: Record<string, unknown> = { n: '600', i: ' 8000 ', b: 'true', s: '12', u: '5' }
+  assert.equal(validateInput(def, input), undefined)
+  assert.deepEqual(input, { n: 600, i: 8000, b: true, s: '12', u: '5' })
+  const f: Record<string, unknown> = { b: 'false' }
+  assert.equal(validateInput(def, f), undefined)
+  assert.equal(f.b, false)
+  assert.match(validateInput(def, { n: 'abc' })!, /'n' must be number/)
+  assert.match(validateInput(def, { i: '1.5' })!, /'i' must be integer/)
+  assert.match(validateInput(def, { b: 'yes' })!, /'b' must be boolean/)
+})
