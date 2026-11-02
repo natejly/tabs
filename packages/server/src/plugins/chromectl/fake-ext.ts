@@ -17,7 +17,13 @@ export class FakeExt extends EventEmitter implements Sock {
       try { this.say({ id: m.id, ok: true, result: this.handle(m.cmd, m.args) }) } catch (e) { this.say({ id: m.id, ok: false, error: (e as Error).message }) }
     })
   }
-  close(code?: number) { this.closed = code; this.emit('close') }
+  pings = 0
+  /** Set false to play a half-open socket that never answers pings. */
+  pong = true
+  ping() { this.pings++; if (this.pong) queueMicrotask(() => this.emit('pong')) }
+  terminate() { this.close(1006) }
+  /** Like a real socket, 'close' arrives a tick later, so ordering bugs show in tests. */
+  close(code?: number) { if (this.closed !== undefined) return; this.closed = code ?? 1005; setImmediate(() => this.emit('close')) }
   say(m: unknown) { this.emit('message', JSON.stringify(m)) }
 }
 
