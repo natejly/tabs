@@ -7,7 +7,7 @@ import { mem } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import {
   CHECKIN_MS, claimsDone, clearCheckin, dangerHit, feedbackLine, GAP_MS, isNarration, loadMemo, openerOf,
-planBlocked, planNudge, promisesAction, repeatedStockOpeners, resumeBlock, rollMemo, routineIntent, pointerOnlyPrompt, saveMemo, scheduleCheckin,
+planBlocked, planNudge, promisesAction, repeatedStockOpeners, resumeBlock, rollMemo, remindAt, routineIntent, pointerOnlyPrompt, saveMemo, scheduleCheckin,
 } from './feel.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
@@ -80,6 +80,30 @@ test('routine intent: watches and daily asks create; unsure ones offer; question
   assert.equal(rem?.onceAt, now + 60 * 60_000)
   assert.match(rem?.reminder ?? '', /call the bank/)
   assert.equal(routineIntent('remind me sometime')?.action, 'offer')
+  assert.equal(routineIntent('remind me sometime')?.cron, '')
+})
+
+test('routine intent: statements and time-less asks create nothing (A10)', () => {
+  const tz = 'America/New_York'
+  for (const m of ['remind me to call mom', 'remind me in 10 minutes', 'maybe check my inbox every day sometimes', 'We deploy daily and the build keeps breaking, fix the flaky test', 'I go running every day and want to log my pace in a spreadsheet', 'Daily standup notes are in the doc, summarize them', 'Tell me when you are done with the refactor', 'let me know when you finish', 'summarize each day of the trip in the doc I pasted', 'Every morning I wake up at 6 so schedule the gym booking for tomorrow'])
+    assert.notEqual(routineIntent(m, Date.now(), tz)?.action, 'create', m)
+  assert.equal(routineIntent('Every morning, summarize my inbox')?.cron, '0 8 * * *')
+})
+
+test('remindAt: tomorrow and weekdays in the owner zone, unsure is undefined (A11)', () => {
+  const tz = 'America/New_York'
+  const now = Date.parse('2026-11-02T04:30:00Z') // Sun 23:30 ET, the day DST ended
+  const local = (t: number | undefined) => new Date(t!).toLocaleString('en-GB', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  assert.equal(routineIntent('remind me tomorrow at 9am to stretch', now, tz)?.action, 'create')
+  assert.equal(local(remindAt('remind me tomorrow at 9am', now, tz)), 'Mon 09:00')
+  const fri = routineIntent('remind me on friday at 3pm', now, tz)
+  assert.equal(fri?.action, 'create')
+  assert.ok(fri?.onceAt && !fri.cron)
+  assert.equal(local(fri.onceAt), 'Fri 15:00')
+  assert.equal(local(remindAt('remind me at 15:00 to stretch', now, tz)), 'Mon 15:00')
+  assert.equal(local(remindAt('remind me in 2 hours', now, tz)), 'Mon 01:30')
+  assert.equal(remindAt('remind me next week', now, tz), undefined)
+  assert.equal(remindAt('remind me in 10 minutes', now, tz), undefined)
 })
 
 test('resume summary drops filler, replaces an open ask, and dedupes', () => {

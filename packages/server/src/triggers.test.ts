@@ -175,20 +175,21 @@ test('run errors: caught, scrubbed, audited, no transcript entry; five in a row 
   })
 })
 
-test('concurrency and rate: an overlapping event is dropped; 31st run in an hour is dropped; halted and paused Bots do not run', async () => {
+test('concurrency and rate: an overlapping event is queued and runs after the first; 31st run in an hour is dropped; halted and paused Bots do not run', async () => {
   await withCtx([], async ({ ctx, claude, main }) => {
     const r = mkRoutine(ctx, main)
     let release!: () => void
     const gate = new Promise<void>((res) => (release = res))
     const orig = claude.stream.bind(claude)
-    claude.script.push([text('a')])
+    claude.script.push([text('a')], [text('b')])
     claude.stream = async (req, h) => { await gate; return orig(req, h) }
     const first = ctx.triggers.fireRoutine(r.id)
     await waitFor(() => true)
     await ctx.triggers.fireRoutine(r.id)
-    assert.deepEqual(audit(ctx, 'trigger_dropped').map((a) => a.reason), ['busy'])
+    assert.deepEqual(audit(ctx, 'trigger_dropped'), []) // A13: queued, not dropped
     release()
     await first
+    await waitFor(() => claude.calls.length === 2 && get(ctx, r.id).runs === 2) // both events produced a run
     assert.equal(ctx.db.prepare("SELECT value FROM settings WHERE key=?").get(`queue:${main}`), undefined)
     claude.stream = orig
     for (let i = 0; i < 40; i++) claude.script.push([text('q')])
@@ -210,19 +211,19 @@ test('plugin triggers: only matching pluginId, event and key run; others cannot 
     const any = mk({})
     const keyed = mk({ key: 'IMPORTANT' })
     const other = mkRoutine(ctx, main, { trigger: { kind: 'plugin', pluginId: 'fakeg', event: 'other' } })
-    assert.equal(ctx.triggers.fire('fakeg', 'new_mail', { subject: 'hi' }, ['INBOX']), 1)
+    assert.equal(ctx.triggers.fire('fakeg', 'new_mail', { subject: 'hi' }, ['INBOX']).started, 1)
     await waitFor(() => get(ctx, any.id).lastResult !== null)
     assert.equal(get(ctx, keyed.id).lastResult, null)
     assert.equal(get(ctx, other.id).lastResult, null)
-    assert.equal(ctx.triggers.fire('fakeg', 'undeclared', 'x'), 0)
-    assert.equal(ctx.triggers.fire('nope', 'new_mail', 'x'), 0)
+    assert.equal(ctx.triggers.fire('fakeg', 'undeclared', 'x').started, 0)
+    assert.equal(ctx.triggers.fire('nope', 'new_mail', 'x').started, 0)
     assert.equal(claude.calls.length, 1)
     ctx.agents.update(main, { plugins: ['core'] })
-    assert.equal(ctx.triggers.fire('fakeg', 'new_mail', 'x'), 0)
+    assert.equal(ctx.triggers.fire('fakeg', 'new_mail', 'x').started, 0)
     const pub = (ctx.scheduler.list(main).find((r) => r.id === any.id)) as Routine
     assert.match((await (await createApp(ctx, 'tok').request('/api/routines', { headers: H })).json() as Routine[]).find((r) => r.id === pub.id)!.needs ?? '', /Needs FakeG/)
     // the bound helper only fires its own events
-    assert.equal(ctx.triggers.forPlugin('fakeg').fire('new_mail', 'x'), 0)
+    assert.equal(ctx.triggers.forPlugin('fakeg').fire('new_mail', 'x').started, 0)
   }, [fakeGmail()])
 })
 
@@ -263,4 +264,33 @@ test('hooks cleanliness: scheduler and loop carry no trigger feature logic', () 
     const src = fs.readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8')
     assert.doesNotMatch(src, /ntfy|webhookDigest|timingSafeEqual\(.*digest\(k|rate_limited|notify_config/, f)
   }
+})
+
+test('two payload events while the first run is busy both produce a run; a full queue drops the overflow (A13)', async () => {
+  await withCtx([], async ({ ctx, claude, main }) => {
+    const r = mkRoutine(ctx, main)
+    let release!: () => void
+    const gate = new Promise<void>((res) => (release = res))
+    const orig = claude.stream.bind(claude)
+    claude.script.push([text('NO_REPLY')], [text('NO_REPLY')])
+    claude.stream = async (req, h) => { await gate; return orig(req, h) }
+    const first = ctx.triggers.fireRoutine(r.id, { label: 'google', text: 'mail A' })
+    await waitFor(() => true)
+    assert.ok(ctx.triggers.admit(r.id, { label: 'google', text: 'mail B' }))
+    release()
+    await first
+    await waitFor(() => claude.calls.length === 2)
+    // fill the queue while busy: the sixth waiting event is dropped
+    let release2!: () => void
+    const gate2 = new Promise<void>((res) => (release2 = res))
+    claude.stream = async (req, h) => { await gate2; return orig(req, h) }
+    for (let i = 0; i < 6; i++) claude.script.push([text('NO_REPLY')])
+    void ctx.triggers.fireRoutine(r.id, { label: 'g', text: '1' })
+    await waitFor(() => true)
+    for (let i = 0; i < 5; i++) assert.ok(ctx.triggers.admit(r.id, { label: 'g', text: String(i) }))
+    assert.equal(ctx.triggers.admit(r.id, { label: 'g', text: 'overflow' }), false)
+    assert.ok(audit(ctx, 'trigger_dropped').some((a) => a.reason === 'busy'))
+    release2()
+    await waitFor(() => claude.calls.length === 8 && get(ctx, r.id).runs === 8)
+  })
 })
