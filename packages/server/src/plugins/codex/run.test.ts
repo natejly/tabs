@@ -54,7 +54,7 @@ test('turn.failed, a non-zero exit and a failing command are failures; stderr no
 })
 
 test('default is workspace-write with approvals never; model only when named; prompt after --', () => {
-  const a = codexArgs({ prompt: '-rm fix it', cwd: '/wt', sandbox: sandboxFor({ skipPermissions: false }) })
+  const a = codexArgs({ prompt: '-rm fix it', cwd: '/wt', sandbox: 'workspace-write' })
   assert.deepEqual(a, ['exec', '--json', '-s', 'workspace-write', '-c', 'approval_policy="never"', '-C', '/wt', '--', '-rm fix it'])
   assert.ok(!a.includes('-m'))
   assert.deepEqual(codexArgs({ prompt: 'p', cwd: '/wt', sandbox: 'read-only', model: 'gpt-5-codex' }).slice(0, 5), ['exec', '--json', '-m', 'gpt-5-codex', '-s'])
@@ -73,21 +73,25 @@ test('interactive argv is the TUI: on-request approvals, no exec/--json; resume 
   assert.deepEqual(r, ['resume', '-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="on-request"', '--', 's1', 'p'])
 })
 
-test('the bypass flag appears only for the explicit skipPermissions mode', () => {
+test('E15: no source, flag or mode produces the bypass flag; Skip + user + clean = never with network off, else on-request', () => {
   const FLAG = '--dangerously-bypass-approvals-and-sandbox'
-  for (const skip of [false]) {
-    const sb = sandboxFor({ skipPermissions: skip })
-    assert.equal(sb, 'workspace-write')
+  const cases: [Parameters<typeof sandboxFor>, string][] = [
+    [[{ skipPermissions: true }, { source: 'user' }], 'never'],
+    [[{ skipPermissions: true }, { source: 'user', tainted: true }], 'on-request'],
+    [[{ skipPermissions: true }, { source: 'routine' }], 'on-request'],
+    [[{ skipPermissions: false }, { source: 'user' }], 'on-request'],
+    [[undefined, { source: 'user' }], 'on-request'],
+  ]
+  for (const [args, want] of cases) {
+    const m = sandboxFor(...args)
+    assert.equal(m.sandbox, 'workspace-write')
+    assert.equal(m.approval, want, JSON.stringify(args))
     for (const interactive of [false, true]) for (const resume of [undefined, 's']) {
-      const args = codexArgs({ prompt: 'p', cwd: '/wt', sandbox: sb, interactive, resume })
-      assert.ok(!args.includes(FLAG), args.join(' '))
+      const a = codexArgs({ prompt: 'p', cwd: '/wt', ...m, interactive, resume })
+      assert.ok(!a.includes(FLAG), a.join(' '))
+      assert.ok(a.includes(`approval_policy="${want}"`) || a.includes(want), a.join(' '))
+      assert.ok(a.includes('sandbox_workspace_write.network_access=false'))
     }
-  }
-  assert.equal(sandboxFor({ skipPermissions: true }), 'bypass')
-  for (const interactive of [false, true]) for (const resume of [undefined, 's']) {
-    const args = codexArgs({ prompt: 'p', cwd: '/wt', sandbox: 'bypass', interactive, resume })
-    assert.equal(args.filter((x) => x === FLAG).length, 1)
-    assert.ok(!args.includes('-s') && !args.some((x) => x.startsWith('sandbox_mode')))
   }
 })
 
@@ -175,12 +179,6 @@ test('reportOf redacts secrets from run lines', async () => {
   assert.ok(!r.includes('sk-abcdefgh'))
 })
 
-test('sandboxFor honors the owning Bot skipPermissions', () => {
-  assert.equal(sandboxFor({ skipPermissions: false }, { skipPermissions: true }), 'bypass')
-  assert.equal(sandboxFor({ skipPermissions: false }, {}), 'workspace-write')
-  assert.equal(sandboxFor({ skipPermissions: false }, undefined), 'workspace-write')
-})
-
 // C3/S2: injected content must not start an unsandboxed coding agent unasked (same card as claude_code_start).
 test('codex_run: a tainted turn at High raises a taint_forced_approval card; a clean turn does not', async () => {
   const { FakeBox, toolUse, text, waitFor } = await import('../../testutil.js')
@@ -233,7 +231,7 @@ test('queued follow-ups whose controllers were aborted (kill switch) are never s
   const ac1 = new AbortController(), ac2 = new AbortController()
   const done: string[] = []
   const sink = (tag: string, ac: AbortController): Sink => ({ signal: ac.signal, progress: () => {}, finish: (ok, s) => void done.push(`${tag}:${ok}:${s}`) })
-  const job = (taskId: string): Job => ({ agentId: 'a', repo: '/repo', prompt: 'p', sandbox: 'bypass', model: 'm', title: 'Fix', taskId } as Job)
+  const job = (taskId: string): Job => ({ agentId: 'a', repo: '/repo', prompt: 'p', sandbox: 'workspace-write', model: 'm', title: 'Fix', taskId } as Job)
   await beginRun(ctx, job('t1'), sink('t1', ac1), h as never)
   procs[0]!.stdout.write(`${JSON.stringify({ type: 'thread.started', thread_id: 'tid', session_id: 'tid' })}\n`)
   assert.equal(await beginRun(ctx, job('t2'), sink('t2', ac2), h as never), 'queued')
@@ -252,7 +250,7 @@ test('pauseLive SIGSTOPs once and resumeLive sends SIGCONT', async () => {
     worktree: async () => '/wt', gitFiles: async () => [], cwdFor: () => '/wt', remember: () => {}, bin: () => '/fake/codex',
   }
   const sink: Sink = { signal: new AbortController().signal, progress: () => {}, finish: () => {} }
-  await beginRun(ctx, { agentId: 'p1', repo: '/repo', prompt: 'p', sandbox: 'bypass', model: 'm', title: 'Fix', taskId: 't1' } as Job, sink, h as never)
+  await beginRun(ctx, { agentId: 'p1', repo: '/repo', prompt: 'p', sandbox: 'workspace-write', model: 'm', title: 'Fix', taskId: 't1' } as Job, sink, h as never)
   assert.equal(resumeLive(ctx, 'p1'), false)
   assert.equal(pauseLive(ctx, 'p1'), true)
   assert.equal(pauseLive(ctx, 'p1'), false)

@@ -12,7 +12,7 @@ import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { done, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
-import { enqueue, idle, push, recoverMerges } from './merge.js'
+import { enqueue, idle, push, qaCommandFor, qaReview, recoverMerges } from './merge.js'
 import { liveRec, save, startSession, stop } from './runner.js'
 import { DEFAULT_CONFIG, merges, saveConfig, sessions, type Rec } from './store.js'
 
@@ -343,4 +343,33 @@ t('typecheck-only QA warns that no tests ran', async (x) => {
   } finally {
     env.sh = orig
   }
+})
+
+// E20: a QA command the agent could have written needs the owner's eyes first.
+t('E20: qaCommandFor records where the command came from', async (x) => {
+  const wt = x.session('qa-origin').cwd
+  assert.deepEqual(qaCommandFor(wt, 'make check'), { cmd: 'make check', origin: 'repo' })
+  assert.equal(qaCommandFor(wt), undefined)
+  fs.writeFileSync(path.join(wt, 'package.json'), JSON.stringify({ scripts: { typecheck: 'tsc', test: 'node t.js' } }))
+  assert.deepEqual(qaCommandFor(wt), { cmd: 'pnpm typecheck && pnpm test', origin: 'worktree' })
+})
+
+t('E20: repo.qa with a clean diff runs unasked; a worktree-derived command or a diff touching package.json, a lockfile or scripts/ shows the command', async (x) => {
+  const s = x.session('qa-review') // x.setQa('true') is the default: repo.qa set
+  assert.equal(await qaReview(x.ctx, s), undefined)
+  for (const [i, f] of ['package.json', 'pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'scripts/qa.sh', 'pkg/package.json'].entries()) {
+    const w = x.session(`qa-touch-${i}`)
+    fs.mkdirSync(path.dirname(path.join(w.cwd, f)), { recursive: true })
+    fs.writeFileSync(path.join(w.cwd, f), '{}\n')
+    g(w.cwd, 'add', '.'); g(w.cwd, 'commit', '-q', '-m', f)
+    assert.equal(await qaReview(x.ctx, w), 'true', f)
+  }
+})
+
+t('E20: with no repo.qa the command comes from the worktree and is always reviewed', async (x) => {
+  x.setQa()
+  const s = x.session('qa-derived')
+  fs.writeFileSync(path.join(s.cwd, 'package.json'), JSON.stringify({ scripts: { test: 'node t.js' } }))
+  g(s.cwd, 'add', '.'); g(s.cwd, 'commit', '-q', '-m', 'pkg')
+  assert.equal(await qaReview(x.ctx, s), 'pnpm test')
 })

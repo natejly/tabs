@@ -13,7 +13,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
-import { assertSafe, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
+import { assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, saveConfig, sessions, type Rec } from './store.js'
 
@@ -22,6 +22,11 @@ interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes
 /** One test with a temp ctx, a scripted SDK, a fake clock and a fake memory level. */
 function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (x: H) => Promise<void>, cfg: Parameters<typeof setup>[2] = {}, key = true): void {
   test(name, async () => {
+    // E2: the Approvals classifier (OpenAI) is stubbed to allow, so agent-decides cases stay about the runner.
+    const prevFetch = globalThis.fetch, prevKey = process.env.OPENAI_API_KEY
+    process.env.OPENAI_API_KEY = 'sk-test-classifier'
+    const pick = (n: string, c: string) => ({ type: 'choice', name: n, choice: c, confidence: 0.97, probabilities: [{ value: c, probability: 0.97 }] })
+    globalThis.fetch = ((u: unknown, init?: RequestInit) => String(u).includes('openai') ? Promise.resolve(new Response(JSON.stringify({ answers: [pick('verdict', 'allow'), pick('reason', 'read_only')] }))) : prevFetch(u as never, init)) as typeof fetch
     const claude = new FakeClaude([])
     const { ctx, root, cleanup } = makeCtx(claude)
     setup(ctx, root, cfg, key)
@@ -44,6 +49,8 @@ function t(name: string, scripts: Step[][] | ((root: string) => Step[][]), fn: (
       fake.restore()
       mem.level = origLevel
       clock.now = origNow
+      globalThis.fetch = prevFetch
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey
       cleanup()
     }
   })
@@ -627,6 +634,9 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   assert.ok(i > 0 && i < p.argv.indexOf('--'))
   assert.ok(!p.argv.some((a) => /dangerously|bypass/i.test(a)))
   const cfg = JSON.parse(fs.readFileSync(p.argv[i + 1]!, 'utf8')) as { hooks: Record<string, unknown> }
+  // E17: deny rules ride in the --settings file; a denied tool cannot be re-allowed by repo settings
+  const deny = (cfg as unknown as { permissions: { deny: string[] } }).permissions.deny
+  for (const need of ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']) assert.ok(deny.includes(need), need)
   assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure'])
   assert.equal(x.get(id).step, 'Starting')
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
@@ -1021,4 +1031,31 @@ ti('interactive: the hooks settings file (it carries the hook secret) is created
   const settings = pty().argv[pty().argv.indexOf('--settings') + 1]!
   assert.equal(fs.statSync(settings).mode & 0o777, 0o600)
   assert.equal(fs.statSync(pty().hooks()).mode & 0o777, 0o600)
+})
+
+// ---- E17 / E21 ----
+t('E17: the SDK path carries the same deny rules and keeps settingSources', [[init(), { wait: new Gate().promise }]], async (x) => {
+  await x.start()
+  assert.deepEqual(x.fakes[0]!.options.disallowedTools, DENY_RULES)
+  assert.deepEqual(x.fakes[0]!.options.settingSources, ['user', 'project', 'local'])
+})
+
+t('E17: repoShipsRules sees permissions.allow or hooks in .claude/settings*.json, and the session notes it', [[init(), { wait: new Gate().promise }]], async (x) => {
+  const dir = path.join(x.root, '.claude')
+  fs.mkdirSync(dir, { recursive: true })
+  assert.equal(repoShipsRules(x.root), false)
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ permissions: { deny: ['Read(x)'] } }))
+  assert.equal(repoShipsRules(x.root), false) // deny-only config is not a risk
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(*)'] } }))
+  assert.equal(repoShipsRules(x.root), true)
+  fs.rmSync(path.join(dir, 'settings.json'))
+  fs.writeFileSync(path.join(dir, 'settings.local.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
+  assert.equal(repoShipsRules(x.root), true)
+  const id = await x.start()
+  assert.ok(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && e.text === REPO_RULES_WARNING))
+})
+
+t('E21: admit refuses the fourth live session naming the cap', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
+  for (let n = 0; n < 3; n++) await x.start()
+  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p4', worktree: 'none' }), /limit of 3 concurrent sessions/)
 })

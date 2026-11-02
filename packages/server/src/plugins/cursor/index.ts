@@ -11,7 +11,7 @@ import { isRepo } from '../claude-code/repos.js'
 import { CODING_FREE_PCT, CODING_PAUSE_PCT, guardQuickFile, hasCodingSkill } from '../coding/gate.js'
 import { termRead, termReady, termSeed } from '../claude-code/term.js'
 import { config as codeConfig } from '../claude-code/store.js'
-import { beginRun, cursorModel, ownerInput, pauseLive, runView, type Job, type Sink } from './run.js'
+import { beginRun, cursorModel, forceFor, ownerInput, pauseLive, runView, type Job, type Sink } from './run.js'
 
 const Input = z.object({
   text: z.string().max(4000).optional(),
@@ -35,7 +35,8 @@ function sinkFor(ctx: Ctx, agentId: string, taskId: string, handle: string, titl
 
 const FINISH = 'Finish protocol: commit, merge the latest integration branch, push (re-merge if rejected, never force), and report what git shows.'
 
-async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<string> {
+async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn' | 'force'>, run: { source?: string; tainted?: boolean }): Promise<string> {
+  const force = forceFor(ctx.agents.get(job.agentId), run)
   if (hasCodingSkill(ctx.agents.get(job.agentId))) {
     const free = mem.level()
     if (free < CODING_PAUSE_PCT && pauseLive(ctx, job.agentId)) throw new Error(`Paused the newest coding job; only ${Math.round(free)}% memory is free.`)
@@ -49,11 +50,11 @@ async function go(ctx: Ctx, job: Omit<Job, 'taskId' | 'onSpawn'>): Promise<strin
   ctx.tasks.attach(task.id, { handle })
   const sink = sinkFor(ctx, job.agentId, task.id, handle, job.title, signal)
   let how: 'started' | 'queued'
-  try { how = await beginRun(ctx, { ...job, interactive: codeConfig(ctx).interactive !== false, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
+  try { how = await beginRun(ctx, { ...job, force, interactive: codeConfig(ctx).interactive !== false, taskId: task.id, onSpawn: (proc, cwd) => ctx.tasks.attach(task.id, { pid: proc.pid, cwd, where: 'host', watchPid: !!proc.pid }) }, sink) }
   catch (e) { ctx.tasks.finish(task.id, 'failed', errMsg(e), false); throw e }
   return how === 'queued'
     ? `Queued a resumed cursor run (${task.id}). It starts with --resume when the current run exits. Do not type into a terminal, and do not claim it has started.`
-    : `Started cursor-agent (${task.id}) in a git worktree, model ${job.model}. The result will list files from git status and the run output. Do not describe progress this result has not confirmed.`
+    : `Started cursor-agent (${task.id}) in a git worktree, model ${job.model}${force ? ', --force ON (commands run unsandboxed without asking)' : ', no --force (prompts appear in the terminal)'}. The result will list files from git status and the run output. Do not describe progress this result has not confirmed.`
 }
 
 const realRepo = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
@@ -73,7 +74,7 @@ const tools: ToolDef[] = [{
   },
   required: ['repo', 'prompt'],
   async prepare(i) { return guardQuickFile(i) },
-  summary: (i) => `Cursor: ${String(i.title || i.prompt || '').slice(0, 80)}`,
+  summary: (i) => `Cursor (runs commands on the host with no sandbox): ${String(i.title || i.prompt || '').slice(0, 80)}`,
   async run(i, c) {
     const repo = realRepo(str(i.repo, 'repo').trim()) // symlinks resolved so the checked path is the one git runs in
     const prompt = str(i.prompt, 'prompt').trim()
@@ -84,7 +85,7 @@ const tools: ToolDef[] = [{
     const model = asked || cursorModel(c.t.agent.model, c.ctx.settings.get().model)
     const resume = typeof i.resume === 'string' && i.resume.trim() ? i.resume.trim() : undefined
     const title = (typeof i.title === 'string' && i.title.trim() ? i.title.trim() : prompt).slice(0, 80)
-    const out = await go(c.ctx, { agentId: c.t.agent.id, repo, prompt, model, title, resume })
+    const out = await go(c.ctx, { agentId: c.t.agent.id, repo, prompt, model, title, resume }, { source: c.source, tainted: c.turn.tainted })
     if (out.startsWith('Started cursor-agent (')) {
       const id = out.slice(out.indexOf('(') + 1, out.indexOf(')'))
       eventLine(c.ctx, c.t.tAgentId || c.t.agent.id, c.t.tSessionId || c.t.agent.currentSessionId, `Started coding ${quoted(title)}`, { kind: 'code', id })

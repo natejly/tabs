@@ -9,7 +9,7 @@ import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { termEntry, type PtyProc } from '../claude-code/term.js'
 import plugin from './index.js'
-import { beginRun, cursorArgs, ownerInput, pauseLive, resumeLive, cursorModel, ingest, reportOf, runView, type Job, type Sink } from './run.js'
+import { beginRun, cursorArgs, forceFor, ownerInput, pauseLive, resumeLive, cursorModel, ingest, reportOf, runView, type Job, type Sink } from './run.js'
 
 const devPlugin: PluginManifest = {
   id: 'devtok', name: 'Dev tok', icon: 'key', version: '1.0.0', description: 'Test device principal',
@@ -18,7 +18,7 @@ const devPlugin: PluginManifest = {
 }
 
 test('cursor-agent argv is non-interactive, and a follow-up resumes instead of pasting', () => {
-  assert.deepEqual(cursorArgs({ prompt: 'fix it', model: 'grok-4.7-high' }).slice(0, 8), ['-p', '--force', '--output-format', 'stream-json', '--model', 'grok-4.7-high', '--', 'fix it'])
+  assert.deepEqual(cursorArgs({ prompt: 'fix it', model: 'grok-4.7-high', force: true }).slice(0, 8), ['-p', '--force', '--output-format', 'stream-json', '--model', 'grok-4.7-high', '--', 'fix it'])
   assert.ok(cursorArgs({ prompt: 'more', model: 'm', resume: 'ses_1' }).includes('--resume'))
   assert.equal(cursorArgs({ prompt: 'more', model: 'm', resume: 'ses_1' }).at(-3), 'ses_1')
   assert.equal(cursorModel(undefined, undefined), 'grok-4.7-high')
@@ -26,11 +26,11 @@ test('cursor-agent argv is non-interactive, and a follow-up resumes instead of p
   assert.equal(cursorModel('xai:grok-4', 'anthropic:claude-sonnet-5-5'), 'grok-4')
 })
 
-test('interactive cursor argv drops -p and the JSON format, keeps --force and the prompt last', () => {
-  const a = cursorArgs({ prompt: 'fix it', model: 'm', interactive: true })
+test('interactive cursor argv drops -p and the JSON format, keeps --force (when asked) and the prompt last', () => {
+  const a = cursorArgs({ prompt: 'fix it', model: 'm', interactive: true, force: true })
   assert.deepEqual(a, ['--force', '--model', 'm', '--', 'fix it'])
   assert.ok(!a.includes('-p') && !a.includes('--output-format'))
-  assert.deepEqual(cursorArgs({ prompt: 'p', model: 'm', resume: 's1', interactive: true }), ['--force', '--model', 'm', '--resume', 's1', '--', 'p'])
+  assert.deepEqual(cursorArgs({ prompt: 'p', model: 'm', resume: 's1', interactive: true, force: true }), ['--force', '--model', 'm', '--resume', 's1', '--', 'p'])
 })
 
 test('a stream line is output, not a status the run did not print', () => {
@@ -66,7 +66,7 @@ test('a follow-up to a running job is a new --resume process, and stdin is never
     cwdFor: (id: string) => (id === 'ses_1' ? '/wt' : undefined),
     remember: () => {},
   }
-  const job = (taskId: string, prompt: string): Job => ({ agentId: 'a', repo: '/repo', prompt, model: 'grok-4.7-high', title: 'Fix', taskId })
+  const job = (taskId: string, prompt: string): Job => ({ agentId: 'a', repo: '/repo', prompt, model: 'grok-4.7-high', title: 'Fix', taskId, force: true })
   const done: string[] = []
   const sink = (tag: string): Sink => ({ signal: new AbortController().signal, progress: () => {}, finish: (_ok, summary) => { done.push(`${tag}:${summary}`) } })
   assert.equal(await beginRun(ctx, job('t1', 'fix it'), sink('t1'), h), 'started')
@@ -266,4 +266,19 @@ test('pauseLive SIGSTOPs once and resumeLive sends SIGCONT', async () => {
   assert.equal(pauseLive(ctx, 'p1'), false)
   assert.equal(resumeLive(ctx, 'p1'), true)
   assert.deepEqual(sigs, ['SIGSTOP', 'SIGCONT'])
+})
+
+test('E15: --force only when asked; the default argv has none', () => {
+  for (const interactive of [false, true]) {
+    assert.ok(!cursorArgs({ prompt: 'p', model: 'm', interactive }).includes('--force'))
+    assert.ok(cursorArgs({ prompt: 'p', model: 'm', interactive, force: true }).includes('--force'))
+  }
+})
+
+test('E15: forceFor needs Bot Skip, a user source and a clean turn', () => {
+  assert.equal(forceFor({ skipPermissions: true }, { source: 'user' }), true)
+  assert.equal(forceFor({ skipPermissions: true }, { source: 'routine' }), false)
+  assert.equal(forceFor({ skipPermissions: true }, { source: 'user', tainted: true }), false)
+  assert.equal(forceFor({ skipPermissions: false }, { source: 'user' }), false)
+  assert.equal(forceFor(undefined, { source: 'user' }), false)
 })

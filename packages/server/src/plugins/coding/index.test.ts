@@ -18,7 +18,7 @@ test('a SIGSTOPped coding job gets SIGCONT once memory recovers, and the Bot is 
       worktree: async () => '/wt', gitFiles: async () => [], cwdFor: () => '/wt', remember: () => {}, bin: () => '/fake/codex',
     }
     const sink: Sink = { signal: new AbortController().signal, progress: () => {}, finish: () => {} }
-    await beginRun(ctx, { agentId: a.id, repo: '/repo', prompt: 'p', sandbox: 'bypass', title: 'Fix', taskId: 't1' } as Job, sink, h as never)
+    await beginRun(ctx, { agentId: a.id, repo: '/repo', prompt: 'p', sandbox: 'workspace-write', title: 'Fix', taskId: 't1' } as Job, sink, h as never)
     const notes: string[] = []
     ;(ctx as unknown as { loop: unknown }).loop = { sendPrompt: async (r: { text: string }) => void notes.push(r.text) }
     sweep(ctx, 5)
