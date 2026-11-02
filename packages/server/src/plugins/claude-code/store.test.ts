@@ -96,3 +96,15 @@ test('memoryLevel is 0..100 and the seam can be replaced', () => {
   mem.level = () => 7
   try { assert.equal(memoryLevel(), 7) } finally { mem.level = orig }
 })
+
+test('a stored event never carries a token shape', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    const gh = `ghp_${'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8'}`, sk = `sk-ant-api03-${'x'.repeat(40)}`
+    addEvent(ctx, 's1', { kind: 'tool_result', toolUseId: 'u', tail: `GITHUB=${gh}\nKEY=${sk}`, isError: false })
+    const out = addEvent(ctx, 's1', { kind: 'text', text: `the key is ${sk}` })
+    const stored = JSON.stringify(events(ctx, 's1'))
+    assert.ok(!stored.includes(gh) && !stored.includes(sk))
+    assert.ok(!JSON.stringify(out).includes(sk))
+  } finally { cleanup() }
+})

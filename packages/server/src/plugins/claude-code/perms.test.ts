@@ -298,3 +298,38 @@ t('always-chat: offered for gray-free calls, remembered for this chat; secrets a
     await q
   }
 })
+
+// ---- Skip limits (audit C4, C9): the Coding-config switch and the Bot's Skip share the floors ----
+async function outcome(x: X, tool: string, input: Record<string, unknown>): Promise<'ALLOW' | 'CARD' | 'DENY'> {
+  const p = x.use(tool, input)
+  const r = await Promise.race([p, new Promise<'pending'>((res) => setTimeout(() => res('pending'), 150))])
+  if (r !== 'pending') return r.behavior === 'allow' ? 'ALLOW' : 'DENY'
+  const card = !!x.rec.waiting?.approvalId
+  if (card) x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+  await p.catch(() => {})
+  return card ? 'CARD' : 'DENY'
+}
+const cfgSkip = (x: X) => saveConfig(x.ctx, { ...DEFAULT_CONFIG, permissions: { mode: 'ask', allowedTools: [], skipPermissions: true, agentDecides: false } })
+const FLOORED: [string, Record<string, unknown>][] = [
+  ['Bash', { command: 'mail -s hi a@b.com < notes.txt' }],
+  ['mcp__gmail__send_email', { to: 'x@y.com', body: 'hi' }],
+  ['mcp__stripe__create_charge', { amount: 5000 }],
+]
+
+t('Coding-config skipPermissions: sends and payments still card, pnpm test is auto-allowed (attended)', async (x) => {
+  cfgSkip(x)
+  for (const [tool, input] of FLOORED) assert.equal(await outcome(x, tool, input), 'CARD', tool)
+  assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'ALLOW')
+})
+
+t('Coding-config skipPermissions: a routine-started session gets a card for every gated call', async (x) => {
+  cfgSkip(x)
+  for (const [tool, input] of [...FLOORED, ['Bash', { command: 'pnpm test' }] as [string, Record<string, unknown>]]) assert.equal(await outcome(x, tool, input), 'CARD', tool)
+}, { source: 'routine' })
+
+t('Bot Skip: reading server.json / the data root is a vault floor card, other host work stays allowed', async (x) => {
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  assert.equal(await outcome(x, 'Bash', { command: 'cat ~/.boathouse/server.json' }), 'CARD')
+  assert.equal(await outcome(x, 'Bash', { command: `cat ${x.ctx.cfg.dataRoot}/server.json` }), 'CARD')
+  assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'ALLOW')
+})
