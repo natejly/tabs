@@ -2,6 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
+import { gitForceOrReset, parse, unwrap } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -154,28 +155,18 @@ export const giveUpNudge = (untried: string[]): string =>
 const segs = (cmd: string) => cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n/)
 const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 
-function forcePush(cmd: string): boolean {
-  return segs(cmd).some((seg) => {
-    const w = words(seg)
-    if (/^(echo|printf)$/.test(w[0] ?? '')) return false
-    const g = w.indexOf('git')
-    if (g < 0) return false
-    const i = w.indexOf('push', g)
-    return i > 0 && w.slice(i + 1).some((a) => a === '--force' || a.startsWith('--force-with-lease') || a === '--force-if-includes' || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a))
-  })
-}
-
-/** A git force push (--force, --force-with-lease, -f, +refspec) or a hard reset in any `&&`/`;`/`|`/`&` segment; shared with Claude Code's `dangerous`. */
+/** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
 export function forceOrReset(cmd: string): boolean {
-  return cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n|&/).some((seg) => {
-    const w = words(seg)
-    if (/^(echo|printf)$/.test(w[0] ?? '')) return false
-    const g = w.indexOf('git') // anywhere: sudo/env/command/sh -c wrappers; over-cautious, a false positive is only a prompt
-    if (g < 0) return false
-    const i = w.indexOf('push', g)
-    if (i > 0 && w.slice(i + 1).some((a) => a === '--force' || a === '--force-if-includes' || a.startsWith('--force-with-lease') || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || /^\+[^\s+]/.test(a))) return true
-    const r = w.indexOf('reset', g)
-    return r > 0 && w.slice(r + 1).includes('--hard')
+  return parse(cmd).some((argv) => {
+    const u = unwrap(argv)
+    if (!u) return false
+    const name = u.name.toLowerCase()
+    if (name === 'git') return gitForceOrReset(u.args)
+    if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
+      const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
+      return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
+    }
+    return name === 'eval' && forceOrReset(u.args.join(' '))
   })
 }
 
@@ -194,15 +185,27 @@ function deleteOutside(cmd: string, cwd?: string): boolean {
   return paths.some(outside)
 }
 
-export const SEND_NAME = /(^|_)(send|mail|imessage|sms)(_|$)|send_thing/i
-export const SEND_CMD = /\b(sendmail|mailx)\b|\bmail\s+-s\b/i
-export const PAY = /\b(purchase|checkout|stripe|venmo|paypal)\b|\b(pay|charge|buy)\b(?!\.)/i
+export const SEND_NAME = /(^|_)(send|mail|imessage|sms|reply)(_|$)|send_thing/i
+export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\//i
+/** Command text only: bare checkout|pay|charge|buy are everyday words (`git checkout`, `grep charge`); a tool NAME with those tokens is PAY_NAME. */
+export const PAY = /\b(stripe|venmo|paypal|zelle)\b|api\.stripe\.com|checkout\.stripe\.com|\/charges\b|\/payment_intents\b|\/checkout\/sessions\b/i
+const PAY_NAME = /(^|_)(purchase|checkout|stripe|venmo|paypal|zelle|pay|payment|charge|buy|invoice|transfer)(_|$)/i
+/** camelCase and hyphens to snake, so gmailSend / send-message hit the token regexes (\b treats _ as a word char). */
+const snake = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/-/g, '_')
+/** What a call's text is scanned as: the command, plus what a host_session_* tool types into a terminal. */
+const textOf = (name: string, input: Record<string, unknown>): string => {
+  const cmd = cmdOf(input)
+  return name.startsWith('host_session_') && typeof input.input === 'string' ? `${cmd} ${input.input}` : cmd
+}
+// One send / payment test for dangerHit and skipFloor, so the two cannot disagree. A host_session_* name is a keystroke tool, never a send by name.
+const sendHit = (name: string, cmd: string): boolean => (!name.startsWith('host_session_') && SEND_NAME.test(snake(name))) || SEND_CMD.test(cmd)
+const payHit = (name: string, cmd: string): boolean => PAY_NAME.test(snake(name)) || PAY.test(cmd)
 const SYSTEM = /\b(sudo|doas|launchctl|systemctl|diskutil|shutdown|reboot|halt|poweroff|csrutil|nvram|pfctl|mkfs)\b|\bdefaults\s+write\b/i
 const SECRET = /(\.ssh|id_rsa|\.env\b|credentials|keychain|security\s+find-|api[_-]?key|secret[_-]?key|AWS_SECRET|GITHUB_TOKEN)/i
 const EGRESS = /\b(curl|wget|nc|ncat|scp|rsync|pbcopy|mail|sendmail)\b/
 
 function secretExfil(cmd: string, blob: string): boolean {
-  if (/\b(printenv|^env| env)\b/.test(` ${cmd}`) && EGRESS.test(cmd)) return true
+  if (/(^|[\s;&|])(printenv|env)\b/.test(cmd) && EGRESS.test(cmd)) return true
   return SECRET.test(blob) && EGRESS.test(cmd)
 }
 
@@ -216,12 +219,12 @@ export interface DangerOpts { outbound?: boolean; cwd?: string; irreversible?: b
 /** First enabled danger rule this call matches. */
 export function dangerHit(name: string, input: Record<string, unknown>, enabled: readonly string[], o: DangerOpts = {}): DangerId | undefined {
   const on = (id: DangerId) => enabled.includes(id)
-  const cmd = cmdOf(input)
-  const blob = `${name} ${cmd}`.slice(0, 4000)
-  if (on('force-push') && forcePush(cmd)) return 'force-push'
+  const cmd = textOf(name, input)
+  const blob = `${name} ${cmd}`
+  if (on('force-push') && forceOrReset(cmd)) return 'force-push'
   if (on('delete-outside') && deleteOutside(cmd, o.cwd ?? (name.startsWith('box_') ? '/home/box' : undefined))) return 'delete-outside'
-  if (on('send') && (o.outbound || SEND_NAME.test(name) || SEND_CMD.test(cmd))) return 'send'
-  if (on('payment') && PAY.test(blob)) return 'payment'
+  if (on('send') && (o.outbound || sendHit(name, cmd))) return 'send'
+  if (on('payment') && payHit(name, cmd)) return 'payment'
   if (on('secrets') && (VAULT_NAME.test(name) || secretExfil(cmd, blob))) return 'secrets'
   if (on('permanent-delete') && o.irreversible) return 'permanent-delete'
   if (on('account-security') && ACCOUNT_NAME.test(name)) return 'account-security'
@@ -424,12 +427,12 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
 /** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments. Everything else is waived. */
 export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault'
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
-  const cmd = cmdOf(input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
+  const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (forceOrReset(cmd)) return 'force-push'
-  if (o.send || SEND_NAME.test(name) || SEND_CMD.test(cmd)) return 'send'
+  if (o.send || sendHit(name, cmd)) return 'send'
   const sens = input && typeof input === 'object' ? (input as Record<string, unknown>)._sensitive : undefined
   if (sens === 'payment' || sens === 'send') return sens // a prepared browser action carries its own sensitivity
-  if (PAY.test(`${name.replace(/_/g, ' ')} ${cmd}`.slice(0, 4000))) return 'payment' // \b treats _ as a word char
+  if (payHit(name, cmd)) return 'payment'
   return undefined
 }

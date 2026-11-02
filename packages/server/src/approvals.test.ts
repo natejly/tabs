@@ -620,3 +620,28 @@ test('finish() is atomic: a failing card update rolls back the record, and the w
     assert.equal((await p).ok, false)
   } finally { s.cleanup() }
 })
+
+test('gate: Skip with an always-allow surface and a floor still raises a card, never ok', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never)
+    const agent = ctx.agents.update(ctx.agents.ensureMain().id, { skipPermissions: true, autoMode: false } as never)
+    const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+    const cases = [
+      { toolName: 'gmail_send', surface: 'outbound', input: { to: 'a@b.c' }, floor: 'send' },
+      { toolName: 'box_shell', surface: 'box_shell', input: { command: 'stripe charges create' }, floor: 'payment' },
+      { toolName: 'box_shell', surface: 'box_shell', input: { command: 'git push --force' }, floor: 'force-push' },
+      { toolName: 'box_shell', surface: 'box_shell', input: { command: 'git push --force' } }, // gate derives the floor itself
+    ]
+    for (const c of cases) {
+      const toolEntry = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: c.toolName, input: {}, status: 'running', startedAt: 0 } as never)
+      const ac = new AbortController()
+      let settled: { ok: boolean } | undefined
+      const p = ctx.approvals.gate({ t, surface: c.surface as never, toolName: c.toolName, toolUseId: uid(), toolEntryId: toolEntry.entryId, input: c.input, summary: 's', detail: 'd', signal: ac.signal, source: 'user', floor: c.floor as never }).then((r) => { settled = r })
+      await new Promise((r) => setTimeout(r, 100))
+      assert.equal(settled, undefined, c.toolName)
+      assert.equal(ctx.approvals.pending().length, 1, JSON.stringify(c.input))
+      ac.abort(); await p
+    }
+  } finally { cleanup() }
+})
