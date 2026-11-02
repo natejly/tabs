@@ -174,6 +174,7 @@ export const hooks: Hooks = {
 
 interface Queued { job: Job & { cwd: string }; sink: Sink; owner?: boolean }
 interface Live {
+  paused?: boolean
   cwd: string
   sessionId?: string
   queue: Queued[]
@@ -267,6 +268,7 @@ export async function beginRun(ctx: Ctx, job: Job, sink: Sink, h: Hooks = hooks)
 }
 
 function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): void {
+  if (sink.signal.aborted) return sink.finish(false, 'Cancelled')
   const pty = job.interactive ? h.spawnPty?.('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume, interactive: true }), job.cwd, job.term) ?? null : null
   const proc: Proc = pty ?? h.spawn('cursor-agent', cursorArgs({ prompt: job.prompt, model: job.model, resume: job.resume }), job.cwd, job.term)
   if ((proc as { pty?: boolean }).pty) termSource(ctx, job.taskId, 'pty')
@@ -318,14 +320,29 @@ function spawnOne(ctx: Ctx, job: Job & { cwd: string }, sink: Sink, h: Hooks): v
 /** Pause the one live run for this Bot. Coding keeps a single process per Bot, so that is the newest. */
 export function pauseLive(ctx: Ctx, agentId: string): boolean {
   const live = livesOf(ctx).get(agentId)
-  if (!live) return false
+  if (!live || live.paused) return false
+  live.paused = true
   live.proc.kill('SIGSTOP')
+  return true
+}
+
+/** Undo pauseLive once memory recovers. Returns whether a paused run was continued. */
+export function resumeLive(ctx: Ctx, agentId: string): boolean {
+  const live = livesOf(ctx).get(agentId)
+  if (!live?.paused) return false
+  live.paused = false
+  live.proc.kill('SIGCONT')
   return true
 }
 
 function pump(ctx: Ctx, prev: Live, h: Hooks): void {
   const next = prev.queue.shift()
   if (!next) return
+  if (next.sink.signal.aborted) { // cancelled or halted while queued: a listener on an aborted signal never fires, so never spawn it
+    next.sink.finish(false, 'Cancelled')
+    pump(ctx, prev, h)
+    return
+  }
   const resume = next.job.resume || prev.sessionId
   if (!resume) {
     next.sink.finish(false, 'The run printed no session id, so the follow-up was not started. Nothing was typed into a terminal.')
