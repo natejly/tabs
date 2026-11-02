@@ -128,7 +128,7 @@ export async function recover(ctx: Ctx): Promise<void> {
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
   ctx.tx.closeStreaming()
   ctx.approvals.recover()
-  ctx.loop.resume() // P6; before anything below can wake a Bot (tasks.recover, catch-up routines): a fresh Run would drop the persisted queue and the interrupted-turn marker
+  ctx.loop.resume() // P6; runs first, before tasks.recover or catch-up routines can start a fresh Run, which would drop the persisted queue and the interrupted-turn marker
   ctx.tasks.recover()
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
