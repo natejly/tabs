@@ -1610,7 +1610,7 @@ export class Loop {
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
           const macChat = toolWhere(u.name) === 'mac' && gateSurface.startsWith('host_') && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
           // A standing grant ("Always allow <tool> for this Bot") waives the card on any source, but never past taint, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
-          const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask' && mode !== 'blocked'
+          const grantable = !tainted && !destructive && !hit && policy !== 'ask' && mode !== 'blocked'
           const standing = grantable && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name)
           const skip = standing || !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId))
