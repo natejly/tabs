@@ -64,13 +64,12 @@ test('request_handoff: cancel ends the wait and the card', async () => {
   } finally { notify.send = orig; s.cleanup() }
 })
 
-test('request_handoff: the push carries a screenshot only for captcha/help (never login, 2fa, payment); a screenshot failure still sends the text', async () => {
+test('request_handoff: the push never carries a screenshot, for any reason (E25)', async () => {
   const sent: { message: string; image?: Buffer }[] = []
   const orig = notify.send
   notify.send = async (_ctx, _id, m) => { sent.push(m); return 'sent' }
-  let broken = false
   let shots = 0
-  const s = setup(async () => { shots++; if (broken) throw new Error('no screen'); return { jpegBase64: Buffer.from('jpeg').toString('base64'), width: 1, height: 1 } })
+  const s = setup(async () => { shots++; return { jpegBase64: Buffer.from('jpeg').toString('base64'), width: 1, height: 1 } })
   const handoff = async (reason: string) => {
     const n = sent.length
     const p = tool.run({ reason, message: `Need ${reason}` }, s.c)
@@ -81,13 +80,9 @@ test('request_handoff: the push carries a screenshot only for captcha/help (neve
     return sent[n]!
   }
   try {
-    for (const r of ['login', '2fa', 'payment']) assert.equal((await handoff(r)).image, undefined)
+    for (const r of ['login', '2fa', 'payment', 'captcha', 'help']) assert.equal((await handoff(r)).image, undefined)
     assert.equal(shots, 0)
-    assert.equal((await handoff('captcha')).image?.toString(), 'jpeg')
-    broken = true
-    const m = await handoff('help')
-    assert.equal(m.image, undefined)
-    assert.equal(m.message, 'Need help')
+    assert.equal(sent[sent.length - 1]!.message, 'Need help')
   } finally { notify.send = orig; s.cleanup() }
 })
 

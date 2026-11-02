@@ -13,7 +13,7 @@ import { applyInbox, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
-import { BoathouseMark, modalOpen } from './ui'
+import { askConfirm, BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { appKey } from './lib/inEditor'
 
@@ -314,6 +314,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const resume = useCallback(async () => {
     setSettings((s) => ({ ...s, halted: false }))
     try { await api.resume() } catch (e) { setSettings((s) => ({ ...s, halted: true })); throw e }
+    // E29: routines stay paused after Resume; offer back only the ones Stop all paused.
+    const n = (await api.routines().catch(() => [] as Routine[])).filter((r) => r.paused && r.pausedBy === 'halt').length
+    if (n > 0 && await askConfirm({ title: `Resume ${n} routine${n === 1 ? '' : 's'} paused by Stop all?`, body: 'Routines you paused yourself stay paused.', confirmLabel: `Resume ${n} routine${n === 1 ? '' : 's'}` })) await api.resumeHaltPaused().catch(() => {})
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
