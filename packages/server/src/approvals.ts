@@ -1,11 +1,12 @@
 import crypto from 'node:crypto'
+import { ntfyNotifier } from './plugins/notify/push.js'
 import { ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { ChatRules, scopeFor, type Scope } from './chatrules.js'
 import { QUICK_SURE, quickChecksActive, triage } from './decisions.js'
-import { autoCached, autoFloor, autoRemember, classify, type AutoVerdict } from './automode.js'
+import { UNAVAILABLE, autoCached, autoFloor, autoRemember, classify, type AutoVerdict } from './automode.js'
 import { isDestructive } from './destructive.js'
 import { skipFloor, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
@@ -66,6 +67,10 @@ export type Decision =
   | { outcome: 'review' } // auto-review mode and no verdict yet: call the reviewer, then decide() again
 
 /** Pure policy: what to do for a surface in a mode, given an optional auto-review verdict. */
+/** Calls Auto vets even when the policy would run them unasked: the Mac, the shell, third-party (MCP) tools and writes outside the Bot's files/canvas. Plain file and canvas writes stay unasked. */
+export const autoVets = (name: string, ownerPlugin: string | undefined, input: Record<string, unknown>, writes: boolean): boolean =>
+  name.startsWith('host_') || name === 'box_shell' || !!ownerPlugin?.startsWith('mcp:') || (writes && typeof input.path === 'string' && ownerPlugin !== 'files' && ownerPlugin !== 'canvas')
+
 export function decide(surface: Surface, mode: Mode, review?: ReviewResult): Decision {
   switch (mode) {
     case 'blocked':
@@ -269,6 +274,8 @@ export class Approvals {
   private told = new Set<string>()
   /** Chats (by session) where the owner allowed their Mac: in memory, so a restart asks again. */
   private macChats = new Set<string>()
+  /** E23: runs that already sent their one push. */
+  private pushed = new Set<string>()
   /** Chats whose current turn the owner pinned to the Bot's own computer. */
   private boxChats = new Set<string>()
   /** The owner's "always approve in this chat" choices. */
@@ -310,6 +317,8 @@ export class Approvals {
     signal: AbortSignal
     /** Who started this turn; non-user turns are unattended (H4). */
     source?: Initiator
+    /** E23: the run this call belongs to; an unattended card pushes one generic ntfy line per run. */
+    run?: string
     /** The Bot's Skip permissions on an attended owner turn (caller-computed; derived from `source` when unset). Only a floor (send, payment, force-push, secret use) still asks. */
     skip?: boolean
     /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
@@ -336,6 +345,8 @@ export class Approvals {
     remember?: string
     /** 'Always allow' on this card grants the tool to the Bot (set when nothing forces the card). */
     grant?: boolean
+    /** A call that would run unasked but Auto must vet first (host_*, box_shell, MCP, writes outside the files folder): allowed -> runs, anything else -> the normal card. */
+    autoOnly?: boolean
     /** The caller asserts nothing forces the owner for this call: the owner may "always approve" its scope in this chat. */
     chatRule?: boolean
   }): Promise<GateResult> {
@@ -367,7 +378,7 @@ export class Approvals {
     }
     // Auto mode: a classifier may allow or deny a gated call on an attended owner turn. Floors, forced cards and blocked / always-allow surfaces never reach it; unsure falls through to the normal card.
     let autoV: AutoVerdict | undefined
-    if (p.source === 'user' && !skipOn && ctx.agents.get(t.agent.id)?.autoMode && (mode === 'needs-approval' || mode === 'auto-review')) {
+    if (p.source === 'user' && !skipOn && ctx.agents.get(t.agent.id)?.autoMode && (mode === 'needs-approval' || mode === 'auto-review' || p.autoOnly)) {
       const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor
       const forced = p.force || strict || p.strength === 'touchid' || p.secret
       const log = (v: Pick<AutoVerdict, 'verdict' | 'reason'> & Partial<AutoVerdict>, cached = false) => ctx.audit.log('auto_mode_verdict', t.agent.id, { tool: p.toolName, surface: p.surface, verdict: v.verdict, reason: v.reason, p: v.p, ms: v.ms, cached, actionHash: hash })
@@ -376,6 +387,8 @@ export class Approvals {
       else {
         autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: redactValue(p.auditInput ?? p.input) as Record<string, unknown>, ownerMessages: ownerTexts(ctx, t.tAgentId, 3), intent: p.intent?.trim() || deterministicIntent(p.toolName, p.input), agentId: t.agent.id })
         log(autoV)
+        // No key (or the check timed out): the call cards, and the owner hears it once per Bot per day instead of Auto silently doing nothing.
+        if (autoV.reason === UNAVAILABLE) ctx.inbox.publish({ id: `classifier_unavailable:${t.agent.id}:${new Date().toISOString().slice(0, 10)}`, pluginId: 'core', agentId: t.agent.id, kind: 'info', title: 'Auto check unavailable', summary: 'Auto mode could not check a command, so it asked you instead. Add an OpenAI key in Settings to turn the check on.', href: `chat/${t.agent.id}`, actionable: false })
         if (autoV.verdict === 'allow') { autoRemember(hash); return { ok: true, authorizedBy: 'auto-mode' } }
       }
       mode = 'needs-approval' // an Auto ask is always a card; the older auto-review must not turn it into an allow
@@ -440,6 +453,11 @@ export class Approvals {
         : {}),
     })
     publish()
+    // E23: nothing but "needs you" leaves the machine (ntfy topics are public): no card text, tool name or arguments. One per run.
+    if (unattended && p.run && !this.pushed.has(p.run)) {
+      this.pushed.add(p.run)
+      void Promise.resolve(ntfyNotifier.push(ctx, t.agent.id, { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox' })).catch(() => {})
+    }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
     const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown>; always?: boolean }>((resolve) => {

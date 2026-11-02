@@ -26,6 +26,9 @@ const SHELL_BROWSING = " To browse, use the `computer` tool (its Chromium is on 
 /** box_shell for models that have no `computer` tool: the browsing sentences are left out. */
 export const shellWithoutComputer = (t: ToolDef): ToolDef => (t.name === 'box_shell' ? { ...t, description: SHELL_BASE } : t)
 
+/** ponytail: substring heuristic, a renamed binary or script file slips past; upgrade to destructive.parse argv matching if the ceiling bites. */
+const EGRESS = /\b(curl|wget|nc|ncat|ssh|scp|rsync)\b|git\s+push|\/dev\/tcp|urllib|requests\.(post|put)|fetch\(/
+
 export const boxTools: ToolDef[] = [
   {
     name: 'box_shell',
@@ -39,6 +42,8 @@ export const boxTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'box_shell',
+    outboundWhenTainted: true, // after untrusted content, a command that can carry data out asks (Skip waives)
+    taintGate: (i) => EGRESS.test(String(i.command ?? '')),
     vault: {},
     present: presentShell('Run a command in the box?'),
     destructive: (i) => isDestructive(String(i.command ?? '')),

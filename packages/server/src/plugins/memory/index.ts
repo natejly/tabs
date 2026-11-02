@@ -19,7 +19,7 @@ const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your m
 export const OWNER_REFUSAL = 'Shared memory can only be written from a normal chat with the owner, before reading untrusted content. Note it as your own memory instead, or ask the owner to repeat it in a fresh chat.'
 
 /** A shared write is trusted only in a clean turn the owner started; anything else must not shape what every Bot believes. The rule is the same for every provider, so it lives here. */
-const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
+const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && !c.turn.chat?.size && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
 const scopeOf = (v: unknown): MemoryScope | undefined => (v === 'owner' || v === 'bot' ? v : undefined)
 const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner: a lasting fact about the owner themselves, shared with every Bot' }
 const store = (c: ToolCtx) => c.ctx.slots.get('memory', { agent: c.t.agent })

@@ -25,7 +25,7 @@ import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
-import { describeEdits } from './approvals.js'
+import { autoVets, describeEdits } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
@@ -152,6 +152,9 @@ const PARTIAL_FAILED = '[This reply was cut off here by a model connection error
 type TurnEndReason = 'text' | 'round_limit' | 'loop_detected' | 'denials_stop' | 'max_tokens' | 'refusal' | 'aborted' | 'ends_turn' | 'error'
 /** What converse() leaves behind for runConversation: the turn, and how the run ended (traced once). */
 interface Seen { turn?: TurnState; end?: { guard: Guard; reason: TurnEndReason; rounds: number } }
+
+/** E30: a turn nobody asked to resume runs unattended (no Skip, no grants); only the owner's Resume click keeps the owner source. */
+export const resumeSource = (s: Initiator, owner: boolean): Initiator => (s === 'user' && !owner ? 'task' : s)
 
 /** H2/H3 per-run counters. */
 class Guard {
@@ -357,6 +360,8 @@ export class Loop {
   private warmed = new Map<string, number>()
   /** Sessions whose turn wrote a plan, so the rolling todo list replaces rather than keeps the previous one. */
   private planned = new Set<string>()
+  /** E6: sources read in each chat (by model session); a New chat is a new session id, so it starts empty. */
+  private chatTaint = new Map<string, Set<string>>()
   /** L1: tool list per Claude session; rebuilt only at a turn boundary and only when it would differ. */
   private snapshots = new Map<string, { key: string; snap: Snapshot }>()
   /** Aborted by the kill switch: isolated routine runs are not queued runs. */
@@ -854,7 +859,7 @@ export class Loop {
       if (!queue.length && (!left || held)) continue
       const run = new Run()
       run.queue = queue
-      if (left && !held) run.resume = { source: left.source }
+      if (left && !held) run.resume = { source: resumeSource(left.source, false) }
       this.runs.set(agent.id, run)
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
       run.done = this.drain(agent.id, run)
@@ -874,12 +879,12 @@ export class Loop {
   }
 
   /** Runs the turn a `holdResume` plugin held at boot. False when the Bot is busy or has nothing left to resume. */
-  resumeHeld(agentId: string): boolean {
+  resumeHeld(agentId: string, resumedBy?: 'owner'): boolean {
     const agent = this.ctx.agents.get(agentId)
     const left = agent && !this.runs.has(agentId) ? this.interruptedOf(agent) : undefined
     if (!left) return false
     const run = new Run()
-    run.resume = { source: left.source }
+    run.resume = { source: resumeSource(left.source, resumedBy === 'owner') }
     this.runs.set(agentId, run)
     this.ctx.audit.log('resume', agentId, { queued: 0, inflight: left.kind === 'turn', held: 'released' })
     run.done = this.drain(agentId, run)
@@ -1192,6 +1197,9 @@ export class Loop {
       quiet, source, startedAt: Date.now(), why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
+    const chat = this.chatTaint.get(t.mSessionId) ?? this.chatTaint.set(t.mSessionId, new Set()).get(t.mSessionId)!
+    turn.chat = chat
+    turn.chatPrior = chat.size > 0
     seen.turn = turn
     if (o.continuePlan) {
       // A.2: carry on the earlier plan card instead of opening a second one.
@@ -1457,8 +1465,8 @@ export class Loop {
       }
       if (uses.some((u) => u.name === LOAD_TOOLS_NAME || (snap.local && u.name === LOCAL_SEARCH_NAME))) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // loaded namespaces join the list after the cache breakpoint
 
-      // H3: 3 consecutive / 10 total denials (unattended runs: the first one) stop the run.
-      if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 1)) && !signal.aborted) {
+      // H3: 3 consecutive / 10 total denials (unattended runs: 3 in total, E23) stop the run.
+      if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 3)) && !signal.aborted) {
         end.reason = 'denials_stop'
         return this.halt(o, source === 'user' ? 'Stopped after repeated denials — tell the Bot how you\'d like to proceed.' : `This ${source === 'routine' ? 'routine' : 'background run'} stopped because an approval card was denied or unanswered, so the rest didn't run. Approve it next time or tell the Bot how to proceed.`, 'denials_stop', { denied: guard.denied }, finalText)
       }
@@ -1486,6 +1494,7 @@ export class Loop {
     if (!snap.untrusted.has(tool)) return
     turn.tainted = true
     turn.sources.add(snap.owner.get(tool) ?? tool)
+    turn.chat?.add(snap.owner.get(tool) ?? tool)
   }
 
   /** An identical-call repeat that is not run: the card and the history still get an answer, and the model carries on. */
@@ -1504,7 +1513,7 @@ export class Loop {
     const source = o.source ?? 'user'
     const def = snap.defs.find((d) => d.name === u.name)
     let input = (u.input && typeof u.input === 'object' ? u.input : {}) as Record<string, unknown>
-    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint, { ctx, t, turn })
+    const outbound = isOutbound(def, snap.outbound.has(u.name), input, softTaint || !!turn.chatPrior, { ctx, t, turn })
     // A connected app's outbound tool defaults to Ask; a call its `outboundIf` clears (no attendees) is just a write. The owner's own override still wins.
     const policy = def?.outboundIf && !outbound && !ctx.settings.get().toolPolicy[u.name] ? 'allow' : ctx.plugins.policy(snap.owner.get(u.name), u.name)
     const surface = surfaceOf(def, outbound, policy, input)
@@ -1571,7 +1580,7 @@ export class Loop {
       }
       const destructive = !!def.destructive?.(input)
       const hard = irreversible(def, input, { outbound, destructive })
-      const planned = planOpen(ctx.db, t.agent.id, t.mSessionId, turn.planEntryId)
+      const planned = planOpen(ctx.db, t.agent.id, t.mSessionId)
       const side = u.name !== 'todo_write' && !!(def.write || outbound || surface || hard)
       const ek = effectKey(u.name, input)
       const cp0 = loadCheckpoint(ctx.db, t.agent.id)
@@ -1585,7 +1594,7 @@ export class Loop {
       if (gateSurface) {
         // P5: after untrusted content, outbound tools ask the owner whatever the mode or auto-review says.
         // A tool that gates once content was read must not gate itself for being the thing that read it: only earlier (or sibling) reads count.
-        const tainted = (outbound && turn.tainted) || (!!def.gateWhenTainted && softTaint)
+        const tainted = (outbound && (turn.tainted || (!!def.outboundWhenTainted && !!turn.chatPrior))) || (!!def.gateWhenTainted && softTaint)
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
         const assistant = ctx.settings.get().assistant
         const hit = dangerHit(u.name, input, assistant.danger, { outbound, irreversible: !!def?.irreversible?.(input), cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
@@ -1593,12 +1602,14 @@ export class Loop {
         const floor = skipFloor(u.name, input, { send: snap.outbound.has(u.name) && (def?.outboundIf?.(input) ?? true) })
         // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
         const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
+        // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
+        const autoVet = gd.kind === 'decide' && source === 'user' && mode !== 'blocked' && !!ctx.agents.get(t.agent.id)?.autoMode && autoVets(u.name, snap.owner.get(u.name), input, !!def.write || !!surface)
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
         } else if (deckAutoAllow(u.name, snap.owner.get(u.name), { outbound, destructive, policy, blocked: mode === 'blocked', hit: !!hit, hard })) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'deck-sandbox' }) // no-network sandbox, writes only to versioned files
-        } else if (gd.kind === 'decide') {
+        } else if (gd.kind === 'decide' && !autoVet) {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'decide' })
         } else {
           const askAnyway = tainted || policy === 'ask' || destructive // the owner's Ask overrides always-allow and auto-review
@@ -1610,27 +1621,40 @@ export class Loop {
           const redacted = auditView(def.auditRedact, input)
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
           const macChat = toolWhere(u.name) === 'mac' && gateSurface.startsWith('host_') && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
-          // A standing grant ("Always allow <tool> for this Bot") waives the card on any source, but never past taint, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
-          const grantable = !tainted && !destructive && !hit && policy !== 'ask' && mode !== 'blocked'
-          const standing = grantable && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name)
-          const skip = standing || !askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
-            || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId))
+          // A standing grant ("Always allow <tool> for this Bot") waives the card on an attended owner turn only, never past taint, a floor, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
+          const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
+          const standing = grantable && source === 'user' && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name) // E12: attended owner turns only; grantable excludes taint and floors
+          const skip = standing || !autoVet && (!askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+            || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId)))
           if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : {}) })
+          const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
+            t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
+            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
+            skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
+            review: def.review && (() => def.review!(ctx, t, input)),
+            recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
+            grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,
+          })
           if (!skip) {
-            const presentation = await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] })
-            const g = await ctx.approvals.gate({
-              t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-              ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation, signal, source, force,
-              skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
-              review: def.review && (() => def.review!(ctx, t, input)),
-              recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
-              grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force,
-            })
+            const g = await ask()
+            // E23: nobody is there to answer an unattended run's card; the model gets a denial it can read and the run goes on (the third one halts it).
+            if (!g.ok && source !== 'user' && !signal.aborted && !g.steered) return finish('denied', g.reason, true, JSON.stringify({ denied: true, reason: 'nobody can approve this; do not retry or work around it' }))
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
             if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, always: !!g.always }) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
+          }
+          // E9: the daemon's own gate is on 'ask' and only takes a human approval, so Skip's 'standing' would be refused. Raise the per-chat Mac card once instead.
+          if (authorizedBy === 'standing' && gateSurface?.startsWith('host_') && toolWhere(u.name) === 'mac' && source === 'user' && !o.child
+            && ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined)?.localToolPermission === 'ask') {
+            if (ctx.approvals.macAllowed(t.mSessionId)) authorizedBy = 'approval'
+            else {
+              const g = await ask({ title: 'Use your Mac in this chat?', skip: false, force: true, chatRule: false, grant: false, remember: undefined })
+              if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true)
+              authorizedBy = g.authorizedBy
+              if (g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
+            }
           }
         }
       }
@@ -1675,7 +1699,7 @@ export class Loop {
         out = scrub(await this.locked(lock, call))
       } catch (e) {
         // L12: one retry, never of an irreversible call (the approval covered one run) or after a timeout (the first may still be running).
-        if (signal.aborted || !planned || hard || TIMEOUT.test(errMsg(e))) throw e
+        if (signal.aborted || !(planned || turn.planEntryId || planOpen(ctx.db, t.agent.id, t.mSessionId, true)) || hard || TIMEOUT.test(errMsg(e))) throw e
         await new Promise((r) => setTimeout(r, PLAN_RETRY_MS))
         if (signal.aborted) throw e
         try {

@@ -138,14 +138,14 @@ const recovery: PluginManifest = {
     app.post('/api/recovery/resume-all', async (c) => {
       const results: { id: string; ok: boolean; error?: string }[] = []
       for (const i of itemsOf(ctx)) {
-        try { await resumeEntry(ctx, st().j, i.id); results.push({ id: i.id, ok: true }) } catch (e) { results.push({ id: i.id, ok: false, error: errMsg(e) }) }
+        try { await resumeEntry(ctx, st().j, i.id, { resumedBy: 'owner' }); results.push({ id: i.id, ok: true }) } catch (e) { results.push({ id: i.id, ok: false, error: errMsg(e) }) }
       }
       flush(ctx)
       return c.json({ results })
     })
     app.post('/api/recovery/:id/resume', async (c) => {
       const b = (await c.req.json().catch(() => ({}))) as { confirm?: boolean }
-      const e = await resumeEntry(ctx, st().j, c.req.param('id'), { confirm: b.confirm === true }).finally(() => flush(ctx))
+      const e = await resumeEntry(ctx, st().j, c.req.param('id'), { confirm: b.confirm === true, resumedBy: 'owner' }).finally(() => flush(ctx))
       return c.json({ ok: true, item: toItem(ctx, e) })
     })
     app.post('/api/recovery/:id/dismiss', (c) => (dismissEntry(st().j, c.req.param('id')), flush(ctx), c.json({ ok: true })))

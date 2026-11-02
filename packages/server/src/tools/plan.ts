@@ -83,7 +83,9 @@ export const planTools: ToolDef[] = [
         if (stored?.body.kind === 'plan') ctx.tx.update(stored.entryId, { todos: result.todos })
         else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
       }
-      saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, todos: steps, effects: same ? same.effects : [] })
+      // Owner-approved when the Build click ran this (runOwnerTool); a model call keeps an earlier approval of this chat, never creates one.
+      const approvedBy = c.authorizedBy === 'owner' || same?.approvedBy === 'owner' ? 'owner' as const : undefined
+      saveCheckpoint(ctx.db, t.agent.id, { sessionId: t.mSessionId, source: c.source, ...(approvedBy ? { approvedBy } : {}), todos: steps, effects: same ? same.effects : [] })
       // Use checkpoint todos as prev fallback so a continuation turn doesn't re-emit "Added N tasks" for identical tasks.
       noteTodos(c, prev ?? same?.todos, result.todos)
       const nxt = nextStep(steps)
