@@ -144,3 +144,18 @@ test('statements and time-less reminders create no routine; a dated reminder cre
     assert.equal(h, '09:00')
   } finally { cleanup() }
 })
+
+// A8: a promise in a tainted turn must not become an unattended once-routine, and `what` is restricted to a safe charset.
+test('a promise in a tainted turn creates no routine; the same reply untainted still does, with a sanitized what', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const reply = "I'll update you once the `deploy` $(evil) lands"
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: reply, messageId: 'm1', messageText: 'read my email', sources: ['gmail'] })
+    assert.equal(ctx.scheduler.list(main.id).length, 0)
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: reply, messageId: 'm2', messageText: 'read my email' })
+    const made = ctx.scheduler.list(main.id)
+    assert.equal(made.length, 1)
+    assert.doesNotMatch(made[0]!.name, /[`$()]/)
+  } finally { cleanup() }
+})

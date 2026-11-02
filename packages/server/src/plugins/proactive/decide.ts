@@ -31,7 +31,7 @@ export function promiseOf(text: string, now = Date.now()): { what: string; at: n
     at = now + n * (inn[2]!.toLowerCase().startsWith('hour') ? 3_600_000 : 60_000)
   }
   if (at < now + 60_000) at = now + 15 * 60_000
-  const what = (lands?.[1] ?? 'what you are waiting on').replace(/[.!]+$/, '').trim().slice(0, 80)
+  const what = (lands?.[1] ?? 'what you are waiting on').replace(/[^\p{L}\p{N} _.,'/#-]/gu, '').replace(/[.!]+$/, '').trim().slice(0, 80)
   return { what, at }
 }
 

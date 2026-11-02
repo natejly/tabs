@@ -135,6 +135,7 @@ export function postMorning(ctx: Ctx, now = new Date()): boolean {
 function onTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
   recordOwnerMessage(ctx, e.agentId, e.messageText)
+  if (e.sources?.length) return // a promise in a tainted turn must never become a standing routine
   const agent = ctx.agents.get(e.agentId)
   if (!agent) return
   if (routineIntent(e.messageText, Date.now(), ctx.settings.timezone())?.action === 'create') return
