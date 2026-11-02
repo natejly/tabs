@@ -92,7 +92,7 @@ const recovery: PluginManifest = {
   migrate: async (ctx) => { await refresh(ctx) },
   booted(ctx) {
     // Auto mode restarts coding sessions/tasks itself. Turns (loop.resume asks holdResume) and routines stay listed: re-running a routine unattended can repeat side effects (sent emails, posts).
-    if (!mayAuto(ctx)) return
+    if (!mayAuto(ctx) || ctx.settings.get().halted) return // E19: a restart while Stopped must not restart coding sessions
     const st = stateOf(ctx)
     void (async () => {
       for (const i of itemsOf(ctx)) {
