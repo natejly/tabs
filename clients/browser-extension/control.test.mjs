@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+
+const read = (n) => readFileSync(new URL(n, import.meta.url), 'utf8');
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+// ---- a tiny fake DOM: just enough for pageScript (shadow roots, iframes, rects, hit-testing) ----
+class El {
+  constructor(tag, attrs = {}, kids = [], doc) {
+    this.tagName = tag.toUpperCase(); this.attrs = attrs; this.children = []; this.parentNode = null; this.ownerDocument = doc; this.isConnected = true;
+    this.shadowRoot = null; this.y = attrs.y ?? 0; this.clientLeft = 0; this.clientTop = 0;
+    for (const k of ['type', 'value', 'name', 'id', 'placeholder', 'title', 'alt']) this[k] = attrs[k] ?? (k === 'type' && this.tagName === 'INPUT' ? 'text' : '');
+    this.innerText = attrs.text || '';
+    for (const c of kids) this.add(c);
+  }
+  add(c) { c.parentNode = this; this.children.push(c); return c; }
+  getAttribute(n) { return this.attrs[n] ?? null; }
+  matches() { const t = this.tagName; return (t === 'A' && !!this.attrs.href) || ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(t) || 'role' in this.attrs || 'onclick' in this.attrs; }
+  closest() { for (let n = this; n; n = n.parentNode) if (n.attrs?.['aria-hidden'] === 'true') return n; return null; }
+  getBoundingClientRect() { return { left: 0, top: this.y, x: 0, y: this.y, width: 100, height: 20 }; }
+  scrollIntoView() {}
+  focus() {}
+  get contentDocument() { if (this.tagName !== 'IFRAME') return undefined; return this.attrs.cross ? null : this.frame; }
+  querySelectorAll() { const out = []; const walk = (n) => { for (const c of n.children) { out.push(c); walk(c); } }; walk(this); return out; }
+}
+function makeDoc(frameElement = null) {
+  const doc = { frameElement, hit: null, title: 'T' };
+  doc.root = new El('html', {}, [], doc);
+  doc.defaultView = { frameElement, parent: null, getComputedStyle: () => ({ visibility: 'visible', display: 'block', opacity: '1' }) };
+  doc.querySelectorAll = () => doc.root.querySelectorAll();
+  doc.elementFromPoint = () => doc.hit;
+  doc.getSelection = () => ({});
+  doc.activeElement = null;
+  doc.el = (tag, attrs, kids) => doc.root.add(new El(tag, attrs, kids, doc));
+  return doc;
+}
+
+// ---- load the real scripts into a vm with a fake chrome ----
+function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old', controlEnabled: true }, tabs = [] } = {}) {
+  const store = { ...init };
+  const socks = []; const sent = []; const fetches = []; const timers = [];
+  class WS {
+    constructor(url) { this.url = url; this.readyState = 0; socks.push(this); }
+    send(d) { sent.push([this, JSON.parse(d)]); }
+    close() { this.readyState = 3; }
+  }
+  const ev = () => ({ addListener() {} });
+  const chrome = {
+    storage: {
+      local: {
+        get: async (k) => Object.fromEntries([].concat(k).filter((x) => x in store).map((x) => [x, store[x]])),
+        set: async (o) => Object.assign(store, o),
+        remove: async (k) => { for (const x of [].concat(k)) delete store[x]; },
+      },
+      session: { get: async () => ({}), set: async () => {} },
+      onChanged: ev(),
+    },
+    permissions: { contains: async () => true, onAdded: ev(), onRemoved: ev() },
+    action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
+    runtime: { onStartup: ev() },
+    tabGroups: { query: async () => [{ id: 1 }], update: async () => {} },
+    tabs: {
+      onUpdated: ev(), onCreated: ev(), query: async () => tabs,
+      get: async (id) => tabs.find((t) => t.id === id) || { id, status: 'complete', url: 'https://a.test/', title: 'A' },
+      update: async (id, p) => { chrome.tabs.updated = [id, p]; return { id }; },
+    },
+    scripting: { executeScript: async () => [{ result: undefined }] },
+  };
+  const sb = {
+    chrome, console, crypto, URL, URLSearchParams, location: { href: 'https://a.test/' }, innerWidth: 1000, innerHeight: 600,
+    setInterval: () => 0, clearInterval() {}, clearTimeout,
+    setTimeout: (f, ms) => (ms >= 10000 ? (timers.push({ f, ms }), 0) : setTimeout(f, ms)), // long timers are fired by hand
+    fetch: async (u) => { fetches.push(u); return { ok: true, status: 200, json: async () => ({ token: 'new', deviceToken: 'd' }) }; },
+    WebSocket: WS,
+  };
+  sb.window = sb;
+  vm.createContext(sb);
+  for (const f of ['redact.js', 'control-state.js', 'msg-guard.js', 'control.js']) vm.runInContext(read(f), sb, { filename: f });
+  return { sb, store, socks, sent, fetches, timers, chrome, ev: (code) => vm.runInContext(code, sb) };
+}
+const open = (s) => { s.readyState = 1; s.onopen(); };
+
+test('connect() twice in the same tick opens one socket and says hello once', async () => {
+  const b = boot();
+  b.sb.connect(); b.sb.connect();
+  await tick();
+  assert.equal(b.socks.length, 1);
+  open(b.socks[0]);
+  assert.equal(b.sent.filter(([, m]) => m.type === 'hello').length, 1);
+  assert.equal(b.sent[0][0], b.socks[0]);
+});
+
+test('a stale socket closing does not null the live one', async () => {
+  const b = boot();
+  await tick();
+  const a = b.socks[0];
+  b.ev('ws = null'); // as if replaced
+  b.sb.connect();
+  await tick();
+  assert.equal(b.socks.length, 2);
+  b.socks[1].readyState = 1;
+  a.onclose({ code: 1006, reason: '' });
+  await tick();
+  assert.equal(b.ev('ws'), b.socks[1]);
+  assert.equal(b.ev('retry'), null); // no reconnect timer from a stale close
+});
+
+test('4401 on a local server clears the token, pairs once, then stops retrying', async () => {
+  const b = boot();
+  await tick();
+  b.socks[0].onclose({ code: 4401, reason: 'bad token' });
+  await tick(80);
+  assert.equal(b.fetches.length, 1);
+  assert.match(b.fetches[0], /\/api\/chromectl\/pair/);
+  assert.equal(b.store.token, 'new');
+  assert.equal(b.store.lastClose.code, 4401);
+  assert.equal(b.store.lastClose.reason, 'bad token');
+  assert.equal(b.socks.length, 2); // reconnected with the new token
+  b.socks[1].onclose({ code: 4401, reason: 'bad token' });
+  await tick(80);
+  assert.equal(b.fetches.length, 1); // not again
+  assert.equal(b.socks.length, 2);
+});
+
+test('ask() rejects after 10 s and cleans up', async () => {
+  const b = boot();
+  await tick();
+  open(b.socks[0]);
+  const p = b.sb.ask('sites:get');
+  assert.equal(b.ev('waiting.size'), 1);
+  b.timers.find((t) => t.ms === 10000).f();
+  await assert.rejects(p, /did not answer/);
+  assert.equal(b.ev('waiting.size'), 0);
+});
+
+test('navigate with a tabId outside the Boathouse group is refused; an error page is reported', async () => {
+  const tabs = [{ id: 10, status: 'complete', url: 'https://a.test/', title: 'A' }];
+  const b = boot({ tabs });
+  await assert.rejects(b.sb.run('navigate', { url: 'https://b.test/', tabId: 99 }), /not in the Boathouse group/);
+  assert.equal(b.chrome.tabs.updated, undefined);
+  const r = await b.sb.run('navigate', { url: 'https://b.test/', tabId: 10 });
+  assert.equal(r.tabId, 10);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.tabs.updated)), [10, { url: 'https://b.test/' }]);
+  tabs[0].url = 'chrome-error://chromewebdata/';
+  await assert.rejects(b.sb.run('navigate', { url: 'https://nonexistent.invalid/', tabId: 10 }), /Could not load/);
+});
+
+function page(build) {
+  const b = boot();
+  const doc = makeDoc();
+  build(doc);
+  b.sb.document = doc;
+  return { ...b, doc, read: (a = {}) => b.sb.pageScript('read', a) };
+}
+
+test('read_page hides card, password, one-time-code values and card-like names', () => {
+  const p = page((d) => {
+    d.el('input', { autocomplete: 'cc-number', value: '4111 1111 1111 1111', name: 'x' });
+    d.el('input', { type: 'password', value: 'hunter2' });
+    d.el('input', { autocomplete: 'one-time-code', value: '482913' });
+    d.el('input', { name: 'billingCvv', value: '123' });
+    d.el('input', { value: 'plain name' });
+  });
+  const out = p.read();
+  assert.equal((out.match(/value \[hidden\]/g) || []).length, 4);
+  assert.match(out, /value "plain name"/);
+  for (const secret of ['4111', 'hunter2', '482913', '123"']) assert.ok(!out.includes(secret), secret);
+});
+
+test('read_page walks open shadow roots and same-origin iframes; cross-origin frames are flagged', () => {
+  const p = page((d) => {
+    const host = d.el('div');
+    const root = { host, children: [], parentNode: null, querySelectorAll: () => root.children.flatMap((c) => [c, ...c.querySelectorAll()]), elementFromPoint: () => null };
+    const sp = new El('input', { type: 'password', placeholder: 'shadowpw' }, [], d);
+    sp.parentNode = root; root.children.push(sp);
+    host.shadowRoot = root;
+    const fd = makeDoc();
+    const ifr = d.el('iframe', {}, []);
+    ifr.frame = fd; fd.frameElement = ifr; fd.defaultView.frameElement = ifr; fd.defaultView.parent = d.defaultView;
+    fd.el('button', { text: 'inside frame' });
+    d.el('iframe', { cross: true });
+  });
+  const out = p.read();
+  assert.match(out, /password "shadowpw"/);
+  assert.match(out, /button "inside frame"/);
+  assert.match(out, /frame "cross-origin frame/);
+  const cross = p.doc.root.children.at(-1);
+  const info = p.sb.pageScript('info', { ref: null, coordinate: [5, 5] });
+  assert.equal(info.target, undefined); // nothing under the point yet
+  p.doc.hit = cross;
+  assert.equal(p.sb.pageScript('info', { ref: null, coordinate: [5, 5] }).target.isPassword, true);
+});
+
+test('read_page caps at 300, reports the true total, pages with offset, finds past the cap, keeps refs valid', () => {
+  const p = page((d) => { for (let i = 1; i <= 450; i++) d.el('button', { text: `btn ${i}`, y: i * 10 }); });
+  const first = p.read();
+  assert.match(first, /showing 300 of 450/);
+  assert.match(first, /offset 300/);
+  const rest = p.read({ offset: 300 });
+  assert.match(rest, /showing 301-450 of 450/);
+  const hit = p.read({ query: 'BTN 449' });
+  assert.match(hit, /showing 1 of 1/);
+  const ref = hit.match(/\[(\d+)\] button "btn 449"/)[1];
+  const target = p.sb.pageScript('point', { ref, check: false });
+  assert.equal(typeof target.x, 'number'); // the ref from the 450-element page is still valid
+  assert.equal(p.sb.pageScript('point', { ref: '99999' }).error.startsWith('No element'), true);
+  const vp = p.read({ viewportOnly: true });
+  assert.match(vp, /showing \d+ of \d+/);
+  assert.ok(+vp.match(/of (\d+)/)[1] < 450);
+});
+
+test('click is refused when something else covers the target; info classifies what is really hit', () => {
+  const p = page((d) => {
+    d.el('button', { text: 'Subscribe' });
+    d.cover = d.el('div', { text: 'We use cookies' });
+  });
+  p.read();
+  const btn = p.doc.root.children[0];
+  p.doc.hit = p.doc.cover;
+  const r = p.sb.pageScript('point', { ref: '1', check: true });
+  assert.match(r.error, /^covered by We use cookies/);
+  assert.equal(p.sb.pageScript('info', { ref: '1' }).target.text, 'We use cookies');
+  p.doc.hit = btn;
+  assert.equal(typeof p.sb.pageScript('point', { ref: '1', check: true }).x, 'number');
+});
+
+test('type replaces by default and echoes the value, masked for sensitive fields', () => {
+  const p = page((d) => { d.el('input', { value: 'old' }); d.el('input', { type: 'password', value: 'pw' }); });
+  p.read();
+  const [plain, pw] = p.doc.root.children;
+  let selected = 0;
+  for (const el of [plain, pw]) el.select = () => selected++;
+  assert.equal(p.sb.pageScript('focus', { ref: '1', append: false }).ok, true);
+  assert.equal(selected, 1);
+  p.doc.activeElement = plain;
+  assert.deepEqual({ ...p.sb.pageScript('value', {}) }, { has: true, value: 'old' });
+  p.doc.activeElement = pw;
+  assert.equal(p.sb.pageScript('value', {}).value, '[hidden]');
+});
