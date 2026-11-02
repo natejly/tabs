@@ -105,12 +105,16 @@ export function clipSchema(node: unknown, keepClosed: boolean): unknown {
   return o
 }
 
-/** Deep copy with `additionalProperties:false` on every object node (strict mode needs it at any depth); `bad` = uses a keyword strict can't take. */
+/** Deep copy with `additionalProperties:false` on every object node (strict mode needs it at any depth); `bad` = uses a keyword strict can't take, or has a free-form object node (left untouched). */
 export function closeObjects(node: unknown, st = { bad: false }): { schema: unknown; bad: boolean } {
   const go = (n: unknown): unknown => {
     if (Array.isArray(n)) return n.map(go)
     if (!n || typeof n !== 'object') return n
     const o: Record<string, unknown> = {}
+    const props = (n as { properties?: unknown }).properties
+    const free = n !== node && (n as { type?: unknown }).type === 'object' && (!props || typeof props !== 'object' || !Object.keys(props).length)
+    const open = typeof (n as { additionalProperties?: unknown }).additionalProperties === 'object' // schema-valued: closing it would overwrite the schema
+    if (free || open) { st.bad = true; return n } // a free-form object cannot be closed: strict would admit only {}
     for (const [k, v] of Object.entries(n)) {
       if (STRICT_UNSUPPORTED.has(k) || (k === 'minItems' && v !== 0 && v !== 1)) st.bad = true
       o[k] = k === 'enum' || k === 'const' || k === 'default' || k === 'required' ? v : go(v)

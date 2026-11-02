@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { BUILTIN } from './plugins/builtin.js'
+import { buildSnapshot, closeObjects } from './snapshot.js'
+import { FakeClaude, makeCtx } from './testutil.js'
+
+/** Object nodes strict mode would close to "no properties at all". */
+const emptyObjects = (n: unknown, path = '$'): string[] => {
+  if (Array.isArray(n)) return n.flatMap((x, i) => emptyObjects(x, `${path}[${i}]`))
+  if (!n || typeof n !== 'object') return []
+  const o = n as Record<string, unknown>
+  const own = o.type === 'object' && (!o.properties || !Object.keys(o.properties as object).length) && path !== '$' ? [path] : []
+  return [...own, ...Object.entries(o).filter(([k]) => !['enum', 'required', 'default', 'const'].includes(k)).flatMap(([k, v]) => emptyObjects(v, `${path}.${k}`))]
+}
+
+test('closeObjects: free-form objects and schema-valued additionalProperties are strict-incompatible and left open', () => {
+  const free = closeObjects({ type: 'object', properties: { ops: { type: 'array', items: { type: 'object' } } } })
+  assert.equal(free.bad, true)
+  assert.deepEqual((free.schema as any).properties.ops.items, { type: 'object' })
+  const map = closeObjects({ type: 'object', properties: { h: { type: 'object', additionalProperties: { type: 'string' } } } })
+  assert.equal(map.bad, true)
+  assert.deepEqual((map.schema as any).properties.h.additionalProperties, { type: 'string' })
+  const ok = closeObjects({ type: 'object', properties: { a: { type: 'string' } } })
+  assert.equal(ok.bad, false)
+  assert.equal((ok.schema as any).additionalProperties, false)
+})
+
+test('no strict-eligible BUILTIN tool has a free-form object node', () => {
+  for (const m of BUILTIN) for (const d of m.tools) {
+    if (d.inputSchema) continue
+    const c = closeObjects({ type: 'object', properties: d.properties, required: d.required })
+    if (!c.bad) assert.deepEqual(emptyObjects(c.schema), [], `${m.id}/${d.name}`)
+  }
+})
+
+test('Anthropic snapshot: no strict tool contains an object node without properties', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
+  try {
+    const a = ctx.agents.ensureMain()
+    ctx.agents.update(a.id, { plugins: ['core', 'files', 'canvas', 'genui'] })
+    const s = buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any)
+    const strict = s.params.filter((p: any) => p.strict)
+    assert.ok(strict.length > 0)
+    for (const p of strict as any[]) assert.deepEqual(emptyObjects(p.input_schema), [], p.name)
+    assert.ok(!strict.some((p: any) => p.name === 'file_edit'), 'file_edit (free-form ops) is not strict')
+    assert.ok(s.params.some((p: any) => p.name === 'file_edit'), 'file_edit is still offered')
+  } finally { cleanup() }
+})
