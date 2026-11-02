@@ -15,6 +15,10 @@ const fail = (text: string) => ({ isError: true, content: [{ type: 'text' as con
 
 /** One MCP call. No Boathouse approval card here, so a policy "ask" goes to the owner as a popup window in the extension itself. */
 export async function callChrome(ctx: Ctx, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ isError?: boolean; content: Content[] }> {
+  // Same kill switches as the in-app tool path: halted, plugin off, per-tool Block.
+  if (ctx.settings.get().halted) return fail('Everything is halted. Chrome control is off until the owner resumes.')
+  if (ctx.plugins.isOff('chromectl')) return fail('Your Chrome is turned off in Settings. Ask the owner to turn it on.')
+  if (ctx.plugins.policy('chromectl', chromeTool.name) === 'block') return fail('The chrome tool is blocked in Settings. Ask the owner to unblock it.')
   try {
     const i = await prepareChrome(ctx, args, signal)
     const site = String(i._site ?? '')
