@@ -22,6 +22,9 @@ export interface TurnState {
   tainted: boolean
   /** Plugin ids whose untrusted content was read this turn (tags memories/docs for revocation, P6). */
   sources: Set<string>
+  /** E6: sources read anywhere in this chat (live, shared by its turns); `chatPrior` = it was non-empty when this turn began. Latches outboundWhenTainted tools and owner-memory writes; shell/web gates stay per turn. */
+  chat?: Set<string>
+  chatPrior?: boolean
   /** P5: text of the untrusted content read this turn (last 200k chars); a taint gate compares outbound values against it. */
   seen?: string
   /** Length of the Bot-to-Bot chain that started this turn (0 = not started by another Bot). */
