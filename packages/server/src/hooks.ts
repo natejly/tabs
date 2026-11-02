@@ -73,7 +73,7 @@ export function hookRoutes(app: Hono, ctx: Ctx): void {
     const body = await readCapped(c.req.raw, MAX_BODY)
     if (body === null) return no('too_large', 413, 'payload too large')
     ctx.audit.log('webhook_fired', r.agentId, { routineId: r.id, bytes: Buffer.byteLength(body) })
-    void ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: cleanPayload(body) })
+    if (!ctx.triggers.admit(r.id, { label: 'webhook', text: cleanPayload(body) })) return no('dropped', ctx.settings.get().halted ? 503 : 429, 'routine not accepting events right now', 60)
     return c.json({ ok: true }, 202)
   })
 }

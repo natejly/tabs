@@ -97,10 +97,11 @@ async function pollAccount(ctx: Ctx, a: Account): Promise<number> {
     ls.forEach((l) => labels.add(l))
     messages.push({ account: a.email, id: m.id, threadId: full.threadId, from, subject: hdr(full, 'subject'), snippet: String(full.snippet ?? '').slice(0, 300), labels: ls })
   }
-  store.put({ id: a.id, historyId: latest }) // after the fetches: a transient error retries the same range next poll
   const n = messages.length
   const more = inbound.length - batch.length
-  if (n) ctx.triggers.forPlugin('google').fire(EVENT, { account: a.email, messages, ...(more > 0 ? { note: `and ${more} more` } : {}) }, [...labels, ...[...labels].map((l) => `${l}@${a.id}`), `@${a.id}`], (agentId) => allowedFor(ctx, agentId).some((x) => x.id === a.id)) // a Bot not allowed to use this account is never woken by its mail
+  const res = n ? ctx.triggers.forPlugin('google').fire(EVENT, { account: a.email, messages, ...(more > 0 ? { note: `and ${more} more` } : {}) }, [...labels, ...[...labels].map((l) => `${l}@${a.id}`), `@${a.id}`], (agentId) => allowedFor(ctx, agentId).some((x) => x.id === a.id)) : undefined // a Bot not allowed to use this account is never woken by its mail
+  // The position moves only after the fetches and once no routine dropped the mail (busy queue full, budget, halted): the same range is retried next poll.
+  if (!res?.dropped) store.put({ id: a.id, historyId: latest })
   return n
 }
 
