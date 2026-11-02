@@ -138,8 +138,9 @@ export const gitForceOrReset = (args: string[]): boolean => {
   if (sub === 'reset') return r.includes('--hard')
   if (sub !== 'push') return false
   return r.some((x) => {
-    if (/^-[a-zA-Z]*f/.test(x) && !x.startsWith('--')) return true
-    if (/^\+[^\s+]/.test(x)) return true
+    if (/^-[a-zA-Z]*[fd]/.test(x) && !x.startsWith('--')) return true // -d is --delete
+    if (/^[+:][^\s+:]/.test(x)) return true // +ref forces, :ref deletes the remote ref
+    if (x === '--delete' || x === '--mirror') return true
     if (!x.startsWith('--')) return false
     const o = x.split('=')[0]
     return o.startsWith('--force') || (o.length >= 4 && ['--force', '--force-with-lease', '--force-if-includes'].some((f) => f.startsWith(o)))

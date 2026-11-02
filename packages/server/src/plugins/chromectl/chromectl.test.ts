@@ -494,3 +494,14 @@ test('chrome handoff: notifies, returns after URL change, times out, aborts; nev
   assert.ok(!ext.sent.some((m) => ['click', 'type', 'key'].includes(m.cmd)))
   handoffTiming.pollMs = 2000
 })
+
+test('E14: confirm / place order, Enter in a form input and submit on a password form are sensitive', () => {
+  const sites = ['shop.com']
+  const on = { url: 'https://shop.com/', sites }
+  for (const text of ['Confirm', 'Place order', 'Send message', 'Pay now']) assert.ok(classify('click', { ...on, target: { text } }).sensitive, text)
+  assert.equal(classify('key', { ...on, keys: 'Enter', target: { type: 'text', inForm: true } }).sensitive, 'send')
+  assert.equal(classify('key', { ...on, keys: 'Enter', target: { type: 'text', inForm: false } }).sensitive, undefined) // search box outside a form
+  assert.equal(classify('click', { ...on, target: { type: 'submit', text: 'Go', sensitiveForm: true } }).sensitive, 'send')
+  assert.equal(classify('click', { ...on, target: { type: 'submit', text: 'Go' } }).sensitive, undefined)
+  assert.equal(decide({ allowed: true, sensitive: 'send', readOnly: false }), 'ask')
+})
