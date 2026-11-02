@@ -138,16 +138,27 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   }
   if (!i.route) ctx.audit.log('route', t.agent.id, { job: 'general', tier: JOB_TIERS.general, model: ctx.settings.modelFor(persona), attempt: 1, retry: false, validated: false })
   const finishTrace = (status: string) => ctx.trace.event({ type: 'subagent', phase: 'finish', taskId: id, agentId: t.agent.id, status })
-  if (i.background) {
-    (i.route ? routed(signal, i.route) : run(signal))
-      .then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
+  // The result goes to the Bot as a message when it arrives (a background job, or a foreground one the owner's message pushed to the background).
+  const detach = (p: Promise<string>) => {
+    p.then((text) => (done('replied', text), finishTrace('done'), ctx.tasks.finish(task.id, 'done', text || '(no output)', true, [...taint])))
       .catch((e) => (done('failed', errMsg(e)), finishTrace(signal.aborted ? 'cancelled' : 'failed'), ctx.tasks.finish(task.id, signal.aborted ? 'cancelled' : 'failed', errMsg(e), true, [...taint], retryOf(e))))
+  }
+  if (i.background) {
+    detach(i.route ? routed(signal, i.route) : run(signal))
     const n = new Set(ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent' && x.status === 'running').map((x) => x.worker ?? x.id)).size
     return `Started worker ${id} on "${i.description}". You will get its result as a message when it finishes; reply to the owner meanwhile. Follow-ups on this work: task {worker: "${id}"}.${n >= 3 ? ` You now have ${n} active workers; prefer follow-ups to an existing one over starting more.` : ''}`
   }
   try {
     const sg = AbortSignal.any([c.signal, signal])
-    const text = await run(sg)
+    const p = run(sg)
+    // L11: an owner message arrived while the Bot waits here: stop waiting, the worker carries on and its result comes as a message.
+    const steered = Symbol('steered')
+    const first = c.steerSignal ? await Promise.race([p, new Promise<symbol>((res) => { if (c.steerSignal!.aborted) res(steered); else c.steerSignal!.addEventListener('abort', () => res(steered), { once: true }) })]) : await p
+    if (first === steered) {
+      detach(p)
+      return `Interrupted by owner message. The worker keeps running in the background (worker ${id}); its result arrives as a message. Answer the owner now.`
+    }
+    const text = first as string
     if (taint.size) { c.turn.tainted = true; for (const s of taint) c.turn.sources.add(s) }
     if (sg.aborted) throw new Error('it was stopped before the answer came') // an aborted run resolves with whatever it had; that is not a reply
     done('replied', text)
