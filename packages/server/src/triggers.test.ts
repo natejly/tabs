@@ -7,7 +7,7 @@ import { Coll } from './db.js'
 import { createApp } from './http.js'
 import { migrateRoutines } from './plugins/routines/triggers.js'
 import type { PluginManifest } from './plugins/types.js'
-import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { addMac, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
 
 type Script = ConstructorParameters<typeof FakeClaude>[0]
@@ -158,7 +158,7 @@ test('until-done: keeps firing until routine_report done, then stops itself; cap
   })
 })
 
-test('run errors: caught, scrubbed, audited, no transcript entry; five in a row pause; watch survives', async () => {
+test('run errors: caught, scrubbed, audited, a notice in the chat; five in a row pause; watch survives', async () => {
   const boom = () => { throw new Error('API down sk-ant-abc123456789012345 token') }
   await withCtx(Array.from({ length: 6 }, () => boom as never), async ({ ctx, main }) => {
     const r = mkRoutine(ctx, main, { until: true })
@@ -167,9 +167,13 @@ test('run errors: caught, scrubbed, audited, no transcript entry; five in a row 
     assert.equal(get(ctx, r.id).lastResult?.outcome, 'error')
     assert.ok(!/sk-ant-abc/.test(get(ctx, r.id).lastResult?.text ?? ''))
     assert.equal(get(ctx, r.id).state, 'active')
-    assert.equal(chat(ctx, main).length, seq)
+    const notices = () => chat(ctx, main).slice(seq).map((e) => e.body).filter((b) => b.kind === 'notice') as { text: string }[]
+    assert.equal(notices().length, 4)
+    assert.match(notices()[0]!.text, /Routine "Watch" stopped: API down/)
+    assert.ok(!notices().some((n) => /sk-ant-abc/.test(n.text)))
     await ctx.triggers.fireRoutine(r.id)
     assert.equal(get(ctx, r.id).state, 'paused')
+    assert.match(notices().at(-1)!.text, /paused after repeated errors/)
     assert.equal(get(ctx, r.id).lastResult?.text, 'Paused after repeated errors')
     assert.equal(audit(ctx, 'routine_error').length, 5)
   })
@@ -292,5 +296,39 @@ test('two payload events while the first run is busy both produce a run; a full 
     assert.ok(audit(ctx, 'trigger_dropped').some((a) => a.reason === 'busy'))
     release2()
     await waitFor(() => claude.calls.length === 8 && get(ctx, r.id).runs === 8)
+  })
+})
+
+const hostShell = [toolUse('t1', 'host_shell', { command: 'ls ~', description: 'x' })]
+
+test('unattended approval: the card is in the Bot\'s real chat, listed in the Inbox, and resolves over /api/approvals', async () => {
+  await withCtx([hostShell, [text('ok')]], async ({ ctx, main }) => {
+    addMac(ctx)
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
+    const r = mkRoutine(ctx, main)
+    const run = ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
+    await waitFor(() => ctx.approvals.pending().length > 0)
+    const pend = ctx.approvals.pending()[0]!
+    assert.match(pend.href, new RegExp(`^chat/${main}\\?entry=`))
+    const entryId = pend.href.split('entry=')[1]!
+    assert.equal(chat(ctx, main).find((e) => e.entryId === entryId)?.body.kind, 'approval') // the entry exists in the chat the link opens
+    assert.equal(chat(ctx, `rt:${r.id}`).some((e) => e.body.kind === 'approval'), false)
+    assert.equal(ctx.inbox.list().find((i) => i.id === `approval:${pend.approvalId}`)?.href, pend.href)
+    const res = await createApp(ctx, 'tok').request(`/api/approvals/${pend.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', actionHash: pend.actionHash }) })
+    assert.equal(res.status, 200)
+    await run
+    assert.equal(chat(ctx, main).find((e) => e.entryId === entryId)?.body.kind === 'approval' && (chat(ctx, main).find((e) => e.entryId === entryId)!.body as { status: string }).status, 'approved')
+  })
+})
+
+test('a routine that reported and then hit an expired card ends with the report as its result', async () => {
+  await withCtx([report('Found 3 invoices'), hostShell, [text('x')]], async ({ ctx, main }) => {
+    addMac(ctx)
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
+    ctx.approvals.ttlMs = 100
+    const r = mkRoutine(ctx, main)
+    await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
+    assert.deepEqual({ o: get(ctx, r.id).lastResult?.outcome, t: get(ctx, r.id).lastResult?.text }, { o: 'reported', t: 'Found 3 invoices' })
+    assert.equal(get(ctx, r.id).errStreak, 0)
   })
 })

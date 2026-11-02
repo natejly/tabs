@@ -187,6 +187,8 @@ interface ApprovalRec {
 export const TOUCHID_TTL_MS = 120_000
 interface Waiter {
   agentId: string
+  /** The chat the approval card lives in (differs from `agentId` for an isolated routine run). */
+  homeId: string
   /** The model session of the turn that asked (`t.mSessionId`): a steer declines only its own turn's cards, never a worker's (`sub:`), a routine's or a hook's. */
   session: string
   /** The Bot whose approval modes apply (differs from `agentId` in a shared thread). */
@@ -386,16 +388,18 @@ export class Approvals {
       d = decide(p.surface, mode, rr)
     }
     const haveIntent = !!(p.intent?.trim() || reviewIntent || (typeof p.input.description === 'string' && p.input.description.trim()))
-    let explicit = haveIntent
+    let refined = false // intent written by the review/refine model, not the acting model
     let intent = p.intent?.trim() ? sanitizeText(p.intent.trim(), 160) : reviewIntent || deterministicIntent(p.toolName, p.input)
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
     const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
+    // An isolated routine run's tool cards live in a hidden `rt:` scope that is deleted when the run ends; its approval card goes in the Bot's real chat so Inbox/phone links resolve.
+    const home = t.tAgentId.startsWith('rt:') ? { id: t.agent.id, sid: t.agent.currentSessionId } : { id: t.tAgentId, sid: t.tSessionId }
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; rule?: string; review?: { type: string; data: unknown } }, approvalId = uid()) => {
-      const e = ctx.tx.add(t.tAgentId, t.tSessionId, { ...base, approvalId, status, actionHash: hash, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
-      this.coll.put({ id: approvalId, agentId: t.tAgentId, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.auditInput ?? p.input), actionHash: hash })
+      const e = ctx.tx.add(home.id, home.sid, { ...base, approvalId, status, actionHash: hash, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
+      this.coll.put({ id: approvalId, agentId: home.id, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.auditInput ?? p.input), actionHash: hash })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
         approvalId, toolName: p.toolName, surface: p.surface, intent: base.intent, input: p.auditInput ?? p.input, status, actionHash: hash, ...(p.presentation && !p.auditRedact?.length ? { presentation: p.presentation } : {}), ...extra, // a tool whose audit input is redacted (message bodies) keeps its card out of the audit log too
       })
@@ -429,8 +433,8 @@ export class Approvals {
     const approvalId = addEntry('pending', { expiresAt, ...(unattended ? { unattended: true, rule: ruleFor(p.toolName, p.auditInput ?? p.input) } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
     p.onAsk?.(approvalId)
     const publish = () => ctx.inbox.publish({
-      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: ((explicit ? intent : '') || p.presentation?.summary || intent || p.summary).slice(0, 300), actionable: true, actionHash: hash, // the same human wording as the card
-      href: `chat/${t.tAgentId}?entry=${this.coll.get(approvalId)!.entryId}`,
+      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: ((refined ? intent : '') || reviewIntent || p.presentation?.summary || p.summary || intent).slice(0, 300), actionable: true, actionHash: hash, // the same human wording as the card
+      href: `chat/${home.id}?entry=${this.coll.get(approvalId)!.entryId}`,
       ...(inlineOk({ surface: p.surface, forced: p.force || strict, strength: p.strength })
         ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }, ...(scope ? [{ id: 'always-chat', label: 'Always approve in chat' }] : [])] }
         : {}),
@@ -449,11 +453,11 @@ export class Approvals {
         resolve({ r, why, edited, always })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (!haveIntent && intentEnv.refine && !p.signal.aborted && !p.secret && !touchid) void this.refineIntent(p.toolName, p.auditInput ?? p.input, t.agent.id).then((x) => {
         const w = this.waiters.get(approvalId)
         if (!x || !w) return
-        intent = x; explicit = true; w.intent = redactSecrets(x)
+        intent = x; refined = true; w.intent = redactSecrets(x)
         ctx.tx.update(w.entryId, { intent: w.intent })
         publish()
       })
@@ -580,7 +584,7 @@ export class Approvals {
 
   /** Everything waiting on the owner, newest first: the one list to review or clear. */
   pending(): { approvalId: string; agentId: string; botId: string; toolName: string; surface: Surface; title: string; summary: string; intent?: string; createdAt: number; href: string; inline: boolean; actionHash: string; expiresAt?: number }[] {
-    return [...this.waiters].map(([approvalId, w]) => ({ approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, 300), intent: w.intent, createdAt: w.createdAt, href: `chat/${w.agentId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt })).sort((a, b) => b.createdAt - a.createdAt)
+    return [...this.waiters].map(([approvalId, w]) => ({ approvalId, agentId: w.agentId, botId: w.botId, toolName: w.toolName, surface: w.surface, title: w.title, summary: w.summary.slice(0, 300), intent: w.intent, createdAt: w.createdAt, href: `chat/${w.homeId}?entry=${w.entryId}`, inline: inlineOk(w), actionHash: w.hash, expiresAt: w.expiresAt })).sort((a, b) => b.createdAt - a.createdAt)
   }
 
   /** H4: turn a pending/expired request into an auto-review allow rule. Executes nothing. */
