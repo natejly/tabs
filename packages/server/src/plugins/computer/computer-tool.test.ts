@@ -331,3 +331,95 @@ test('feedback: repeating an action that changes nothing is flagged as a stall, 
   assert.match(await tool.run(a, s.c) as string, /Retry limit reached/)
   assert.doesNotMatch(await tool.run({ action: 'key', text: 'ctrl+l' }, s.c) as string, /STALLED/)
 })
+
+// ---- box tool bounds (audit T2/T10/T11) ----
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createDockerBox, type DockerFn, type RunOpts } from './docker.js'
+
+function bounded(onExec: (args: string[], o?: RunOpts) => Promise<{ stdout: string; stderr: string; combined: string; code: number | null }>) {
+  const calls: { args: string[]; o?: RunOpts }[] = []
+  const docker: DockerFn = async (args, o) => {
+    calls.push({ args, o })
+    const ok = { stdout: '', stderr: '', combined: '', code: 0 }
+    if (args[0] === 'inspect') return { ...ok, stdout: 'true' }
+    if (args[0] === 'exec' && args.includes('sh') && args.includes('-c') && args.some((a) => a.includes('box-provision'))) return { ...ok, stdout: 'isolated' }
+    if (args[0] === 'exec') return onExec(args, o)
+    return ok
+  }
+  return { calls, box: createDockerBox('img', { docker }) }
+}
+const hang = (_a: string[], o?: RunOpts) => new Promise<never>((_, no) => o?.signal?.addEventListener('abort', () => no(new Error('killed'))))
+
+test('box exec: a backend that never answers is bounded (killAfterMs) and Stop aborts it at once', async () => {
+  const b = bounded(hang)
+  const ac = new AbortController()
+  const p = b.box.exec('a1', 'sleep 1', { timeoutSec: 5, signal: ac.signal })
+  await waitFor(() => b.calls.some((c) => c.args.includes('bash')))
+  const call = b.calls.find((c) => c.args.includes('bash'))!
+  assert.equal(call.o?.killAfterMs, 20_000)
+  assert.ok(b.calls.some((c) => c.args[2] === '{{.State.Running}}' && c.o?.killAfterMs === 30_000), 'state is bounded')
+  ac.abort()
+  await assert.rejects(p, /killed/)
+})
+
+test('box file ops: bounded with timeout + killAfterMs, cancel on the signal', async () => {
+  const b = bounded(hang)
+  const ac = new AbortController()
+  const p = b.box.readFile('a1', '/home/box/x', { signal: ac.signal })
+  await waitFor(() => b.calls.some((c) => c.args.includes('head')))
+  const call = b.calls.find((c) => c.args.includes('head'))!
+  assert.deepEqual(call.args.slice(call.args.indexOf('timeout'), call.args.indexOf('timeout') + 4), ['timeout', '-k', '5', '60'])
+  assert.equal(call.o?.killAfterMs, 75_000)
+  ac.abort()
+  await assert.rejects(p, /killed/)
+  const pre = new AbortController(); pre.abort()
+  await assert.rejects(b.box.list('a1', '/home/box', { signal: pre.signal }), /Cancelled|killed/)
+})
+
+test('box_read_file: 10 MB comes back as 5 MB plus a truncation note', async () => {
+  const b = bounded(async () => ({ stdout: 'a'.repeat(5 * 1_048_576 + 1), stderr: '', combined: '', code: 0 })) // what head -c 5MB+1 yields from a 10 MB file
+  const out = await b.box.readFile('a1', 'big.txt')
+  const call = b.calls.find((c) => c.args.includes('head'))!
+  assert.ok(call.args.includes(String(5 * 1_048_576 + 1)))
+  assert.match(out, /\[truncated: only the first 5 MB/)
+  assert.equal(out.indexOf('\n[truncated'), 5 * 1_048_576)
+  const small = bounded(async () => ({ stdout: 'hi', stderr: '', combined: '', code: 0 }))
+  assert.equal(await small.box.readFile('a1', 'x'), 'hi')
+})
+
+test('box_write_file: ~/x.md lands in /home/box, written to a tmp file then moved; a kill leaves the old file', async () => {
+  const b = bounded(async () => ({ stdout: '', stderr: '', combined: '', code: 0 }))
+  await b.box.writeFile('a1', '~/x.md', 'new')
+  const args = b.calls.find((c) => c.args.includes('mkdir') || c.args.some((a) => a.includes('mkdir')))!.args
+  const i = args.indexOf('sh', args.indexOf('timeout'))
+  assert.equal(args.at(-1), '/home/box/x.md')
+  const script = args[i + 2]!
+  assert.match(script, /cat > "\$t" && mv -f "\$t" "\$1"/)
+  // Run the same script locally against a temp dir: success replaces the file, a kill mid-write keeps the old one and removes the tmp.
+  const dir = mkdtempSync(join(tmpdir(), 'bw-')), target = join(dir, 'f.txt')
+  writeFileSync(target, 'old')
+  assert.equal(spawnSync('sh', ['-c', script, 'sh', target], { input: 'new' }).status, 0)
+  assert.equal(readFileSync(target, 'utf8'), 'new')
+  const kid = spawn('sh', ['-c', script, 'sh', target], { stdio: ['pipe', 'ignore', 'ignore'] })
+  kid.stdin.write('partial')
+  await new Promise((r) => setTimeout(r, 200))
+  kid.kill('SIGTERM')
+  kid.stdin.end() // the shell handles TERM once cat returns (in the box, docker exec closing stdin does this)
+  await new Promise((r) => kid.on('close', r))
+  assert.equal(readFileSync(target, 'utf8'), 'new')
+  assert.deepEqual(readdirSync(dir), ['f.txt'])
+})
+
+test('box_shell description: browsing sentences only where the computer tool is offered', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const desc = (p: 'anthropic' | 'openai') => buildSnapshot(ctx, main, { provider: p }).defs.find((d) => d.name === 'box_shell')!.description
+    assert.match(desc('anthropic'), /`computer` tool/)
+    assert.doesNotMatch(desc('openai'), /`computer` tool|Chromium|browse/i)
+    assert.match(desc('openai'), /background=true/)
+  } finally { cleanup() }
+})

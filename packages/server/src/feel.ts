@@ -1,4 +1,4 @@
-import type { DangerId, Persistence } from '@boathouse/protocol'
+import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
@@ -231,9 +231,13 @@ export function dangerHit(name: string, input: Record<string, unknown>, enabled:
 
 const WATCH = /\b(?:keep an eye on|let me know when|ping me when|tell me when)\b\s+(.{3,80})/i
 const EVERY_MORNING = /\bevery (?:weekday )?morning\b/i
-const EVERY_DAY = /\b(?:every day|daily|each day)\b/i
 const EVERY_WEEK = /\b(?:every week|each week|every monday)\b/i
 const UNSURE = /\b(?:maybe|sometimes|occasionally|if you think|when you can)\b/i
+/** A standing request, not a statement: starts with the schedule then a verb ("Every morning, summarize ..."), or starts with an imperative and carries the schedule. */
+const ASK = '(?:send|check|summari[sz]e|brief|give|tell|remind|post|email|look|review|run|find|pull|compile|update|text|ping|draft|scan|fetch|read|list|search|report)'
+const SCHEDULE = '(?:every (?:weekday )?morning|every day|daily|every week|each week|every monday|each day)'
+const ASKED = new RegExp(`^(?:please\\s+|can you\\s+|could you\\s+)?(?:${SCHEDULE}[,:]?\\s+(?:please\\s+)?${ASK}\\b|${ASK}\\b.*\\b(?:every (?:weekday )?morning|every day|daily|every week|every monday)\\b)`, 'i')
+const YOU = /^(?:you|i|we|it|they)\b/i
 
 export interface RoutineIntent {
   action: 'create' | 'offer'
@@ -247,35 +251,58 @@ export interface RoutineIntent {
 }
 
 const REMIND = /\bremind me(?:\s+(?:to|about|that))?\s+(.{3,120})/i
-const CLOCK = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i
+const CLOCK = /\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b|\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b/i
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+const WEEKDAY = new RegExp(`\\b(?:on\\s+|next\\s+)?(${DAYS.join('|')})\\b`, 'i')
+const DURATION = /\bin\s+(\d{1,3})\s*(minutes?|mins?|hours?|hrs?)\b/i
 
-/** Minutes from local now until h:mi in `tz`. Negative when that clock time already passed today. */
-function localDelta(now: number, tz: string, h: number, mi: number): number {
-  try {
-    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now))
-    const n = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0)
-    return ((h - n('hour')) * 60 + (mi - n('minute'))) * 60_000
-  } catch {
-    const d = new Date(now)
-    return ((h - d.getHours()) * 60 + (mi - d.getMinutes())) * 60_000
-  }
+/** Offset (ms) of `tz` from UTC at the instant `t`. */
+function zoneOffset(t: number, tz: string): number {
+  const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(t))
+  const n = (k: string) => Number(p.find((x) => x.type === k)?.value)
+  return Date.UTC(n('year'), n('month') - 1, n('day'), n('hour'), n('minute'), n('second')) - Math.floor(t / 1000) * 1000
 }
 
-/** Next epoch for "at 3pm" / "tomorrow at 9am". Undefined when there is no clock time. */
+/** Epoch of the wall clock y-m-d h:mi in `tz` (d may overflow the month). Two passes settle the DST offset. */
+function zoned(y: number, mo: number, d: number, h: number, mi: number, tz: string): number {
+  const wall = Date.UTC(y, mo, d, h, mi)
+  let t = wall - zoneOffset(wall, tz)
+  t = wall - zoneOffset(t, tz)
+  return t
+}
+
+/** Next epoch for "at 3pm" / "tomorrow at 9am" / "on friday at 3pm" / "in 2 hours", in `tz`. Undefined when unsure (no clock time, bad zone, under 15 min away). */
 export function remindAt(line: string, now = Date.now(), tz = 'UTC'): number | undefined {
-  const m = CLOCK.exec(line)
-  if (!m) return undefined
-  let h = Number(m[1])
-  const mi = Number(m[2] ?? 0)
-  if (h < 1 || h > 12 || mi > 59) return undefined
-  const ap = m[3]!.toLowerCase()
-  if (ap === 'pm' && h < 12) h += 12
-  if (ap === 'am' && h === 12) h = 0
-  let delta = localDelta(now, tz, h, mi)
-  if (/\btomorrow\b/i.test(line)) delta += 24 * 60 * 60_000
-  let at = now + delta
-  if (at <= now + 1000) at += 24 * 60 * 60_000
-  return at
+  try {
+    const dur = DURATION.exec(line)
+    if (dur) {
+      const mins = Number(dur[1]) * (/^h/i.test(dur[2]!) ? 60 : 1)
+      return mins >= MIN_ROUTINE_INTERVAL_MIN ? now + mins * 60_000 : undefined // a nearer time is left to the model
+    }
+    const m = CLOCK.exec(line)
+    if (!m) return undefined
+    let h: number
+    let mi: number
+    if (m[3]) {
+      h = Number(m[1])
+      mi = Number(m[2] ?? 0)
+      if (h < 1 || h > 12 || mi > 59) return undefined
+      const pm = m[3].toLowerCase() === 'pm'
+      h = pm ? (h < 12 ? h + 12 : h) : h === 12 ? 0 : h
+    } else {
+      h = Number(m[4])
+      mi = Number(m[5])
+    }
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'long' }).formatToParts(new Date(now))
+    const n = (k: string) => p.find((x) => x.type === k)!.value
+    const [y, mo, d] = [Number(n('year')), Number(n('month')) - 1, Number(n('day'))]
+    const wd = WEEKDAY.exec(line)
+    let days = /\btomorrow\b/i.test(line) ? 1 : 0
+    if (wd) days = (DAYS.indexOf(wd[1]!.toLowerCase()) - DAYS.indexOf(n('weekday').toLowerCase()) + 7) % 7
+    let at = zoned(y, mo, d + days, h, mi, tz)
+    if (at <= now + 1000) at = zoned(y, mo, d + days + (wd ? 7 : 1), h, mi, tz)
+    return at
+  } catch { return undefined }
 }
 
 const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -291,22 +318,25 @@ export function routineIntent(text: string, now = Date.now(), tz = 'UTC'): Routi
   const line = text.trim().split('\n')[0]?.trim() ?? ''
   if (!line || line.length > 400 || pointerOnlyPrompt(line)) return null
   const watch = WATCH.exec(line)
-  const recurring = EVERY_MORNING.test(line) || EVERY_DAY.test(line) || EVERY_WEEK.test(line)
+  const recurring = ASKED.test(line)
   const rem = !watch && !recurring ? REMIND.exec(line) : null
   if (!watch && !recurring && !rem) return null
   if (line.includes('?') && !watch) return null
   const unsure = UNSURE.test(line)
   if (watch) {
     const what = watch[1].replace(/[.!]+$/, '').trim().slice(0, 60)
+    if (YOU.test(what)) return null // "tell me when you are done": a message to the model, not a watch
     const cron = '0 * * * *'
     const base = { name: `Watch: ${what}`.slice(0, 80), cron, until: true, prompt: `Check whether this happened: ${what}. If it did, call routine_report and stop the watch with done:true. If not, reply NO_REPLY.` }
     return unsure ? { action: 'offer', ...base } : { action: 'create', ...base }
   }
   if (rem) {
-    const what = rem[1].replace(/\b(?:tomorrow\s+)?at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i, '').replace(/[.!]+$/, '').replace(/\s+/g, ' ').trim().slice(0, 60)
     const at = remindAt(line, now, tz)
-    const base = { name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: at ? '' : '0 9 * * *', prompt: line, ...(at ? { onceAt: at, reminder: `Time to ${what || 'do that'}.`.slice(0, 200) } : {}) }
-    return unsure || !at ? { action: 'offer', ...base } : { action: 'create', ...base }
+    const what = rem[1].replace(DURATION, '').replace(/\b(?:(?:on|next)\s+)?(?:tomorrow|tonight|today|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/ig, '').replace(new RegExp(CLOCK.source, 'ig'), '').replace(/[.!]+$/, '').replace(/\s+/g, ' ').replace(/^(?:to|about|that)\s+/i, '').replace(/\s+(?:to|about|that)$/i, '').trim().slice(0, 60)
+    // no usable time: only an offer (creates nothing, the model asks once); never default to a daily cron
+    if (!at) return { action: 'offer', name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: '', prompt: line }
+    const base = { name: `Reminder: ${what || 'reminder'}`.slice(0, 80), cron: '', prompt: line, onceAt: at, reminder: `Time to ${what || 'do that'}.`.slice(0, 200) }
+    return { action: unsure ? 'offer' : 'create', ...base }
   }
   const cron = EVERY_WEEK.test(line) ? '0 9 * * 1' : EVERY_MORNING.test(line) && /weekday/.test(line) ? '0 8 * * 1-5' : EVERY_MORNING.test(line) ? '0 8 * * *' : '0 9 * * *'
   const base = { name: line.replace(/[.!]+$/, '').slice(0, 80), cron, prompt: line }

@@ -8,7 +8,9 @@ import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
 import { HttpError, uid } from './util.js'
 
-type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean }
+type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean }
+
+const CATCH_UP_MS = 12 * 3_600_000
 
 /** One croner job per active routine. On fire: routine_event + a queued turn. */
 export class Scheduler {
@@ -29,9 +31,19 @@ export class Scheduler {
     this.jobs.clear()
     const rs = this.list()
     // A repeating reminder missed while closed fires once (the latest), never a burst; fireRoutine reads the persisted nextRunAt as its due time.
-    const missed = rs.filter((r) => r.reminder && r.state === 'active' && r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now)
+    // Any other cron routine fires once if under 12 h overdue, else the owner gets a notice.
+    const missed = rs.filter((r) => r.state === 'active' && r.trigger.kind === 'cron' && r.nextRunAt != null && r.nextRunAt <= now).map((r) => [r.id, now - r.nextRunAt!] as const)
     for (const r of rs) this.arm(r)
-    for (const r of missed) void this.ctx.triggers.fireRoutine(r.id)
+    for (const [id, late] of missed) {
+      const r = this.get(id)!
+      if (r.reminder) void this.ctx.triggers.fireRoutine(id)
+      else if (late < CATCH_UP_MS) this.fire(id)
+      else {
+        const a = this.ctx.agents.get(r.agentId)
+        if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `Routine "${r.name}" was due while the app was closed and was skipped.` })
+        this.coll.put({ ...r, nextRunAt: this.jobs.get(id)?.nextRun()?.getTime() ?? null }) // so the next boot does not report it again
+      }
+    }
     // P3/P5: heartbeat + digest clock. ponytail: one 60 s tick for all Bots; fine into the hundreds of Bots.
     this.timer = setInterval(() => this.tick(), 60_000)
     this.timer.unref()
@@ -66,7 +78,7 @@ export class Scheduler {
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
-      trigger, until: !!i.until, state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
+      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
     this.save(r)
@@ -161,7 +173,11 @@ export class Scheduler {
     const agent = r && this.ctx.agents.get(r.agentId)
     if (!r || !agent) return
     // Everything but a plain cron routine (and every reminder) runs as an isolated quiet run.
-    if (r.trigger.kind !== 'cron' || r.until || r.reminder) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
+    if (r.trigger.kind !== 'cron' || r.until || r.reminder || r.isolated) return void this.ctx.triggers.fireRoutine(id, undefined, { manual })
+    if (!manual && this.ctx.usage.isPaused(agent.id)) {
+      this.coll.put({ ...r, nextRunAt: this.jobs.get(id)?.nextRun()?.getTime() ?? null, lastResult: { at: Date.now(), outcome: 'rejected', text: 'skipped (budget)' } })
+      return void this.ctx.audit.log('trigger_dropped', agent.id, { routineId: r.id, reason: 'usage_paused' })
+    }
     r.lastRunAt = Date.now()
     r.nextRunAt = this.jobs.get(id)?.nextRun()?.getTime() ?? null
     this.coll.put(r)
