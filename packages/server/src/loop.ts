@@ -248,6 +248,9 @@ const MAX_STREAM_INPUT = 400 * 1024
 /** What a tool call gets while the Bot's `planMode` is on and the tool is not read-only. */
 export const PLAN_REFUSAL = 'Plan mode: read-only until the owner taps Build'
 
+/** A tool's refusal while the owner holds the screen: transient, so never stored as a finished effect. */
+const HOLD_TEXT = /^The owner is controlling the screen/
+
 export class BlockStreams implements StreamHandlers {
   /** Set before finish(): stamped on final text blocks. */
   turn?: TurnStats
@@ -1571,7 +1574,8 @@ export class Loop {
       const side = u.name !== 'todo_write' && !!(def.write || outbound || surface || hard)
       const ek = effectKey(u.name, input)
       const cp0 = loadCheckpoint(ctx.db, t.agent.id)
-      if (side && cp0?.sessionId === t.mSessionId) {
+      // Only irreversible calls are deduped: a reversible shell/write call (a test run) must re-run and return fresh output.
+      if (hard && cp0?.sessionId === t.mSessionId) {
         const prev = cp0.effects.find((e) => e.key === ek)
         if (prev) return finish('done', `Already done in this plan; not run again.\n${prev.result}`, false)
       }
@@ -1680,7 +1684,7 @@ export class Loop {
         }
       }
       this.taint(snap, turn, u.name)
-      if (side) this.noteEffect(t, turn, u.name, input, out)
+      if (side) this.noteEffect(t, turn, u.name, input, out, hard && !HOLD_TEXT.test(out)) // reversible calls only refresh the step result; refusals are never memoised
       // A reversible call nobody approved gets an Undo on its card; the model is told so it can say it.
       const undoNote = authorizedBy !== 'approval' ? recordUndo(ctx, entryId, t.agent.id, snap.owner.get(u.name), def, { input, output: out, t }) : ''
       // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
@@ -1713,12 +1717,12 @@ export class Loop {
     } catch { /* a bad inflight row is replaced on the next turn */ }
   }
 
-  /** Remember a successful side effect on the open plan so a resume does not run it again. */
-  private noteEffect(t: Target, turn: TurnState, name: string, input: Record<string, unknown>, output: string): void {
+  /** Update the in-progress step result; when `keep`, also remember the (irreversible) effect on the open plan so a resume does not run it again. */
+  private noteEffect(t: Target, turn: TurnState, name: string, input: Record<string, unknown>, output: string, keep: boolean): void {
     const cp = loadCheckpoint(this.ctx.db, t.agent.id)
     if (!cp || cp.sessionId !== t.mSessionId) return
     const step = cp.todos.find((s) => s.status === 'in_progress')
-    const next = rememberEffect(cp, effectKey(name, input), output, step?.id)
+    const next = rememberEffect(cp, effectKey(name, input), output, step?.id, keep)
     saveCheckpoint(this.ctx.db, t.agent.id, next)
     if (turn.planEntryId) this.ctx.tx.update(turn.planEntryId, { todos: toPlanItems(next.todos) })
     this.touchInflight(t)
