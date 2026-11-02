@@ -1,5 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { browserFor } from './browser.js'
+import { SEND_VERBS } from '../chromectl/policy.js'
 
 export type Sensitive = 'login' | 'payment' | 'send'
 
@@ -8,7 +9,7 @@ export function classifyControl(text: string): Sensitive | undefined {
   const t = text.toLowerCase()
   if (/\b(log ?in|sign ?in|login|password)\b/.test(t)) return 'login'
   if (/\b(pay|payment|checkout|purchase|buy|order|place order|subscribe|transfer|donate)\b/.test(t)) return 'payment'
-  if (/\b(send|post|publish)\b/.test(t)) return 'send'
+  if (SEND_VERBS.test(t)) return 'send'
   return undefined
 }
 

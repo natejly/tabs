@@ -178,3 +178,11 @@ test('post redacts secrets and home paths from title and message', async () => {
   const body = String(calls[0]!.init.body)
   assert.ok(!body.includes('sk-abcdefgh') && !body.includes('/Users/alice'))
 })
+
+test('E13: notify is gated on tainted turns but is not a send', async () => {
+  const { default: notify } = await import('./plugins/notify/index.js')
+  const { skipFloor } = await import('./feel.js')
+  assert.equal(notify.tools[0].gateWhenTainted, true)
+  assert.equal(notify.outbound?.length, 0)
+  assert.equal(skipFloor('notify', { message: 'Mom emailed' }), undefined)
+})
