@@ -16,7 +16,7 @@ import { computerTool } from './tool.js'
 import { handoffTool } from './handoff.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
-import { boxTools } from './tools.js'
+import { boxTools, shellWithoutComputer } from './tools.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
 import { computerWidgets, plainName } from './widgets.js'
 
@@ -55,7 +55,7 @@ const computer: PluginManifest = {
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
   tools: [...base, computerTool, handoffTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
-  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: base }),
+  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: base.map(shellWithoutComputer) }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
   outbound: [],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.

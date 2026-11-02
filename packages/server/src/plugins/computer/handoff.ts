@@ -42,7 +42,9 @@ export const handoffTool: ToolDef = {
     const id = c.t.agent.id
     const ctl = controlFor(c.ctx)
     if (ctl.handoffPending(id)) return 'The owner has already been asked to take the screen. Wait for them.'
-    c.widget('computer.handoff', { agentId: id, reason, message }, `Needs you on the screen: ${message}`)
+    // No card means nobody can see the request (quiet routine run, no owner view): do not pause, the routine would wait for nothing.
+    const card = c.widget('computer.handoff', { agentId: id, reason, message }, `Needs you on the screen: ${message}`)
+    if (!card) return 'No owner view here, so the screen cannot be handed over now. Continue without them, or report that this step needs the owner.'
     c.ctx.audit.log('display_handoff', id, { agentId: id, reason, outcome: 'asked', messageChars: message.length })
     void (async () => {
       // Never for a payment: card details may be on screen and ntfy.sh is a third party.
@@ -58,6 +60,10 @@ export const handoffTool: ToolDef = {
     const result = await ctl.waitHandoff(id, c.signal)
     const noteChars = result.kind === 'handback' && result.note ? result.note.length : 0
     c.ctx.audit.log('display_handoff', id, { agentId: id, reason, outcome: result.kind, ...(noteChars ? { noteChars } : {}) })
+    if (result.kind === 'timeout') {
+      c.ctx.tx.update(card, { state: 'done' })
+      return 'The owner did not answer in 30 minutes. Continue without them, or report that this step needs the owner.'
+    }
     if (result.kind === 'cancel') return 'The owner cancelled. Continue without them, or ask again if you are still stuck.'
     return result.note
       ? `The owner handed the screen back. Their note: ${result.note} Take a fresh screenshot before you act.`

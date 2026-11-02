@@ -51,3 +51,22 @@ test('braveSearch formats results and sends the token', async () => {
   assert.match(seen.u, /^https:\/\/api\.search\.brave\.com\/res\/v1\/web\/search\?q=cats/)
   assert.equal(seen.h['X-Subscription-Token'], 'bk')
 })
+
+test('fetchPage aborts on the signal and on the total deadline (a server that trickles forever)', async () => {
+  const srv = http.createServer((_q, r) => { r.setHeader('content-type', 'text/plain'); r.write('x'); const t = setInterval(() => r.write('x'), 50); r.on('close', () => clearInterval(t)) }).listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  const o = { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }
+  const url = `http://good.test:${(srv.address() as { port: number }).port}/`
+  try {
+    const ac = new AbortController()
+    const t0 = Date.now()
+    setTimeout(() => ac.abort(), 150)
+    await assert.rejects(fetchPage(url, { ...o, signal: ac.signal }), /Cancelled/)
+    assert.ok(Date.now() - t0 < 1500)
+    const t1 = Date.now()
+    await assert.rejects(fetchPage(url, { ...o, deadlineMs: 200 }), /too long/)
+    assert.ok(Date.now() - t1 < 1500)
+    const pre = new AbortController(); pre.abort()
+    await assert.rejects(fetchPage(url, { ...o, signal: pre.signal }), /Cancelled/)
+  } finally { srv.closeAllConnections(); srv.close() }
+})

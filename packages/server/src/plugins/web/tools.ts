@@ -60,6 +60,10 @@ interface FetchOpts {
   resolve?: (host: string) => Promise<{ address: string; family: number }[]>
   /** Test seam: skips the block check on the first hop only, so a test's loopback server can answer (redirect hops are still checked). */
   allowPrivateForTest?: boolean
+  /** Cancels the fetch (Stop). */
+  signal?: AbortSignal
+  /** Total time for all hops and the body (default 45 s); the per-socket idle timeout alone lets a trickling server hold a turn. */
+  deadlineMs?: number
 }
 
 /**
@@ -68,12 +72,15 @@ interface FetchOpts {
  */
 export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string> {
   let cur = url
+  const sig = AbortSignal.any([AbortSignal.timeout(o.deadlineMs ?? 45_000), ...(o.signal ? [o.signal] : [])])
+  const stopped = () => (o.signal?.aborted ? new Error('Cancelled') : new Error('The page took too long to load'))
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (sig.aborted) throw stopped()
     const u = new URL(cur)
     if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Only http and https links can be fetched')
     const host = u.hostname.replace(/^\[|\]$/g, '')
     const resolve = o.resolve ?? ((h) => dns.promises.lookup(h, { all: true }))
-    const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await resolve(host)
+    const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await Promise.race([resolve(host), new Promise<never>((_, no) => { if (sig.aborted) no(stopped()); else sig.addEventListener('abort', () => no(stopped()), { once: true }) })])
     if (!addrs.length) throw new Error(`Could not resolve ${host}`)
     if (addrs.some((a) => isBlockedIp(a.address)) && !(o.allowPrivateForTest && hop === 0)) throw new Error('Blocked: that address is private or local')
     const pinned = addrs[0]!
@@ -94,6 +101,8 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
         },
       )
       req.on('timeout', () => req.destroy(new Error('The page took too long to respond')))
+      const onAbort = () => req.destroy(stopped())
+      if (sig.aborted) onAbort(); else { sig.addEventListener('abort', onAbort, { once: true }); req.on('close', () => sig.removeEventListener('abort', onAbort)) }
       req.on('error', reject)
       req.end()
     })
@@ -130,7 +139,7 @@ export const webFetchTool: ToolDef = {
   approved: (i, c) => { const s = siteOfUrl(String(i.url ?? '')); if (c.always && s) addSite(c.ctx, s) },
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
-  run: async (i) => fetchPage(cleanUrl(str(i.url, 'url'))),
+  run: async (i, c) => fetchPage(cleanUrl(str(i.url, 'url')), { signal: c.signal }),
 }
 /** The host the configured search provider calls (undefined when it has none, or no provider). */
 const providerHost = (c: { ctx: Ctx; t: Target }): string | undefined => { try { return c.ctx.slots.get('search', { agent: c.t.agent }).host } catch { return undefined } }
