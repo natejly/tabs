@@ -497,12 +497,14 @@ test('H3: ten total denials stop an owner run even when other calls succeed in b
   })
 })
 
-test('H3: an unattended (routine) run stops after the first denial', async () => {
-  await withCtx([[toolUse('d1', 'box_shell', { command: 'echo 1' })], [text('never')]], async ({ ctx, claude, main }) => {
+test('H3/E23: an unattended (routine) run gets a denial it can read and carries on; the third denial stops it', async () => {
+  const script: Script = [1, 2, 3].map((i) => [toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })])
+  script.push([text('never')])
+  await withCtx(script, async ({ ctx, claude, main }) => {
     ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await send(ctx, main.id, 'r', 'job', 'routine')
     await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 1)
+    assert.equal(claude.calls.length, 3)
     assert.match(errors(ctx, main.id)[0], /^This routine stopped because an approval card was denied or unanswered/)
     assert.doesNotMatch(errors(ctx, main.id)[0], /repeated denials/)
     assert.equal(auditRows(ctx, 'denials_stop')[0].source, 'routine')
