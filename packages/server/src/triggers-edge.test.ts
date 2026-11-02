@@ -96,7 +96,7 @@ test('webhook edge: empty body runs, deleted routine is 404, halted run is audit
     console.log('CALLS', t.claude.calls.length, JSON.stringify(get(t.ctx, r.id).lastResult))
     assert.equal(t.claude.calls.length, 1)
     t.ctx.settings.setHalted(true)
-    assert.equal((await t.app.request(`/hooks/${r.id}?k=${k}`, { method: 'POST', body: 'x' })).status, 202)
+    assert.equal((await t.app.request(`/hooks/${r.id}?k=${k}`, { method: 'POST', body: 'x' })).status, 503) // dropped events are not acknowledged
     await waitFor(() => audit(t.ctx, 'trigger_dropped').length === 1)
     assert.equal(audit(t.ctx, 'trigger_dropped')[0]!.reason, 'halted')
     assert.equal(t.claude.calls.length, 1)
@@ -294,8 +294,8 @@ test('plugin triggers: paused/done routines ignore events; several keys; fire co
       const paused = mkr({})
       ctx.scheduler.update(paused.id, { paused: true })
       const lbl = mkr({ key: 'B' })
-      assert.equal(ctx.triggers.fire('fk', 'ev', {}, []), 0) // nothing matches a keyed routine without keys, paused ignored
-      assert.equal(ctx.triggers.fire('fk', 'ev', {}, ['A', 'B']), 1)
+      assert.equal(ctx.triggers.fire('fk', 'ev', {}, []).started, 0) // nothing matches a keyed routine without keys, paused ignored
+      assert.equal(ctx.triggers.fire('fk', 'ev', {}, ['A', 'B']).started, 1)
       await waitFor(() => get(ctx, lbl.id).lastResult !== null)
       assert.equal(get(ctx, paused.id).lastResult, null)
     } finally { t2.cleanup() }
@@ -310,5 +310,25 @@ test('GET /api/plugins carries each plugin\'s declared triggers (the Add routine
     assert.equal(g.triggers?.[0]?.event, 'gmail.new_mail')
     assert.ok(g.triggers![0]!.keyOptions!.length > 0)
     assert.equal(list.find((p) => p.id === 'core')!.triggers, undefined)
+  } finally { t.cleanup() }
+})
+
+test('boot catch-up: a daily routine due during downtime fires once when under 12 h overdue, else a notice (A15)', async () => {
+  const t = mk([[text('hi')]])
+  try {
+    const recent = t.ctx.scheduler.create(t.main, { name: 'recent', prompt: 'p', cron: '0 9 * * *' })
+    const old = t.ctx.scheduler.create(t.main, { name: 'old', prompt: 'p', cron: '0 9 * * *' })
+    const coll = new Coll<Stored>(t.ctx.db, 'routines')
+    coll.put({ ...get(t.ctx, recent.id), nextRunAt: Date.now() - HOUR })
+    coll.put({ ...get(t.ctx, old.id), nextRunAt: Date.now() - 20 * HOUR })
+    t.ctx.scheduler.start()
+    await waitFor(() => t.claude.calls.length === 1)
+    await t.ctx.loop.idle(t.main)
+    assert.equal(t.claude.calls.length, 1)
+    assert.ok(get(t.ctx, recent.id).lastRunAt)
+    assert.equal(get(t.ctx, old.id).lastRunAt, null)
+    assert.ok(t.ctx.tx.page(t.main).some((e) => e.body.kind === 'notice' && /"old"/.test(e.body.text)))
+    assert.ok((get(t.ctx, old.id).nextRunAt ?? 0) > Date.now())
+    t.ctx.scheduler.stop()
   } finally { t.cleanup() }
 })
