@@ -1,5 +1,2 @@
-import type { FC } from 'react'
-import type { WidgetProps } from '../kit'
-import { Thread, Threads } from './messages'
-
-export const renderers: Record<string, FC<WidgetProps>> = { 'imessage.threads': Threads, 'imessage.thread': Thread }
+// Moved to plugins/imessage/ (P2a); this shim stays so widgets/registry.ts's glob still finds it.
+export * from '../../plugins/imessage/widgets'

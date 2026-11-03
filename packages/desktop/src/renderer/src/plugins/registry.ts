@@ -1,3 +1,5 @@
+import type { DesktopPlugin } from '../lib/pluginHost'
+
 /** What a plugins/<id>/index.ts may export. Pure data, no React: visibility.ts imports this. */
 export type PluginModule = {
   id: string
@@ -5,18 +7,32 @@ export type PluginModule = {
   decisionWidgets?: string[]
   /** Tool name -> icon name for its tool cards (rendered before any plugin list is fetched). */
   toolIcons?: Record<string, string>
+  /** Desktop contributions (screens, settings, More entry, main-process hooks). */
+  desktop?: DesktopPlugin
+  /** Registration order of `desktop`, which sets More-menu and panel order. Lower first; missing sorts last. */
+  desktopOrder?: number
 }
 
 /** Pure part of the registry: merge plugin modules' decision widget types. */
 export const collect = (mods: PluginModule[]): Set<string> => new Set(mods.flatMap((m) => m.decisionWidgets ?? []))
 export const collectToolIcons = (mods: PluginModule[]): Record<string, string> => Object.assign({}, ...mods.map((m) => m.toolIcons ?? {}))
 
+/** Desktop plugins in registration order (stable for ties). */
+export const collectDesktop = (mods: PluginModule[]): DesktopPlugin[] =>
+  mods.flatMap((m, i) => (m.desktop ? [{ d: m.desktop, o: m.desktopOrder ?? Infinity, i }] : [])).sort((a, b) => (a.o === b.o ? a.i - b.i : a.o < b.o ? -1 : 1)).map((x) => x.d)
+
 // Eager: visibility checks are synchronous. import.meta.glob is vite-only, so node (tsx tests, server tsc) falls back to the pilot plugin.
 import google from './google'
 import memory from './memory'
+import voice from './voice'
+import meetings from './meetings'
+import notch from './notch'
+import chromeimport from './chromeimport'
+import coding from './coding'
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
-  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [google, memory] }
+  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [google, memory, voice, meetings, notch, chromeimport, coding] }
 }
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())
+export const pluginDesktops = collectDesktop(mods())

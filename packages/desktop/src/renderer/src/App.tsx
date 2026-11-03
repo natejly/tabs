@@ -9,7 +9,8 @@ import { Sidebar } from './components/Sidebar'
 import { Switcher } from './components/Switcher'
 import { AppProvider, useApp } from './context'
 import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
-import { chromeimportDesktop, codingDesktop, desktopPlugins, meetingsDesktop, notchDesktop, voiceDesktop } from './lib/pluginHost'
+import { desktopPlugins } from './lib/pluginHost'
+import { pluginDesktops } from './plugins/registry'
 import { clearHelp, useHelpLine } from './lib/helpme'
 import { Avatar, Banner, ConfirmHost, EmptyState, MarkOnWater, PageFallback } from './ui'
 
@@ -29,16 +30,8 @@ const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ def
 const CrewView = lazy(() => import('./components/CrewView').then((m) => ({ default: m.CrewView })))
 const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
 
-desktopPlugins.add(voiceDesktop)
-desktopPlugins.add(meetingsDesktop)
-desktopPlugins.add(notchDesktop)
-desktopPlugins.add(chromeimportDesktop)
-desktopPlugins.add(codingDesktop)
-desktopPlugins.setEnabled('voice', true)
-desktopPlugins.setEnabled('meetings', true)
-desktopPlugins.setEnabled('notch', true)
-desktopPlugins.setEnabled('chromeimport', true)
-desktopPlugins.setEnabled('coding', true)
+for (const d of pluginDesktops) desktopPlugins.add(d)
+for (const d of pluginDesktops) desktopPlugins.setEnabled(d.id, true)
 
 function Shell() {
   const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
