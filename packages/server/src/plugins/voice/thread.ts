@@ -10,6 +10,7 @@ import type { Target, ToolDef, TurnState } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import { routeVoiceModel } from './route.js'
 import { createAck } from './ack.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 type Ack = ReturnType<typeof createAck>
 
@@ -172,7 +173,7 @@ async function quietRun(ctx: Ctx, agent: Agent, def: ToolDef, input: Record<stri
 export const VOICE_EFFORT = 'low' as const
 const PREFACE_TTL_MS = 30_000
 // ponytail: per-agent, in-memory, 30 s. A snapshot change inside the window (new memory, settings) shows up on the turn after it.
-const prefaceCaches = new WeakMap<Ctx, Map<string, { at: number; p: ReturnType<typeof buildPreface> }>>()
+const prefaceCaches = new CtxWeakMap<Map<string, { at: number; p: ReturnType<typeof buildPreface> }>>()
 const prefaceCache = (ctx: Ctx) => { let m = prefaceCaches.get(ctx); if (!m) prefaceCaches.set(ctx, (m = new Map())); return m }
 async function buildPreface(ctx: Ctx, agent: Agent) {
   const snap = buildSnapshot(ctx, agent)

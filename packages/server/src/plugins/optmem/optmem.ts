@@ -2,6 +2,7 @@ import { DEFAULT_CONTEXT, type Memory, type MemoryLine } from '@boathouse/protoc
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet, type DB } from '../../db.js'
 import { untrustedLabel } from '../memory/facts.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
 export const WAKE_LINES = DEFAULT_CONTEXT.ownWakeLines
@@ -275,7 +276,7 @@ export class OptMem {
   }
 }
 
-const cache = new WeakMap<Ctx, OptMem>()
+const cache = new CtxWeakMap<OptMem>()
 /** The Bot memory store of this ctx. */
 export const mem = (ctx: Ctx): OptMem => cache.get(ctx) ?? (cache.set(ctx, new OptMem(ctx.db)), cache.get(ctx)!)
 /** Legacy pre-OptMem memories; read only by the one-time migration and the P6 purge. */

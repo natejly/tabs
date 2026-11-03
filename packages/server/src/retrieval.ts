@@ -9,6 +9,7 @@ import { filesDir, type OwnerRef } from './plugins/files/paths.js'
 import { diskFiles } from './plugins/files/disk.js'
 import { files } from './plugins/files/tools.js'
 import { SlotError } from './slots.js'
+import { CtxWeakMap } from './rawctx.js'
 
 export interface Retrieval { search(q: string, o: { agentId: string; limit?: number }): Promise<RetrievalHit[]> }
 type Exec = (file: string, args: string[], opts: { cwd: string; maxBuffer: number; timeout: number }) => Promise<{ stdout: string }>
@@ -19,7 +20,7 @@ export const keywords = (q: string): string[] =>
   [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_'-]+/gu)?.map((w) => w.replace(/^['-]+|['-]+$/g, '')) ?? [])]
     .filter((w) => w.length >= 3 && !STOP.has(w)).sort((a, b) => b.length - a.length).slice(0, 6)
 
-const overrides = new WeakMap<Ctx, Retrieval>()
+const overrides = new CtxWeakMap<Retrieval>()
 /** Test seam / future slot override: pin (or with undefined, clear) the retrieval for one ctx. */
 export const setRetrieval = (ctx: Ctx, r: Retrieval | undefined): void => void (r ? overrides.set(ctx, r) : overrides.delete(ctx))
 // ponytail: the slot (hybrid-rag) when a provider is ready; else keyword-hit-count over ripgrep, scored by distinct keywords, not ranked.

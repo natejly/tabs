@@ -12,6 +12,7 @@ import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
 import { phoneClick, pingReason } from './rules.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
   /** Idle expiry (ms epoch), slid forward on use. Rows from before expiry existed fall back to lastSeenAt + TTL. */
@@ -24,10 +25,10 @@ const TOUCH_MS = 60_000
 export const TOKEN_TTL_MS = 30 * 86_400_000
 export const REFRESH_GRACE_MS = 60_000
 const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
-const expiredLogged = new WeakMap<Ctx, Set<string>>() // one device_expired audit per device per process, not one per rejected request
+const expiredLogged = new CtxWeakMap<Set<string>>() // one device_expired audit per device per process, not one per rejected request
 const rows = (ctx: Ctx) => ctx.store<DeviceRow>('devices')
 // One pairing state per server; keyed by ctx so tests with several contexts stay apart.
-const pairings = new WeakMap<Ctx, Pairing>()
+const pairings = new CtxWeakMap<Pairing>()
 const pairing = (ctx: Ctx) => pairings.get(ctx) ?? (pairings.set(ctx, new Pairing()), pairings.get(ctx)!)
 
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567'

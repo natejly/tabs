@@ -8,6 +8,7 @@ import { resolveKey } from '../../providers/keys.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
 import { resolveCodexBin } from '../codex/run.js'
 import { accounts, needsGrant, permsOf } from '../google/client.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 export interface Finding { id: string; title: string; summary: string }
 
@@ -62,7 +63,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   return out
 }
 
-const flagged = new WeakMap<Ctx, Set<string>>()
+const flagged = new CtxWeakMap<Set<string>>()
 /** Pinned things that no longer match what the owner approved. They are already refused silently; this is the warning. */
 function tampered(ctx: Ctx): Finding[] {
   const out: Finding[] = []

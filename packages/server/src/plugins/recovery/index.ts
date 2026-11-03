@@ -9,6 +9,7 @@ import { Journal, type JEntry } from './journal.js'
 import { reconcile } from './reconcile.js'
 import { dismissEntry, resumeEntry } from './resume.js'
 import { sync } from './sync.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 export type AutoResume = 'ask' | 'auto'
 const TICK_MS = 5000
@@ -17,7 +18,7 @@ const SLEEP_GAP_MS = 2 * 60_000
 export const MAX_AUTO_RESUMES = 2
 
 interface St { j: Journal; last: number; shown: string; live: boolean; busy: boolean }
-const states = new WeakMap<Ctx, St>()
+const states = new CtxWeakMap<St>()
 /** The journal is loaded lazily and never written before boot reconcile has read it (sync only runs from `start`). */
 export function stateOf(ctx: Ctx): St {
   let st = states.get(ctx)
