@@ -56,8 +56,8 @@ export interface Snapshot {
   outbound: Set<string>
   /** Tools whose results are untrusted: P5 taint sources. */
   untrusted: Set<string>
-  /** Tools whose result may carry a labelled untrusted source (`risk.untrustedFrom`). */
-  untrustedFrom: Map<string, (output: string) => string | undefined>
+  /** Tools whose result may carry a labelled untrusted source (`risk.untrustedFrom`). Every plugin's declaration runs (union), so one can never mask another. */
+  untrustedFrom: Map<string, ((output: string) => string | undefined)[]>
   deferred: number
   /** Local tool search is on: `tool_search` is offered and the list grows as tools are loaded. */
   local: boolean
@@ -141,7 +141,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const latent: { plugin: string; name: string; pluginName: string }[] = []
   const outbound = new Set<string>()
   const untrusted = new Set<string>()
-  const untrustedFrom = new Map<string, (output: string) => string | undefined>()
+  const untrustedFrom = new Map<string, ((output: string) => string | undefined)[]>()
   const readOnly = o.readOnly ?? !!agent.planMode
   const hostFirst = ctx.settings.get().taskLocation === 'host'
   for (const m of ctx.plugins.activeFor(agent)) {
@@ -170,7 +170,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
     }
     for (const n of outboundOf(m)) outbound.add(n)
     for (const n of untrustedOf(m)) untrusted.add(n)
-    for (const [n, f] of Object.entries(m.risk?.untrustedFrom ?? {})) untrustedFrom.set(n, f)
+    for (const [n, f] of Object.entries(m.risk?.untrustedFrom ?? {})) untrustedFrom.set(n, [...(untrustedFrom.get(n) ?? []), f])
   }
   for (const def of o.extra ?? []) entries.push({ plugin: def.plugin ?? 'extra', name: def.name, hot: true, def })
   // Stable order: plugin id, then tool name.
@@ -283,9 +283,9 @@ export async function buildSystem(ctx: Ctx, agent: Agent, snap: Snapshot, thread
 
 /** P5: a result that carries a declared untrusted source taints the turn. Union only (never clears taint); a throwing declaration fails closed on the owning plugin. */
 export function taintFromResult(snap: Pick<Snapshot, 'untrustedFrom' | 'owner'>, turn: Pick<TurnState, 'tainted' | 'sources'>, tool: string, output: string): void {
-  const f = snap.untrustedFrom.get(tool)
-  if (!f) return
-  let src: string | undefined
-  try { src = f(output) } catch (e) { log.error('plugin', `[taint] ${tool} untrustedFrom failed: ${errMsg(e)}`); src = snap.owner.get(tool) ?? tool }
-  if (src) (turn.tainted = true, turn.sources.add(src))
+  for (const f of snap.untrustedFrom.get(tool) ?? []) {
+    let src: string | undefined
+    try { src = f(output) } catch (e) { log.error('plugin', `[taint] ${tool} untrustedFrom failed: ${errMsg(e)}`); src = snap.owner.get(tool) ?? tool }
+    if (src) (turn.tainted = true, turn.sources.add(src))
+  }
 }
