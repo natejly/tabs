@@ -2,7 +2,7 @@
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeId } from './themes.js'
 import type { AvatarSpec } from './avatar.js'
-import type { CardModel } from './plugin.js'
+import type { CardModel, SettingsSchema } from './plugin.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
@@ -1715,6 +1715,8 @@ export interface PluginManifestDto {
   alwaysOn?: boolean
   /** The plugin that owns this one (e.g. `pkg:acme` for an MCP server a package declared). */
   source?: string
+  /** Plugin-owned settings the generic Settings renderer draws (values live under `settings.plugins[id]`). */
+  settings?: SettingsSchema
 }
 /** One row of `GET /api/plugins?agentId=` (state is relative to that Bot; default the main Bot). */
 export interface PluginInfo extends PluginManifestDto {

@@ -156,6 +156,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   risk?: {
     outbound?: string[]
     untrusted?: string[]
+    /** Tool -> source of untrusted content its result may carry (undefined = none). A returned source taints the turn. Union only: it sees just the output, so it can add taint, never clear it. */
+    untrustedFrom?: Record<string, (output: string) => string | undefined>
     destructive?: string[]
     /** Tool -> extra Skip floors; the kernel's own floor wins and the first entry is the plugin floor. */
     floors?: Partial<Record<string, SkipFloor[]>>

@@ -89,7 +89,7 @@ function store(ctx: Ctx, id: Engine): RagStore {
   let st = s.stores.get(id)
   if (!st) {
     st = new RagStore(ctx.db, embedderFor(ctx, id, s), () => chosen(ctx) === id, async (q, docs, signal) => {
-      if (!ctx.settings.get().rerank) return null
+      if (ctx.settings.pluginSetting('retrieval', 'rerank') !== true) return null
       const r = await llamaRerank(q, docs, signal)
       if (r) record(ctx, 'rerank', 'local:reranker', q.length + docs.reduce((n, d) => n + d.length, 0))
       return r
@@ -165,6 +165,7 @@ const retrieval: PluginManifest = {
   suggestable: false,
   defaultEnabled: true,
   collections: [],
+  settings: { fields: [{ key: 'rerank', kind: 'toggle', label: 'Rerank search results', desc: 'Reorders the top hits with a local model when one is configured.', default: false, legacy: 'rerank' }] }, // retrieval owns the rerank pass
   schema: RAG_SCHEMA,
   provides: [
     provision('local', 'EmbeddingGemma 2 (local)', 'Hybrid keyword + meaning search; the model runs on this computer'),
