@@ -96,6 +96,7 @@ const tools: ToolDef[] = [{
 
 const plugin: PluginManifest = {
   id: 'cursor',
+  capabilities: ['host_shell'],
   name: 'Cursor',
   icon: 'code',
   version: '1.0.0',

@@ -2,7 +2,7 @@ import { log } from './log.js';
 import type { Agent, ProviderId } from '@boathouse/protocol'
 import type { ToolParam } from './claude.js'
 import type { Ctx } from './ctx.js'
-import { serverToolName, type ContextGroup } from './plugins/types.js'
+import { outboundOf, serverToolName, untrustedOf, type ContextGroup } from './plugins/types.js'
 import { systemBlocks } from './prompt.js'
 import { intentNames, loadedTools, loadToolsDef, searchDef } from './toolsearch.js'
 import { errMsg } from './util.js'
@@ -165,8 +165,8 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
       const name = serverToolName(param)
       if (!readOnly && take(name)) entries.push({ plugin: m.id, name, hot: true, param }) // server tools are never deferred
     }
-    for (const n of m.outbound) outbound.add(n)
-    for (const n of m.untrusted ?? []) untrusted.add(n)
+    for (const n of outboundOf(m)) outbound.add(n)
+    for (const n of untrustedOf(m)) untrusted.add(n)
   }
   for (const def of o.extra ?? []) entries.push({ plugin: def.plugin ?? 'extra', name: def.name, hot: true, def })
   // Stable order: plugin id, then tool name.

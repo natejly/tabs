@@ -104,6 +104,7 @@ setCodexChatGpt(async () => {
 
 const plugin: PluginManifest = {
   id: 'codex',
+  capabilities: ['host_shell'],
   name: 'Codex',
   icon: 'code',
   version: '1.0.0',

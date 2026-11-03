@@ -1,6 +1,6 @@
 import { CORE_PLUGIN } from '@boathouse/protocol'
 import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
-import { serverToolName, type PluginManifest, type PluginStatus } from './types.js'
+import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest, type PluginStatus } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, kvGet, kvSet, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
@@ -9,6 +9,17 @@ import { log } from '../log.js'
 import { errMsg } from '../util.js'
 
 const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?(\w+)/i.exec(ddl)?.[1]?.toLowerCase()
+
+/**
+ * Safety declarations every manifest must meet, at boot and again on runtime `register`.
+ * Function-valued surfaces can't be read statically, so the host_* capability check only sees string surfaces (cursor/codex/mac all use strings).
+ */
+export function checkSafety(m: PluginManifest): void {
+  for (const t of m.tools) {
+    if (t.skipApproval && !SKIP_APPROVAL_PLUGINS.has(m.id)) throw new Error(`plugin ${m.id}: tool ${t.name} defines skipApproval, which is only for built-ins (${[...SKIP_APPROVAL_PLUGINS].join(', ')})`)
+    if (typeof t.surface === 'string' && t.surface.startsWith('host_') && !m.capabilities?.includes('host_shell')) throw new Error(`plugin ${m.id}: tool ${t.name} has surface ${t.surface} but the plugin does not declare the host_shell capability`)
+  }
+}
 
 /** Collect `collections`/`schema` before the DB opens; two plugins declaring one table fail loudly naming both. */
 export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; schema: string[] } {
@@ -21,6 +32,7 @@ export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; sche
     owner.set(table, id)
   }
   for (const m of ms) {
+    checkSafety(m)
     for (const c of m.collections ?? []) claim(c.toLowerCase(), m.id)
     for (const s of m.schema ?? []) {
       const t = tableOf(s)
@@ -45,7 +57,7 @@ export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connect
 export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> => ({
   id: m.id, name: m.name, icon: m.icon, version: m.version, description: m.description,
   tools: [...m.tools.map((t) => t.name), ...(m.serverTools ?? []).map(serverToolName)],
-  hot: m.hot, outbound: m.outbound,
+  hot: m.hot, outbound: outboundOf(m),
   ...(m.triggers?.length ? { triggers: m.triggers } : {}),
   ...(m.skills ? { skills: m.skills } : {}),
   ...(m.connection ? { connection: m.connection } : {}),
@@ -74,6 +86,7 @@ export class Plugins {
   }
 
   register(m: PluginManifest): void {
+    checkSafety(m)
     checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
     if (this.seen && installable(m) && !this.seen.has(m.id)) { this.seen.add(m.id); this.saveSeen(); this.enableForAll(m) }
@@ -222,7 +235,7 @@ export class Plugins {
   }
   defaultPolicy(pluginId: string | undefined, tool: string): ToolPolicy {
     const c = pluginId ? this.get(pluginId) : undefined
-    return c?.connection && (c.connection.provider === 'mcp' || c.outbound.includes(tool)) ? 'ask' : 'allow'
+    return c?.connection && (c.connection.provider === 'mcp' || outboundOf(c).includes(tool)) ? 'ask' : 'allow'
   }
 
   /** Run every plugin's `start` (after migrate); `stop()` ends them. */
