@@ -2,7 +2,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getRemoteServer } from './local-settings'
-import { isServerCommand, pidAlive, sseBackoffMs } from './logic'
+import { isServerCommand, pidAlive, rotateLog, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
@@ -59,7 +59,7 @@ export async function ensureServer(): Promise<void> {
     throw new Error('Quit while waiting for the remote server')
   }
   const { BOATHOUSE_GH_TOKEN: _updaterToken, ...rest } = process.env // the updater token is for the main process only
-  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), ...renderEnv() })
+  const env = scrubUndefined({ ...rest, BOATHOUSE_DATA_ROOT: dataRoot(), BOATHOUSE_STDERR_LOGFILE: '1', ...renderEnv() }) // stderr lands in logs/server.log, so log.ts must not append it again
   // A live pid on the lock means another server owns this data folder (maybe still booting): wait for it, never start a second.
   const other = lockedPid()
   let waitingOnOther = !!other && ownsLock(other)
@@ -92,6 +92,7 @@ function supervise(env: Record<string, string>): void {
     child = c
   } else {
     // Log is an fd, not a pipe: the app reattaches to a still-running server via pidfile, and a piped child would get EPIPE and die when Electron exits. The server's own log.ts redacts.
+    rotateLog(`${logsDir()}/server.log`)
     const log = openSync(`${logsDir()}/server.log`, 'a')
     const l = launchSpec('server')
     const c = spawn(l.cmd, l.args, { cwd: l.cwd, stdio: ['ignore', log, log], env })

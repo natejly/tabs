@@ -1,7 +1,7 @@
 import { resolveDataRoot } from '@boathouse/protocol/dataroot'
 import electron, { type UtilityProcess } from 'electron' // default import: named `app` doesn't exist outside Electron, which would break unit tests
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs'
-import { redactLines } from './logic'
+import { redactLines, rotateLog } from './logic'
 import { join, resolve } from 'node:path'
 
 /** Data root (never ~/.grokbot). Created 0700. An existing ~/.grokbot-clone is kept until ~/.boathouse has data. */
@@ -47,6 +47,7 @@ export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Rec
     stdio: 'pipe',
     serviceName: `boathouse-${name}`,
   })
+  rotateLog(join(logsDir(), `${name}.log`))
   const log = createWriteStream(join(logsDir(), `${name}.log`), { flags: 'a', mode: 0o600 })
   pipeToLog(child, log)
   return child
