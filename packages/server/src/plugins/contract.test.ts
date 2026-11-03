@@ -118,7 +118,7 @@ test('(d) scopeCtx warns on safety keys and approvals, never throws, still appli
     assert.equal(s.settings.get().autonomy, ctx.settings.get().autonomy)
 
     const id = ctx.agents.ensureMain().id
-    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {} })) {
+    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null })) {
       warns.length = 0
       assert.doesNotThrow(() => s.agents.update(id, { [k]: v }), k)
       assert.equal(warns.length, 1, `agents.${k} should warn`)
