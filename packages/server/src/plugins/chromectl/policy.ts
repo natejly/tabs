@@ -70,9 +70,9 @@ export const clearGrants = (): void => { grants = new WeakMap() }
 export const grantHost = (url: string): string | undefined => { try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`); return /^https?:$/.test(u.protocol) && u.host ? u.host : undefined } catch { return undefined } }
 
 /** Pages whose address does something when opened (sign out, buy, delete): never covered, even on a GET. */
-const SIDE_EFFECT_URL = /(^|[^a-z0-9])(logout|signout|sign-out|log-out|checkout|purchase|buy|pay|payment|order|confirm|unsubscribe|delete|remove|transfer|donate)([^a-z0-9]|$)/i
-/** Keys that only move or scroll. control.js splits on '+', so 'Tab Enter' or 'Tab+Enter' never match (full match, no whitespace stripping). */
-const NAV_KEY = /^(shift\+)?(arrowup|arrowdown|arrowleft|arrowright|up|down|left|right)$|^(pageup|pagedown|home|end|tab|esc|escape)$|^(ctrl|control|cmd|command|meta)\+(home|end|arrowup|arrowdown|up|down|a|f|g)$/i
+const SIDE_EFFECT_URL = /(^|[^a-z0-9])(logout|signout|sign-out|log-out|checkout|purchase|buy|pay|payment|order|confirm|unsubscribe|delete|remove|transfer|donate|send|submit|publish)([^a-z0-9]|$)/i
+/** Keys that only move or scroll. Exact names from control.js KEYS: pressKey TYPES any other name (down, esc, up) into a focused field. 'command' is not a modifier there. Full match, so 'Tab Enter' or 'Tab+Enter' never match. */
+const NAV_KEY = /^(shift\+)?(arrowup|arrowdown|arrowleft|arrowright|tab)$|^(pageup|pagedown|home|end|escape)$|^(ctrl|control|cmd|meta)\+(home|end|arrowup|arrowdown|a|f|g)$/i
 /** Arrows change the value of these; the caret in a text field is harmless. */
 const VALUE_CONTROLS = new Set(['radio', 'checkbox', 'range', 'number', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'select-one', 'select-multiple'])
 

@@ -164,7 +164,7 @@ export const chromeTool: ToolDef = {
   rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
   approved: (i, c) => {
     if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site)
-    if (!i._sensitive && typeof i._host === 'string' && i._host) grantSite(c.turn, i._host) // a real human click only: the loop calls this on authorizedBy 'approval'
+    if (!i._sensitive && (c.turn.source === 'user' || c.turn.source === 'task') && typeof i._host === 'string' && i._host) grantSite(c.turn, i._host) // a real human click only: the loop calls this on authorizedBy 'approval'
   },
   async run(input, c) {
     return act(c.ctx, input, { signal: c.signal, attach: (dataBase64) => c.attach?.([{ mediaType: 'image/jpeg', dataBase64 }]), agentId: c.t.tAgentId })
