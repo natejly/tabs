@@ -758,12 +758,15 @@ export class Loop {
     return true
   }
 
-  /** Stop a Bot: its running tasks (background workers, codex/cursor runs, shell jobs) and isolated routine runs. Their parked approval cards end 'interrupted' through the aborted signals. */
+  /** Stop a Bot: its running tasks (background workers, plugin-owned runs, shell jobs) and isolated routine runs. Their parked approval cards end 'interrupted' through the aborted signals. */
   private stopWorkers(agentId: string): number {
     let n = 0
     for (const [ac, id] of this.isolated) if (id === agentId && !ac.signal.aborted) { ac.abort(); n++ }
-    // Not shell jobs or Claude Code sessions (their plugin owns those): background workers and codex/cursor runs.
-    for (const t of this.ctx.tasks.list(agentId)) if (t.status === 'running' && (t.kind === 'subagent' || /^(codex|cursor):/.test(t.handle ?? '')) && this.ctx.tasks.cancel(t.id)) n++
+    // Not shell jobs or Claude Code sessions (their plugin owns those): background workers, then plugin-owned runs (haltAgent).
+    for (const t of this.ctx.tasks.list(agentId)) if (t.status === 'running' && t.kind === 'subagent' && this.ctx.tasks.cancel(t.id)) n++
+    for (const p of this.ctx.plugins.list()) {
+      try { n += Number(p.haltAgent?.(this.ctx, agentId)) || 0 } catch (e) { log.error('plugin', `[plugin ${p.id}] haltAgent failed: ${errMsg(e)}`) }
+    }
     return n
   }
 
