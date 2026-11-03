@@ -1045,3 +1045,8 @@ test('provision writes a root-owned managed policy blocking file://, devtools://
 test('loop: a plan step failure note and the retried error are scrubbed (source guard)', () => {
   assert.match(fs.readFileSync(new URL('../../loop.ts', import.meta.url), 'utf8'), /const why = scrub\(errMsg\(e2\)\)/)
 })
+
+test('halt is a no-op: Stop all never pauses the expiry sweep', () => {
+  assert.equal(typeof chromeimport.halt, 'function')
+  assert.equal(chromeimport.halt!(makeCtx(new FakeClaude([])).ctx), 0)
+})
