@@ -18,7 +18,7 @@ test('migrate forward copies the flat value into plugins[id], keeps the flat key
   assert.equal(raw(ctx.db).plugins.voice.voiceAckMs, 900)
   assert.equal(raw(ctx.db).voiceAckMs, 900)
   assert.equal(s.get().plugins?.voice?.voiceAckMs, 900)
-  assert.equal(kvGet(ctx.db, 'settings_plugins_v'), '1')
+  assert.equal(kvGet(ctx.db, 'settings_plugins_v'), '2')
   cleanup()
 })
 
@@ -97,5 +97,35 @@ test('echoed unknown plugin entries do not 400 a save; changing them does', () =
   const all = s.get()
   assert.equal(s.put({ ...all, theme: 'system' }).plugins?.gone?.old, 1)
   assert.throws(() => s.put({ plugins: { gone: { old: 2 } } }), (e: { status?: number }) => e.status === 400)
+  cleanup()
+})
+
+test('retrieval.rerank: a v1 install with the flat key gets plugins.retrieval.rerank at v2, flat kept, never clobbered', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  kvSet(ctx.db, 'settings_plugins_v', '1') // already ran v1, before retrieval declared rerank
+  kvSet(ctx.db, 'settings', JSON.stringify({ rerank: true, plugins: { voice: { voiceAckMs: 300 } } }))
+  const mk = () => { const s = new SettingsStore(ctx.db); s.registerPluginSchemas([{ id: 'retrieval', settings: { fields: [{ key: 'rerank', kind: 'toggle', label: 'Rerank search results', default: false, legacy: 'rerank' }] } }, ...list]); return s }
+  const s = mk()
+  assert.equal(raw(ctx.db).plugins.retrieval.rerank, true)
+  assert.equal(raw(ctx.db).rerank, true)
+  assert.equal(raw(ctx.db).plugins.voice.voiceAckMs, 300, 'other plugins untouched')
+  assert.equal(kvGet(ctx.db, 'settings_plugins_v'), '2')
+  s.put({ plugins: { retrieval: { rerank: false } } })
+  kvSet(ctx.db, 'settings_plugins_v', '1')
+  mk() // a re-run only fills gaps
+  assert.equal(raw(ctx.db).plugins.retrieval.rerank, false)
+  assert.equal(raw(ctx.db).rerank, false, 'plugins put mirrors to the flat key')
+  cleanup()
+})
+
+test('retrieval.rerank reads: default false, plugins-only works, flat written by an old build wins, bad value 400', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const s = ctx.settings
+  assert.equal(s.pluginSetting('retrieval', 'rerank'), false)
+  kvSet(ctx.db, 'settings', JSON.stringify({ plugins: { retrieval: { rerank: true } } }))
+  assert.equal(s.pluginSetting('retrieval', 'rerank'), true)
+  kvSet(ctx.db, 'settings', JSON.stringify({ rerank: false, plugins: { retrieval: { rerank: true } } }))
+  assert.equal(s.pluginSetting('retrieval', 'rerank'), false)
+  assert.throws(() => s.put({ plugins: { retrieval: { rerank: 'yes' } } }), (e: { status?: number }) => e.status === 400)
   cleanup()
 })

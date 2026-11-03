@@ -79,6 +79,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   ...(m.consumes?.length ? { consumes: m.consumes } : {}),
   ...(m.id === CORE_PLUGIN || m.alwaysOn ? { alwaysOn: true } : {}),
   ...(m.source ? { source: m.source } : {}),
+  ...(m.settings ? { settings: m.settings } : {}),
 })
 
 /**

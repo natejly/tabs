@@ -6,11 +6,12 @@ export type Capability =
 
 /** Plugin-owned settings, stored under `settings.plugins[id]`. Never safety keys (the server rejects those at boot). `legacy` = the flat top-level Settings key this field used to live in: migration source and dual read/write mirror (so an older app build keeps working). */
 export interface SettingsSchema {
+  /** `desc`: one sentence under the label in the generic Settings renderer. */
   fields: Array<
-    | { key: string; kind: 'toggle'; label: string; default: boolean; legacy?: string }
-    | { key: string; kind: 'select'; label: string; options: { value: string; label: string }[]; default: string; legacy?: string }
-    | { key: string; kind: 'number'; label: string; min: number; max: number; default: number; legacy?: string }
-    | { key: string; kind: 'text'; label: string; default: string; multiline?: boolean; legacy?: string }
+    | { key: string; kind: 'toggle'; label: string; desc?: string; default: boolean; legacy?: string }
+    | { key: string; kind: 'select'; label: string; desc?: string; options: { value: string; label: string }[]; default: string; legacy?: string }
+    | { key: string; kind: 'number'; label: string; desc?: string; min: number; max: number; default: number; legacy?: string }
+    | { key: string; kind: 'text'; label: string; desc?: string; default: string; multiline?: boolean; legacy?: string }
   >
   /** Keys hidden unless Dev mode is on. */
   devOnly?: string[]
