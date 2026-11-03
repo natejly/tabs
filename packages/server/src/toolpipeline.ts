@@ -196,7 +196,5 @@ export const pluginFloor = (ctx: Ctx, owner: string | undefined, tool: string): 
  * Static (string) surfaces only: this runs before the input is validated.
  */
 export const isMacHostTool = (def: Pick<ToolDef, 'surface'> | undefined, owner: string | undefined): boolean => owner === 'mac' && typeof def?.surface === 'string' && def.surface.startsWith('host_')
-/** The Bot's command runner. box_write_file shares the 'box_shell' surface but is not a shell; `vault` (accepts secret placeholders) is what only the shell has. ponytail: proxy, a dedicated ToolDef flag if a second box tool gets vault. */
-export const isBoxShellTool = (def: Pick<ToolDef, 'surface' | 'vault'> | undefined): boolean => def?.surface === 'box_shell' && !!def.vault
 /** A tool whose gate surface is on the owner's Mac: one Mac approval per chat (macChat) and the E9 re-ask. Every built-in host_* surface (mac, cursor, codex) is a Mac tool. */
 export const onMacSurface = (gateSurface: string | undefined): boolean => !!gateSurface?.startsWith('host_')

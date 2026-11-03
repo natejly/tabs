@@ -10,7 +10,7 @@ import { UNAVAILABLE, autoCached, autoFloor, autoRemember, classify, type AutoVe
 import { isDestructive } from './destructive.js'
 import { skipFloor, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
-import { auditView, isBoxShellTool, isMacHostTool } from './toolpipeline.js'
+import { auditView, isMacHostTool } from './toolpipeline.js'
 import { noteVoiceApproval } from './plugins/voice/thread.js'
 import { humanizeKey, sanitizeText } from './present.js'
 import { errMsg, HttpError, uid } from './util.js'
@@ -69,7 +69,7 @@ export type Decision =
 /** Pure policy: what to do for a surface in a mode, given an optional auto-review verdict. */
 /** Calls Auto vets even when the policy would run them unasked: the Mac, the shell, third-party (MCP) tools and writes outside the Bot's files/canvas. Plain file and canvas writes stay unasked. */
 export const autoVets = (def: ToolDef | undefined, ownerPlugin: string | undefined, input: Record<string, unknown>, writes: boolean): boolean =>
-  isMacHostTool(def, ownerPlugin) || isBoxShellTool(def) || !!ownerPlugin?.startsWith('mcp:') || (writes && typeof input.path === 'string' && ownerPlugin !== 'files' && ownerPlugin !== 'canvas')
+  isMacHostTool(def, ownerPlugin) || !!def?.autoVet || !!ownerPlugin?.startsWith('mcp:') || (writes && typeof input.path === 'string' && ownerPlugin !== 'files' && ownerPlugin !== 'canvas')
 
 export function decide(surface: Surface, mode: Mode, review?: ReviewResult): Decision {
   switch (mode) {
