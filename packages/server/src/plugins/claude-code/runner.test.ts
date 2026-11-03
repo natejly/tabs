@@ -13,7 +13,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
-import { assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
+import { haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, timing, report, resume, startSession, steer, stepOf, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, saveConfig, sessions, type Rec } from './store.js'
 
@@ -1073,4 +1073,40 @@ t('E19: halted refuses start, resume and steer; status and stop stay open; resum
   assert.equal(x.get(id).state, 'stopped')
   x.ctx.settings.setHalted(false)
   await assert.rejects(() => create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'nope', prompt: 'go' }), /No such repo/) // past the halt gate
+})
+
+// ---- F1: Stop all interrupts live sessions and denies their approvals (never kills) ----
+t('F1: haltSessions interrupts a running SDK session without closing it; stop and status stay open', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  x.ctx.settings.setHalted(true)
+  x.fakes[0]!.interrupts = 0
+  x.get(id).state = 'running'
+  assert.equal(haltSessions(x.ctx), 1)
+  await waitFor(() => x.get(id).state === 'idle')
+  assert.equal(x.fakes[0]!.interrupts, 1)
+  assert.equal(x.fakes[0]!.closed, false) // interrupted, not killed
+  assert.equal(x.get(id).live, true)
+  assert.equal(haltSessions(x.ctx), 0) // idle sessions are left alone
+  await stop(x.ctx, id) // stop stays open while halted
+  assert.equal(x.get(id).state, 'stopped')
+})
+
+ti('F1: haltSessions sends Esc to a live pty and does not kill it; PreToolUse hooks deny while halted', async (x, pty) => {
+  const id = await x.start()
+  pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'm' })
+  await waitFor(() => x.get(id).step === 'Thinking')
+  const pre = { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/tmp/x' } }
+  assert.equal(await hookDecision(x.ctx, id, pre), undefined) // not halted: unchanged passthrough
+  x.ctx.settings.setHalted(true)
+  const out = (await hookDecision(x.ctx, id, pre))!.hookSpecificOutput as { permissionDecision: string; permissionDecisionReason: string }
+  assert.equal(out.permissionDecision, 'deny')
+  assert.match(out.permissionDecisionReason, /Boathouse is stopped/)
+  const perm = (await hookDecision(x.ctx, id, { hook_event_name: 'PermissionRequest', tool_name: 'Read', tool_input: { file_path: '/tmp/x' } }))!.hookSpecificOutput as { decision: { behavior: string; message: string } }
+  assert.equal(perm.decision.behavior, 'deny')
+  assert.match(perm.decision.message, /Boathouse is stopped/)
+  pty().writes.length = 0
+  assert.equal(haltSessions(x.ctx), 1)
+  assert.deepEqual(pty().writes, ['\x1b'])
+  assert.equal(x.get(id).state, 'running') // still alive
 })

@@ -132,6 +132,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
    */
   threads?: ThreadDriver
+  /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. */
+  halt?(ctx: Ctx): number | void
   /** A Bot finished a turn in its own chat (not a quiet run). `text` is its final reply ('' when it said nothing). Errors are logged, not fatal. */
   turnDone?(ctx: Ctx, e: TurnDone): void
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */

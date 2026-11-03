@@ -522,3 +522,12 @@ test('A2: Build after submit_plan continues the same plan card with the checkpoi
     assert.deepEqual((plans[0].body as { todos: { id?: string; status: string }[] }).todos.map((t) => [t.id, t.status]), [['s1', 'completed'], ['s2', 'in_progress']])
   } finally { cleanup() }
 })
+
+test('F1: interruptAll calls every plugin halt hook, sums its count and survives one that throws', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const orig = ctx.plugins.list.bind(ctx.plugins)
+    ctx.plugins.list = (() => [...orig(), { id: 'a', halt: () => 2 }, { id: 'b', halt: () => { throw new Error('boom') } }, { id: 'c', halt: () => {} }, { id: 'd', halt: () => 3 }]) as never
+    assert.equal(ctx.loop.interruptAll(), 5)
+  } finally { cleanup() }
+})

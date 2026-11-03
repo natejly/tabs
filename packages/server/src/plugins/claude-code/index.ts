@@ -5,7 +5,7 @@ import type { PluginManifest, WidgetAction } from '../types.js'
 import { enqueue, push, recoverMerges } from './merge.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
-import { liveRec, recoverSessions, resume, steer, stop, tick, watch } from './runner.js'
+import { haltSessions, liveRec, recoverSessions, resume, steer, stop, tick, watch } from './runner.js'
 import { config, merges, repoOf, sessions } from './store.js'
 import { git } from './git.js'
 import { pickRepoWidget } from './pickrepo.js'
@@ -48,6 +48,7 @@ const plugin: PluginManifest = {
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
+  halt: haltSessions,
   hot: [],
   outbound: [],
   defaultEnabled: true,
