@@ -187,3 +187,14 @@ test('config: on at 08:00 by default, validated on PUT, stored', async () => {
     cleanup()
   }
 })
+
+test('an aborted tick (Stop all mid-build) does not post; halt hooks return numbers', async () => {
+  await run(async ({ ctx, posts, st }) => {
+    sources.events = async () => [ev('Standup')]
+    await tick(ctx, THU, st, undefined, AbortSignal.abort())
+    assert.equal(posts().length, 0)
+  }, on)
+  const [{ default: briefings }, { default: backup }] = await Promise.all([import('./index.js'), import('../backup/index.js')])
+  assert.equal(briefings.halt!({} as Ctx), 0)
+  assert.equal(typeof backup.halt!({} as Ctx), 'number')
+})
