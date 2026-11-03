@@ -1,8 +1,8 @@
 import type { CodeConfig, CodeEvent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { errText } from '../../api'
-import { codeApi } from '../../lib/code/api'
-import { codeStore, type CodeSnap } from '../../lib/code/store'
+import { codeApi } from '../claude-code/api'
+import { codeStore, type CodeSnap } from '../claude-code/store'
 
 export const useCode = (): CodeSnap => useSyncExternalStore(codeStore.subscribe, codeStore.getSnapshot)
 

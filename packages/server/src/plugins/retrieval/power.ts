@@ -16,19 +16,21 @@ export class PowerWatch {
   private p: { ac: boolean; pct?: number }
   private cbs: ((p: { ac: boolean; pct?: number }) => void)[] = []
   private t?: NodeJS.Timeout
-  constructor(private read = readPower, ms = 60_000) {
-    this.p = read()
+  constructor(private read = readPower, private ms = 60_000) { this.p = read() }
+  /** Only the plugin's start() polls: its stopper is the only thing that stops it, so a lazily built watch must not outlive the db. */
+  start(): void {
+    if (this.t) return
     this.t = setInterval(() => {
       const n = this.read()
       const changed = n.ac !== this.p.ac || n.pct !== this.p.pct
       this.p = n
       if (changed) for (const cb of this.cbs) cb(n)
-    }, ms)
+    }, this.ms)
     this.t.unref()
   }
   current() { return this.p }
   onChange(cb: (p: { ac: boolean; pct?: number }) => void): void { this.cbs.push(cb) }
-  stop(): void { clearInterval(this.t) }
+  stop(): void { clearInterval(this.t); this.t = undefined }
   policy(queued: number): Policy { return policy(this.p, queued) }
 }
 /** Battery under 20% pauses indexing; any battery trickles (10 batches a minute); mains runs flat out. */

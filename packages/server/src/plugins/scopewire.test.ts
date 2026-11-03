@@ -18,6 +18,7 @@ function spy() {
   const m = {
     id: 'spy', name: 'Spy', description: 'd', version: '1', hot: false, defaultEnabled: false, outbound: [],
     tools: [{ name: 'spy_tool', description: 'd', input_schema: { type: 'object', properties: {} }, run: async (_i: unknown, tc: { ctx: Ctx }) => { seen.tool = tc.ctx; return 'ok' } }],
+    halt: () => 0,
     status: (c: Ctx) => { rec('status')(c); return { state: 'ready' } },
     bundle: (c: Ctx) => { rec('bundle')(c); return {} },
     start: (c: Ctx) => { rec('start')(c); shared.set(c, 'from-start'); return () => {} },
@@ -36,8 +37,8 @@ function spy() {
 test('scoped ctx members are identity-stable, read live, and writes land on raw', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const m = { id: 'x' } as PluginManifest
-    const s = scopeCtx(ctx, m, () => {})
+    const m = { id: 'x', capabilities: ['vault:resolve'] } as unknown as PluginManifest
+    const s = scopeCtx(ctx, m)
     assert.equal(s.store, s.store)
     assert.equal(s.settings, s.settings)
     assert.equal(s.settings.get, s.settings.get)
@@ -116,7 +117,7 @@ test('view wrappers only swap the registry ctx; other args and this are untouche
   } finally { cleanup() }
 })
 
-test('warn-only: approvals read returns the real object, safety write applies, nothing throws', () => {
+test('an injected handler observes instead of throwing: approvals read returns the real object, safety write applies', () => {
   const warns: string[] = []
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chromeLabel, type ChromeStatus } from '../renderer/src/lib/chromeStatus'
+import { chromeLabel, type ChromeStatus } from '../renderer/src/plugins/chromectl/chromeStatus'
 
 const st = (o: Partial<ChromeStatus>): ChromeStatus => ({ connected: true, active: false, stopped: false, extensionPaired: true, sites: [], ...o })
 
