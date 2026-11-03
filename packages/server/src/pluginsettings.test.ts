@@ -129,3 +129,29 @@ test('retrieval.rerank reads: default false, plugins-only works, flat written by
   assert.throws(() => s.put({ plugins: { retrieval: { rerank: 'yes' } } }), (e: { status?: number }) => e.status === 400)
   cleanup()
 })
+
+// Phase 3A: canvas dashboardStyle / dashboardStylePrompt and docs docDiffs (real manifests).
+import canvasPlugin from './plugins/canvas/index.js'
+import docsPlugin from './plugins/docs/index.js'
+const p3 = [canvasPlugin, docsPlugin]
+test('canvas + docs settings: flat value migrates into plugins[id], plugins put mirrors to flat, flat from an old build wins, defaults', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const mk = () => { const s = new SettingsStore(ctx.db); s.registerPluginSchemas(p3); return s }
+  kvSet(ctx.db, 'settings_plugins_v', '')
+  kvSet(ctx.db, 'settings', JSON.stringify({ dashboardStyle: 'terminal', dashboardStylePrompt: 'dense', docDiffs: false }))
+  const s = mk()
+  assert.equal(raw(ctx.db).plugins.canvas.dashboardStyle, 'terminal')
+  assert.equal(raw(ctx.db).plugins.canvas.dashboardStylePrompt, 'dense')
+  assert.equal(raw(ctx.db).plugins.docs.docDiffs, false)
+  assert.equal(raw(ctx.db).dashboardStyle, 'terminal', 'flat kept')
+  s.put({ plugins: { canvas: { dashboardStyle: 'editorial' }, docs: { docDiffs: true } } })
+  assert.equal(raw(ctx.db).dashboardStyle, 'editorial', 'plugins put mirrors to flat')
+  assert.equal(raw(ctx.db).docDiffs, true)
+  kvSet(ctx.db, 'settings', JSON.stringify({ dashboardStyle: 'boathouse', plugins: { canvas: { dashboardStyle: 'editorial' } } }))
+  assert.equal(s.pluginSetting('canvas', 'dashboardStyle'), 'boathouse', 'flat written by an old build wins')
+  kvSet(ctx.db, 'settings', '{}')
+  assert.equal(s.pluginSetting('canvas', 'dashboardStyle'), 'apple-hig')
+  assert.equal(s.pluginSetting('canvas', 'dashboardStylePrompt'), '')
+  assert.equal(s.pluginSetting('docs', 'docDiffs'), true)
+  cleanup()
+})
