@@ -198,7 +198,7 @@ test('TTFT cap: keepalives alone do not count as a first token', async () => {
   const e = (r as PromiseRejectedResult).reason
   assert.ok(e instanceof TtftTimeout && e instanceof StreamStall && /no first token after/.test(e.message))
   assert.ok(isTransient(e))
-  assert.match(describeApiError(new TtftTimeout(300_000)).message, /didn't start answering within 5 minutes/)
+  assert.match(describeApiError(new TtftTimeout(180_000)).message, /didn't start answering within 3 minutes/)
   assert.equal(lines.length, 1)
   assert.equal(lines[0].fields.outcome, 'ttft_timeout')
   assert.equal(lines[0].fields.ttftMs, undefined)
