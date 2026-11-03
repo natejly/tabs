@@ -12,7 +12,7 @@ import { HOLD_MS, outbox, STALE_MS, sweep } from './plugins/imessage/outbox.js'
 import { MAX_RECIPIENTS, normalizeHandle, recipients } from './plugins/imessage/recipients.js'
 import { cursors, MAX_PER_POLL, pollMessages, startTrigger, subscribed } from './plugins/imessage/trigger.js'
 import { imessageWidgets } from './plugins/imessage/widgets.js'
-import type { PluginManifest } from './plugins/types.js'
+import { SKIP_APPROVAL_PLUGINS, type PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import { widgetPoster } from './toolpipeline.js'
 import type { ToolCtx, ToolDef } from './tools/types.js'
@@ -372,6 +372,8 @@ test('hooks: prepare and skipApproval run only for tools that define them; Ask n
     ],
   }
   const claude = new FakeClaude([[toolUse('a', 'plain', { note: BODY })], [toolUse('b', 'hooked', { note: BODY })], [text('ok')]])
+  // test-only: the boot check stays strict in production; this fixture needs skipApproval, so allow its id for this test
+  SKIP_APPROVAL_PLUGINS.add('fakeout')
   const m = makeCtx(claude, undefined, [fake])
   try {
     const main = m.ctx.agents.ensureMain()
@@ -405,7 +407,8 @@ test('hooks: prepare and skipApproval run only for tools that define them; Ask n
     assert.deepEqual(seen, ['prepare'])
     const last = m.ctx.audit.list({ limit: 100 }).find((a) => a.kind === 'approval_requested' && a.data.toolName === 'hooked')!
     assert.deepEqual(last.data.input, { noteChars: BODY.length, resolved: true })
-  } finally { m.cleanup() }
+  } finally {
+    SKIP_APPROVAL_PLUGINS.delete('fakeout'); m.cleanup() }
 })
 
 test('audit: messages_send lines carry handle and size, never the body; neither does anything else', async () => {
@@ -816,6 +819,8 @@ test('imessage: a tool that uses vault secrets is never skipped, whatever its ho
     tools: [tool('vaulted', { vault: {} }), tool('boom', { skipApproval: () => { throw new Error('hook bug') } })],
   }
   const claude = new FakeClaude([[toolUse('a', 'vaulted', {})], [toolUse('b', 'boom', {})], [text('ok')]])
+  // test-only: the boot check stays strict in production; this fixture needs skipApproval, so allow its id for this test
+  SKIP_APPROVAL_PLUGINS.add('fakesk')
   const m = makeCtx(claude, undefined, [fake])
   try {
     const main = m.ctx.agents.ensureMain()
@@ -829,7 +834,8 @@ test('imessage: a tool that uses vault secrets is never skipped, whatever its ho
     assert.equal(ran, 0) // denied, and the throwing hook errored before run
     const boom = m.ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'tool_call' && e.body.name === 'boom' ? [e.body] : []))[0]!
     assert.equal(boom.status, 'error')
-  } finally { m.cleanup() }
+  } finally {
+    SKIP_APPROVAL_PLUGINS.delete('fakesk'); m.cleanup() }
 })
 
 test('imessage: only messages_send defines skipApproval; packages and MCP servers cannot (their tools are built without it)', async () => {

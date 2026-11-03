@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, ViewingRef, ContextSource, SearchHit } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, ProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -8,6 +8,7 @@ import type { Ctx } from '../ctx.js'
 import type { Provision } from '../slots.js'
 import type { SlotId } from '@boathouse/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
+import type { SkipFloor } from '../feel.js'
 
 /** One openable thing in the context index. */
 export interface IndexItem {
@@ -132,8 +133,28 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
    */
   threads?: ThreadDriver
-  /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. */
+  /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called by Stop all; must resolve within 5 s (a bounded runner lands in a later PR; today it is called sync). */
   halt?(ctx: Ctx): number | void
+  /** What this plugin's Ctx may expose. Declarative only for now; never includes a settings:safety capability. A tool with a static host_* surface must list 'host_shell' (checked at boot). */
+  capabilities?: Capability[]
+  /**
+   * Risk metadata the gate reads. It can only TIGHTEN: the kernel unions it with its own classification and nothing here removes a floor, taint or surface.
+   * Deliberately no 'account' floor (a new kernel category, undecided).
+   */
+  risk?: {
+    outbound?: string[]
+    untrusted?: string[]
+    destructive?: string[]
+    /** Tool -> extra Skip floors; the kernel's own floor wins and the first entry is the plugin floor. */
+    floors?: Partial<Record<string, SkipFloor[]>>
+    /** Typed only. The kernel keeps reading `ToolDef.surface`: a plugin-supplied surface could replace a stricter one. */
+    surface?: Record<string, Surface>
+  }
+  /** Lifecycle hooks (migrate -> start -> booted -> enable/disable -> halt -> stop); nothing calls them yet. `agentId` set = one Bot, unset = the whole plugin. */
+  enable?(ctx: Ctx, agentId?: string): void
+  disable?(ctx: Ctx, agentId?: string): void
+  /** Which client modules render this plugin: a desktop module name, and whether iOS uses the generic card or a bespoke one. Metadata only. */
+  client?: { desktop?: string; ios?: 'generic' | 'bespoke' }
   /** A Bot finished a turn in its own chat (not a quiet run). `text` is its final reply ('' when it said nothing). Errors are logged, not fatal. */
   turnDone?(ctx: Ctx, e: TurnDone): void
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
@@ -245,3 +266,11 @@ export const OUTBOUND_SURFACE: Surface = 'outbound'
 /** Surface for `write: true` tools (and any tool the owner set to Ask) that declare none. */
 export const WRITES_SURFACE: Surface = 'writes'
 export const serverToolName = (p: ToolParam): string => (p as { name: string }).name
+
+/** Tool names the gate treats as outbound: the manifest's own list plus the plugin's `risk.outbound` (union only). */
+export const outboundOf = (m: Pick<PluginManifest, 'outbound' | 'risk'>): string[] => (m.risk?.outbound?.length ? [...m.outbound, ...m.risk.outbound] : m.outbound)
+/** Tool names whose results taint the turn: `untrusted` plus `risk.untrusted` (union only). */
+export const untrustedOf = (m: Pick<PluginManifest, 'untrusted' | 'risk'>): string[] => [...(m.untrusted ?? []), ...(m.risk?.untrusted ?? [])]
+
+/** The only built-ins whose tools may define `skipApproval` (it waives the owner's card). Packages and MCP servers are built without it; anything else fails at boot. */
+export { SKIP_APPROVAL_PLUGINS } from './skipapproval.js'

@@ -10,11 +10,11 @@ import { UNAVAILABLE, autoCached, autoFloor, autoRemember, classify, type AutoVe
 import { isDestructive } from './destructive.js'
 import { skipFloor, type SkipFloor } from './feel.js'
 import { redactSecrets, redactValue } from './redact.js'
-import { auditView } from './toolpipeline.js'
+import { auditView, isMacHostTool } from './toolpipeline.js'
 import { noteVoiceApproval } from './plugins/voice/thread.js'
 import { humanizeKey, sanitizeText } from './present.js'
 import { errMsg, HttpError, uid } from './util.js'
-import type { Target } from './tools/types.js'
+import type { Target, ToolDef } from './tools/types.js'
 
 export interface ReviewResult {
   verdict: 'allow' | 'block' | 'ask'
@@ -68,8 +68,8 @@ export type Decision =
 
 /** Pure policy: what to do for a surface in a mode, given an optional auto-review verdict. */
 /** Calls Auto vets even when the policy would run them unasked: the Mac, the shell, third-party (MCP) tools and writes outside the Bot's files/canvas. Plain file and canvas writes stay unasked. */
-export const autoVets = (name: string, ownerPlugin: string | undefined, input: Record<string, unknown>, writes: boolean): boolean =>
-  name.startsWith('host_') || name === 'box_shell' || !!ownerPlugin?.startsWith('mcp:') || (writes && typeof input.path === 'string' && ownerPlugin !== 'files' && ownerPlugin !== 'canvas')
+export const autoVets = (def: ToolDef | undefined, ownerPlugin: string | undefined, input: Record<string, unknown>, writes: boolean): boolean =>
+  isMacHostTool(def, ownerPlugin) || !!def?.autoVet || !!ownerPlugin?.startsWith('mcp:') || (writes && typeof input.path === 'string' && ownerPlugin !== 'files' && ownerPlugin !== 'canvas')
 
 export function decide(surface: Surface, mode: Mode, review?: ReviewResult): Decision {
   switch (mode) {
@@ -347,6 +347,8 @@ export class Approvals {
     grant?: boolean
     /** A call that would run unasked but Auto must vet first (host_*, box_shell, MCP, writes outside the files folder): allowed -> runs, anything else -> the normal card. */
     autoOnly?: boolean
+    /** The owning plugin's `risk.floors` entry; consulted after the kernel's own floors, so it can only add one. */
+    pluginFloor?: SkipFloor
     /** The caller asserts nothing forces the owner for this call: the owner may "always approve" its scope in this chat. */
     chatRule?: boolean
   }): Promise<GateResult> {
@@ -358,7 +360,7 @@ export class Approvals {
     let floor: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
       // Skip waives every card except the floors; force/strict (taint, Ask, destructive, danger list) are waived too. Name/command/secret checks run even when the caller named a floor.
-      floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' })
+      floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.pluginFloor
       if (!floor) {
         ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'skip-permissions', input: redactValue(p.auditInput ?? p.input), ...(p.force || p.strict ? { forced: true } : {}) })
         return { ok: true, authorizedBy: 'standing' }
@@ -379,7 +381,7 @@ export class Approvals {
     // Auto mode: a classifier may allow or deny a gated call on an attended owner turn. Floors, forced cards and blocked / always-allow surfaces never reach it; unsure falls through to the normal card.
     let autoV: AutoVerdict | undefined
     if (p.source === 'user' && !skipOn && ctx.agents.get(t.agent.id)?.autoMode && (mode === 'needs-approval' || mode === 'auto-review' || p.autoOnly)) {
-      const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor
+      const floor = autoFloor(p.surface, p.toolName, p.input, { send: p.floor === 'send', secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.floor ?? p.pluginFloor
       const forced = p.force || strict || p.strength === 'touchid' || p.secret
       const log = (v: Pick<AutoVerdict, 'verdict' | 'reason'> & Partial<AutoVerdict>, cached = false) => ctx.audit.log('auto_mode_verdict', t.agent.id, { tool: p.toolName, surface: p.surface, verdict: v.verdict, reason: v.reason, p: v.p, ms: v.ms, cached, actionHash: hash })
       if (floor || forced) log({ verdict: 'ask', reason: floor ? `floor:${floor}` : 'forced' })

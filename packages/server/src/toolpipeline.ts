@@ -1,10 +1,11 @@
 import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
-import { OUTBOUND_SURFACE, WRITES_SURFACE } from './plugins/types.js'
+import { OUTBOUND_SURFACE, WRITES_SURFACE, outboundOf } from './plugins/types.js'
 import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
 import { redactSecrets, redactValue } from './redact.js'
 import { eventLine, quoted } from './eventline.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
+import type { SkipFloor } from './feel.js'
 
 export const ENTRY_OUTPUT_MAX = 20_000
 export const WIDGET_MAX_BYTES = 16_384
@@ -100,7 +101,7 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const { t } = o
   const source = o.source ?? 'user'
   const toolUseId = uid()
-  const surface = surfaceOf(def, m.outbound.includes(o.tool), policy, o.input)
+  const surface = surfaceOf(def, outboundOf(m).includes(o.tool), policy, o.input)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
   const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output })
@@ -185,3 +186,15 @@ export async function undoCall(ctx: Ctx, entryId: string): Promise<string> {
     throw err
   }
 }
+
+/** The owning plugin's extra Skip floor for a tool (first `risk.floors` entry). Judged after the kernel's skipFloor, so it can only add a floor. */
+export const pluginFloor = (ctx: Ctx, owner: string | undefined, tool: string): SkipFloor | undefined => (owner ? ctx.plugins.get(owner)?.risk?.floors?.[tool]?.[0] : undefined)
+
+/**
+ * Gate checks that used to match tool NAMES, now read the declared surface. cursor/codex also declare host_shell but were never
+ * part of the box-only refusal or Auto's blanket vet (approvaltable.golden.json), so those two also require the Mac plugin as owner.
+ * Static (string) surfaces only: this runs before the input is validated.
+ */
+export const isMacHostTool = (def: Pick<ToolDef, 'surface'> | undefined, owner: string | undefined): boolean => owner === 'mac' && typeof def?.surface === 'string' && def.surface.startsWith('host_')
+/** A tool whose gate surface is on the owner's Mac: one Mac approval per chat (macChat) and the E9 re-ask. Every built-in host_* surface (mac, cursor, codex) is a Mac tool. A function-valued surface can't be boot-checked, so the owner must also declare host_shell. */
+export const onMacSurface = (ctx: Ctx, owner: string | undefined, gateSurface: string | undefined): boolean => !!gateSurface?.startsWith('host_') && !!owner && !!ctx.plugins.get(owner)?.capabilities?.includes('host_shell')
