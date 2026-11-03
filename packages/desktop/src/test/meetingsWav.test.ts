@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { downsample, encodeWav16k } from '../renderer/src/lib/meetings/wav'
+import { downsample, encodeWav16k } from '../renderer/src/plugins/meetings/lib/wav'
 
 test('48 kHz blocks become a 16 kHz mono s16 wav with a valid header', () => {
   const blocks = [new Float32Array(2400).fill(0.5), new Float32Array(2400).fill(-1)] // 100 ms at 48 kHz

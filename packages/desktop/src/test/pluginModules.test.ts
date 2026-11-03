@@ -3,17 +3,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { collectAppViews } from '../renderer/src/components/apps/viewsLib'
-import * as host from '../renderer/src/lib/pluginHost'
 import { pluginDesktops } from '../renderer/src/plugins/registry'
-import { renderers as coreOld } from '../renderer/src/widgets/core'
 import { renderers as coreNew } from '../renderer/src/plugins/core/widgets'
-import { renderers as botOld } from '../renderer/src/widgets/botintro'
 import { renderers as botNew } from '../renderer/src/plugins/botintro/widgets'
-import { renderers as imOld } from '../renderer/src/widgets/imessage'
 import { renderers as imNew } from '../renderer/src/plugins/imessage/widgets'
-import * as imMsgOld from '../renderer/src/widgets/imessage/messages'
 import * as imMsgNew from '../renderer/src/plugins/imessage/messages'
-import * as devOld from '../renderer/src/lib/devices'
 import * as devNew from '../renderer/src/plugins/devices/devices'
 
 const R = path.join(import.meta.dirname, '../renderer/src')
@@ -28,18 +22,10 @@ test('every widget folder of the old registry has a plugins/<id>/widgets module'
   for (const id of OLD_WIDGETS) assert.ok(have.includes(id), id)
 })
 
-test('old widget shims re-export the same objects', () => {
-  assert.equal(coreOld, coreNew)
-  assert.equal(botOld, botNew)
-  assert.equal(imOld, imNew)
-})
-
-test('lib/devices and widgets/imessage/messages shims re-export the same functions', () => {
-  for (const [o, n] of [[devOld, devNew], [imMsgOld, imMsgNew]] as const) {
-    assert.deepEqual(Object.keys(o).sort(), Object.keys(n).sort())
-    for (const k of Object.keys(n)) assert.equal((o as Record<string, unknown>)[k], (n as Record<string, unknown>)[k], k)
-    assert.ok(Object.keys(n).length > 0)
-  }
+test('old widget/lib shim files are gone and the plugin modules export values', () => {
+  for (const f of ['widgets/core/index.tsx', 'widgets/botintro/index.tsx', 'widgets/imessage/index.ts', 'widgets/imessage/messages.tsx', 'lib/devices.ts']) assert.ok(!fs.existsSync(path.join(R, f)), f)
+  for (const r of [coreNew, botNew, imNew]) assert.ok(Object.keys(r).length > 0)
+  for (const m of [devNew, imMsgNew]) assert.ok(Object.keys(m).length > 0)
 })
 
 test('app views: app.tsx present for exactly the old keys, notReady flags match, path helper keys by folder', () => {
@@ -50,9 +36,8 @@ test('app views: app.tsx present for exactly the old keys, notReady flags match,
   assert.deepEqual([...whenNotReady].sort(), ['backup', 'google'])
 })
 
-test('desktop descriptors keep their registration order and identity', () => {
+test('desktop descriptors keep their registration order', () => {
   assert.deepEqual(pluginDesktops.map((d) => d.id), ['voice', 'meetings', 'notch', 'chromeimport', 'coding'])
-  for (const d of pluginDesktops) assert.equal((host as unknown as Record<string, unknown>)[`${d.id}Desktop`], d)
 })
 
 test('surfaces exist for exactly the old panel/settings owners', () => {
