@@ -6,6 +6,7 @@ import path from 'node:path'
 import { PassThrough } from 'node:stream'
 import { SECRET_ENV_NAME, type CodeEvent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** A copy of the environment for an agent CLI child: no Anthropic keys, nothing credential-named, and none of a parent Claude Code session's identity (CLAUDE_CODE_CHILD_SESSION stops the child persisting its transcript, so --resume fails). */
 export function childEnv(base: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
@@ -23,7 +24,7 @@ export const TERM_CAP = 512 * 1024
 export const TERM_PAGE = 32 * 1024
 
 interface Buf { text: string; base: number; seeded: boolean; pty: boolean }
-const maps = new WeakMap<Ctx, Map<string, Buf>>()
+const maps = new CtxWeakMap<Map<string, Buf>>()
 const of = (ctx: Ctx) => maps.get(ctx) ?? (maps.set(ctx, new Map()), maps.get(ctx)!)
 const buf = (ctx: Ctx, id: string): Buf => of(ctx).get(id) ?? (of(ctx).set(id, { text: '', base: 0, seeded: false, pty: false }), of(ctx).get(id)!)
 
@@ -36,7 +37,7 @@ export function termSource(ctx: Ctx, id: string, source: 'pty' | 'log'): void {
   buf(ctx, id).pty = source === 'pty'
 }
 
-const listeners = new WeakMap<Ctx, Map<string, Set<(chunk: string) => void>>>()
+const listeners = new CtxWeakMap<Map<string, Set<(chunk: string) => void>>>()
 /** Live output as it is appended (the websocket). Returns the unsubscribe. */
 export function termSubscribe(ctx: Ctx, id: string, fn: (chunk: string) => void): () => void {
   const m = listeners.get(ctx) ?? (listeners.set(ctx, new Map()), listeners.get(ctx)!)
@@ -289,7 +290,7 @@ export interface TermEntry {
   /** Scrollback for a session that never wrote a buffer. */
   seed?(): string
 }
-const registries = new WeakMap<Ctx, Map<string, TermEntry>>()
+const registries = new CtxWeakMap<Map<string, TermEntry>>()
 const regOf = (ctx: Ctx) => registries.get(ctx) ?? (registries.set(ctx, new Map()), registries.get(ctx)!)
 export const termRegister = (ctx: Ctx, e: TermEntry): void => {
   const r = regOf(ctx)

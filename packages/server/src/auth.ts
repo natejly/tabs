@@ -3,6 +3,7 @@ import crypto from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
 import { isTailnetIpv4, type Principal } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
+import { CtxWeakMap } from './rawctx.js'
 
 export type { Principal }
 
@@ -62,7 +63,7 @@ export const ownerOnly: MiddlewareHandler = async (c, next) => {
 }
 
 // Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. Owner sessions are never revoked, so never tracked.
-const sessions = new WeakMap<Ctx, Map<string, Set<() => void>>>()
+const sessions = new CtxWeakMap<Map<string, Set<() => void>>>()
 
 /** Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends). */
 export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void): () => void {

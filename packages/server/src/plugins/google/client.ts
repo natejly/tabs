@@ -5,6 +5,7 @@ import { open, seal } from '../../secrets.js'
 import { fetchWithPolicy } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { assertRoom, stageBuffer, stageStream, type Staged } from '../../uploads/blobs.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Injectable network: tests replace `net.fetch` with a fake Google. */
 export const net = { fetch: (input: string | URL, init?: RequestInit): Promise<Response> => globalThis.fetch(input, init) }
@@ -106,7 +107,7 @@ export const storeClient = (ctx: Ctx, clientId: string, secret: string): void =>
 export const removeClient = (ctx: Ctx): void => void clients(ctx).del('google')
 
 // ---- PKCE sign-in state (10 minutes, in memory: a restart just means signing in again) ----
-const pending = new WeakMap<Ctx, Map<string, { verifier: string; redirectUri: string; exp: number }>>()
+const pending = new CtxWeakMap<Map<string, { verifier: string; redirectUri: string; exp: number }>>()
 const b64url = (b: Buffer) => b.toString('base64url')
 const PKCE_TTL_MS = 600_000
 
@@ -153,7 +154,7 @@ export function takeAuth(ctx: Ctx, state: unknown): { verifier: string; redirect
 // ---- tokens ----
 interface TokenResp { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; error?: string; error_description?: string }
 type Tok = { token?: string; exp: number; inflight?: Promise<string> }
-const cache = new WeakMap<Ctx, Map<string, Tok>>()
+const cache = new CtxWeakMap<Map<string, Tok>>()
 const slot = (ctx: Ctx, id: string): Tok => {
   const m = cache.get(ctx) ?? new Map<string, Tok>()
   cache.set(ctx, m)

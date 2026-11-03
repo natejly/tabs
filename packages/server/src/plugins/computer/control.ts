@@ -1,4 +1,5 @@
 import type { Ctx } from '../../ctx.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** After the owner lets go, the Bot waits this long before acting again. */
 export const HANDBACK_GRACE_MS = 10_000
@@ -119,5 +120,5 @@ export class Control {
   }
 }
 
-const per = new WeakMap<Ctx, Control>()
+const per = new CtxWeakMap<Control>()
 export const controlFor = (ctx: Ctx): Control => per.get(ctx) ?? per.set(ctx, new Control()).get(ctx)!

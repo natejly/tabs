@@ -13,6 +13,7 @@ import { canvases } from '../canvas/tools.js'
 import { compiledFor } from '../canvas/compile.js'
 import { attachments } from './attach.js'
 import { files } from './tools.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 const run = promisify(execFile)
 /** What a thumbnail is made from: a name (its extension picks the renderer), and bytes (originals) or text. */
@@ -102,7 +103,7 @@ export function createThumbs(o: { dir: string; cap: number; render: Render; limi
   }
 }
 
-const cache = new WeakMap<Ctx, ReturnType<typeof createThumbs>>()
+const cache = new CtxWeakMap<ReturnType<typeof createThumbs>>()
 export const thumbs = (ctx: Ctx) => { let t = cache.get(ctx); if (!t) cache.set(ctx, t = createThumbs({ dir: path.join(ctx.cfg.dataRoot, 'thumbs'), cap: 200 * 1024 * 1024, render: renderThumb })); return t }
 
 type Item = { key: string; src: () => Src | undefined }

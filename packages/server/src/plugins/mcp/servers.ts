@@ -8,6 +8,7 @@ import { log } from '../../log.js'
 import { cap, errMsg, HttpError } from '../../util.js'
 import type { ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Tunable for tests. */
 export const limits = { connectMs: 10_000, callMs: 60_000, perMinute: 30 }
@@ -139,7 +140,7 @@ export async function peek(url: string, token?: string, skipped?: string[]): Pro
 
 // ---- live sessions, state, rate limit (per Ctx) ----
 interface Live { sessions: Map<string, Promise<Client>>; calls: Map<string, number[]> }
-const live = new WeakMap<Ctx, Live>()
+const live = new CtxWeakMap<Live>()
 const L = (ctx: Ctx): Live => {
   let l = live.get(ctx)
   if (!l) live.set(ctx, (l = { sessions: new Map(), calls: new Map() }))

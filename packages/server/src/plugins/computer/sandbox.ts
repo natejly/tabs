@@ -5,10 +5,11 @@
 import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Sandbox } from '../../slots.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 export type { DisplayAction, DisplayStream, DisplayView, ExecOpts, ExecResult, Sandbox, SandboxDisplay } from '../../slots.js'
 
-const overrides = new WeakMap<Ctx, Sandbox>()
+const overrides = new CtxWeakMap<Sandbox>()
 /** Tests: run the plugin against a fake sandbox (with or without a screen). */
 export const useSandbox = (ctx: Ctx, s: Sandbox): void => void overrides.set(ctx, s)
 export const overridden = (ctx: Ctx): boolean => overrides.has(ctx)

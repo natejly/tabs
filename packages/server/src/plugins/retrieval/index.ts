@@ -18,12 +18,13 @@ import { notes } from './notes.js'
 import { PowerWatch } from './power.js'
 import { IndexQueue } from './queue.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 type Engine = 'local' | 'fireworks' | 'openai' | 'keyword'
 const IDLE_STOP_MS = 15 * 60_000
 
 interface State { watch: PowerWatch; queue: IndexQueue; stores: Map<Engine, RagStore>; lastEmbed: number; last?: Engine }
-const states = new WeakMap<Ctx, State>()
+const states = new CtxWeakMap<State>()
 
 /** The engine the owner chose (Settings, app-wide); anything unknown reads as keyword-only. */
 const choice = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'openai' || c === 'keyword' ? c : 'local' }
