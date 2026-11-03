@@ -113,8 +113,12 @@ test('broker: hello token, id matching, timeout, stopped, sites', async () => {
   await assert.rejects(p, /Cancelled/)
   // sites over the socket
   ext.auto = true
-  ext.say({ type: 'sites:set', id: 's1', sites: ['https://www.Example.com/a', 'github.com'] })
-  assert.deepEqual(getSites(ctx), ['github.com', 'www.example.com'])
+  setSites(ctx, ['keep.com'])
+  ext.say({ type: 'sites:set', id: 's1', sites: ['evil.com'] })
+  assert.equal((ext.sent.at(-1) as any).ok, false)
+  assert.deepEqual(getSites(ctx), ['keep.com'])
+  ext.say({ type: 'sites:get', id: 's2' })
+  assert.deepEqual((ext.sent.at(-1) as any).result, ['keep.com'])
   // stopped refuses until resumed
   ext.say({ type: 'state', stopped: true })
   await assert.rejects(broker.send('click'), (e: ChromeError) => e.code === 'stopped' && e.message === STOPPED)
@@ -259,19 +263,19 @@ test('tool: a redirect to an untrusted site closes the tab; localhost cannot be 
   assert.equal(chromeTool.rememberLabel!({ _allowed: false, _site: 'localhost' }), undefined)
 })
 
-test('sites:set over the socket validates like the owner route and never applies a partial list', async () => {
+test('sites:set over the socket is refused (owner route is the only writer); sites:get works', async () => {
   const { ctx, connect } = await mk()
   setSites(ctx, ['keep.com'])
   const ext = connect()
   ext.auto = false
   const reply = (m: unknown) => { ext.sent.length = 0; ext.say(m); return ext.sent[0] as unknown as { ok: boolean; result?: string[]; error?: string } }
-  for (const sites of [Array.from({ length: 501 }, (_, i) => `s${i}.com`), ['ok.com', 'x'.repeat(300)], ['ok.com', 5], 'nope', null]) {
+  for (const sites of [['ok.com'], 'nope', null]) {
     const r = reply({ type: 'sites:set', id: 'a', sites })
     assert.equal(r.ok, false)
+    assert.match(r.error!, /Boathouse app/)
     assert.deepEqual(getSites(ctx), ['keep.com'])
   }
-  assert.equal(reply({ type: 'sites:set', id: 'a', sites: ['ok.com'] }).ok, true)
-  assert.deepEqual(getSites(ctx), ['ok.com'])
+  assert.deepEqual(reply({ type: 'sites:get', id: 'g' }).result, ['keep.com'])
   ext.sent.length = 0
   ext.say({ type: 'bogus', id: 'z' }) // unknown types and replies to unknown ids are ignored
   ext.say({ id: 'unknown', ok: true, result: {} })

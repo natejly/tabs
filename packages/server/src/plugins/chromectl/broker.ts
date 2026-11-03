@@ -1,13 +1,12 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer } from 'ws'
-import { ZodError } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, uid } from '../../util.js'
 import { verifyCaptureToken } from '../capture/index.js'
 import { extensionPaired } from '../capture/index.js'
 import { allowedOrigins } from './pair.js'
-import { getSites, setSites, sitesSchema } from './policy.js'
+import { getSites } from './policy.js'
 
 /** What the broker needs from a socket: a `ws` WebSocket, or a fake in tests. */
 export interface Sock {
@@ -96,12 +95,10 @@ export class Broker {
 
   private onMessage(ws: Sock, m: any): void {
     if (m.type === 'state') { this.stopped = !!m.stopped; return }
-    // The extension popup manages the allowlist through the socket.
-    if (m.type === 'sites:get' || m.type === 'sites:set') {
-      try {
-        const sites = m.type === 'sites:set' ? setSites(this.ctx, sitesSchema.parse(m.sites)) : getSites(this.ctx) // parse throws before anything is applied
-        ws.send(JSON.stringify({ id: m.id, ok: true, result: sites }))
-      } catch (e) { ws.send(JSON.stringify({ id: m.id, ok: false, error: e instanceof ZodError ? 'Invalid site list' : errMsg(e) })) }
+    // The extension popup only reads the allowlist; the owner PUT route is the sole writer.
+    if (m.type === 'sites:set') { ws.send(JSON.stringify({ id: m.id, ok: false, error: 'Change allowed sites in the Boathouse app (Apps > Your Chrome)' })); return }
+    if (m.type === 'sites:get') {
+      try { ws.send(JSON.stringify({ id: m.id, ok: true, result: getSites(this.ctx) })) } catch (e) { ws.send(JSON.stringify({ id: m.id, ok: false, error: errMsg(e) })) }
       return
     }
     const p = typeof m.id === 'string' ? this.pending.get(m.id) : undefined
