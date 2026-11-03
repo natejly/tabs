@@ -81,7 +81,7 @@ export const canvasTools: ToolDef[] = [
     properties: {
       id: S('Canvas id'),
       baseVersion: { type: 'number', description: 'Version you based the edit on' },
-      ops: { type: 'array', description: 'Ops in order', items: { type: 'object' } },
+      ops: V.opsParam({ tsx: 'replace_all: whole new tsx source (instead of html)' }),
     },
     required: ['id', 'baseVersion', 'ops'],
     summary: (i) => `Edit canvas ${i.id}`,
