@@ -104,7 +104,7 @@ struct ComposerView: View {
         }
     }
 
-    private static let types: [UTType] = [.pdf, .plainText, .commaSeparatedText, .json, .data].compactMap { $0 } + ["md", "docx", "xlsx"].compactMap { UTType(filenameExtension: $0) }
+    private static let types: [UTType] = [.pdf, .plainText, .commaSeparatedText, .json, .image, .data].compactMap { $0 } + ["md", "docx", "xlsx", "pptx"].compactMap { UTType(filenameExtension: $0) }
 
     @ViewBuilder private var attachMenu: some View {
         Menu {
@@ -248,6 +248,11 @@ struct ComposerView: View {
     private func importFile(_ url: URL) {
         let ok = url.startAccessingSecurityScopedResource()
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true {
+            guard images.count < ImageProcessing.maxImages else { state.show("Up to \(ImageProcessing.maxImages) images per message."); return }
+            guard let ui = UIImage(contentsOfFile: url.path) else { state.show("Could not read that image."); return }
+            add(ui); return
+        }
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
         guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { state.show("Could not read that file."); return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
