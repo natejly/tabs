@@ -13,10 +13,9 @@ import { autorecall } from './autorecall.js'
 import { contextLine, SKIP_LINE, stampHistoryCache } from './prompt.js'
 import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
-import { cachedModels } from './providers/keys.js'
 import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
-import { FAST, heardNote, routeVoiceModel, spokenPreface } from './voiceRoute.js'
-import { providerOf } from './providers/models.js'
+import { abortJobs } from './plugins/jobs.js'
+import { FAST, providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
@@ -97,8 +96,8 @@ interface Queued {
   steer?: boolean
   /** A spoken turn routed to the fast model: it runs on this model, and only this turn. */
   turnModel?: string
-  /** What the owner heard of the previous spoken reply before interrupting it (the renderer's played chunks). */
-  heard?: string
+  /** Extra per-turn note from a plugin's `turnRoute`, rendered right after the preface. */
+  note?: string
   /** Turn note for a reply that will be spoken. */
   preface?: string
   viewing?: ViewingRef
@@ -423,11 +422,14 @@ export class Loop {
     // Steering: an owner message while an owner turn is live is triaged (steer into it / parallel side turn); Alt+Enter (`queue`) waits instead. Other initiators queue.
     const live = this.runs.get(agent.id)?.abort.signal.aborted ? undefined : this.runs.get(agent.id) // a stopped run is about to be gone
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
-    const fast = initiator === 'user' && req.voice && agent.kind === 'bot' && !live && !routed ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel: ctx.settings.modelFor(agent), known: cachedModels(ctx, providerOf(ctx.settings.modelFor(agent))) }) : undefined
-    const preface = initiator === 'user' ? spokenPreface(!!req.voice, req.text) : undefined
+    // list() includes disabled plugins on purpose: turn routing never depended on the owning plugin being enabled.
+    const rt = initiator === 'user' ? ctx.plugins.list().map((p) => p.turnRoute?.(ctx, { agent, req, initiator, busy: !!live || routed })) : []
+    const turnModel = rt.find((r) => r?.turnModel)?.turnModel
+    const preface = rt.find((r) => r?.preface)?.preface
+    const note = rt.find((r) => r?.note !== undefined)?.note
     const q: Queued = {
-      ...(fast?.fast ? { turnModel: fast.model } : {}),
-      ...(initiator === 'user' && req.voice?.heard !== undefined ? { heard: req.voice.heard } : {}),
+      ...(turnModel ? { turnModel } : {}),
+      ...(note !== undefined ? { note } : {}),
       ...(preface ? { preface } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
@@ -770,9 +772,15 @@ export class Loop {
     for (const set of this.aux.values()) for (const a of set) a.abort()
     let halted = 0
     for (const p of this.ctx.plugins.list()) {
-      p.threads?.interruptAll?.(this.ctx)
-      try { halted += p.halt?.(this.ctx) || 0 } catch { /* one plugin failing must not break Stop all */ }
+      // One plugin failing must not break Stop all: every hook is isolated and logged. A Promise is not awaited (Stop all stays immediate); a rejection is logged.
+      const guard = (what: string, f: () => unknown): unknown => {
+        const bad = (e: unknown) => log.error('plugin', `[plugin ${p.id}] ${what} failed: ${errMsg(e)}`)
+        try { const r = f(); if (r instanceof Promise) { r.catch(bad); return undefined } return r } catch (e) { bad(e); return undefined }
+      }
+      guard('threads.interruptAll', () => p.threads?.interruptAll?.(this.ctx))
+      halted += Number(guard('halt', () => p.halt?.(this.ctx))) || 0
     }
+    halted += abortJobs(this.ctx)
     const busy = new Set([...this.runs.keys(), ...this.sides.keys(), ...this.bursts.keys()])
     let n = halted + [...busy].filter((id) => this.interrupt(id)).length
     // L4: workers of an idle Bot too, and shell jobs (a halt stops everything; a per-Bot Stop leaves jobs running).
@@ -980,7 +988,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; heard?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[]; keepPlan?: boolean } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[]; keepPlan?: boolean } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -1011,7 +1019,7 @@ export class Loop {
         // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
           ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
-            try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.heard !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length) }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
+            try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.note !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length) }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
           }))
           : Promise.resolve([])
         hint = m.text
@@ -1039,7 +1047,7 @@ export class Loop {
           ...(m.parallel ? [{ type: 'text' as const, text: m.parallel }] : []),
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...(m.preface ? [{ type: 'text' as const, text: m.preface }] : []),
-          ...(m.heard !== undefined ? [{ type: 'text' as const, text: heardNote(m.heard) }] : []),
+          ...(m.note !== undefined ? [{ type: 'text' as const, text: m.note }] : []),
           ...notices.map((n) => ({ type: 'text' as const, text: `<notice>${n}</notice>` })),
           ...noted.map((n) => ({ type: 'text' as const, text: n.text })),
           ...this.resumeHead(t.mSessionId),

@@ -45,6 +45,9 @@ export const OPENAI_MODELS: OpenAiModel[] = [
 export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
 /** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
 export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+
+/** The small model of each provider. Never another provider's: that would reset the Bot's session. */
+export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' }
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
 const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },

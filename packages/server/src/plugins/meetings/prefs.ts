@@ -2,8 +2,7 @@ import { DEFAULT_MEETING_PREFS, type MeetingPrefs } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { providerOf } from '../../providers/models.js'
-import { FAST } from '../../voiceRoute.js'
+import { FAST, providerOf } from '../../providers/models.js'
 
 const KEY = 'meetings.prefs'
 const Shape = { notesModel: z.string().max(100), summary: z.boolean(), liveExpand: z.boolean(), liveAnswers: z.boolean(), diarize: z.boolean(), assistModel: z.string().max(100), autoAnswer: z.boolean(), fastSilenceMs: z.number().int().min(300).max(2000), questionCheck: z.enum(['off', 'local', 'openai']) }
