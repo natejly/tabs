@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { PackageDiff, PackageOrigin, StageResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { hashFiles } from '../../skills.js'
 import { HttpError } from '../../util.js'
 import { closeSession, forget, manifestFor, servers, type McpServer } from '../mcp/servers.js'
@@ -132,9 +133,10 @@ export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
   bundle: () => installed(ctx).get(row.id)?.members ?? row.members,
 })
 
-const setOff = (ctx: Ctx, id: string, off: boolean) => {
+/** disabledPlugins is a safety key. Kernel write (rawCtx) only for turning off (a tightening) or when `owner` says the caller passed denyNonOwner. */
+const setOff = (ctx: Ctx, id: string, off: boolean, owner = false) => {
   const cur = ctx.settings.get().disabledPlugins
-  if (cur.includes(id) !== off) ctx.settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) })
+  if (cur.includes(id) !== off) (off || owner ? rawCtx(ctx) : ctx).settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) })
 }
 export { setOff }
 

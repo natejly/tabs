@@ -1,4 +1,4 @@
-// Plugin contract (docs/research/plugin-architecture-refactor-1102.md §4.5), warn mode: only (a) new gate imports and (b)/(d) invariants fail.
+// Plugin contract (docs/research/plugin-architecture-refactor-1102.md §4.5), enforced: (a) new gate imports, (b) risk metadata, (c) required halt, (d) scoped ctx throws.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -9,8 +9,8 @@ import { gateDecision, pluginFloor } from '../toolpipeline.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { taintFromResult } from '../snapshot.js'
 import { BUILTIN } from './builtin.js'
-import { checkSafety } from './registry.js'
-import { rawCtx, scopeCtx } from './scope.js'
+import { checkDeclarations, checkSafety } from './registry.js'
+import { APPROVALS_PLUGINS, PluginScopeError, rawCtx, scopeCtx, SETTINGS_SAFETY } from './scope.js'
 import { outboundOf, type PluginManifest } from './types.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -80,63 +80,79 @@ test('checkSafety holds for every built-in manifest', () => {
   for (const m of BUILTIN) checkSafety(m)
 })
 
-// (c)
-test('(c) plugins with threads or start but no halt (warn only)', (t) => {
-  const missing = BUILTIN.filter((m) => (m.threads || m.start) && !m.halt).map((m) => m.id)
-  t.diagnostic(`missing halt (${missing.length}): ${missing.join(', ')}`)
+// (c) Stop all needs every plugin that runs work to say how it halts (a no-op halt documents that the kernel already covers it).
+test('(c) every built-in with jobs, threads or start has a halt, and boot refuses one without', () => {
+  assert.deepEqual(BUILTIN.filter((m) => (m.jobs?.length || m.threads || m.start) && !m.halt).map((m) => m.id), [])
+  const probe = (extra: Partial<PluginManifest>) => ({ id: 'probe', name: 'p', icon: 'x', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: false, ...extra }) as PluginManifest
+  const threads = { owns: () => false, send: async () => ({}), interrupt: () => false } as unknown as PluginManifest['threads']
+  const jobs = [{ id: 'j', every: 1000, run: async () => {} }]
+  for (const extra of [{ start: () => () => {} }, { jobs }, { threads }]) {
+    assert.throws(() => checkDeclarations([probe(extra)]), /plugin probe: declares jobs\/threads\/start but no halt\(\)/)
+    assert.doesNotThrow(() => checkDeclarations([probe({ ...extra, halt: () => 0 })]))
+  }
+  assert.doesNotThrow(() => checkDeclarations([probe({})]))
 })
 
 // (d)
-test('(d) scopeCtx warns on safety keys and approvals, never throws, still applies the write', () => {
+test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing capabilities; nothing is applied', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const warns: string[] = []
-    const warn = (plugin: string, key: string) => void warns.push(`${plugin}:${key}`)
     const m = { id: 'probe', capabilities: ['net'] } as unknown as PluginManifest
-    const s = scopeCtx(ctx, m, warn)
-    assert.equal(scopeCtx(ctx, m, warn), s, 'cached per plugin')
-    assert.notEqual(scopeCtx(ctx, { id: 'other' } as PluginManifest, warn), s)
+    const s = scopeCtx(ctx, m)
+    assert.equal(scopeCtx(ctx, m), s, 'cached per plugin')
+    assert.notEqual(scopeCtx(ctx, { id: 'other' } as PluginManifest), s)
     assert.equal(rawCtx(s), ctx)
     assert.equal(rawCtx(ctx), ctx)
-    assert.equal(scopeCtx(ctx, { id: 'core' } as PluginManifest, warn), ctx, 'core is the kernel')
+    assert.equal(scopeCtx(ctx, { id: 'core' } as PluginManifest), ctx, 'core is the kernel')
+    const denied = (fn: () => unknown, what: string) => assert.throws(fn, (e) => e instanceof PluginScopeError && /^plugin probe: /.test(e.message), what)
 
+    const before = ctx.settings.get()
     const safety: Record<string, unknown> = {
       halted: true, autonomy: 'high', autonomyOverride: true, approvalModes: { host_shell: 'needs-approval' }, toolPolicy: { x: 'ask' },
       trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
     }
-    for (const [k, v] of Object.entries(safety)) {
-      warns.length = 0
-      assert.doesNotThrow(() => s.settings.put({ [k]: v }), k)
-      assert.equal(warns.length, 1, `${k} should warn`)
-    }
-    assert.deepEqual(s.settings.get().trustedDomains, ['example.com'], 'the real put applied')
-    assert.deepEqual(ctx.settings.get().toolPolicy, { x: 'ask' })
-
-    warns.length = 0
-    s.settings.put({ model: ctx.settings.get().model })
-    assert.deepEqual(warns, [], 'non-safety settings key does not warn')
-    assert.equal(s.settings.get().autonomy, ctx.settings.get().autonomy)
+    assert.deepEqual(Object.keys(safety).sort(), [...SETTINGS_SAFETY].sort(), 'every safety key is probed')
+    for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }), `settings.${k}`)
+    assert.deepEqual(ctx.settings.get(), before, 'no safety write applied')
 
     const id = ctx.agents.ensureMain().id
-    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null })) {
-      warns.length = 0
-      assert.doesNotThrow(() => s.agents.update(id, { [k]: v }), k)
-      assert.equal(warns.length, 1, `agents.${k} should warn`)
-    }
-    assert.deepEqual(ctx.agents.get(id)?.allowTools, ['x'])
-    warns.length = 0
-    s.agents.update(id, { name: 'Main' })
-    assert.deepEqual(warns, [], 'non-safety agent key does not warn')
+    const agent = ctx.agents.get(id)
+    for (const [k, v] of Object.entries({ skipPermissions: true, allowTools: ['x'], approvalModes: {}, agentBox: null })) denied(() => s.agents.update(id, { [k]: v }), `agents.${k}`)
+    assert.deepEqual(ctx.agents.get(id), agent, 'no agent safety write applied')
 
-    void s.approvals
-    assert.deepEqual(warns, ['probe:approvals'])
-    warns.length = 0
-    void s.bridge // declares capabilities without host_shell
-    void s.vault
-    assert.deepEqual(warns, ['probe:cap.bridge', 'probe:cap.vault'])
-    warns.length = 0
-    void scopeCtx(ctx, { id: 'undeclared' } as PluginManifest, warn).bridge
-    assert.deepEqual(warns, [], 'manifests without capabilities are not capability-scoped')
+    // non-safety keys still work
+    s.settings.put({ model: ctx.settings.get().model })
+    assert.equal(s.settings.get().autonomy, ctx.settings.get().autonomy)
+    s.agents.update(id, { name: 'Main' })
+    assert.equal(ctx.agents.get(id)?.name, 'Main')
+
+    // approvals: only the built-in allowlist
+    denied(() => s.approvals, 'approvals')
+    for (const pid of APPROVALS_PLUGINS) assert.equal(scopeCtx(ctx, { id: pid } as PluginManifest).approvals, ctx.approvals, `${pid} may read approvals`)
+
+    // capabilities: undeclared manifests declare nothing
+    const bare = scopeCtx(ctx, { id: 'probe' } as PluginManifest)
+    for (const c of [s, bare]) {
+      denied(() => c.bridge, 'bridge')
+      const hooks = { resolve: async () => ({}), scrub: (t: string) => `s:${t}`, scrubAll: (t: string) => `all:${t}` }
+      ;(ctx as { vault: unknown }).vault = hooks
+      assert.equal(c.vault?.scrubAll?.('x'), 'all:x', 'scrubAll needs no capability')
+      denied(() => c.vault?.resolve, 'vault.resolve')
+      denied(() => c.vault?.scrub, 'vault.scrub')
+      ;(ctx as { vault: unknown }).vault = undefined
+      assert.equal(c.vault, undefined)
+    }
+    assert.equal(scopeCtx(ctx, { id: 'mac', capabilities: ['host_shell'] } as unknown as PluginManifest).bridge, ctx.bridge)
+    ;(ctx as { vault: unknown }).vault = {}
+    assert.equal(scopeCtx(ctx, { id: 'v', capabilities: ['vault:resolve'] } as unknown as PluginManifest).vault, ctx.vault)
+
+    // an injected handler observes instead of throwing, and the call goes through (tests of the hook wiring use this)
+    const seen: string[] = []
+    const o = scopeCtx(ctx, { id: 'observer' } as PluginManifest, (p, k) => void seen.push(`${p}:${k}`))
+    o.settings.put({ trustedDomains: ['seen.example'] })
+    void o.approvals
+    assert.deepEqual(seen, ['observer:settings.trustedDomains', 'observer:approvals'])
+    assert.deepEqual(ctx.settings.get().trustedDomains, ['seen.example'])
   } finally { cleanup() }
 })
 

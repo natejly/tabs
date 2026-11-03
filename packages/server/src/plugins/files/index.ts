@@ -21,6 +21,7 @@ const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new
 
 const plugin: PluginManifest = {
   id: 'files',
+  halt: () => 0, // start() watches and indexes files (local, reactive); no agent turn or outbound action to stop
   name: 'Files',
   icon: 'file',
   version: '1.0.0',
