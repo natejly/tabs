@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { VOICE_PROSE_INSTRUCTION } from '@boathouse/protocol'
-import { routeVoiceModel, spokenPreface } from './voiceRoute.js'
+import { routeVoiceModel, spokenPreface } from './plugins/voice/route.js'
 
 const S = 'anthropic:claude-sonnet-5-5', H = 'anthropic:claude-haiku-5-5'
 const auto = (text: string, botModel = S) => routeVoiceModel({ mode: 'auto', text, botModel })
