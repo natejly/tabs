@@ -7,6 +7,7 @@ import type { Ctx } from '../ctx.js'
 import { checkProvisions, SLOTS } from '../slots.js'
 import { log } from '../log.js'
 import { errMsg } from '../util.js'
+import { startJobs } from './jobs.js'
 
 const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?(\w+)/i.exec(ddl)?.[1]?.toLowerCase()
 
@@ -246,6 +247,7 @@ export class Plugins {
         if (stop) this.stops.push(stop)
       } catch (e) { log.error('plugin', `[plugin ${p.id}] start failed: ${errMsg(e)}`) }
     }
+    this.stops.push(startJobs(this.ctx, this.list()))
   }
   stop(): void {
     for (const s of this.stops.splice(0)) try { s() } catch (e) { log.error('plugin', `[plugin] stop failed: ${errMsg(e)}`) }
