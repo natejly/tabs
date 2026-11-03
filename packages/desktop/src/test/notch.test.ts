@@ -4,7 +4,9 @@ import { test } from 'node:test'
 import type { ChildProcess } from 'node:child_process'
 import { captureExclusions, createSck } from '../main/sck'
 import { createNotchProc, notchWindowIds } from '../main/notchProc'
-import { createPluginHost, notchDesktop, panelsIn, voiceDesktop } from '../renderer/src/lib/pluginHost'
+import { createPluginHost, panelsIn } from '../renderer/src/lib/pluginHost'
+import { notchDesktop } from '../renderer/src/plugins/notch'
+import { voiceDesktop } from '../renderer/src/plugins/voice'
 import {
   bars, decodeFrom, decodeTo, displayChoices, encodeFrom, encodeTo, notchPrefs, oneLine, pillOf,
   type FromHelper, type NotchState, type ToHelper,

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { TERM_PAGE, takeChunk } from '../../lib/code/termbuf'
+import { TERM_PAGE, takeChunk } from './termbuf'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 

@@ -27,6 +27,7 @@ If the owner says "just do it" or similar, call submit_plan right away instead o
 /** Always on: plan, long-output reader, skills, suggestions. */
 const core: PluginManifest = {
   id: 'core',
+  halt: () => 0, // start() only sweeps summaries and mirrors widget events (no agent work); Stop all's turn/approval halt is the kernel's
   name: 'Core',
   icon: 'brain',
   version: '1.0.0',

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { terminalLabel, terminalsApi, type CodingTerminal } from '../../lib/code/api'
+import { terminalLabel, terminalsApi, type CodingTerminal } from './api'
 import { TermView } from './TermView'
 
 /** One tab per coding session (any CLI). Detach hides the view; the session keeps running. A live interactive terminal takes typing directly. */

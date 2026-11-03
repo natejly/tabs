@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
 import { requestPane } from '../../lib/bus'
-import { confirmRevoke, groupByBot, loginLine, needsRenew, requestRenew } from '../../lib/chromeimport'
+import { confirmRevoke, groupByBot, loginLine, needsRenew, requestRenew } from './lib'
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, EmptyState, useNow } from '../../ui'
 

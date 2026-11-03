@@ -3,10 +3,8 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MAX_TABLE_ROWS } from '@boathouse/protocol'
-import { GenUi } from '../renderer/src/components/genui/GenUi'
-import {
-  barGeometry, cellText, drawMath, fmtNumber, KATEX_OPTS, lineGeometry, nextSort, niceScale, normCols, normSeries, pieGeometry, tableView,
-} from '../renderer/src/components/genui/logic'
+import { GenUi } from '../renderer/src/plugins/genui/GenUi'
+import { barGeometry, cellText, drawMath, fmtNumber, KATEX_OPTS, lineGeometry, nextSort, niceScale, normCols, normSeries, pieGeometry, tableView } from '../renderer/src/plugins/genui/logic'
 
 const cols = normCols([{ key: 'name', label: 'Name' }, { key: 'price', label: 'Price', type: 'number', format: 'currency' }, { key: 'day', label: 'Day', type: 'date' }])
 const rows = [{ name: 'b', price: 20, day: '2026-03-02' }, { name: 'a', price: 5, day: '2026-03-09' }, { name: 'C', price: 1234.5, day: '2026-01-01' }, { name: 'd', price: null, day: '' }]

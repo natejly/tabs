@@ -142,10 +142,3 @@ export function panelsIn(snap: PluginSnapshot, slot: string) {
   return snap.screens.filter((s) => s.kind === 'panel' && s.slot === slot)
 }
 
-// Moved to plugins/<id>/ (P2a); re-exported so main-process imports and tests keep working.
-export { voiceDesktop } from '../plugins/voice'
-export { meetingsDesktop } from '../plugins/meetings'
-export { notchDesktop } from '../plugins/notch'
-export { chromeimportDesktop } from '../plugins/chromeimport'
-export { codingDesktop } from '../plugins/coding'
-export { VOICE_THREAD_KEY, voiceThreadOpen, voiceThreadStored } from '../plugins/voice/thread'

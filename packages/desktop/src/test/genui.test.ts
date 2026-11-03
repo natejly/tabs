@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { GenUi } from '../renderer/src/components/genui/GenUi'
-import { bag, cleanData, coerceBind, sendPayload, seedState } from '../renderer/src/components/genui/logic'
+import { GenUi } from '../renderer/src/plugins/genui/GenUi'
+import { bag, cleanData, coerceBind, sendPayload, seedState } from '../renderer/src/plugins/genui/logic'
 import { panelInit, panelReducer as r } from '../renderer/src/lib/panel'
 
 const html = (spec: string, o: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(GenUi, { spec, ...o }))
