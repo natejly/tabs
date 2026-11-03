@@ -75,7 +75,7 @@ function write(lv: Level, scope: string, msg: string, fields?: Record<string, un
   if (RANK[lv] < RANK[level()]) return
   const line = JSON.stringify({ ts: new Date().toISOString(), level: lv, scope, msg: redact(msg), fields: redactDeep(plain(fields ?? {})) })
   emit(lv, line)
-  append(line)
+  if (process.env.BOATHOUSE_STDERR_LOGFILE !== '1') append(line) // the desktop already redirects our stderr into this same file
 }
 
 export const log = {
