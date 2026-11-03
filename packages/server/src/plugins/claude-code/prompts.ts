@@ -10,7 +10,7 @@ import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
 import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.js'
 import { ntfyNotifier } from '../notify/push.js'
-import { autoAllowed, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
+import { autoAllowed, cardDetail, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
 import { skipFloor } from '../../feel.js'
 import { getSites } from '../web/gate.js'
@@ -267,7 +267,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let pid = ''
   const g = await ctx.approvals.gate({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : detailOf(toolName, input)), title: heading, strict: true, secret: touchesOwnerData(ctx, input),
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input),
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),
     ...(m?.by === 'model' ? { card: { model: { decision: m.decision, reason: m.reason, by: m.by } } } : {}),
     chatRule: !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
@@ -275,7 +275,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })
-      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: detailOf(toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
+      mine = { kind: 'approval', approvalId, title: heading, toolName, key: ck, detail: cardDetail(rec.cwd, toolName, input).slice(0, 1000), ...(keys.length ? { canAlways: true } : {}) }
       wait(ctx, rec, mine)
       note(ctx, rec, plan ? 'Waiting for approval: plan' : `Waiting for approval: ${toolName}`)
       push(ctx, rec, plan ? 'Claude Code plan needs approval' : 'Claude Code needs approval', plan ? `${heading} needs your approval` : `Claude Code: ${given() ?? label} needs your approval`, `boathouse://inbox/approval:${approvalId}`)
