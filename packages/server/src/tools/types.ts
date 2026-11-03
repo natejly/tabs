@@ -149,6 +149,8 @@ export interface ToolDef {
    * Generic seam: a plugin resolves names to ids here so the owner approves what will really happen.
    */
   prepare?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; signal: AbortSignal }): Promise<Record<string, unknown>>
+  /** Auto vets this call even when it would run unasked; can only add vetting. */
+  autoVet?: boolean
   /**
    * Consulted where the loop decides whether to ask. True skips the gate (authorizedBy stays 'standing'). The LOOP, not this hook,
    * enforces the limits: it is never consulted on Ask, a blocked surface, a tainted turn, an unattended (non-user) turn, a

@@ -42,6 +42,7 @@ export const boxTools: ToolDef[] = [
     },
     required: ['command'],
     surface: 'box_shell',
+    autoVet: true, // Auto vets the Bot's shell even when it would run unasked (box_write_file shares the surface but is vetted by path)
     outboundWhenTainted: true, // after untrusted content, a command that can carry data out asks (Skip waives)
     taintGate: (i) => EGRESS.test(String(i.command ?? '')),
     vault: {},

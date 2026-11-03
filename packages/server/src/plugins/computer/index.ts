@@ -49,6 +49,7 @@ const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join
 
 const computer: PluginManifest = {
   id: 'computer',
+  capabilities: ['box'],
   name: "Bot's computer",
   icon: 'terminal',
   version: '1.1.0',

@@ -1885,6 +1885,7 @@ export * from './archetypes.js'
 export * from './noreply/noReply.js'
 export * from './where/where.js'
 export * from './display.js'
+export * from './plugin.js'
 
 // ---- meetings (plugins/meetings) ----
 export type MeetingState = 'recording' | 'processing' | 'ended' | 'failed'
