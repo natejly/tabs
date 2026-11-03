@@ -46,3 +46,10 @@ test('default bundled() finds the SDK platform binary', { skip: !(process.platfo
   assert.ok(p?.endsWith('claude-agent-sdk-darwin-arm64/claude'), String(p))
   assert.ok(fs.existsSync(p!))
 })
+
+test('claudeArgs appends the one-card-per-command hint', async () => {
+  const { claudeArgs, CARD_HINT } = await import('./interactive.js')
+  const a = claudeArgs({ prompt: 'x', mode: 'ask' })
+  assert.equal(a[a.indexOf('--append-system-prompt') + 1], CARD_HINT)
+  assert.ok(CARD_HINT.includes('ONE Bash command'))
+})

@@ -264,6 +264,8 @@ export class Tasks {
     const why = `${sub ? 'Subagent' : 'Background job'} "${task.title}" ${task.status === 'running' ? 'stalled' : task.status === 'done' ? 'finished' : 'failed'}`
     const inheritSources = this.taint.get(task.id)
     this.taint.delete(task.id)
+    // An ephemeral run scope (a routine's `rt:<id>`) is not an agent: nobody can take this turn, and the result is already on the task row. Drop it quietly, not as a loud wake failure.
+    if (!this.ctx.agents.get(task.agentId) && !this.ctx.plugins.threadDriver(task.agentId)) { this.ctx.audit.log('wake_dropped', task.agentId, { task: task.id, title: task.title }); return }
     void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
   }
 

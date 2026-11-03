@@ -1,3 +1,4 @@
+import { existsSync, renameSync, rmSync, statSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
 import { redact } from '@boathouse/protocol/redact'
@@ -122,4 +123,14 @@ export function redactLines(): Transform {
     },
     flush(cb) { cb(null, rest ? redact(rest) : '') },
   })
+}
+
+/** Rotate `file` -> `.1` -> `.2` once over `max` bytes (same scheme and cap as the server's log.ts, which skips its own append under the desktop). Best effort. */
+export function rotateLog(file: string, max = 5 * 1024 * 1024): void {
+  try {
+    if (!existsSync(file) || statSync(file).size <= max) return
+    rmSync(`${file}.2`, { force: true })
+    if (existsSync(`${file}.1`)) renameSync(`${file}.1`, `${file}.2`)
+    renameSync(file, `${file}.1`)
+  } catch { /* rotation must not block startup */ }
 }
