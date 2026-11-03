@@ -196,5 +196,5 @@ export const pluginFloor = (ctx: Ctx, owner: string | undefined, tool: string): 
  * Static (string) surfaces only: this runs before the input is validated.
  */
 export const isMacHostTool = (def: Pick<ToolDef, 'surface'> | undefined, owner: string | undefined): boolean => owner === 'mac' && typeof def?.surface === 'string' && def.surface.startsWith('host_')
-/** A tool whose gate surface is on the owner's Mac: one Mac approval per chat (macChat) and the E9 re-ask. Every built-in host_* surface (mac, cursor, codex) is a Mac tool. */
-export const onMacSurface = (gateSurface: string | undefined): boolean => !!gateSurface?.startsWith('host_')
+/** A tool whose gate surface is on the owner's Mac: one Mac approval per chat (macChat) and the E9 re-ask. Every built-in host_* surface (mac, cursor, codex) is a Mac tool. A function-valued surface can't be boot-checked, so the owner must also declare host_shell. */
+export const onMacSurface = (ctx: Ctx, owner: string | undefined, gateSurface: string | undefined): boolean => !!gateSurface?.startsWith('host_') && !!owner && !!ctx.plugins.get(owner)?.capabilities?.includes('host_shell')

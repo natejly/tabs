@@ -1627,7 +1627,7 @@ export class Loop {
           // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
           const redacted = auditView(def.auditRedact, input)
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
-          const macChat = onMacSurface(gateSurface) && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
+          const macChat = onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
           // A standing grant ("Always allow <tool> for this Bot") waives the card on an attended owner turn only, never past taint, a floor, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
           const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
           const standing = grantable && source === 'user' && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name) // E12: attended owner turns only; grantable excludes taint and floors
@@ -1653,7 +1653,7 @@ export class Loop {
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
           // E9: the daemon's own gate is on 'ask' and only takes a human approval, so Skip's 'standing' would be refused. Raise the per-chat Mac card once instead.
-          if (authorizedBy === 'standing' && onMacSurface(gateSurface) && source === 'user' && !o.child
+          if (authorizedBy === 'standing' && onMacSurface(ctx, snap.owner.get(u.name), gateSurface) && source === 'user' && !o.child
             && ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined)?.localToolPermission === 'ask') {
             if (ctx.approvals.macAllowed(t.mSessionId)) authorizedBy = 'approval'
             else {
