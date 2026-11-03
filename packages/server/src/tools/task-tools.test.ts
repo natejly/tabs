@@ -178,6 +178,29 @@ test('task {worker, stop:true} cancels a running worker; an idle or unknown one 
     assert.equal(ctx.tasks.list(agent.id)[0]!.status, 'cancelled')
     assert.match(String(await task.run({ worker: w.id, stop: true }, c())), /not running; nothing to stop/)
     await assert.rejects(task.run({ worker: 'nope', stop: true }, c()), /no worker "nope"/)
-    await assert.rejects(task.run({ stop: true }, c()), /stop needs worker/)
+    assert.match(String(await task.run({ stop: true }, c())), /No workers are running/)
+  } finally { cleanup() }
+})
+
+test('task {stop:true} without worker stops every running worker and drops queued follow-ups', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown; sendPrompt: unknown }
+    loop.takeSources = () => []
+    loop.sendPrompt = async () => ({})
+    let started = 0
+    loop.runConversation = (a: { signal: AbortSignal }) => { started++; return new Promise<string>((res) => a.signal.addEventListener('abort', () => res('aborted'), { once: true })) }
+    const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    await task.run({ description: 'a', prompt: 'p', background: true }, c())
+    await task.run({ description: 'b', prompt: 'p', background: true }, c())
+    const [a] = ctx.tasks.list(agent.id)
+    await task.run({ worker: a!.worker ?? a!.id, description: 'cancel all', prompt: 'cancel all work', background: true }, c()) // queued behind a
+    assert.equal(started, 2)
+    assert.match(String(await task.run({ stop: true }, c())), /Stopped 2 worker\(s\)/)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(started, 2) // the queued follow-up never started
+    assert.ok(ctx.tasks.list(agent.id).every((x) => x.status === 'cancelled'))
   } finally { cleanup() }
 })
