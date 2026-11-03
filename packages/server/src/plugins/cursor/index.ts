@@ -94,6 +94,13 @@ const tools: ToolDef[] = [{
   },
 }]
 
+/** Stop a Bot: cancel its running cursor runs (the task signal ends the process). Replaces the kernel's handle regex. */
+const stopRuns = (ctx: Ctx, agentId: string): number => {
+  let n = 0
+  for (const t of ctx.tasks.list(agentId)) if (t.status === 'running' && (t.handle ?? '').startsWith('cursor:') && ctx.tasks.cancel(t.id)) n++
+  return n
+}
+
 const plugin: PluginManifest = {
   id: 'cursor',
   capabilities: ['host_shell'],
@@ -101,6 +108,8 @@ const plugin: PluginManifest = {
   icon: 'code',
   version: '1.0.0',
   app: true,
+  haltAgent: stopRuns,
+  halt: (ctx) => ctx.agents.list().reduce((n, a) => n + stopRuns(ctx, a.id), 0),
   description: 'cursor-agent runs in a git worktree, non-interactively',
   tools,
   hot: [],
