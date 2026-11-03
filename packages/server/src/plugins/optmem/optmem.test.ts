@@ -6,6 +6,7 @@ import { kvSet } from '../../db.js'
 import type { MemoryStore } from '../../slots.js'
 import { memoryContract, memoryToolContract, type TurnKind } from '../../slots.contract.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { buildSnapshot, taintFromResult } from '../../snapshot.js'
 import { cover, ENTRY_BYTES, legacy, mem, migrateMemory, OWNER, OWNER_WAKE_LINES, WAKE_LINES } from './optmem.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
@@ -247,7 +248,13 @@ test('E7: notes from a tainted turn are labelled in wake and recall, and recalli
     assert.ok(wake.includes('[untrusted: from gmail] wire the deposit'), 'wake labels the sourced note')
     assert.ok(!wake.includes('[untrusted: from gmail] prefers'), 'clean note has no label')
     const turn = (): { quiet: boolean; tainted: boolean; sources: Set<string>; source: 'user' } => ({ quiet: false, tainted: false, sources: new Set<string>(), source: 'user' })
-    const recall = (q: string, t: ReturnType<typeof turn>) => tool(ctx, 'memory_recall').run({ query: q }, { ctx, t: { agent: ctx.agents.get(a)! }, turn: t, source: 'user', isChild: false } as never)
+    // The kernel path: the manifest's risk.untrustedFrom, applied to the result as runTool does.
+    const snap = buildSnapshot(ctx, ctx.agents.get(a)!)
+    const recall = async (q: string, t: ReturnType<typeof turn>) => {
+      const out = await tool(ctx, 'memory_recall').run({ query: q }, { ctx, t: { agent: ctx.agents.get(a)! }, turn: t, source: 'user', isChild: false } as never)
+      taintFromResult(snap, t, 'memory_recall', out)
+      return out
+    }
     const dirty = turn()
     assert.match(await recall('deposit', dirty), /\[untrusted: from gmail\] wire the deposit/)
     assert.equal(dirty.tainted, true)

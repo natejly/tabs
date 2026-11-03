@@ -77,11 +77,7 @@ const tools: ToolDef[] = [
       // `regex` is the pre-slots name: a model that copies it from an old transcript still works.
       const query = str(i.query ?? i.regex, 'query')
       const hybrid = /[\\|()\[\]^$*+?{}]/.test(query) ? undefined : await recallHybrid(c, query, scope)
-      const out = hybrid ?? await store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
-      // A note written on a tainted turn is untrusted content: recalling it taints this turn like reading the source would.
-      const src = labelledSource(out)
-      if (src) (c.turn.tainted = true, c.turn.sources.add(src))
-      return out
+      return hybrid ?? await store(c).recall(c.t.agent.id, query, scope ? { scope } : {})
     },
   },
 ]
@@ -105,6 +101,8 @@ const memory: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   consumes: ['memory'],
+  // A note written on a tainted turn is untrusted content: recalling it taints this turn like reading the source would.
+  risk: { untrustedFrom: { memory_recall: labelledSource } },
   guide: GUIDE,
   // Only for turns that can read memory (never sub-agents). The provider lays the blocks out.
   context: async (ctx, agent, has) => (has('memory_recall') ? await ctx.slots.get('memory', { agent }).wake(agent.id, has, { agent }) : undefined),
