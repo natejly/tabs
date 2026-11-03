@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { fixIt, permissionRows, personOptions, type ImsgPermissions, type PermRow } from '../../lib/imessage'
 import { Banner, Combobox, Field, Switch } from '../../ui'
-import { Icon } from '../icons'
+import { Icon } from '../../components/icons'
 import { Sec } from '../../pages/common'
 
 const DOT = { ok: 'ok', missing: 'bad', unknown: 'warn', unavailable: 'idle' } as const

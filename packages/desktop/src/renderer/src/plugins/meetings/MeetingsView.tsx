@@ -7,9 +7,9 @@ import { clientPlatform } from '../../lib/meetings/captureSlot'
 import { recorder } from '../../lib/meetings/recorder'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Banner } from '../../ui'
-import { LiveStatus } from '../meetings/LiveStatus'
-import { useRecorder } from '../meetings/hooks'
-import { MeetingsSettings } from '../meetings/MeetingsSettings'
+import { LiveStatus } from '../../components/meetings/LiveStatus'
+import { useRecorder } from '../../components/meetings/hooks'
+import { MeetingsSettings } from '../../components/meetings/MeetingsSettings'
 
 const STATE: Record<Meeting['state'], string> = { recording: 'Recording', processing: 'Writing notes…', ended: 'Ended', failed: 'Failed' }
 

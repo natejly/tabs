@@ -5,7 +5,7 @@ import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from '../../lib/vault'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { Banner, EmptyState, Field, Modal, Switch } from '../../ui'
-import { Icon } from '../icons'
+import { Icon } from '../../components/icons'
 
 const KINDS = Object.keys(KIND_LABELS) as SecretKind[]
 const SLUG = /^[a-z0-9_-]{1,40}$/
