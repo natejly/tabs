@@ -5,7 +5,7 @@ import { kvGet, kvSet } from '../../db.js'
 import { localMinutes, toMinutes } from '../../heartbeat.js'
 import { clean } from '../../inbox.js'
 import { calendars, rangeEvents, visible, type GEv } from '../google/calendar.js'
-import { pickAll } from '../google/accounts.js'
+import { pickReadable } from '../google/accounts.js'
 import { g } from '../google/client.js'
 import { withZone } from '../google/time.js'
 import { push } from '../notify/push.js'
@@ -30,7 +30,7 @@ export const sources = {
   async events(ctx: Ctx, agentId: string, from: number, to: number): Promise<Ev[]> {
     const tz = ctx.settings.timezone()
     const out = new Map<string, Ev>()
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'calendar'), [])) {
       try {
         const cals = visible(await calendars(ctx, a.id))
         for (const e of await rangeEvents(ctx, a.id, new Date(from).toISOString(), new Date(to).toISOString(), tz, cals)) {
@@ -45,7 +45,7 @@ export const sources = {
     const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages'
     const rows: { at: number; from: string; subject: string }[] = []
     let count = 0, any = false
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'gmail'), [])) {
       try {
         const l = await g(ctx, GMAIL, { query: { q: 'is:unread in:inbox', maxResults: 5 } }, a.id)
         count += Number(l.resultSizeEstimate) || (l.messages?.length ?? 0)
