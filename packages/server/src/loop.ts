@@ -99,6 +99,8 @@ interface Queued {
   steer?: boolean
   /** A spoken turn routed to the fast model: it runs on this model, and only this turn. */
   turnModel?: string
+  /** The plugin that supplied `turnModel` (audited as `<id>.escalated`). */
+  turnModelBy?: string
   /** Extra per-turn note from a plugin's `turnRoute`, rendered right after the preface. */
   note?: string
   /** Turn note for a reply that will be spoken. */
@@ -426,12 +428,14 @@ export class Loop {
     const live = this.runs.get(agent.id)?.abort.signal.aborted ? undefined : this.runs.get(agent.id) // a stopped run is about to be gone
     const routed = initiator === 'user' && !req.queue && agent.kind === 'bot' && !carry.length && (this.liveTurns(agent.id).length > 0 || this.triageTail.has(agent.id) || this.bursts.has(agent.id))
     // list() includes disabled plugins on purpose: turn routing never depended on the owning plugin being enabled.
-    const rt = initiator === 'user' ? ctx.plugins.list().map((p) => p.turnRoute?.(ctx, { agent, req, initiator, busy: !!live || routed })) : []
-    const turnModel = rt.find((r) => r?.turnModel)?.turnModel
+    const plugins = ctx.plugins.list()
+    const rt = initiator === 'user' ? plugins.map((p) => p.turnRoute?.(ctx, { agent, req, initiator, busy: !!live || routed })) : []
+    const ti = rt.findIndex((r) => r?.turnModel)
+    const turnModel = ti >= 0 ? rt[ti]!.turnModel : undefined
     const preface = rt.find((r) => r?.preface)?.preface
     const note = rt.find((r) => r?.note !== undefined)?.note
     const q: Queued = {
-      ...(turnModel ? { turnModel } : {}),
+      ...(turnModel ? { turnModel, turnModelBy: plugins[ti]!.id } : {}),
       ...(note !== undefined ? { note } : {}),
       ...(preface ? { preface } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
@@ -946,7 +950,7 @@ export class Loop {
           run.turnStartLen = ctx.msgs.load(agent.currentSessionId).length
         }
         try {
-          if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel)
+          if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel, m.turnModelBy)
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, ac.signal, m.why ?? 'Heartbeat check')
           else {
             const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
@@ -1419,15 +1423,16 @@ export class Loop {
       }
       guard.toolCalls += uses.length
 
-      // A spoken turn on the small fast model reached for a real tool: nothing runs on it, and its draft is wiped. The Bot's own model writes the one reply.
-      // A tool that ends the turn (voice_speak) is not a handoff: the words already streamed are the reply.
+      // A turn on a plugin's turnModel reached for a real tool: nothing runs on it, and its draft is wiped. The Bot's own model writes the one reply.
+      // A tool that ends the turn (`endsTurn`) is not a handoff: the words already streamed are the reply.
       const handsOff = uses.some((u) => !snap.defs.find((d) => d.name === u.name)?.endsTurn)
-      if (!o.child && !quiet && ctx.settings.dropTurnModel(t.agent.id) && handsOff) {
+      let by: string | undefined
+      if (!o.child && !quiet && (by = ctx.settings.dropTurnModel(t.agent.id)) && handsOff) {
         this.blankText(t, finalText)
         const note = 'Not run: handed to the Bot\'s full model.'
         for (const u of uses) { const e = openCall(ctx, t, { toolUseId: u.id, name: u.name, input: u.input }); closeCall(ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'cancelled', output: note }) }
         ctx.msgs.append(t.mSessionId, { role: 'user', content: uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: note })) })
-        ctx.audit.log('voice.escalated', t.agent.id, { tools: uses.map((u) => u.name) })
+        ctx.audit.log(`${by}.escalated`, t.agent.id, { tools: uses.map((u) => u.name) })
         continue
       }
 

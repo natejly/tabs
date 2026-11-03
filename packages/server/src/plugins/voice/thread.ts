@@ -214,7 +214,7 @@ export interface VoiceMs { preface: number; ttft?: number; total: number }
 export async function runVoiceTurn(ctx: Ctx, agent: Agent, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean, mode: VoiceModelMode = 'auto'): Promise<{ said: string; handoff: boolean; end: boolean; ms?: VoiceMs; model?: string }> {
   const t0 = Date.now()
   // First, so the timer also covers the preface and history work. The ack is spoken but never kept in `said` or the history.
-  const ack = createAck({ agentId: agent.id, ms: ctx.settings.get().voiceAckMs ?? 1200, timed: isDelegation(text) ? 'work' : isQuickLookup(text) ? 'lookup' : false, say: onDelta, signal, barge })
+  const ack = createAck({ agentId: agent.id, ms: Number(ctx.settings.pluginSetting('voice', 'voiceAckMs') ?? 1200), timed: isDelegation(text) ? 'work' : isQuickLookup(text) ? 'lookup' : false, say: onDelta, signal, barge })
   try {
   const hist = voiceHistory(ctx, agent.id)
   hist.push({ role: 'user', text })
