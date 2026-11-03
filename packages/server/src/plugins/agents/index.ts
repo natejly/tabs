@@ -66,7 +66,7 @@ const agents: PluginManifest = {
   },
   // "cancel all" must not queue behind the running worker (chains) nor wait on the model: stop the Bot's workers before its turn, then tell it.
   async notes(ctx, agent, m) {
-    if (!CANCEL_ALL.test(m.text)) return undefined
+    if (!m.owner || !CANCEL_ALL.test(m.text)) return undefined
     const ids = stopAllWorkers(ctx, agent.id)
     return ids.length ? { text: `<notice>The owner asked to cancel everything. Boathouse already stopped ${ids.length} running worker(s) (${ids.join(', ')}) and dropped their queued follow-ups; do not restart them. Confirm briefly.</notice>` } : undefined
   },
