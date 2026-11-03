@@ -139,6 +139,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   threads?: ThreadDriver
   /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called synchronously by Stop all; a throw is logged and never blocks it. A returned Promise is not awaited (Stop all stays immediate); its rejection is logged. */
   halt?(ctx: Ctx): number | void | Promise<number | void>
+  /** Stop a Bot (per-Bot Stop, and Stop all for idle Bots): stop this plugin's in-flight work for that one Bot only; returns how many things it stopped. Sync; a throw is logged and never blocks the stop. */
+  haltAgent?(ctx: Ctx, agentId: string): number
   /** Background jobs run by the kernel every `every` ms (cron later): skipped while halted or while the last run is in flight; `signal` aborts on Stop all. Errors are logged. */
   jobs?: { id: string; every: number; run(ctx: Ctx, signal: AbortSignal): Promise<void> }[]
   /**
