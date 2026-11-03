@@ -15,7 +15,7 @@ import { QUICK_SURE } from '../../decisions.js'
 import { skipFloor } from '../../feel.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
-import { liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
+import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
@@ -162,6 +162,7 @@ function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, 
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string): void {
+  if (ctx.settings.get().halted) return // F1: Stop all approves nothing
   for (const [id, e] of pending) {
     if (e.rec.agentId !== agentId || !skipAllows(ctx, e.rec, e.toolName, e.input)) continue
     e.skip = true
@@ -169,6 +170,13 @@ export function approveSkipped(ctx: Ctx, agentId: string): void {
     note(ctx, e.rec, `Skip permissions: approved ${e.toolName}`)
     ctx.approvals.resolve(id, 'allow-once')
   }
+}
+
+/** F1: Stop all denies every card waiting on the owner (ask reports HALTED once the gate returns). */
+export function denyPendingHalted(ctx: Ctx): number {
+  const ids = [...pending.keys()]
+  for (const id of ids) ctx.approvals.resolve(id, 'deny')
+  return ids.length
 }
 
 // ---- the one entry point ----
@@ -180,6 +188,10 @@ export function approveSkipped(ctx: Ctx, agentId: string): void {
 export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string } = {}): Promise<Verdict> {
   const t = targetFor(ctx, rec)
   if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
+  if (ctx.settings.get().halted) { // F1: Stop all denies everything, questions included, and creates no card
+    note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
+    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+  }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
@@ -272,6 +284,10 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (mine) unwait(ctx, rec, mine, signal.aborted)
   const viaSkip = pending.get(pid)?.skip
   pending.delete(pid)
+  if (ctx.settings.get().halted) { // F1: Stop all hit while the card waited (denied by it, or an owner click raced it): never allow, say why
+    note(ctx, rec, `Denied: ${toolName} (Boathouse is stopped)`)
+    return (audit(ctx, rec, toolName, 'deny', 'rule', 'Boathouse is stopped'), { behavior: 'deny', message: HALTED })
+  }
   if (g.ok && viaSkip) return { behavior: 'allow', updatedInput: g.input ?? input }
   if (g.ok) {
     if (g.always) (rec.allow = [...new Set([...(rec.allow ?? []), ...keys])], save(ctx, rec))
