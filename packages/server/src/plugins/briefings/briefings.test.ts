@@ -195,3 +195,14 @@ test('morningNote: past the first event, it leads with the next one that has not
   const early = morningNote({ events: [e('Tank', '07:30'), e('Standup', '09:00'), e('A', '10:00'), e('B', '11:00')], waiting: 0 })
   assert.equal(early, 'Good morning. You have 4 things today, starting with Tank at 07:30.')
 })
+
+test('an aborted tick (Stop all mid-build) does not post; halt hooks return numbers', async () => {
+  await run(async ({ ctx, posts, st }) => {
+    sources.events = async () => [ev('Standup')]
+    await tick(ctx, THU, st, undefined, AbortSignal.abort())
+    assert.equal(posts().length, 0)
+  }, on)
+  const [{ default: briefings }, { default: backup }] = await Promise.all([import('./index.js'), import('../backup/index.js')])
+  assert.equal(briefings.halt!({} as Ctx), 0)
+  assert.equal(typeof backup.halt!({} as Ctx), 'number')
+})
