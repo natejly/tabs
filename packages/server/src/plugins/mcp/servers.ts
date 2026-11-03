@@ -335,7 +335,7 @@ export async function forget(ctx: Ctx, id: string): Promise<void> {
   servers(ctx).del(id)
   const pol = ctx.settings.get().toolPolicy // the slug may be reused: a new server must not inherit this one's Allow/Block
   const keep = Object.fromEntries(Object.entries(pol).filter(([k]) => !k.startsWith(`mcp_${sane(id)}_`)))
-  if (Object.keys(keep).length !== Object.keys(pol).length) rawCtx(ctx).settings.put({ toolPolicy: keep }) // kernel write kept as before 6A; device-reachable, owner gate is an open question (PR 6A)
+  if (Object.keys(keep).length !== Object.keys(pol).length) rawCtx(ctx).settings.put({ toolPolicy: keep }) // kernel write; forget is also reached by the ungated package install route
   ctx.plugins.unregister(pluginId(id))
   for (const a of ctx.agents.list()) if (a.plugins?.includes(pluginId(id))) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== pluginId(id)) })
 }

@@ -90,6 +90,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/:id/disconnect', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // drops the app's credentials and purges what it synced
     const m = plugin(c.req.param('id'))
     if (!m.disconnect) throw new HttpError(400, 'This app cannot be disconnected')
     await m.disconnect(ctx)
