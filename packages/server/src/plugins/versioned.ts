@@ -90,10 +90,33 @@ export function versioned<T extends VItem>(s: VSpec) {
     return b
   }
 
+  const validOps = ['str_replace', s.titleOp, 'replace_all']
+  /** The `ops` tool param: a real item schema so the model sees the shape (no `required` beyond `op`, extra fields per tool). */
+  const opsParam = (extra: Record<string, string> = {}) => ({
+    type: 'array', description: `Ops in order, each an object with an "op" key, e.g. [{"op":"str_replace","old":"..","new":".."}, {"op":"${s.titleOp}","${s.title}":".."}, {"op":"replace_all","${s.body}":".."}]`,
+    items: { type: 'object', properties: { op: { type: 'string', enum: validOps }, old: { type: 'string', description: 'str_replace: text to find (must match once)' }, new: { type: 'string', description: 'str_replace: replacement' }, [s.title]: { type: 'string', description: `${s.titleOp}: the new ${s.title}` }, [s.body]: { type: 'string', description: `replace_all: the whole new ${s.body}` }, ...Object.fromEntries(Object.entries(extra).map(([k, d]) => [k, { type: 'string', description: d }])) }, required: ['op'] },
+  })
+  /** Common wrong shapes made right: `type` for `op`, nested {str_replace:{old,new}} / {replace_all:{text}|"text"}, and op inferred from the keys. */
+  const normOp = (o: Op): Op => {
+    if (!o || typeof o !== 'object' || Array.isArray(o) || typeof o.op === 'string') return o
+    if (typeof o.type === 'string') { const { type, ...r } = o; return { ...r, op: type } }
+    for (const k of validOps) {
+      const v = o[k]
+      if (v && typeof v === 'object' && !Array.isArray(v)) return { ...(v as object), op: k }
+      if (typeof v === 'string' && k === 'replace_all') return { op: k, [s.body]: v }
+    }
+    const text = o.text ?? o.content
+    if (o.old !== undefined && o.new !== undefined) return { ...o, op: 'str_replace' }
+    if (o[s.body] !== undefined || text !== undefined) return { ...o, op: 'replace_all', [s.body]: o[s.body] ?? text }
+    if (o[s.title] !== undefined) return { ...o, op: s.titleOp }
+    return o
+  }
+
   /** Atomic: returns the new state or throws, never a partial edit. */
   function applyOps(body: string, title: string, ops: Op[]): { body: string; title: string } {
     if (!Array.isArray(ops) || !ops.length) throw new Error('"ops" must be a non-empty array')
     if (ops.length > MAX_OPS) throw new Error(`At most ${MAX_OPS} ops per call (got ${ops.length})`)
+    ops = ops.map(normOp)
     ops.forEach((o, i) => {
       if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error(`Op ${i + 1}: must be an object like {"op":"str_replace","old":"..","new":".."}`)
       if (o.op === 'str_replace') {
@@ -103,7 +126,7 @@ export function versioned<T extends VItem>(s: VSpec) {
         body = body.replace(old, () => str(o.new, 'new'))
       } else if (o.op === s.titleOp) title = title200(o[s.title])
       else if (o.op === 'replace_all') body = str(o[s.body], s.body)
-      else throw new Error(`Op ${i + 1}: unknown op "${o.op}"`)
+      else throw new Error(`Op ${i + 1}: ${o.op === undefined ? 'missing "op"' : `unknown op "${o.op}"`}. Valid ops: ${validOps.join(', ')}. Shape: {"op":"str_replace","old":"..","new":".."}, {"op":"${s.titleOp}","${s.title}":".."}, {"op":"replace_all","${s.body}":".."}`)
     })
     return { body: big(body), title }
   }
@@ -147,6 +170,7 @@ export function versioned<T extends VItem>(s: VSpec) {
     const r = rec(cur)
     if (typeof base !== 'number' || !Number.isInteger(base) || base < 1) throw new Error(`"baseVersion" must be a positive integer (the version from ${s.readTool})`)
     if (!Array.isArray(ops) || !ops.length) throw new Error('"ops" must be a non-empty array')
+    ops = ops.map(normOp)
     const stale = `${N} is at version ${cur.version} (you sent ${base}). Call ${s.readTool} for the current ${s.body}, then retry.`
     if (base !== cur.version && !ops.every((o) => o?.op === 'str_replace')) throw new Error(stale)
     try {
@@ -206,5 +230,5 @@ export function versioned<T extends VItem>(s: VSpec) {
     })
   }
 
-  return { items, versions, applyOps, write, restore, remove, edit, routes }
+  return { items, versions, opsParam, applyOps, write, restore, remove, edit, routes }
 }

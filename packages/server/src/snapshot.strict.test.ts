@@ -42,7 +42,6 @@ test('Anthropic snapshot: no strict tool contains an object node without propert
     const strict = s.params.filter((p: any) => p.strict)
     assert.ok(strict.length > 0)
     for (const p of strict as any[]) assert.deepEqual(emptyObjects(p.input_schema), [], p.name)
-    assert.ok(!strict.some((p: any) => p.name === 'file_edit'), 'file_edit (free-form ops) is not strict')
-    assert.ok(s.params.some((p: any) => p.name === 'file_edit'), 'file_edit is still offered')
+    assert.ok(s.params.some((p: any) => p.name === 'file_edit'), 'file_edit is still offered (its ops now have a typed item schema)')
   } finally { cleanup() }
 })

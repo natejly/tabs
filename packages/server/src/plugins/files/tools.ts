@@ -307,7 +307,7 @@ export const fileTools: ToolDef[] = [
       path: S('File path (@crew/... for a shared file)'),
       id: S('File id (instead of path)'),
       baseVersion: { type: 'number', description: 'Version you based the edit on' },
-      ops: { type: 'array', description: 'Ops in order', items: { type: 'object' } },
+      ops: V.opsParam(),
     },
     required: ['baseVersion', 'ops'],
     summary: (i) => `Edit file ${i.path ?? i.id}`,
