@@ -14,6 +14,7 @@ import { clearPreface, clearVoiceThread, noteVoiceSummary, prewarmVoice, pushVoi
 import { triage } from '../../decisions.js'
 import { openAiFor, type Deps } from './transcriber.js'
 import { liveUpgrades } from './live.js'
+import { voiceTurnRoute } from './route.js'
 import { downloadModel, findBrew, installWhisper, isInstalling, localProvision, localStatus, MODELS, setModel, whisperTranscriber, type WhisperDeps } from './whisper.js'
 import type { Ctx } from '../../ctx.js'
 
@@ -97,6 +98,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     version: '1.0.0',
     description: 'Dictation and voice calls',
     tools: [speakTool, handbackTool],
+    settings: { fields: [{ key: 'voiceAckMs', kind: 'number', label: 'Spoken acknowledgement delay (ms)', min: 0, max: 5000, default: 1200, legacy: 'voiceAckMs' }] },
     guide: GUIDE,
     hot: [],
     outbound: [],
@@ -115,6 +117,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > General > Voice.' }
       }
     },
+    turnRoute: voiceTurnRoute,
     turnDone: (ctx, e) => {
       const n = noteVoiceSummary(ctx, e.messageId, e.text)
       if (n) { ctx.hub.publish('voice', { type: 'summary', agentId: n.agentId, text: n.summary }); return }

@@ -252,7 +252,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/stop-all', (c) => {
     ctx.settings.setHalted(true)
     const loop = ctx.loop as unknown as { interruptAll?(): unknown }
-    const interrupted = loop.interruptAll?.()
+    let interrupted: unknown
+    try { interrupted = loop.interruptAll?.() } catch (e) { log.error('plugin', `[stop-all] interruptAll failed: ${errMsg(e)}`) } // the rest of the kill switch must still run
     const deniedApprovals = ctx.approvals.denyAll('Stopped by the kill switch')
     let pausedRoutines = 0
     for (const r of ctx.scheduler.list()) if (!r.paused) (ctx.scheduler.update(r.id, { paused: true, pausedBy: 'halt' }), pausedRoutines++)

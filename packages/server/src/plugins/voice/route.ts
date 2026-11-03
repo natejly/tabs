@@ -1,8 +1,8 @@
-import { REVIEWER_MODEL, VOICE_PROSE_INSTRUCTION, wantsSpokenReply, type VoiceModelMode } from '@boathouse/protocol'
-import { OPENAI_CHEAP, providerOf } from './providers/models.js'
-
-/** The small model of each provider. Never another provider's: that would reset the Bot's session. */
-export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' }
+import { VOICE_PROSE_INSTRUCTION, wantsSpokenReply, type VoiceModelMode } from '@boathouse/protocol'
+import type { Agent, SendPromptRequest } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { cachedModels } from '../../providers/keys.js'
+import { FAST, providerOf } from '../../providers/models.js'
 
 // ponytail: keyword screen, not a classifier; anything unsure goes to the Bot's own model. Upgrade to a tiny router model if it misroutes.
 const NEEDS_TOOLS = /\b(calendar|email|e-mail|mail|inbox|schedule|meeting|search|google|find|look\s?up|check|remind|reminder|send|write|draft|read|open|file|folder|run|remember|recall|save|note|weather|news|price|stock|score|today|tomorrow|tonight|yesterday|this (week|morning|afternoon)|next (week|month)|what'?s on|what is on|how much|how many|download|install|create|make|delete|book|order|buy|call|text|message|summari[sz]e|translate|research|code|build|fix|debug|task|todo|list)\b/i
@@ -31,4 +31,13 @@ export function spokenPreface(voice: boolean, text: string): string | undefined 
 export function heardNote(heard: string): string {
   const h = heard.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(-600)
   return `<heard>The owner interrupted your last spoken reply. ${h ? `They heard only up to: "${h}"` : 'They heard none of it'}. Do not assume they heard the rest.</heard>`
+}
+
+/** The voice plugin's `turnRoute`: a spoken turn on a free Bot may run on the small model; every user turn gets the spoken-prose rule when its reply will be spoken. */
+export function voiceTurnRoute(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; busy: boolean }): { turnModel?: string; preface?: string; note?: string } {
+  const { agent, req } = t
+  const botModel = ctx.settings.modelFor(agent)
+  const fast = req.voice && agent.kind === 'bot' && !t.busy ? routeVoiceModel({ mode: req.voice.model, text: req.text, botModel, known: cachedModels(ctx, providerOf(botModel)) }) : undefined
+  const preface = spokenPreface(!!req.voice, req.text)
+  return { ...(fast?.fast ? { turnModel: fast.model } : {}), ...(preface ? { preface } : {}), ...(req.voice?.heard !== undefined ? { note: heardNote(req.voice.heard) } : {}) }
 }

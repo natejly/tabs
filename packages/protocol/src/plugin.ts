@@ -3,3 +3,24 @@ export type Capability =
   | 'net' | 'net:google' | 'host_shell' | 'box' | 'fs:files' | 'fs:dataRoot'
   | 'credentials' | 'vault:resolve' | 'db:own' | 'inbox' | 'triggers'
   | 'threads' | 'loop:runTurn' | 'settings:own'
+
+/** Plugin-owned settings, stored under `settings.plugins[id]`. Never safety keys (the server rejects those at boot). `legacy` = the flat top-level Settings key this field used to live in: migration source and dual read/write mirror (so an older app build keeps working). */
+export interface SettingsSchema {
+  fields: Array<
+    | { key: string; kind: 'toggle'; label: string; default: boolean; legacy?: string }
+    | { key: string; kind: 'select'; label: string; options: { value: string; label: string }[]; default: string; legacy?: string }
+    | { key: string; kind: 'number'; label: string; min: number; max: number; default: number; legacy?: string }
+    | { key: string; kind: 'text'; label: string; default: string; multiline?: boolean; legacy?: string }
+  >
+  /** Keys hidden unless Dev mode is on. */
+  devOnly?: string[]
+}
+
+/** Portable card: a generalisation of iOS WidgetCardModel (title/chip/lines/rows/actions). */
+export interface CardModel {
+  title: string; chip?: string; lines: string[]
+  rows: { id: string; title: string; detail?: string; done?: boolean; toggle?: CardAction }[]
+  actions: CardAction[]
+}
+export interface CardAction { label: string; action: string; input?: Record<string, unknown>; primary?: boolean; textKey?: string; url?: string; confirm?: boolean }
+export interface CardSpec { model(data: unknown, state?: string): CardModel | undefined }
