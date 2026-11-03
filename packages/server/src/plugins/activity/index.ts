@@ -5,6 +5,7 @@ import { cleanLine, Narrator, pickModel, SCHEMA, SYSTEM } from './narrator.js'
 /** Simple chat's live activity line. Not Bot-facing: it only listens to the hub and publishes transient `activity` events. */
 const activity: PluginManifest = {
   id: 'activity',
+  halt: () => 0, // start() subscribes to events for status lines; a late summary is cosmetic (open question: in-flight summarize review is not aborted)
   name: 'Live activity',
   icon: 'sparkle',
   version: '1.0.0',

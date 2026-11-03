@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { test } from 'node:test'
-import { ComputerRuntime } from '../renderer/src/pages/SettingsComputer'
+import { ComputerRuntime } from '../renderer/src/plugins/computer/SettingsComputer'
 
 const html = (appleAvailable: boolean, value: 'docker' | 'apple-container' = 'docker') =>
   renderToStaticMarkup(createElement(ComputerRuntime, {
