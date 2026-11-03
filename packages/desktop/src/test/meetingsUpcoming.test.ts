@@ -1,7 +1,7 @@
 import type { UpcomingMeeting } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bannerText, pickUpcoming, pollUpcoming } from '../renderer/src/lib/meetings/upcoming'
+import { bannerText, pickUpcoming, pollUpcoming } from '../renderer/src/plugins/meetings/lib/upcoming'
 
 const NOW = 1_000_000_000
 const min = (n: number) => n * 60_000

@@ -28,9 +28,9 @@ test('every Settings page id is a core entry or exactly one plugin entry', () =>
   assert.ok(SETTINGS_PAGES.includes('routines'))
 })
 
-test('old import paths remain as shims and Settings has no hardcoded plugin pages', () => {
-  for (const f of ['pages/SettingsMemory', 'pages/SettingsComputer', 'pages/SettingsDevices', 'pages/SettingsVoice', 'components/meetings/MeetingsSettings', 'components/code/ReposSettings', 'components/ChromeLogins', 'plugins/SchemaFields', 'pages/Routines', 'components/RoutineCard', 'lib/routineSplit']) {
-    assert.match(read(fs.existsSync(path.join(R, `${f}.tsx`)) ? `${f}.tsx` : `${f}.ts`), /export \{[^}]+\} from '/, f)
+test('old shim paths are gone and Settings has no hardcoded plugin pages', () => {
+  for (const f of ['pages/SettingsMemory', 'pages/SettingsComputer', 'pages/SettingsDevices', 'components/meetings/MeetingsSettings', 'components/code/ReposSettings', 'components/ChromeLogins', 'plugins/SchemaFields', 'pages/Routines', 'components/RoutineCard', 'lib/routineSplit']) {
+    assert.ok(!fs.existsSync(path.join(R, `${f}.tsx`)) && !fs.existsSync(path.join(R, `${f}.ts`)), f)
   }
   const s = read('pages/Settings.tsx')
   for (const n of ['MemoryPage', 'ComputerSettings', 'DevicesPage', 'PhoneAccess']) assert.equal(s.includes(n), false, n)
