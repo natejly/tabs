@@ -134,6 +134,8 @@ const code: PluginManifest = {
   outbound: [],
   defaultEnabled: true,
   requires: 'box',
+  // Its Deno runs live only inside a turn and die with that turn's abort signal, which Stop all aborts; nothing else to stop.
+  halt: () => 0,
   // Once: existing Bots predate this plugin. After the flag, an owner who turns it off stays off.
   migrate: (ctx) => {
     if (kvGet(ctx.db, 'code.plugin_given')) return
