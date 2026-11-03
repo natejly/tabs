@@ -9,6 +9,7 @@ import { blobPath, commitBlob, discardStaged, readBlob, readRange, stageBuffer, 
 import { type Detected } from '../../uploads/detect.js'
 import { EXTRACT_READ_MAX, MB, MESSAGE_TEXT_CHARS, NATIVE_PDF_BYTES, NATIVE_PDF_PAGES, NATIVE_TEXT_CHARS } from '../../uploads/limits.js'
 import { readStaged } from '../../uploads/read.js'
+import { imageSize, MAX_IMAGE_BYTES, MAX_IMAGE_PX } from '../../image.js'
 import type { ContentBlock } from '../types.js'
 
 /** A composer upload waiting for (or already sent with) a prompt. Binary kinds keep the original in the blob store. */
@@ -97,11 +98,17 @@ export async function prepareStaged(ctx: Ctx, agentId: string, rawName: string, 
   return { name: r.name, d: r.d, size: st.size, ...(blobId ? { blobId } : {}), text: r.text, ...(r.pages ? { pages: r.pages } : {}), ...(r.sheets ? { sheets: r.sheets } : {}) }
 }
 
-export function addAttachment(ctx: Ctx, agentId: string, p: Prepared): AttachmentRef {
-  if (p.d.kind === 'image') throw new HttpError(400, 'Attach images directly; this is for documents')
+/** `extra`: a stored file that is not a composer upload (Gmail): its source taints reads, and it counts as already sent so attachment_read is offered. */
+export function addAttachment(ctx: Ctx, agentId: string, p: Prepared, extra: Partial<Pick<Attachment, 'source' | 'sentAt' | 'sessionId'>> = {}): AttachmentRef {
+  if (p.d.kind === 'image') { // same limits as a pasted image: the API refuses bigger ones
+    const big = `"${p.name}" is too large; images can be up to ${MAX_IMAGE_BYTES / MB} MB and ${MAX_IMAGE_PX} px on a side`
+    if (p.size > MAX_IMAGE_BYTES) throw new HttpError(400, big)
+    const f = p.blobId ? blobPath(ctx.cfg.dataRoot, p.blobId) : undefined, s = f ? imageSize(readRange(f, 0, 65536)) : undefined
+    if (s && Math.max(s.w, s.h) > MAX_IMAGE_PX) throw new HttpError(400, big)
+  }
   const a: Attachment = {
     id: uid(), agentId, name: p.name, kind: p.d.kind, size: p.size, mediaType: p.d.mediaType, text: p.text, createdAt: Date.now(),
-    ...(p.blobId ? { blobId: p.blobId } : {}), ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}),
+    ...(p.blobId ? { blobId: p.blobId } : {}), ...(p.pages ? { pages: p.pages } : {}), ...(p.sheets ? { sheets: p.sheets } : {}), ...extra,
   }
   return refOf(attachments(ctx).put(a))
 }
@@ -148,6 +155,14 @@ export async function content(ctx: Ctx, refs: AttachmentRef[], caps: { documents
     if (!a) {
       const t: ContentBlock = { type: 'text', text: `Attached file "${r.name}" is no longer available.` }
       native.push(t); history.push(t)
+      continue
+    }
+    if (a.kind === 'image') { // a vision model sees it this turn only (non-vision providers swap it for a note); history keeps a line
+      const src = a.blobId ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined
+      const t: ContentBlock = { type: 'text', text: `[image attachment ${a.name} id=${a.id}: use attachment_read {id: "${a.id}", image: true} to view again${caps.computer !== false ? `; in your computer at ${boxPath(a)}` : ''}]` }
+      history.push(t)
+      native.push(t)
+      if (src && nativeBytes + a.size <= NATIVE_PDF_BYTES) { nativeBytes += a.size; native.push({ type: 'image', source: { type: 'base64', media_type: a.mediaType as 'image/png', data: src.toString('base64') } }) }
       continue
     }
     const bytes = a.kind === 'pdf' && caps.documents && (a.pages ?? 0) <= NATIVE_PDF_PAGES && a.blobId && nativeBytes + a.size <= NATIVE_PDF_BYTES ? readBlob(ctx.cfg.dataRoot, a.blobId) : undefined

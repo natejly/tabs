@@ -122,14 +122,16 @@ test('grid route: sheets and capped rows for files and attachments; not for pdfs
   assert.equal((await app.request(`/api/files/${p.id}/grid`, { headers: A })).status, 400)
 }))
 
-test('attachments: upload, delete frees the blob, sent survives, 24 h sweep, images refused', () => withCtx(async ({ ctx, a, app }) => {
+test('attachments: upload, delete frees the blob, sent survives, 24 h sweep, images accepted', () => withCtx(async ({ ctx, a, app }) => {
   const r = await up(app, a, 'hello.pdf', hello(), '/api/attachments')
   const ref = await r.json() as AttachmentRef
   assert.deepEqual(ref, { id: ref.id, name: 'hello.pdf', kind: 'pdf', size: hello().length, pages: 2 })
   assert.equal(blobs(ctx).length, 1)
   assert.equal((await app.request(`/api/attachments/${ref.id}`, { method: 'DELETE', headers: A })).status, 200)
   assert.deepEqual(blobs(ctx), [])
-  assert.equal((await up(app, a, 'pixel.png', png(), '/api/attachments')).status, 400)
+  const img = await up(app, a, 'pixel.png', png(), '/api/attachments') // images are attachments too (attread.test.ts covers limits)
+  assert.equal(img.status, 200)
+  assert.equal((await app.request(`/api/attachments/${((await img.json()) as AttachmentRef).id}`, { method: 'DELETE', headers: A })).status, 200)
 
   const old = await (await up(app, a, 'old.pdf', pdf(['old']), '/api/attachments')).json() as AttachmentRef
   const sent = await (await up(app, a, 'sent.pdf', pdf(['sent']), '/api/attachments')).json() as AttachmentRef
