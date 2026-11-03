@@ -1,7 +1,7 @@
 import type { AppRow } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
-import { chromeLabel, type ChromeStatus } from '../../lib/chromeStatus'
+import { chromeLabel, type ChromeStatus } from './chromeStatus'
 import { Sec } from '../../pages/common'
 
 const steps = [

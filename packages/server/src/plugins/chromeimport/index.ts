@@ -328,6 +328,7 @@ const chromeimport: PluginManifest = {
     drop(agentId)
     void wipe(ctx, agentId, { blob: false }) // key row gone; the blob goes with the box
   },
+  halt: () => 0, // the sweep only expires/revokes imported logins (removes access) and imports start only on the owner's click; Stop all must not pause it or expired cookies would stay alive
   start(ctx) {
     // Pending removals are stored rows, so they survive a restart: listen again for the browser starting, and finish them now if it is already up.
     for (const id of new Set(grants(ctx).list().map((g) => g.agentId))) {
