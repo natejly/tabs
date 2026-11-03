@@ -5,7 +5,7 @@ import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
-import { ProviderError, StreamStall } from './providers/wire.js'
+import { ProviderError, StreamStall, TtftTimeout } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
@@ -384,7 +384,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
 const NET_CODES = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|ENOTFOUND|EAI_AGAIN)$/
 const causes = (e: unknown): any[] => { const out: any[] = []; for (let c = (e as any)?.cause; c && out.length < 3; c = c.cause) out.push(c); return out }
 const bodyType = (e: unknown): string | undefined => { const b = (e as any)?.error; return b?.error?.type ?? b?.type }
-const isNodeNet = (e: unknown): boolean =>
+export const isNodeNet = (e: unknown): boolean =>
   (e instanceof TypeError && /fetch failed|terminated/i.test(e.message)) || [e, ...causes(e)].some((c) => NET_CODES.test(c?.code ?? ''))
 
 /** Plain (log-safe) description of a model failure: provider, status, code, request id, message and the cause chain. */
@@ -474,6 +474,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     const m = safeProviderText((e as any).error?.error?.message ?? (e as any).error?.message)
     return { message: `${e.status ? `Model error (${e.status})` : 'Anthropic error'}${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
+  if (e instanceof TtftTimeout) return { message: `The model didn't start answering within ${e.capMs >= 60_000 ? `${+(e.capMs / 60_000).toFixed(1)} minutes` : `${Math.round(e.capMs / 1000)}s`}`, code: 'timeout' }
   if (e instanceof ConfigError) return { message: e.message, code: 'config' }
   if (e instanceof BudgetError) return { message: e.message, code: 'budget' }
   if (e instanceof HaltedError) return { message: e.message, code: 'halted' }

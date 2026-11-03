@@ -89,6 +89,7 @@ export const csv = (): Buffer => Buffer.from('a,b\n1,2\n3,4\n')
 export const png = (): Buffer => Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 export const hello = (): Buffer => pdf(['Hello page one', 'Second page text'])
 
+// receipt.png and photo.jpg are made by hand on macOS (not here): receipt.png = renderPdfPage(pdf(['Receipt Total 42.50 USD']), 1, out, 360); photo.jpg = `sips -s format jpeg -s formatOptions 40 -Z 160 receipt.png`.
 if (process.argv[1]?.endsWith('make-fixtures.ts')) {
   const d = new URL('.', import.meta.url).pathname
   const out: Record<string, Buffer> = {
