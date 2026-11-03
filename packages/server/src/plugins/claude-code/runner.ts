@@ -23,6 +23,7 @@ import { addEvent, config, env as clock, events, originOf, repoOf, sessions, syn
 import { judge, env as watchEnv } from './watch.js'
 import { claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
@@ -90,7 +91,7 @@ interface Live {
   /** Interactive mode: clears the hooks tail and the startup timer. */
   unwatch?: () => void
 }
-const livesByCtx = new WeakMap<Ctx, Map<string, Live>>()
+const livesByCtx = new CtxWeakMap<Map<string, Live>>()
 /** The live session's shared record, if it is running. */
 export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
 /** Last owner-reported viewport for a live session. */

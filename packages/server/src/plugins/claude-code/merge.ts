@@ -12,6 +12,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import { branchOf, diffFiles, git, isClean } from './git.js'
 import { buildEnv, liveRec, save } from './runner.js'
 import { env as clock, merges, repoOf, sessions, type Rec } from './store.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 const QA_TIMEOUT_MS = 20 * 60_000
 const TAIL = 20 * 1024
@@ -36,7 +37,7 @@ export const env = {
 }
 
 // ---- worker: one promise chain per ctx, so jobs run strictly one at a time in creation order ----
-const chains = new WeakMap<Ctx, Promise<void>>()
+const chains = new CtxWeakMap<Promise<void>>()
 const kick = (ctx: Ctx): void => void chains.set(ctx, (chains.get(ctx) ?? Promise.resolve()).then(() => runNext(ctx)).catch((e) => {
   // runNext itself threw (store/IO), outside runJob's try: never leave a job stuck "running".
   const msg = scrub(ctx, errMsg(e))

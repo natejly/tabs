@@ -11,6 +11,7 @@ import { chromeMacos, LoginsError } from './logins.js'
 import { drop, scrubText } from './scrub.js'
 import { persist, prune, restore, SealedUnreadable, wipe } from './sealed.js'
 import { sandboxFor } from '../computer/sandbox.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Chrome login import: the owner copies the logins of sites they pick from their Mac's Chrome into one Bot's browser. No tools: the Bot cannot start or read an import. */
 const SITE_RE = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/
@@ -84,7 +85,7 @@ async function withBrowser<T>(ctx: Ctx, agentId: string, fn: (cdp: NonNullable<A
 }
 
 // ---- when the Bot's browser starts: finish pending removals, and notice a wiped profile ----
-const watched = new WeakMap<Ctx, Map<string, () => void>>()
+const watched = new CtxWeakMap<Map<string, () => void>>()
 function watch(ctx: Ctx, agentId: string): void {
   const m = watched.get(ctx) ?? watched.set(ctx, new Map()).get(ctx)!
   if (m.has(agentId)) return

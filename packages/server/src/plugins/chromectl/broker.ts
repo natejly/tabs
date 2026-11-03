@@ -7,6 +7,7 @@ import { verifyCaptureToken } from '../capture/index.js'
 import { extensionPaired } from '../capture/index.js'
 import { allowedOrigins } from './pair.js'
 import { getSites } from './policy.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** What the broker needs from a socket: a `ws` WebSocket, or a fake in tests. */
 export interface Sock {
@@ -129,7 +130,7 @@ export class Broker {
   }
 }
 
-const brokers = new WeakMap<Ctx, Broker>()
+const brokers = new CtxWeakMap<Broker>()
 export const brokerFor = (ctx: Ctx): Broker => brokers.get(ctx) ?? brokers.set(ctx, new Broker(ctx)).get(ctx)!
 
 /** `GET /ext/chrome`: the extension's websocket. The hello token (the capture token) is the credential; browser pages can't open it. */

@@ -2,6 +2,7 @@ import type { CatalogEntry, CatalogResponse } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { download, deps } from './net.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 export const CATALOG_MAX_BYTES = 256 * 1024
 export const CATALOG_MAX_ENTRIES = 500
@@ -50,7 +51,7 @@ export function parseCatalog(text: string): CatalogEntry[] {
   })
 }
 
-const cache = new WeakMap<Ctx, { repo: string; at: number; entries: CatalogEntry[] }>()
+const cache = new CtxWeakMap<{ repo: string; at: number; entries: CatalogEntry[] }>()
 /** The configured catalog. Fetches only when the owner asks: a click, never at boot; cached for an hour unless `refresh`. */
 export async function loadCatalog(ctx: Ctx, refresh = false): Promise<CatalogResponse | null> {
   const repo = ctx.settings.get().pluginCatalog.trim()
