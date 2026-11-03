@@ -674,7 +674,7 @@ test('coalesce: repeat cards in one run fold into one entry; each call keeps its
   const pendingId = () => (approvalEntries().find((e) => e.body.kind === 'approval' && e.body.status === 'pending')!.body as { approvalId: string }).approvalId
   const ids: string[] = []
   for (const label of ['Scroll up', 'Scroll up again', 'Press ESC']) {
-    const p = call('chrome/google.com/scroll', label)
+    const p = call('chrome/google.com', label)
     await waitFor(() => approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending' && e.body.summary === label))
     const id = pendingId()
     for (const old of ids) assert.equal(ctx.approvals.resolve(old, 'allow-once'), false) // a stale id never approves the current action
@@ -687,8 +687,8 @@ test('coalesce: repeat cards in one run fold into one entry; each call keeps its
   const body = approvalEntries()[0].body as { history?: string[]; status: string }
   assert.deepEqual(body.history, ['Scroll up', 'Scroll up again'])
   // another key or run starts a new card
-  const other = call('chrome/other.net/scroll', 'x'); await waitFor(() => approvalEntries().length === 2)
-  const nr = call('chrome/google.com/scroll', 'y', 'r2'); await waitFor(() => approvalEntries().length === 3)
+  const other = call('chrome/other.net', 'x'); await waitFor(() => approvalEntries().length === 2)
+  const nr = call('chrome/google.com', 'y', 'r2'); await waitFor(() => approvalEntries().length === 3)
   ctx.approvals.resolve(pendingId(), 'deny'); ctx.approvals.denyAll?.('t')
   await Promise.all([other, nr])
 })
