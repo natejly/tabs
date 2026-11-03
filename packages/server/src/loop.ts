@@ -768,9 +768,13 @@ export class Loop {
   interruptAll(): number {
     for (const a of this.isolated.keys()) a.abort()
     for (const set of this.aux.values()) for (const a of set) a.abort()
-    for (const p of this.ctx.plugins.list()) p.threads?.interruptAll?.(this.ctx)
+    let halted = 0
+    for (const p of this.ctx.plugins.list()) {
+      p.threads?.interruptAll?.(this.ctx)
+      try { halted += p.halt?.(this.ctx) || 0 } catch { /* one plugin failing must not break Stop all */ }
+    }
     const busy = new Set([...this.runs.keys(), ...this.sides.keys(), ...this.bursts.keys()])
-    let n = [...busy].filter((id) => this.interrupt(id)).length
+    let n = halted + [...busy].filter((id) => this.interrupt(id)).length
     // L4: workers of an idle Bot too, and shell jobs (a halt stops everything; a per-Bot Stop leaves jobs running).
     for (const a of this.ctx.agents.list()) if (!busy.has(a.id)) n += this.stopWorkers(a.id)
     return n + this.ctx.tasks.cancelJobs()
