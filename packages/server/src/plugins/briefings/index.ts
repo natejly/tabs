@@ -12,6 +12,8 @@ export const schema = z.object({
   meetings: z.object({ enabled: bool, leadMinutes: z.union([z.literal(5), z.literal(10), z.literal(15), z.literal(30)]), notify: bool, related: bool }),
 })
 
+let running: AbortController | undefined // the tick in flight, doubles as the busy flag
+
 const briefings: PluginManifest = {
   id: 'briefings',
   name: 'Briefings',
@@ -24,13 +26,13 @@ const briefings: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   collections: ['briefings_config'],
+  halt: () => { if (!running || running.signal.aborted) return 0; running.abort(); return 1 }, // in-flight tick must not post after Stop all
   start(ctx) {
     const st: State = { fetchedAt: 0, events: [] }
-    let busy = false
     const t = setInterval(() => {
-      if (busy) return
-      busy = true
-      tick(ctx, Date.now(), st).catch((e) => log.error('briefings', `[briefings] ${e instanceof Error ? e.message : e}`)).finally(() => { busy = false })
+      if (running) return
+      const ac = running = new AbortController()
+      tick(ctx, Date.now(), st, undefined, ac.signal).catch((e) => log.error('briefings', `[briefings] ${e instanceof Error ? e.message : e}`)).finally(() => { running = undefined })
     }, 60_000)
     t.unref()
     return () => clearInterval(t)
