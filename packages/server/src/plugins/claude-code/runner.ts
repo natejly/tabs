@@ -19,7 +19,7 @@ import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { addEvent, config, env as clock, events, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
@@ -381,7 +381,7 @@ function shut(l: Live): void {
 export const LOW_MEMORY_PCT = 20
 const OFF = 'Claude Code is off. Turn it on from the Apps page'
 /** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
-export const MAX_SESSIONS = 3
+export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
 export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
 export const REPO_RULES_WARNING = 'This repo ships its own Claude Code allow rules/hooks'
