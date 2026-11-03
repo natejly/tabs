@@ -42,7 +42,7 @@
       },
       {
         "name": "task",
-        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true with worker stops that worker now (owner says stop/cancel).",
+        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -57,7 +57,7 @@
             },
             "stop": {
               "type": "boolean",
-              "description": "With worker: stop its running work now instead of sending a follow-up (description/prompt not needed)"
+              "description": "Stop instead of follow-up (no description/prompt needed)"
             },
             "agent": {
               "type": "string",
@@ -690,7 +690,7 @@
       },
       {
         "name": "task",
-        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true with worker stops that worker now (owner says stop/cancel).",
+        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true stops that worker now, or all yours if worker is omitted (owner says stop/cancel).",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -704,7 +704,7 @@
             },
             "stop": {
               "type": "boolean",
-              "description": "With worker: stop its running work now instead of sending a follow-up (description/prompt not needed)"
+              "description": "Stop instead of follow-up (no description/prompt needed)"
             },
             "agent": {
               "type": "string",
