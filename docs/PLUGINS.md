@@ -88,7 +88,7 @@ Every plugin hook and tool receives a proxy of `Ctx`, not the real one (`plugins
 |---|---|
 | `ctx.settings.put(patch)` | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
 | `ctx.agents.update(id, patch)` | `patch` has `skipPermissions`, `allowTools`, `approvalModes` or `agentBox` |
-| `ctx.approvals` | any access, unless the plugin id is in `APPROVALS_PLUGINS` (`claude-code`, `agents`, `chromectl`, `vault`) |
+| `ctx.approvals` | any access, unless the plugin id is in `APPROVALS_PLUGINS` (a temporary built-in list derived from each plugin's import closure; contract test (e) keeps it in sync) |
 | `ctx.bridge` | the manifest lacks `host_shell` |
 | `ctx.vault.<anything but scrubAll>` | the manifest lacks `vault:resolve` (`scrubAll` is redaction only, so it is always allowed) |
 
