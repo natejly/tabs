@@ -95,7 +95,7 @@ function routes(app: Hono, ctx: Ctx): void {
     if (row.origin.kind === 'local') throw new HttpError(400, 'This package was installed from your computer. Pick the folder or zip again to compare it.')
     return c.json(await stageOrigin(ctx, row.origin, row.id))
   })
-  app.delete('/api/pkgs/:id', async (c) => (await remove(ctx, rowOf(ctx, c.req.param('id')).id), c.json({ ok: true })))
+  app.delete('/api/pkgs/:id', async (c) => { const no = denyNonOwner(c); if (no) return no; await remove(ctx, rowOf(ctx, c.req.param('id')).id); return c.json({ ok: true }) })
 }
 
 /** Declarative plugin packages (skills, remote MCP definitions, guide text; never code) and the Settings > Plugins manager. */

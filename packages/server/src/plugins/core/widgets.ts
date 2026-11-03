@@ -1,6 +1,7 @@
 import type { WidgetActionResponse } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import type { Principal } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { runOwnerTool, targetOf } from '../../toolpipeline.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
@@ -267,7 +268,7 @@ export function cleanInput(decl: WidgetAction['input'], raw: Record<string, unkn
 
 /** The one path for a widget button, from the card route or the inbox: policy, tool_call card, busy guard and audit all apply. */
 export const WIDGET_DONE = 'Already done'
-export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawInput?: Record<string, unknown>): Promise<WidgetEntry> {
+export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawInput?: Record<string, unknown>, by?: Principal): Promise<WidgetEntry> {
   const e = ctx.tx.get(id)
   if (!e || e.body.kind !== 'widget') throw new HttpError(404, 'No such widget')
   const w = e as WidgetEntry
@@ -278,6 +279,7 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
   if (ctx.plugins.status(m).state !== 'ready') throw new HttpError(409, `${m.name} is disconnected`)
   const act = Object.hasOwn(wt.actions, action) ? wt.actions[action]! : undefined
   if (!act) throw new HttpError(404, 'No such action')
+  if (act.ownerOnly && by?.kind !== 'owner') throw new HttpError(403, 'Only the home device can do that') // fail closed; before busy/try so no note lands on the card
   if (w.body.state !== 'active' || busy.has(id)) throw new HttpError(409, WIDGET_DONE)
   busy.add(id)
   let ok = false
@@ -307,6 +309,6 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
 export function widgetRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/widgets/:entryId/action', async (c) => {
     const b = body.parse(await c.req.json())
-    return c.json({ entry: await runWidgetAction(ctx, c.req.param('entryId'), b.action, b.input) } satisfies WidgetActionResponse)
+    return c.json({ entry: await runWidgetAction(ctx, c.req.param('entryId'), b.action, b.input, (c as unknown as { get(k: string): Principal | undefined }).get('principal')) } satisfies WidgetActionResponse)
   })
 }
