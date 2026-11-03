@@ -1,4 +1,3 @@
-import { log } from '../../log.js';
 import type { TriggerDef } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
@@ -106,10 +105,11 @@ async function pollAccount(ctx: Ctx, a: Account): Promise<number> {
 }
 
 /** Poll the signed-in accounts (only `ids`, when given). One account failing does not stop the others; the first error is thrown at the end. */
-export async function pollGmail(ctx: Ctx, ids?: Set<string>): Promise<number> {
+export async function pollGmail(ctx: Ctx, ids?: Set<string>, signal?: AbortSignal): Promise<number> {
   let n = 0
   let err: unknown
   for (const a of accounts(ctx).list()) {
+    if (signal?.aborted) break // Stop all: no further fires or cursor moves (unmoved cursor = retried next poll)
     if (a.invalid || permsOf(a).gmail === 'off' || (ids && !ids.has(a.id))) continue
     try { n += await pollAccount(ctx, a) } catch (e) { err ??= e }
   }
@@ -117,17 +117,13 @@ export async function pollGmail(ctx: Ctx, ids?: Set<string>): Promise<number> {
   return n
 }
 
-/** Polls every minute while a routine subscribes; with none, the saved position is dropped so a later start begins from now. */
-export function startGmailTrigger(ctx: Ctx): () => void {
-  let busy = false
-  const t = setInterval(() => {
-    if (busy) return
+/** Kernel job: polls every minute while a routine subscribes; with none, the saved position is dropped so a later start begins from now. The runner skips overlapping ticks and ticks while halted. */
+export const gmailJob = {
+  id: 'gmail-trigger', every: POLL_MS,
+  async run(ctx: Ctx, signal: AbortSignal): Promise<void> {
     const w = watched(ctx)
     for (const c of cursors(ctx).list()) if (!w.has(c.id)) cursors(ctx).del(c.id)
     if (!w.size) return
-    busy = true
-    pollGmail(ctx, w).catch((e) => log.error('google', '[google] gmail trigger poll failed:', { extra: errMsg(e) })).finally(() => (busy = false))
-  }, POLL_MS)
-  t.unref()
-  return () => clearInterval(t)
+    await pollGmail(ctx, w, signal)
+  },
 }
