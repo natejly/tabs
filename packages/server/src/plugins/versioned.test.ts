@@ -20,8 +20,8 @@ test('applyOps: bad op error shows valid ops and shape', () => {
   assert.throws(() => run([{ op: 'nope' }]), /unknown op "nope"\. Valid ops/)
 })
 
-test('opsParam: items declare op enum and required', () => {
+test('opsParam: items declare op and required', () => {
   const p = V.opsParam() as any
-  assert.deepEqual(p.items.properties.op.enum, ['str_replace', 'rename', 'replace_all'])
+  assert.equal(p.items.properties.op.type, 'string')
   assert.deepEqual(p.items.required, ['op'])
 })

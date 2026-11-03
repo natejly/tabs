@@ -268,8 +268,8 @@ export const fileTools: ToolDef[] = [
   {
     name: 'file_read',
     readOnly: true,
-    description: 'Read a file by path (or id): current version number, then its text. Optional from/to (1-based inclusive lines) or heading read just that part.',
-    properties: { path: S('File path, e.g. notes/plan.md (@crew/... for a shared file)'), id: S('File id (instead of path)'), ...RANGE_PROPS },
+    description: 'Read a file by path or id: version number, then text. from/to (1-based lines) or heading read part.',
+    properties: { path: S('Path, e.g. notes/plan.md (@crew/... if shared)'), id: S('Id (instead of path)'), ...RANGE_PROPS },
     required: [],
     summary: (i) => `Read file ${i.path ?? i.id}`,
     async run(i, c) {
@@ -282,8 +282,8 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_create',
-    description: 'Create a text file (md, txt, csv, json or source code) in this Bot\'s files, or shared with its crew (scope "crew"). The path may include folders ("notes/plan.md"); they are made as needed. Returns its id.',
-    properties: { path: S('File path with extension, e.g. notes/plan.md'), name: S('File name with extension (same as path)'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'crew'], description: 'bot (default), or crew: every member of this crew sees it' } },
+    description: 'Create a text file (md, txt, csv, json, code) in this Bot\'s files, or shared with its crew (scope "crew"). Path may include folders ("notes/plan.md"), made as needed. Returns its id.',
+    properties: { path: S('File path with extension, e.g. notes/plan.md'), name: S('File name with extension (same as path)'), text: S('Full text'), scope: { type: 'string', enum: ['bot', 'crew'], description: 'bot (default) or crew (shared with the crew)' } },
     required: ['text'],
     summary: (i) => `Create file "${i.path ?? i.name}"`,
     async present(_ctx, i) {
@@ -302,11 +302,11 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_edit',
-    description: `Edit a file in place with up to ${MAX_OPS} ops, applied all-or-nothing: str_replace {old,new} (old must match exactly once), rename {name}, replace_all {text}. baseVersion is the version you last saw; if it is stale, unique str_replace ops still apply.`,
+    description: `Edit a file, atomic, up to ${MAX_OPS} ops: {"op":"str_replace","old","new"}, {"op":"rename","name"}, {"op":"replace_all","text"}. Stale baseVersion: only unique str_replace.`,
     properties: {
       path: S('File path (@crew/... for a shared file)'),
       id: S('File id (instead of path)'),
-      baseVersion: { type: 'number', description: 'Version you based the edit on' },
+      baseVersion: { type: 'number' },
       ops: V.opsParam(),
     },
     required: ['baseVersion', 'ops'],
@@ -368,8 +368,8 @@ export const fileTools: ToolDef[] = [
   {
     name: 'file_search',
     readOnly: true,
-    description: 'Search the text of this Bot\'s files (and the crew\'s, and the text of uploaded PDF/DOCX/XLSX) by meaning and by words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches the literal string instead.',
-    properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal string match, e.g. an id or a phone number' } },
+    description: 'Search this Bot\'s files (and the crew\'s, and uploaded PDF/DOCX/XLSX text) by meaning and words. Returns `[n] path:line: snippet (id …)` citations. exact: true matches literally.',
+    properties: { q: S('What to find'), folder: S('Only search inside this folder'), exact: { type: 'boolean', description: 'true for a literal match, e.g. an id' } },
     required: ['q'],
     summary: (i) => `Search files for "${String(i.q ?? '').slice(0, 40)}"`,
     async present(_ctx, i) {
