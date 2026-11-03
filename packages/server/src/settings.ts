@@ -103,7 +103,7 @@ const quickOf = (q?: { enabled?: boolean; model?: string }) => ({
 })
 
 /** Version of the flat -> settings.plugins[id] copy; bump when a release declares more `legacy` fields. */
-const PLUGINS_V = 1
+const PLUGINS_V = 2 // 2: retrieval.rerank
 type Field = SettingsSchema['fields'][number]
 const unsafeName = (k: string) => SETTINGS_SAFETY.includes(k) || /skip|approv/i.test(k)
 /** Why `v` is not a valid value for `f`, else undefined. */
