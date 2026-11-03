@@ -1,6 +1,6 @@
 import { CORE_PLUGIN } from '@boathouse/protocol'
 import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
-import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest, type PluginStatus } from './types.js'
+import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest, type PluginStatus, type WidgetAction, type WidgetType } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, kvGet, kvSet, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
@@ -8,6 +8,8 @@ import { checkProvisions, SLOTS } from '../slots.js'
 import { log } from '../log.js'
 import { errMsg } from '../util.js'
 import { startJobs } from './jobs.js'
+import { memo, scopeCtx, type Memo } from './scope.js'
+import { rawCtx } from '../rawctx.js'
 
 const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\[]?(\w+)/i.exec(ddl)?.[1]?.toLowerCase()
 
@@ -42,6 +44,12 @@ export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; sche
   }
   return { colls: ms.flatMap((m) => m.collections ?? []), schema: ms.flatMap((m) => m.schema ?? []) }
 }
+
+/** view -> original, so `view(view(m))` and registry lookups see the real manifest. */
+const ORIG = new WeakMap<object, PluginManifest>()
+const unview = (m: PluginManifest): PluginManifest => ORIG.get(m) ?? m
+/** Kept raw: slots.ts keys by Provision, tools are collected/compared by identity, and `provides` stays on the raw ctx. */
+const RAW_KEYS = new Set<string | symbol>(['tools', 'provides'])
 
 type Factory = (id: string) => PluginManifest | undefined
 
@@ -86,7 +94,46 @@ export class Plugins {
     for (const m of BUILTIN) this.register(m)
   }
 
+  private views = new WeakMap<PluginManifest, PluginManifest>()
+  /**
+   * Per-manifest view (identity-stable, idempotent): reads live from the original, and every ctx-taking hook (also inside inbox, threads, jobs, widgets)
+   * gets `scopeCtx(ctx, original)` in place of the registry's raw ctx. Warn-only. `tools`/`provides` stay original.
+   */
+  view(m: PluginManifest): PluginManifest {
+    const o = unview(m)
+    let v = this.views.get(o)
+    if (!v) { v = this.wrap(o, o) as PluginManifest; ORIG.set(v, o); this.views.set(o, v) }
+    return v
+  }
+  private wrap(t: object, owner: PluginManifest): object {
+    const m: Memo = new Map()
+    const sc = (a: unknown) => (a && typeof a === 'object' && rawCtx(a as Ctx) === rawCtx(this.ctx) ? scopeCtx(this.ctx, owner) : a)
+    const nest = (src: unknown, make: () => unknown, k: string | symbol) => memo(m, k, src, make)
+    return new Proxy(t, {
+      get: (_, k) => {
+        const v = Reflect.get(t, k, t)
+        if (RAW_KEYS.has(k) || !v || (typeof v !== 'function' && typeof v !== 'object')) return v
+        if (typeof v === 'function') return nest(v, () => (...a: unknown[]) => (v as (...x: unknown[]) => unknown).apply(t, a.map(sc)), k)
+        if (t === owner && (k === 'inbox' || k === 'threads')) return nest(v, () => this.wrap(v, owner), k)
+        if (t === owner && k === 'jobs' && Array.isArray(v)) return nest(v, () => v.map((j) => this.wrap(j, owner)), k)
+        if (t === owner && k === 'widgets') return nest(v, () => this.widgets(v as Record<string, WidgetType>, owner), k)
+        return v
+      },
+    })
+  }
+  /** Widget action `run(ctx, ...)` is a hook too; other fields pass through. */
+  private widgets(src: Record<string, WidgetType>, owner: PluginManifest): Record<string, WidgetType> {
+    const out: Record<string, WidgetType> = {}
+    for (const [type, wt] of Object.entries(src)) {
+      const actions: Record<string, WidgetAction> = {}
+      for (const [n, a] of Object.entries(wt.actions)) actions[n] = a.run ? { ...a, run: (c, ...r) => a.run!.call(a, rawCtx(c) === rawCtx(this.ctx) ? scopeCtx(this.ctx, owner) : c, ...r) } : a
+      out[type] = { ...wt, actions }
+    }
+    return out
+  }
+
   register(m: PluginManifest): void {
+    m = unview(m)
     checkSafety(m)
     checkProvisions(m, this.map.values())
     this.map.set(m.id, m)
@@ -119,7 +166,7 @@ export class Plugins {
   private saveSeen(): void { kvSet(this.ctx.db, SEEN_KEY, JSON.stringify([...this.seen!])) }
   /** Add `m` (and the plugins/skills it bundles) to every Bot's allowlist. */
   enableForAll(m: PluginManifest, only?: (a: Agent) => boolean): void {
-    const b = m.bundle?.(this.ctx) ?? {}
+    const b = this.view(m).bundle?.(this.ctx) ?? {}
     const ids = [m.id, ...(b.plugins ?? [])]
     for (const a of this.ctx.agents.list()) {
       if (a.kind !== 'bot' || (only && !only(a))) continue
@@ -134,14 +181,14 @@ export class Plugins {
 
   get(id: string): PluginManifest | undefined {
     const known = this.map.get(id)
-    if (known) return known
+    if (known) return this.view(known)
     const f = this.factories.get(id.split(':')[0])
     const made = id.includes(':') ? f?.(id) : undefined
-    if (made) this.map.set(id, made)
-    return made
+    if (made) this.map.set(id, unview(made))
+    return made && this.view(made)
   }
   list(): PluginManifest[] {
-    return [...this.map.values()]
+    return [...this.map.values()].map((m) => this.view(m))
   }
   /** The plugin whose conversation driver owns thread `id`, if any. */
   threadDriver(id: string): PluginManifest | undefined {
@@ -164,7 +211,7 @@ export class Plugins {
     if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? 'Turned off. Turn it on from the Apps page.' : 'Turned off in Settings > Plugins.' }
     let st: PluginStatus
     try {
-      st = m.status?.(this.ctx) ?? { state: 'ready' }
+      st = this.view(m).status?.(this.ctx) ?? { state: 'ready' }
     } catch (e) {
       return { state: 'error', error: errMsg(e) }
     }
@@ -183,6 +230,7 @@ export class Plugins {
 
   /** How the owner connects `m`: its own descriptor, else by connection type; a consumer whose engine is missing opens Settings > Plugins. */
   connectVia(m: PluginManifest): ConnectVia {
+    m = this.view(m)
     const own = m.connectVia?.(this.ctx)
     if (own) return own
     if (m.connection) return { kind: m.connection.provider === 'mcp' ? 'mcp' : 'oauth' }
