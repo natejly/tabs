@@ -30,7 +30,6 @@ import { PluginSettings } from '../components/PluginSurfaces'
 import { QuickChecks } from './SettingsVoice'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
-import { Routines } from './Routines'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { RecentErrors } from './RecentErrors'
 import { HealthPage } from './Health'
@@ -55,7 +54,6 @@ const CORE_PAGES: Partial<Record<SettingsPage, { label: string; icon: IconName }
   apps: { label: 'Apps', icon: 'apps' },
   usage: { label: 'Usage', icon: 'usage' },
   activity: { label: 'Activity', icon: 'activity' },
-  routines: { label: 'Routines', icon: 'routines' },
   models: { label: 'Models', icon: 'sparkle' },
   context: { label: 'Context', icon: 'brain' },
   limits: { label: 'Limits', icon: 'ban' },
@@ -173,7 +171,6 @@ export function Settings() {
           
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
-          {cur === 'routines' && <Routines />}
           {cur === 'loop' && <LoopLog />}
           {cur === 'health' && <HealthPage save={save} />}
           {cur === 'models' && <ModelsPage save={save} />}
