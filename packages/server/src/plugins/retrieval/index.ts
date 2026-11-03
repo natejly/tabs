@@ -154,6 +154,7 @@ export async function sweep(ctx: Ctx): Promise<void> {
 const SWEEP_DELAY_MS = 3000
 const retrieval: PluginManifest = {
   id: 'retrieval',
+  halt: () => 0, // start() runs indexing (hash/embed), not agent actions; nothing here acts on the owner's behalf after Stop all
   name: 'Document search',
   icon: 'search',
   version: '1.0.0',

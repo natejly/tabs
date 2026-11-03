@@ -11,6 +11,7 @@ const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.inst
 
 const agents: PluginManifest = {
   id: 'agents',
+  halt: () => 0, // start() only reacts to agent changes (local identity fields); exchange replies and gates already check settings.halted
   childExcluded: true,
   name: 'Subagents',
   icon: 'users',

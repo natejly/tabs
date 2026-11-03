@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { kvGet, kvSet } from '../../db.js'
 import { ownerOnly } from '../../auth.js'
+import { rawCtx } from '../../rawctx.js'
 import type { PluginManifest } from '../types.js'
 import { extensionPaired } from '../capture/index.js'
 import { brokerFor, chromeUpgrades } from './broker.js'
@@ -28,7 +29,7 @@ const chromectl: PluginManifest = {
   routes(app, ctx) {
     app.use('/api/chromectl/*', ownerOnly)
     app.get('/api/chromectl/status', (c) => c.json({ connected: brokerFor(ctx).connected, active: brokerFor(ctx).active, stopped: brokerFor(ctx).stopped, extensionPaired: extensionPaired(ctx), sites: getSites(ctx) }))
-    app.put('/api/chromectl/sites', async (c) => c.json({ sites: setSites(ctx, z.object({ sites: sitesSchema }).parse(await c.req.json()).sites) }))
+    app.put('/api/chromectl/sites', async (c) => c.json({ sites: setSites(rawCtx(ctx) /* trustedDomains is a safety key; this route is behind ownerOnly above */, z.object({ sites: sitesSchema }).parse(await c.req.json()).sites) }))
     mcpRoute(app, ctx)
   },
 }

@@ -77,6 +77,7 @@ function holdResume(ctx: Ctx, agent: Agent, info: { source: string }): boolean {
 
 const recovery: PluginManifest = {
   id: 'recovery',
+  halt: () => 0, // start() syncs the resume journal; auto-resume checks settings.halted, so Stop all is already respected
   name: 'Crash recovery',
   icon: 'refresh',
   version: '1.0.0',
