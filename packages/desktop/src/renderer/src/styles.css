@@ -1265,7 +1265,7 @@ html:not([data-dev]) .desc { display: none !important; }
 .rail-folder:hover .crew-ava { background: color-mix(in srgb, var(--text) 14%, transparent); }
 .rail-folder.active .crew-ava { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
 .folder-grid { display: grid; grid-template-columns: 17px 17px; gap: 4px; }
-.folder-more { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--sec) 28%, transparent); color: var(--text); font-size: var(--fs-0); font-weight: 600; line-height: 1; }
+.folder-more { width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--sec) 28%, transparent); color: var(--text); font-size: 9px; font-weight: 600; line-height: 1; }
 .rail-label { max-width: 62px; font-size: var(--fs-0); line-height: 16px; color: var(--text-3); text-align: center; margin-bottom: var(--s-1); }
 .rail-head { -webkit-app-region: no-drag; display: flex; align-items: center; justify-content: center; gap: 2px; width: 100%; flex: none; margin: var(--s-1) 0 0; padding: 2px 0; border: 0; background: none; color: var(--text-3); font-size: var(--fs-0); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; line-height: 16px; }
 .rail-head:hover { color: var(--text); }
