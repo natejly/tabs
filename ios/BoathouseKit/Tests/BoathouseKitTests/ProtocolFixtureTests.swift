@@ -32,6 +32,13 @@ final class ProtocolFixtureTests: XCTestCase {
         XCTAssertGreaterThan(entries, 0)
     }
 
+    func testWidgetCardDecodes() throws {
+        let json = #"{"kind":"widget","type":"x.y","fallback":"f","card":{"title":"T"}}"#
+        guard case .widget(let w) = try JSONDecoder().decode(EntryBody.self, from: Data(json.utf8)) else { return XCTFail("not a widget") }
+        XCTAssertNotNil(w.card)
+        XCTAssertEqual(WidgetCardModel(card: w.card)?.title, "T")
+    }
+
     // Hand-written samples in the TS shapes, so decoding is covered even without the generated fixtures.
     func testInlineSamplesDecode() throws {
         let samples: [(String, String)] = [
@@ -47,6 +54,7 @@ final class ProtocolFixtureTests: XCTestCase {
             ("artifact", #"{"kind":"artifact","type":"canvas","id":"c","title":"T","version":2}"#),
             ("outbox", #"{"kind":"outbox","id":"o","pluginId":"google","summary":"s","dueAt":1,"status":"held","from":{"email":"a@b.c","color":"blue"}}"#),
             ("widget", #"{"kind":"widget","pluginId":"p","type":"core.confirm","data":{"a":[1,2]},"fallback":"f","state":"active"}"#),
+            ("widget", #"{"kind":"widget","pluginId":"google","type":"google.email","data":{},"fallback":"f","card":{"title":"T","lines":["l"],"rows":[],"actions":[]}}"#),
             ("error", #"{"kind":"error","message":"boom"}"#),
             ("notice", #"{"kind":"notice","text":"n"}"#),
             ("event_line", #"{"kind":"event_line","text":"New routine “Morning digest”","open":{"kind":"routine","id":"r"}}"#),

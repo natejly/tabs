@@ -13,8 +13,10 @@ public struct WidgetCardModel: Equatable, Sendable {
         public var textKey: String?
         /// Open this URL instead of calling the server.
         public var url: URL?
-        public init(label: String, action: String, input: [String: JSONValue] = [:], primary: Bool = false, textKey: String? = nil, url: URL? = nil) {
-            self.label = label; self.action = action; self.input = input; self.primary = primary; self.textKey = textKey; self.url = url
+        /// Ask before running (the server marks sends/RSVPs `confirm`).
+        public var confirm: Bool
+        public init(label: String, action: String, input: [String: JSONValue] = [:], primary: Bool = false, textKey: String? = nil, url: URL? = nil, confirm: Bool = false) {
+            self.label = label; self.action = action; self.input = input; self.primary = primary; self.textKey = textKey; self.url = url; self.confirm = confirm
         }
         public static func open(_ s: String?) -> Action? {
             guard let s, let u = URL(string: s), u.scheme == "https" || u.scheme == "http" else { return nil }
@@ -40,12 +42,42 @@ public struct WidgetCardModel: Equatable, Sendable {
     public init(title: String, chip: String? = nil, lines: [String] = [], rows: [Row] = [], actions: [Action] = []) {
         self.title = title; self.chip = chip; self.lines = lines; self.rows = rows; self.actions = actions
     }
+
+    /// Lenient decode of the server's `card`: nil unless it has a title; bad rows/actions are skipped, a wrong top-level shape is nil.
+    public init?(card: JSONValue?) {
+        guard case .object(let o)? = card, let title = o["title"]?.stringValue, !title.isEmpty else { return nil }
+        func list(_ k: String) -> [JSONValue]? { guard let v = o[k], v != .null else { return [] }; return v.arrayValue }
+        guard let ls = list("lines"), let rs = list("rows"), let acts = list("actions") else { return nil }
+        func action(_ v: JSONValue) -> Action? {
+            guard let label = v["label"]?.stringValue, let name = v["action"]?.stringValue else { return nil }
+            var input: [String: JSONValue] = [:]
+            if let i = v["input"] { guard case .object(let d) = i else { return nil }; input = d }
+            var url: URL?
+            if let u = v["url"] { guard let a = Action.open(u.stringValue) else { return nil }; url = a.url }
+            return Action(label: label, action: name, input: input, primary: v["primary"]?.boolValue == true, textKey: v["textKey"]?.stringValue, url: url, confirm: v["confirm"]?.boolValue == true)
+        }
+        self.init(title: title, chip: o["chip"]?.stringValue, lines: ls.compactMap(\.stringValue),
+                  rows: rs.compactMap { r in
+                      guard let id = r["id"]?.stringValue, let t = r["title"]?.stringValue else { return nil }
+                      return Row(id: id, title: t, detail: r["detail"]?.stringValue, done: r["done"]?.boolValue, toggle: r["toggle"].flatMap(action))
+                  },
+                  actions: acts.compactMap(action))
+    }
 }
 
 public enum WidgetCards {
     static func s(_ v: JSONValue?) -> String? { v?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
     static func who(_ v: JSONValue?) -> String { s(v?["name"]) ?? s(v?["email"]) ?? "Unknown" }
     static let rsvp: [String: String] = ["accepted": "Going", "declined": "Declined", "tentative": "Maybe"]
+
+    /// Widget types with a phone-built card (kept so they look exactly as before). Any other type uses the server's `card` when it carries one.
+    public static let custom: Set<String> = ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft", "computer.newfiles",
+                                             "computer.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "ambition.plan", "claude-code.pick_repo"]
+    /// Custom card first, then the server-built card, then the switch's default (never blank, never a crash on a bad card).
+    public static func resolve(type: String, data: JSONValue?, state: String?, fallback: String, card: JSONValue?) -> WidgetCardModel? {
+        if !custom.contains(type), let m = WidgetCardModel(card: card) { return m }
+        return model(type: type, data: data, state: state, fallback: fallback)
+    }
 
     /// Nil for types handled elsewhere (choice/confirm, handoff, event results) or with nothing to show.
     public static func model(type: String, data: JSONValue?, state: String?, fallback: String) -> WidgetCardModel? {
