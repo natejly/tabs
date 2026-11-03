@@ -1,6 +1,7 @@
 import type { AuthorizedBy, Initiator, Surface, Thumb, ToolStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { OUTBOUND_SURFACE, WRITES_SURFACE, outboundOf } from './plugins/types.js'
+import { ownerCtx } from './plugins/scope.js'
 import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
 import { redactSecrets, redactValue } from './redact.js'
 import { eventLine, quoted } from './eventline.js'
@@ -108,7 +109,7 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {
-      ctx, t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach() {},
+      ctx: ownerCtx(ctx, o.plugin), t, signal: o.signal ?? new AbortController().signal, toolUseId, toolEntryId: entryId, authorizedBy, source, isChild: false, turn, tail() {}, trusted: o.trusted, attach() {},
       widget: widgetPoster(ctx, o.plugin, t, turn, toolUseId),
     })
     fin('done', out)

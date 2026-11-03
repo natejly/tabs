@@ -15,6 +15,7 @@ import { spillView } from './outputs.js'
 import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
 import { abortJobs } from './plugins/jobs.js'
+import { ownerCtx } from './plugins/scope.js'
 import { FAST, providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
@@ -1690,7 +1691,7 @@ export class Loop {
         sset.add(sac)
         // T2: the turn does not wait on a tool that ignores the abort signal, and no call holds it past the deadline.
         return raceRun(def.run(sealed?.input ?? input, {
-        ctx, t, signal, steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal, steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         attach(imgs, th) {
           for (const i of imgs) images.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 } })
