@@ -1,6 +1,7 @@
 import { noReplyHoldback, stripInjected, stripNoReply, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
+import { pluginDecisionWidgets } from '../plugins/registry'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
@@ -13,10 +14,10 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
-  'core.choice', 'core.confirm', 'core.plan', 'core.questions', 'google.draft', 'google.event',
+  'core.choice', 'core.confirm', 'core.plan', 'core.questions',
   'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'claude-code.questions', 'meetings.card', 'ambition.plan',
 ])
-export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || /purchase|checkout/i.test(type)
+export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || pluginDecisionWidgets.has(type) || /purchase|checkout/i.test(type)
 
 /** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
 /** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
