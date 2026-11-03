@@ -6,7 +6,7 @@ import { enqueue, push, recoverMerges } from './merge.js'
 import { hookRoutes } from './policy.js'
 import { codeRoutes } from './routes.js'
 import { haltSessions, liveRec, recoverSessions, resume, steer, stop, tick, watch } from './runner.js'
-import { config, merges, repoOf, sessions } from './store.js'
+import { CODE_SETTINGS, config, merges, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git } from './git.js'
 import { pickRepoWidget } from './pickrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
@@ -49,6 +49,8 @@ const plugin: PluginManifest = {
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
   halt: haltSessions,
+  client: { ios: 'bespoke' }, // iOS draws claude-code.session / pick_repo via WidgetCards.custom: no `cards` here
+  settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
   hot: [],
   outbound: [],
   defaultEnabled: true,
@@ -75,6 +77,7 @@ const plugin: PluginManifest = {
     : { state: 'ready' },
   connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
   migrate: async (ctx) => {
+    syncCodeConfig(ctx)
     recoverSessions(ctx)
     await recoverMerges(ctx)
   },

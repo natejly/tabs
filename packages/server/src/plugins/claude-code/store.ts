@@ -1,8 +1,11 @@
 import { EventEmitter } from 'node:events'
+import { z } from 'zod'
+import { kvGet, kvSet } from '../../db.js'
 import { log } from '../../log.js';
 import { redactSecrets } from '../../redact.js'
 import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
+import type { SettingsSchema } from '@boathouse/protocol'
 import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
@@ -18,11 +21,70 @@ export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin 
 export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s) })
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
+/** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
+export const MAX_SESSIONS = 3
+/** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
+export const SCALAR = {
+  maxBudgetUsd: z.number().positive().max(1000),
+  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(1).max(1440).optional(), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
+  maxSessions: z.number().int().min(1).max(20).optional(),
+}
+type Key = keyof typeof SCALAR
+const TEXT: Key[] = ['model', 'cliPath', 'defaultAgentId']
+const OPT_NUM = { stallMin: DEFAULT_CONFIG.stallMin!, turnCapMin: DEFAULT_CONFIG.turnCapMin!, maxSessions: MAX_SESSIONS } as Partial<Record<Key, number>>
+/** Non-safety scalars only. repos, permissions (approval modes) and interactive (turns off approval gating) stay in the claude_code_config collection. Desktop keeps its bespoke ReposSettings page, so no generic form renders this. */
+export const CODE_SETTINGS: SettingsSchema = { fields: [
+  // The route accepts any positive budget (e.g. 0.5), so the min is the smallest positive number.
+  { key: 'maxBudgetUsd', kind: 'number', label: 'Budget per session (USD)', min: Number.MIN_VALUE, max: 1000, default: DEFAULT_CONFIG.maxBudgetUsd },
+  { key: 'idleCloseMin', kind: 'number', label: 'Close idle sessions after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.idleCloseMin },
+  { key: 'stallMin', kind: 'number', label: 'Stop a silent session after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.stallMin! },
+  { key: 'turnCapMin', kind: 'number', label: 'Max minutes per turn', min: 1, max: 1440, default: DEFAULT_CONFIG.turnCapMin! },
+  { key: 'maxSessions', kind: 'number', label: 'Max concurrent sessions', min: 1, max: 20, default: MAX_SESSIONS },
+  { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }, { value: 'apiKey', label: 'Anthropic API key (optional)' }], default: 'cli' },
+  { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
+  { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
+  { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },
+] }
+
+const SYNCED = 'claude_code.config_synced'
+/** Stored plugins values that pass the route's checks; '' (text "unset") and anything invalid is dropped. */
+const valid = (raw: unknown): Record<string, unknown> => {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+    const p = k in SCALAR ? SCALAR[k as Key].safeParse(v) : undefined
+    if (p?.success && p.data !== undefined && p.data !== '') out[k] = p.data
+  }
+  return out
+}
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
   const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
-  return { ...DEFAULT_CONFIG, ...c, permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
+  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
-export const saveConfig = (ctx: Ctx, c: CodeConfig): void => void configs(ctx).put({ ...c, id: 'main' })
+/** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
+const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
+  const have = ctx.settings.get().plugins?.['claude-code'] ?? {}
+  const m: Record<string, unknown> = {}
+  for (const k of Object.keys(SCALAR) as Key[]) {
+    const v = c[k] ?? (TEXT.includes(k) ? '' : k in have ? OPT_NUM[k] : undefined)
+    if (v !== undefined && (v === '' || valid({ [k]: v })[k] !== undefined)) m[k] = v
+  }
+  return m
+}
+export const saveConfig = (ctx: Ctx, c: CodeConfig): void => {
+  configs(ctx).put({ ...c, id: 'main' }) // the collection stays authoritative for rollback builds
+  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } })
+  kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
+}
+/** Boot: the collection differs from the last copy (first run, or an older build wrote it after a rollback) -> copy its valid keys into settings.plugins['claude-code']. Idempotent; never deletes the collection record. */
+export function syncCodeConfig(ctx: Ctx): void {
+  const rec = configs(ctx).get('main')
+  if (!rec) return
+  const raw = JSON.stringify(rec)
+  if (raw === kvGet(ctx.db, SYNCED)) return
+  const m = mirror(ctx, rec)
+  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } })
+  kvSet(ctx.db, SYNCED, raw)
+}
 export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)
 
 /** Test seam: the clock. */
