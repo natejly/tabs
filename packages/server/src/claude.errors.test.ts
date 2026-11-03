@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClaude, describeApiError, errorDetails, STRICT_REJECTED, guardTiming, isTransient, retryDelay, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
 import { createOpenAI } from './providers/openai.js'
-import { ProviderError, StreamStall, failure } from './providers/wire.js'
+import { ProviderError, StreamStall, TtftTimeout, failure } from './providers/wire.js'
 import { HttpError } from './util.js'
 
 guardTiming.retryMs = 1
@@ -177,6 +177,43 @@ test('sse idle watchdog throws the typed StreamStall', async () => {
   const { sse } = await import('./providers/wire.js')
   const res = new Response(new ReadableStream({ start() {} }))
   await assert.rejects(async () => { for await (const _ of sse(res, 20)) void _ }, (e) => e instanceof StreamStall && /stalled/.test((e as Error).message))
+})
+
+const sseRes = (chunks: { at: number; text: string }[], open = true) => new Response(new ReadableStream({
+  start(c) { const e = new TextEncoder(); for (const k of chunks) setTimeout(() => c.enqueue(e.encode(k.text)), k.at); if (!open) setTimeout(() => c.close(), Math.max(...chunks.map((k) => k.at)) + 5) },
+}))
+async function logged<T>(fn: () => Promise<T>): Promise<{ r: PromiseSettledResult<T>; lines: any[] }> {
+  const orig = process.stderr.write.bind(process.stderr)
+  const lines: any[] = []
+  process.stderr.write = ((x: any) => { try { lines.push(JSON.parse(String(x))) } catch { /* not ours */ } return true }) as any
+  const r = await fn().then((value) => ({ status: 'fulfilled', value }) as const, (reason) => ({ status: 'rejected', reason }) as const)
+  process.stderr.write = orig as any
+  return { r, lines: lines.filter((l) => l.msg === 'model stream timing') }
+}
+test('TTFT cap: keepalives alone do not count as a first token', async () => {
+  const { sse } = await import('./providers/wire.js')
+  const res = sseRes([{ at: 5, text: ': ping\n\n' }, { at: 15, text: 'event: ping\ndata: {}\n\n' }, { at: 30, text: 'data: {"type":"response.created"}\n\n' }, { at: 45, text: 'data: {"type":"response.in_progress"}\n\n' }])
+  const { r, lines } = await logged(async () => { for await (const _ of sse(res, 1000, { provider: 'openai', model: 'openai:x', source: 'user', ttftMs: 80 })) void _ })
+  assert.equal(r.status, 'rejected')
+  const e = (r as PromiseRejectedResult).reason
+  assert.ok(e instanceof TtftTimeout && e instanceof StreamStall && /no first token after/.test(e.message))
+  assert.ok(isTransient(e))
+  assert.match(describeApiError(new TtftTimeout(300_000)).message, /didn't start answering within 5 minutes/)
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].fields.outcome, 'ttft_timeout')
+  assert.equal(lines[0].fields.ttftMs, undefined)
+  assert.deepEqual(lines[0].fields.events, { ping: 1, 'response.created': 1, 'response.in_progress': 1 })
+})
+test('TTFT cap: a real event before the cap succeeds and logs ttftMs without content', async () => {
+  const { sse } = await import('./providers/wire.js')
+  const res = sseRes([{ at: 5, text: 'data: {"type":"response.created"}\n\n' }, { at: 30, text: 'data: {"type":"response.output_text.delta","delta":"SECRET"}\n\n' }, { at: 400, text: 'data: [DONE]\n\n' }], false)
+  const { r, lines } = await logged(async () => { let n = 0; for await (const _ of sse(res, 1000, { provider: 'openai', model: 'openai:x', ttftMs: 150 })) n++; return n })
+  assert.equal(r.status, 'fulfilled')
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].fields.outcome, 'ok')
+  assert.ok(lines[0].fields.ttftMs >= 25 && lines[0].fields.ttftMs < 150)
+  assert.ok(lines[0].fields.totalMs >= 400)
+  assert.doesNotMatch(JSON.stringify(lines[0]), /SECRET/)
 })
 
 test('budget and halted refusals show their real text', async () => {
