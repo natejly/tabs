@@ -52,7 +52,8 @@ export function toolLabel(name, input) {
         case 'box_shell':
         case 'host_shell': return `Ran \`${trunc(str(input, 'command'))}\``;
         case 'box_read_file':
-        case 'host_read_file': return `Read ${str(input, 'path')}`.trim();
+        case 'host_read_file':
+        case 'host_read_pdf': return `Read ${str(input, 'path')}`.trim();
         case 'box_view_image': return `Looked at ${str(input, 'path')}`.trim();
         case 'box_list_directory':
         case 'host_list_directory': return `Listed ${str(input, 'path') || 'a directory'}`;
@@ -102,6 +103,7 @@ const TOOLS = {
     box_write_file: ["Write a file on {bot}'s computer", 'writing files'],
     host_shell: ['Run a command on your computer', 'running commands'],
     host_read_file: ['Read a file on your computer', 'reading files'],
+    host_read_pdf: ['Read a PDF on your computer', 'reading files'],
     host_list_directory: ['List a folder on your computer', 'listing folders'],
     host_write_file: ['Write a file on your computer', 'writing files'],
     host_session_start: ['Start a terminal session on your computer', 'terminal sessions'],
