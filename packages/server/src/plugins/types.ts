@@ -273,4 +273,4 @@ export const outboundOf = (m: Pick<PluginManifest, 'outbound' | 'risk'>): string
 export const untrustedOf = (m: Pick<PluginManifest, 'untrusted' | 'risk'>): string[] => [...(m.untrusted ?? []), ...(m.risk?.untrusted ?? [])]
 
 /** The only built-ins whose tools may define `skipApproval` (it waives the owner's card). Packages and MCP servers are built without it; anything else fails at boot. */
-export const SKIP_APPROVAL_PLUGINS = new Set(['chromectl', 'imessage'])
+export { SKIP_APPROVAL_PLUGINS } from './skipapproval.js'
