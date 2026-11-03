@@ -77,10 +77,11 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
   return {
     async stream(req, h) {
       const body = { ...toChatRequest(req, splitModel(req.model).id), stream: true, stream_options: { include_usage: true }, ...(req.effort && name === 'Fireworks' ? { reasoning_effort: req.effort } : {}) } // 'none' is rejected by GLM-5.3; the Local llama.cpp client doesn't take it
+      const t0 = Date.now()
       const res = await postJson(name, f, `${base()}/chat/completions`, key(), body, req.signal)
       const acc = { text: '', reasoning: '', calls: [] as { id: string; name: string; args: string }[], finish: undefined as string | undefined, usage: undefined as any, id: undefined as string | undefined, model: undefined as string | undefined }
       let started = false, thinkStarted = false
-      for await (const e of sse(res)) {
+      for await (const e of sse(res, undefined, { provider: name.toLowerCase(), model: req.model, source: req.source, t0 })) {
         if (e.data === '[DONE]') break
         const d = JSON.parse(e.data)
         if (d.error) throw streamError(name, d, res)
