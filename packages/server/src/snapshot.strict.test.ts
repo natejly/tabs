@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BUILTIN } from './plugins/builtin.js'
-import { buildSnapshot, closeObjects } from './snapshot.js'
+import { buildSnapshot, closeObjects, MAX_STRICT_OPTIONAL, MAX_STRICT_TOOLS, optionalParams } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 /** Object nodes strict mode would close to "no properties at all". */
@@ -44,5 +44,25 @@ test('Anthropic snapshot: no strict tool contains an object node without propert
     for (const p of strict as any[]) assert.deepEqual(emptyObjects(p.input_schema), [], p.name)
     assert.ok(!strict.some((p: any) => p.name === 'file_edit'), 'file_edit (free-form ops) is not strict')
     assert.ok(s.params.some((p: any) => p.name === 'file_edit'), 'file_edit is still offered')
+  } finally { cleanup() }
+})
+
+test('optionalParams counts non-required properties at every depth', () => {
+  assert.equal(optionalParams({ type: 'object', properties: { a: {}, b: {} }, required: ['a'] }), 1)
+  assert.equal(optionalParams({ type: 'object', required: ['l'], properties: { l: { type: 'array', items: { type: 'object', properties: { x: {}, y: {} }, required: ['x'] } }, u: { anyOf: [{ type: 'object', properties: { z: {} } }] } } }), 3)
+})
+
+test('Anthropic snapshot: strict tools stay within the API optional-parameter and tool budgets', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
+  try {
+    const a = ctx.agents.ensureMain()
+    const check = (label: string) => {
+      const strict = buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any).params.filter((p: any) => p.strict) as any[]
+      assert.ok(strict.length <= MAX_STRICT_TOOLS, label)
+      assert.ok(strict.reduce((t, p) => t + optionalParams(p.input_schema), 0) <= MAX_STRICT_OPTIONAL, label)
+    }
+    check('default plugins')
+    ctx.agents.update(a.id, { plugins: ctx.plugins.list().map((p) => p.id) })
+    check('all plugins')
   } finally { cleanup() }
 })
