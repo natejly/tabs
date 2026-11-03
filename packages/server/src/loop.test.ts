@@ -280,6 +280,7 @@ test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers)
     const calls = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call')
     assert.deepEqual(calls.map((e) => e.body.kind === 'tool_call' && e.body.status), ['cancelled'])
     assert.equal(ctx.agents.get(main.id)!.currentSessionId, main.currentSessionId)
+    assert.deepEqual(ctx.audit.list({ agentId: main.id, kinds: ['voice.escalated'] }).map((e) => e.kind), ['voice.escalated'])
   } finally {
     cleanup()
   }
