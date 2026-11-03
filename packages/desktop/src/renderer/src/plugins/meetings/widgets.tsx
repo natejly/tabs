@@ -1,9 +1,9 @@
 import type { MeetingCardData } from '@boathouse/protocol'
 import type { FC } from 'react'
 import { useApp } from '../../context'
-import { useRecorder } from '../../components/meetings/hooks'
-import { clock } from '../../lib/meetings/text'
-import { recorder } from '../../lib/meetings/recorder'
+import { useRecorder } from './hooks'
+import { clock } from './lib/text'
+import { recorder } from './lib/recorder'
 import { useNow } from '../../ui'
 import { Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
 
