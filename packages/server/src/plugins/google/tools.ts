@@ -641,13 +641,7 @@ function withAccount(d: GTool): ToolDef {
         c.ctx.audit.log('google_from_override', c.t.agent.id, { tool: d.name, from: chosen.email, botAccount: had })
         return d.run(i, bind(c, gate(chosen)))
       }
-      try { return await d.run(i, bind(c, gate(pick(c.ctx, c.t.agent.id, i.account, write, c.trusted)))) } catch (e) {
-        // A read with no account named lands on the default/first one; when that one is Off for this service, use the next readable account instead. A named account still errors.
-        const implicit = !write && !c.trusted?.account && !(typeof i.account === 'string' && i.account.trim())
-        const alt = implicit ? pickAll(c.ctx, c.t.agent.id).find((a) => { try { gate(a); return true } catch { return false } }) : undefined
-        if (!alt) throw e
-        return d.run(i, bind(c, alt))
-      }
+      return d.run(i, bind(c, gate(pick(c.ctx, c.t.agent.id, i.account, write, c.trusted))))
     },
   }
 }
