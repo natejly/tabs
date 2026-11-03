@@ -92,9 +92,10 @@ export function versioned<T extends VItem>(s: VSpec) {
 
   const validOps = ['str_replace', s.titleOp, 'replace_all']
   /** The `ops` tool param: a real item schema so the model sees the shape (no `required` beyond `op`, extra fields per tool). */
-  const opsParam = (extra: Record<string, string> = {}) => ({
-    type: 'array', description: `Ops in order, each an object with an "op" key, e.g. [{"op":"str_replace","old":"..","new":".."}, {"op":"${s.titleOp}","${s.title}":".."}, {"op":"replace_all","${s.body}":".."}]`,
-    items: { type: 'object', properties: { op: { type: 'string', enum: validOps }, old: { type: 'string', description: 'str_replace: text to find (must match once)' }, new: { type: 'string', description: 'str_replace: replacement' }, [s.title]: { type: 'string', description: `${s.titleOp}: the new ${s.title}` }, [s.body]: { type: 'string', description: `replace_all: the whole new ${s.body}` }, ...Object.fromEntries(Object.entries(extra).map(([k, d]) => [k, { type: 'string', description: d }])) }, required: ['op'] },
+  // Open string-valued extras (old/new/title/body vary per tool) keep the tool non-strict; the model still sees `op` + its enum.
+  const opsParam = () => ({
+    type: 'array',
+    items: { type: 'object', properties: { op: { type: 'string' } }, required: ['op'], additionalProperties: { type: 'string' } },
   })
   /** Common wrong shapes made right: `type` for `op`, nested {str_replace:{old,new}} / {replace_all:{text}|"text"}, and op inferred from the keys. */
   const normOp = (o: Op): Op => {
