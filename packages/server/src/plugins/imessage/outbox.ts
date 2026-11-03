@@ -111,3 +111,13 @@ export function clearOutbox(ctx: Ctx): void {
     outbox(ctx).del(h.id)
   }
 }
+
+/** Stop all: cancel every held text now, the same way sweep does when halted. Returns how many. */
+export function haltOutbox(ctx: Ctx): number {
+  let n = 0
+  for (const h of outbox(ctx).list()) {
+    if (h.status !== 'held') continue
+    setStatus(ctx, h, 'cancelled'); ctx.audit.log('imessage_send_cancelled', h.agentId, { id: h.id, why: 'halted' }); n++
+  }
+  return n
+}

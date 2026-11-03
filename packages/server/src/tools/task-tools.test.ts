@@ -160,3 +160,24 @@ test('Retry sends one owner prompt through the Bot, once, and only for a retryab
     assert.equal(sent.length, 1)
   } finally { cleanup() }
 })
+
+test('task {worker, stop:true} cancels a running worker; an idle or unknown one is reported', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown; sendPrompt: unknown }
+    loop.takeSources = () => []
+    loop.sendPrompt = async () => ({})
+    loop.runConversation = (a: { signal: AbortSignal }) => new Promise<string>((res) => a.signal.addEventListener('abort', () => res('aborted'), { once: true }))
+    const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    await task.run({ description: 'browse', prompt: 'p', background: true }, c())
+    const w = ctx.tasks.list(agent.id)[0]!
+    assert.equal(w.status, 'running')
+    assert.match(String(await task.run({ worker: w.id, stop: true }, c())), /Stopped worker .* \(1 run\(s\) cancelled\)/)
+    assert.equal(ctx.tasks.list(agent.id)[0]!.status, 'cancelled')
+    assert.match(String(await task.run({ worker: w.id, stop: true }, c())), /not running; nothing to stop/)
+    await assert.rejects(task.run({ worker: 'nope', stop: true }, c()), /no worker "nope"/)
+    await assert.rejects(task.run({ stop: true }, c()), /stop needs worker/)
+  } finally { cleanup() }
+})
