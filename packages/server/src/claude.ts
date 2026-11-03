@@ -384,7 +384,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
 const NET_CODES = /^(ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE|UND_ERR_SOCKET|UND_ERR_CONNECT_TIMEOUT|ENOTFOUND|EAI_AGAIN)$/
 const causes = (e: unknown): any[] => { const out: any[] = []; for (let c = (e as any)?.cause; c && out.length < 3; c = c.cause) out.push(c); return out }
 const bodyType = (e: unknown): string | undefined => { const b = (e as any)?.error; return b?.error?.type ?? b?.type }
-const isNodeNet = (e: unknown): boolean =>
+export const isNodeNet = (e: unknown): boolean =>
   (e instanceof TypeError && /fetch failed|terminated/i.test(e.message)) || [e, ...causes(e)].some((c) => NET_CODES.test(c?.code ?? ''))
 
 /** Plain (log-safe) description of a model failure: provider, status, code, request id, message and the cause chain. */
