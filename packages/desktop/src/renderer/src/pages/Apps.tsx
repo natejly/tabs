@@ -1,7 +1,7 @@
 import type { AppRow, CapabilitySlot, Skill, StageResponse } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
-import { codexApi } from '../lib/code/api'
+import { CodexStatus } from '../plugins/codex/CodexStatus'
 import { AddMcpDialog } from '../components/apps/AddMcpDialog'
 import { AddSkillDialog } from '../components/apps/AddSkillDialog'
 import { AppDetail } from '../components/apps/AppDetail'
@@ -39,17 +39,6 @@ function AddCard({ label, onClick }: { label: string; onClick(): void }) {
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return <section className="sec" aria-label={title}><h2 className="sec-title">{title}</h2><div className="app-grid">{children}</div></section>
-}
-
-/** One status line for the Codex CLI: installed, and signed in (method word only). */
-function CodexStatus() {
-  const [st, setSt] = useState<{ installed: boolean; loggedIn: boolean; method?: string } | null>(null)
-  useEffect(() => { codexApi.status().then(setSt).catch(() => setSt(null)) }, [])
-  if (!st) return null
-  const text = !st.installed ? 'Not installed · brew install --cask codex or npm i -g @openai/codex'
-    : st.loggedIn ? `Installed · Signed in${st.method ? ` (${st.method})` : ''}`
-    : 'Installed · Not signed in · run codex login in Terminal'
-  return <p className="hint" role="status">{text}</p>
 }
 
 /** Settings > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
