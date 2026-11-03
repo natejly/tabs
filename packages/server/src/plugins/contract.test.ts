@@ -10,7 +10,7 @@ import { FakeClaude, makeCtx } from '../testutil.js'
 import { taintFromResult } from '../snapshot.js'
 import { BUILTIN } from './builtin.js'
 import { checkDeclarations, checkSafety } from './registry.js'
-import { APPROVALS_PLUGINS, PluginScopeError, rawCtx, scopeCtx, SETTINGS_SAFETY } from './scope.js'
+import { AGENT_SAFETY, APPROVALS_PLUGINS, PluginScopeError, rawCtx, scopeCtx, SETTINGS_SAFETY } from './scope.js'
 import { outboundOf, type PluginManifest } from './types.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -142,7 +142,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
       ;(ctx as { vault: unknown }).vault = undefined
       assert.equal(c.vault, undefined)
     }
-    assert.equal(scopeCtx(ctx, { id: 'mac', capabilities: ['host_shell'] } as unknown as PluginManifest).bridge, ctx.bridge)
+    assert.equal(scopeCtx(ctx, { id: 'bridgeuser', capabilities: ['host_shell'] } as unknown as PluginManifest).bridge, ctx.bridge)
     ;(ctx as { vault: unknown }).vault = {}
     assert.equal(scopeCtx(ctx, { id: 'v', capabilities: ['vault:resolve'] } as unknown as PluginManifest).vault, ctx.vault)
 
@@ -154,6 +154,65 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     assert.deepEqual(seen, ['observer:settings.trustedDomains', 'observer:approvals'])
     assert.deepEqual(ctx.settings.get().trustedDomains, ['seen.example'])
   } finally { cleanup() }
+})
+
+// (e) Static guarantee that nothing throws in normal use: plugins call each other's modules with their OWN scoped ctx, so scan the transitive import closure.
+const IMPORT = /(?:from|import\()\s*'(\.[^']*)'/g
+function resolveImport(from: string, spec: string): string | undefined {
+  const base = path.resolve(path.dirname(from), spec.replace(/\.js$/, ''))
+  for (const c of [`${base}.ts`, path.join(base, 'index.ts')]) if (fs.existsSync(c)) return c
+}
+function closureOf(dir: string): string[] {
+  const seen = new Set<string>()
+  const todo = tsFiles(dir)
+  while (todo.length) {
+    const f = todo.pop()!
+    if (seen.has(f)) continue
+    seen.add(f)
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(IMPORT)) {
+      const r = resolveImport(f, m[1]!)
+      // plugin files only: kernel files (outside plugins/ or directly in it), types.ts/scope.ts are not followed
+      if (r && r.startsWith(here + path.sep) && path.dirname(r) !== here && !/\.test\.ts$/.test(r)) todo.push(r)
+    }
+  }
+  return [...seen]
+}
+const codeLines = (f: string) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [i + 1, l] as const).filter(([, l]) => !/^\s*(\/\/|\*|\/\*)/.test(l)).map(([n, l]) => [n, l.replace(/\s\/\/.*$/, '')] as const)
+const CTX = String.raw`(?:\bctx|\.ctx)`
+const keyRe = (keys: string[]) => new RegExp(`\\b(?:${keys.join('|')})\\b\\s*[:,}]|autonomyPatch`)
+
+test('(e) the import closure of each plugin only touches approvals, bridge and vault it is allowed to', () => {
+  const bad: string[] = []
+  for (const m of BUILTIN) {
+    const dir = path.join(here, m.id)
+    if (m.id === 'core' || !fs.existsSync(dir)) continue // core is the kernel: it gets the raw ctx
+    for (const f of closureOf(dir)) {
+      const rel = path.relative(here, f)
+      for (const [n, l] of codeLines(f)) {
+        const at = `${m.id}: ${rel}:${n}`
+        if (/\.approvals\b/.test(l) && !APPROVALS_PLUGINS.has(m.id)) bad.push(`${at} reads .approvals`)
+        if (new RegExp(`${CTX}\\.bridge\\b`).test(l) && !m.capabilities?.includes('host_shell')) bad.push(`${at} reads ctx.bridge without host_shell`)
+        if (new RegExp(`${CTX}\\.vault\\b(?!\\??\\.scrubAll)(?!\\s*=[^=])`).test(l) && !m.capabilities?.includes('vault:resolve')) bad.push(`${at} reads ctx.vault beyond scrubAll without vault:resolve`)
+      }
+    }
+  }
+  assert.deepEqual(bad, [])
+})
+
+test('(e) safety-key writes anywhere in a plugin closure go through rawCtx (the others would throw)', () => {
+  const bad: string[] = []
+  const all = new Set(BUILTIN.flatMap((m) => (fs.existsSync(path.join(here, m.id)) ? closureOf(path.join(here, m.id)) : [])))
+  for (const f of all) {
+    for (const [n, l] of codeLines(f)) {
+      for (const [call, keys] of [['settings.put(', SETTINGS_SAFETY], ['agents.update(', AGENT_SAFETY]] as const) {
+        const i = l.indexOf(call)
+        if (i < 0) continue
+        const rest = l.slice(i + call.length)
+        if (keyRe(keys).test(rest) && !l.slice(0, i).endsWith('rawCtx(ctx).')) bad.push(`${path.relative(here, f)}:${n}`)
+      }
+    }
+  }
+  assert.deepEqual(bad, [])
 })
 
 test('risk.untrustedFrom only ever adds taint: a declaration can never clear it', () => {
