@@ -9,7 +9,7 @@ import { ErrorBanner, Sec } from '../../pages/common'
 import { Banner } from '../../ui'
 import { LiveStatus } from '../../components/meetings/LiveStatus'
 import { useRecorder } from '../../components/meetings/hooks'
-import { MeetingsSettings } from '../../components/meetings/MeetingsSettings'
+import { MeetingsSettings } from './MeetingsSettings'
 
 const STATE: Record<Meeting['state'], string> = { recording: 'Recording', processing: 'Writing notes…', ended: 'Ended', failed: 'Failed' }
 
