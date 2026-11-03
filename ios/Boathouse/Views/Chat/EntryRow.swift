@@ -46,7 +46,7 @@ struct EntryRow: View, Equatable {
                     timeLabel(.leading)
                 }
             }
-        case .approval(let a): ApprovalCardView(approval: a, agentId: agentId)
+        case .approval(let a): ApprovalCardView(approval: a, agentId: agentId).id(a.approvalId) // fresh @State per approval: a reused card must not keep busy from the last one
         case .routineReport(let r):
             Card { VStack(alignment: .leading, spacing: 8) {
                 Text(r.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.text3) // plain tag; the Routine/Held meta row is Dev-only
