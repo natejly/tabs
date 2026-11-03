@@ -341,7 +341,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   })
   app.post('/api/approvals/:id/resolve', async (c) => {
     const { resolution, actionHash, proof, edits } = z.object({ actionHash: HASH, resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
-    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash))) throw new HttpError(404, 'No pending approval with that id')
+    if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device'))) throw new HttpError(404, 'No pending approval with that id')
     return c.json({ ok: true })
   })
 
