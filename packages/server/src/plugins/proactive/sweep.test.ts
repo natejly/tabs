@@ -4,7 +4,7 @@ import { mock } from 'node:test'
 import { proactivityOf } from '../../agents.js'
 import { log } from '../../log.js'
 import { accounts, sealRefresh } from '../google/client.js'
-import { pickAll } from '../google/accounts.js'
+import { pickAll, pickReadable } from '../google/accounts.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import proactive from './index.js'
@@ -190,5 +190,15 @@ test('collectors skip accounts that need signing in again', async () => {
     accounts(ctx).put(mk('ok'))
     accounts(ctx).put(mk('bad', { invalid: true }))
     assert.deepEqual(pickAll(ctx, main).map((a) => a.id), ['ok'])
+  })
+})
+
+test('background collectors skip accounts whose level for the service is Off', async () => {
+  await run(async ({ ctx, main }) => {
+    const mk = (id: string, o = {}) => ({ id, email: `${id}@x.co`, color: '#000', refresh: sealRefresh(ctx, 'r'), connectedAt: 1, ...o })
+    accounts(ctx).put(mk('school', { perms: { gmail: 'read', calendar: 'off', drive: 'off' } }))
+    accounts(ctx).put(mk('home', { perms: { gmail: 'read', calendar: 'read', drive: 'read' } }))
+    assert.deepEqual(pickReadable(ctx, main, 'calendar').map((a) => a.id), ['home'])
+    assert.deepEqual(pickReadable(ctx, main, 'gmail').map((a) => a.id), ['home', 'school'])
   })
 })

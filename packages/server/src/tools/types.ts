@@ -80,7 +80,7 @@ export interface ToolCtx {
    * Hand the model images with this call's result (the text `run` returns stays the text). `thumb` is the only thing stored on the
    * transcript entry; the full images live in the message history, which keeps just the latest few (`pruneImages`).
    */
-  attach?(images: { mediaType: 'image/jpeg' | 'image/png'; dataBase64: string }[], thumb?: Thumb): void
+  attach?(images: { mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; dataBase64: string }[], thumb?: Thumb): void
 }
 
 /** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
@@ -129,6 +129,8 @@ export interface ToolDef {
   /** With `outboundWhenTainted`: false when this call cannot carry data out (a plain GET), so it never gates. Default: gates. */
   taintGate?(input: Record<string, unknown>, c?: { ctx: Ctx; t: Target; turn: TurnState }): boolean
   /** Label of a "remember" button on this call's approval card (e.g. "Always allow example.com"). Clicking it approves and calls `approved` with `always`. */
+  /** Repeat approvals with the same key in one run share one card (each call is still asked and resolved on its own). */
+  coalesceKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
   approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; always: boolean }): void
