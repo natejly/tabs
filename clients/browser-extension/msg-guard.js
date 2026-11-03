@@ -12,7 +12,6 @@ function bhCheckMessage(msg, sender, extId, extBase) {
   if (!page) return msg.type === 'stop' ? null : 'not allowed from a web page'; // fail-safe: any context may stop control, nothing else
   switch (msg.type) {
     case 'control:stop': return typeof msg.on === 'boolean' ? null : 'bad message';
-    case 'control:sites': return Array.isArray(msg.sites) && msg.sites.length <= 500 && msg.sites.every((s) => BH_STR(s, 255)) ? null : 'bad message';
     // note cap matches the server capture schema (plugins/capture/index.ts)
     case 'send': return (msg.mode === 'page' || msg.mode === 'selection') && (msg.note === undefined || BH_STR(msg.note, 5000)) ? null : 'bad message';
     case 'approve': return BH_STR(msg.id, 64) && typeof msg.ok === 'boolean' && (msg.allowSite === undefined || typeof msg.allowSite === 'boolean') ? null : 'bad message';

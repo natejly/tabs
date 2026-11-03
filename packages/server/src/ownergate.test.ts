@@ -79,3 +79,30 @@ test('E22/E26/E29: a device cannot raise autonomy or lift the kill switch, but c
     assert.equal(audit('kill_switch').at(-1)!.principal, 'owner')
   } finally { server.close(); cleanup() }
 })
+
+test('F2: a device cannot change halted/autoReview/disabledPlugins/toolPolicy (PUT /api/settings) or hit the policy-writing routes; owner can', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const hit = (tok: string, method: string, p: string, body: unknown = {}) => fetch(base + p, { method, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body) }).then((r) => r.status)
+  const own = ensureToken(root)
+  try {
+    const s = ctx.settings.get()
+    const changes: Record<string, unknown>[] = [{ halted: !s.halted }, { autoReview: { ...s.autoReview, isEnabled: !s.autoReview.isEnabled } }, { disabledPlugins: ['chromectl'] }, { toolPolicy: { bash: 'allow' } }]
+    for (const c of changes) assert.equal(await hit('dev-token', 'PUT', '/api/settings', { ...s, ...c }), 403, JSON.stringify(c))
+    assert.equal(await hit('dev-token', 'GET', '/api/settings'), 200)
+    assert.equal(await hit('dev-token', 'PUT', '/api/settings', s), 200) // unchanged page back
+    assert.equal(await hit('dev-token', 'POST', '/api/approvals/x/rule', { actionHash: 'a'.repeat(64) }), 403)
+    assert.equal(await hit('dev-token', 'PUT', '/api/apps/chromectl/tools/chrome', { policy: 'allow' }), 403)
+    assert.equal(await hit('dev-token', 'PUT', '/api/plugins/chromectl/enabled', { enabled: false }), 403)
+    assert.equal(await hit('dev-token', 'PUT', '/api/chromectl/sites', { sites: ['evil.com'] }), 403)
+    assert.equal(await hit('dev-token', 'GET', '/api/chromectl/status'), 403) // chromectl API is owner-only, extension reads over its socket
+    // owner passes the gate on each (a missing target is 404/other, never 403)
+    for (const c of changes) assert.equal(await hit(own, 'PUT', '/api/settings', { ...ctx.settings.get(), ...c }), 200, JSON.stringify(c))
+    assert.notEqual(await hit(own, 'POST', '/api/approvals/x/rule', { actionHash: 'a'.repeat(64) }), 403)
+    assert.notEqual(await hit(own, 'PUT', '/api/apps/chromectl/tools/chrome', { policy: 'allow' }), 403)
+    assert.notEqual(await hit(own, 'PUT', '/api/plugins/chromectl/enabled', { enabled: true }), 403)
+    assert.equal(await hit(own, 'PUT', '/api/chromectl/sites', { sites: ['ok.com'] }), 200)
+  } finally { server.close(); cleanup() }
+})
