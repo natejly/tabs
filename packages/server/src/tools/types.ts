@@ -80,7 +80,7 @@ export interface ToolCtx {
    * Hand the model images with this call's result (the text `run` returns stays the text). `thumb` is the only thing stored on the
    * transcript entry; the full images live in the message history, which keeps just the latest few (`pruneImages`).
    */
-  attach?(images: { mediaType: 'image/jpeg' | 'image/png'; dataBase64: string }[], thumb?: Thumb): void
+  attach?(images: { mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; dataBase64: string }[], thumb?: Thumb): void
 }
 
 /** What a vault-like plugin installs on `ctx.vault`; the loop calls it around tools that opted in with `ToolDef.vault`. */
