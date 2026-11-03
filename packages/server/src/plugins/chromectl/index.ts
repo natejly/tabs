@@ -12,6 +12,7 @@ import { chromeTool } from './tool.js'
 
 const chromectl: PluginManifest = {
   id: 'chromectl', name: 'Your Chrome', icon: 'globe', version: '1.0.0',
+  capabilities: ['host_shell'], // pair.ts -> devices/index.ts reads ctx.bridge; chromectl has no host_* surface, so the gate is unchanged
   description: "Let a Bot act in your own Chrome (a \"Boathouse\" tab group) via the Boathouse extension",
   defaultEnabled: true, tools: [chromeTool, browseTool], hot: [], outbound: [], collections: ['chromectl'],
   // Page content is untrusted. No gateWhenTainted: the site allowlist is the gate, so reading never makes every click ask.

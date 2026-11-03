@@ -107,6 +107,7 @@ const vault: PluginManifest = {
   icon: 'lock',
   version: '1.0.0',
   description: 'Secrets the Bot can use without ever seeing them',
+  capabilities: ['vault:resolve'], // owns ctx.vault
   tools: vaultToolDefs,
   hot: ['vault_list'],
   outbound: [],

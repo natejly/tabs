@@ -1,5 +1,5 @@
 import { getConnection, req } from '../../api'
-import { bearerProtocol, wsUrl } from '../../lib/screen'
+import { bearerProtocol, wsUrl } from '../computer/screen'
 
 export interface CodingTerminal { id: string; agentId: string; cli: string; title: string; startedAt: number; live: boolean; interactive: boolean }
 /** Generic coding terminals (any CLI plugin registers them). Input and resize are owner-only and only work while the session is live. */

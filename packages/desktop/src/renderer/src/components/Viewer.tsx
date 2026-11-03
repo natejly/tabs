@@ -6,13 +6,13 @@ import type { PanelItem } from '../lib/panel'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Skeleton } from '../ui'
 
-const CodeSessionPage = lazy(() => import('./code/CodeSessionPage').then((m) => ({ default: m.CodeSessionPage })))
-const MeetingPage = lazy(() => import('./meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
-const DocCanvasView = lazy(() => import('./viewers/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
-const UiView = lazy(() => import('./viewers/UiView').then((m) => ({ default: m.UiView })))
+const CodeSessionPage = lazy(() => import('../plugins/coding/CodeSessionPage').then((m) => ({ default: m.CodeSessionPage })))
+const MeetingPage = lazy(() => import('../plugins/meetings/MeetingPage').then((m) => ({ default: m.MeetingPage })))
+const DocCanvasView = lazy(() => import('../plugins/docs/DocCanvasView').then((m) => ({ default: m.DocCanvasView })))
+const UiView = lazy(() => import('../plugins/genui/UiView').then((m) => ({ default: m.UiView })))
 
 // Heavy viewers load on first use, so the first paint pays nothing for pdf.js or the grid.
-const FileViewer = lazy(() => import('./viewers/FileViewer'))
+const FileViewer = lazy(() => import('../plugins/docs/FileViewer'))
 
 interface Props { item: PanelItem; onClose?: () => void; actions?: ReactNode; fullscreen?: boolean
   /** Top row before the title (e.g. a back arrow); the title and version move up into it. */

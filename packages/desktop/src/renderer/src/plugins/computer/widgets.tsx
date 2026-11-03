@@ -6,7 +6,7 @@ import { useApp } from '../../context'
 import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { emit, requestPane } from '../../lib/bus'
-import { requestTakeover } from '../../lib/screen'
+import { requestTakeover } from './screen'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 
 const HANDOFF: Record<string, string> = { login: 'Sign-in', '2fa': 'Verification code', captcha: 'Captcha', payment: 'Payment', help: 'Help' }

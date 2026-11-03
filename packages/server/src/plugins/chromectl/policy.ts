@@ -2,6 +2,7 @@ import { registrableDomain } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import type { TurnState } from '../../tools/types.js'
+import { rawCtx } from '../../rawctx.js'
 import { domainTrusted, normDomain } from '../../trusted.js'
 import { classifyControl } from '../computer/password.js'
 
@@ -14,7 +15,7 @@ const PAGELESS = new Set(['tabs_list', 'tab_close', 'tab_switch', 'handoff'])
 export const sitesSchema = z.array(z.string().max(255)).max(500)
 /** The owner's trusted domains (Settings; shared with web_fetch and web_search). */
 export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
-export const setSites = (ctx: Ctx, sites: string[]): string[] => ctx.settings.put({ trustedDomains: sites }).trustedDomains
+export const setSites = (ctx: Ctx, sites: string[]): string[] => rawCtx(ctx).settings.put({ trustedDomains: sites }).trustedDomains // kernel write kept as before 6A; device-reachable, owner gate is an open question (PR 6A)
 /** Whether Settings can store this site as trusted (not localhost, an IP or a public suffix); only then is "Always allow" worth offering. */
 export const canTrust = (site: string | undefined): boolean => !!site && !!normDomain(site)
 export const addSite = (ctx: Ctx, site: string): void => { setSites(ctx, [...getSites(ctx), site]) }
