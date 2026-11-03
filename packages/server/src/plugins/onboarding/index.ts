@@ -2,6 +2,7 @@ import { isTailnetIpv4 } from '@boathouse/protocol'
 import { bindHosts } from '../../bind.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { HttpError } from '../../util.js'
 import { connect } from '../../providers/keys.js'
 import { autonomyPatch, PROVIDER_IDS, type OnboardingStatus, type ProviderId } from '@boathouse/protocol'
@@ -214,7 +215,7 @@ const widgets: Record<string, WidgetType> = {
           guard(st)
           if (st.step !== 'defaults') throw new Error('Not on the defaults step')
           const cur = ctx.settings.get()
-          ctx.settings.put({ model: sensibleModel(ctx), ...autonomyPatch('high'), budget: { ...cur.budget, ntfy: true } })
+          rawCtx(ctx).settings.put({ model: sensibleModel(ctx), ...autonomyPatch('high'), budget: { ...cur.budget, ntfy: true } }) // kernel write kept as before 6A; device-reachable, owner gate is an open question (PR 6A)
           return advance(ctx, st, w.entryId)
         },
       },
@@ -248,6 +249,7 @@ const onboarding: PluginManifest = {
   icon: 'sparkles',
   version: '1.0.0',
   description: 'First-run setup in the chat',
+  capabilities: ['host_shell'], // collectHealth reads ctx.bridge; no host_* tool surface, so the gate is unchanged
   tools: [],
   hot: [],
   outbound: [],

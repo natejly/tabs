@@ -3,6 +3,7 @@ import { isPublicSuffix, isSensitiveSite, type ChromeCookie, type ChromeGrant, t
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { uid } from '../../util.js'
 import { browserFor } from '../computer/browser.js'
 import type { PluginManifest } from '../types.js'
@@ -203,7 +204,8 @@ async function doImport(ctx: Ctx, input: z.infer<typeof body>): Promise<ChromeIm
     // Only on a Bot's first import: an owner who then turns this off for that Bot is not overruled by the next import.
     const loosened = have.size ? [] : ASKED.filter((surface) => ['always-allow', 'auto-review'].includes(ctx.settings.modeFor(agent, surface)))
     const asking = loosened.length > 0
-    if (asking) ctx.agents.update(agent.id, { approvalModes: { ...agent.approvalModes, ...Object.fromEntries(loosened.map((surface) => [surface, 'needs-approval' as const])) } })
+    if (asking) rawCtx(ctx).agents.update(agent.id, // kernel write: only ever tightens (modes -> needs-approval), never loosens
+      { approvalModes: { ...agent.approvalModes, ...Object.fromEntries(loosened.map((surface) => [surface, 'needs-approval' as const])) } })
     const imported = Object.fromEntries(Object.entries(landed).filter(([, n]) => n > 0))
     ctx.audit.log('chrome_import', agent.id, { agentId: agent.id, sites: Object.keys(imported), expiry: input.expiry, ...(risky.length ? { sensitive: risky } : {}), counts: imported, skipped: got.skipped, ...(asking ? { nowAsking: loosened } : {}) }) // sites and counts only
     return { imported, skipped: got.skipped, asking }
@@ -293,6 +295,7 @@ const chromeimport: PluginManifest = {
   description: "Copy the logins of sites you choose from your Mac's Chrome into a Bot's browser",
   // The owner's flow lives on the Bot's Computer tab; the Bot has no tools here and nothing to turn on.
   hidden: true, suggestable: false, ambient: true, defaultEnabled: false,
+  capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   tools: [], hot: [], outbound: [],
   consumes: ['browser-logins', 'browser'],
   provides: [{ slot: 'browser-logins', id: 'chrome-macos', label: 'Chrome on macOS', description: "Reads the logins of sites you pick from Chrome on a Mac that runs the Boathouse desktop app", platforms: ['darwin'], impl: chromeMacos }],

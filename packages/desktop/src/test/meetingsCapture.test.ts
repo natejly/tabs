@@ -1,9 +1,9 @@
 import type { MeetingSetup } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { providerRows, resolveProvider, systemSources } from '../renderer/src/lib/meetings/captureSlot'
-import { clock, MIC_ONLY_NOTE, pillLabel } from '../renderer/src/lib/meetings/text'
-import { makePrefs } from '../renderer/src/lib/meetings/prefs'
+import { providerRows, resolveProvider, systemSources } from '../renderer/src/plugins/meetings/lib/captureSlot'
+import { clock, MIC_ONLY_NOTE, pillLabel } from '../renderer/src/plugins/meetings/lib/text'
+import { makePrefs } from '../renderer/src/plugins/meetings/lib/prefs'
 
 const setup = (over: { sck?: boolean } = {}): MeetingSetup => ({
   transcriber: { ready: true },
