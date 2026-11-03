@@ -2,6 +2,7 @@
 import type { BadgeId, BladePattern } from './botid.js'
 import type { AccentId, ThemeId } from './themes.js'
 import type { AvatarSpec } from './avatar.js'
+import type { CardModel } from './plugin.js'
 
 // ---- 1.6 Settings / Surface / Mode ----
 export type Surface = 'host_shell' | 'host_read' | 'host_write' | 'box_shell' | 'automation_write' | 'subagent' | 'outbound' | 'writes' | 'computer' | 'browser'
@@ -1040,6 +1041,8 @@ export type EntryBody =
       state: WidgetState
       note?: string
       toolUseId?: string
+      /** Portable card the owning plugin's `cards[type]` built from data + state; kept current by the server, never shown to the model. */
+      card?: CardModel
     }
   | { kind: 'error'; message: string; code?: string }
   /** One centered chat line for something the agent just did. Never an assistant message. */

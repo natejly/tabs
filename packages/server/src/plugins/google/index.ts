@@ -4,7 +4,8 @@ import type { PluginManifest } from '../types.js'
 import { accountRoutes, allowedFor, pick, prefs, prefsOf, removeAll } from './accounts.js'
 import { accounts, creds, choice, FULL_PERMS, LEGACY_SCOPES, LEVEL_NAME, NEED_CREDS, nextColor, permsOf, remember, saveAccount, SERVICE_NAME, SERVICES, startAuth, takeAuth, tokenRequest, USERINFO_URL, net } from './client.js'
 import { cancelHeld, heldInbox, clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
-import { gmailTriggers, cursors, startGmailTrigger } from './gmail-trigger.js'
+import { gmailTriggers, cursors, gmailJob } from './gmail-trigger.js'
+import { googleCards } from './cards.js'
 import { backfillCreated, libraryItems } from './created.js'
 import { presenters } from './present.js'
 import { googleTools } from './tools.js'
@@ -41,6 +42,8 @@ const google: PluginManifest = {
   collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],
   library: libraryItems,
   widgets: googleWidgets,
+  cards: googleCards,
+  jobs: [gmailJob],
   triggers: gmailTriggers,
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), accountRoutes(app, ctx)),
@@ -92,10 +95,6 @@ const google: PluginManifest = {
     cursors(ctx).list().forEach((c) => cursors(ctx).del(c.id))
   },
   onAgentDelete: (ctx, id) => (outbox(ctx).delByAgent(id), drafts(ctx).delByAgent(id), prefs(ctx).delByAgent(id)),
-  start: (ctx) => {
-    const a = startOutbox(ctx)
-    const b = startGmailTrigger(ctx)
-    return () => (a(), b())
-  },
+  start: (ctx) => startOutbox(ctx),
 }
 export default google

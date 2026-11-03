@@ -1,8 +1,9 @@
-import { isNoReply, type Entry, type EntryBody } from '@boathouse/protocol'
+import { isNoReply, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
-import { uid } from './util.js'
+import { errMsg, uid } from './util.js'
+import { log } from './log.js'
 
 const row = (r: unknown): Entry => JSON.parse((r as { data: string }).data) as Entry
 
@@ -16,7 +17,20 @@ export class Transcript {
     this.upd = (db.prepare('SELECT MAX(updated_seq) AS m FROM entries').get() as { m: number | null }).m ?? 0
   }
 
+  /** Set by createCtx: the owning plugin's CardSpec for a widget. Kept out of core's knowledge of any plugin. */
+  cardOf?: (pluginId: string, type: string, data: unknown, state: string) => CardModel | undefined
+
+  /** Widget bodies carry a server-built `card` that follows data/state; a throwing spec just leaves it off. */
+  private withCard(body: EntryBody): EntryBody {
+    if (body.kind !== 'widget') return body
+    const { card: _old, ...rest } = body
+    let card: CardModel | undefined
+    try { card = this.cardOf?.(body.pluginId, body.type, body.data, body.state) } catch (e) { log.error('plugin', `[plugin ${body.pluginId}] card ${body.type} failed: ${errMsg(e)}`) }
+    return card ? { ...rest, card } : rest
+  }
+
   add(agentId: string, sessionId: string, body: EntryBody, authorAgentId?: string, entryId = uid()): Entry {
+    body = this.withCard(body)
     const seq = (this.db.prepare('SELECT COALESCE(MAX(seq),0)+1 AS n FROM entries WHERE agent_id=?').get(agentId) as { n: number }).n
     const entry: Entry = { seq, updatedSeq: ++this.upd, entryId, agentId, sessionId, body, createdAt: Date.now() }
     if (authorAgentId) entry.authorAgentId = authorAgentId
@@ -31,7 +45,7 @@ export class Transcript {
   update(entryId: string, patch: Partial<EntryBody>): Entry | undefined {
     const old = this.get(entryId)
     if (!old) return undefined
-    const entry: Entry = { ...old, updatedSeq: ++this.upd, body: { ...old.body, ...patch } as EntryBody }
+    const entry: Entry = { ...old, updatedSeq: ++this.upd, body: this.withCard({ ...old.body, ...patch } as EntryBody) }
     this.db.prepare('UPDATE entries SET updated_seq=?, data=? WHERE entry_id=?').run(entry.updatedSeq, JSON.stringify(entry), entryId)
     this.hub.publish('entry', entry)
     return entry

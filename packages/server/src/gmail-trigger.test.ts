@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { Ctx } from './ctx.js'
 import { accounts, net, remember, sealRefresh } from './plugins/google/client.js'
-import { cursors, MAX_PER_POLL, pollGmail, startGmailTrigger, subscribed } from './plugins/google/gmail-trigger.js'
+import { cursors, MAX_PER_POLL, pollGmail, subscribed } from './plugins/google/gmail-trigger.js'
+import { startJobs } from './plugins/jobs.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 
 const real = net.fetch
@@ -100,7 +101,7 @@ test('poller: an expired position restarts from now; no subscriber drops the pos
 test('start: stop function clears the timer; google composes both starts', () => {
   const t = setup()
   try {
-    const stop = startGmailTrigger(t.ctx)
+    const stop = startJobs(t.ctx, [t.ctx.plugins.get('google')!])
     stop()
     const g = t.ctx.plugins.get('google')!
     assert.equal(g.triggers?.[0]?.event, 'gmail.new_mail')
