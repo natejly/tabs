@@ -2,6 +2,7 @@ import { arch, release } from 'node:os'
 import type { Hono } from 'hono'
 import type { BoxRuntimeInfo, SetupBoxStatus } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { rawCtx } from '../../rawctx.js'
 import { createImageBuilder } from './image.js'
 import { autoProvider, detect, installPlan, runInstall, startRuntime } from './runtime.js'
 
@@ -36,7 +37,7 @@ export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void>
   return (running ??= (async () => {
     let rs = await runtimes(true)
     const pick = autoProvider(rs, ctx.settings.get().capabilities.sandbox)
-    if (pick) ctx.settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } })
+    if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }) // kernel write kept as before 6A; device-reachable, owner gate is an open question (PR 6A)
     const id = ctx.slots.chosen('sandbox')
     const r = rs.find((x) => x.id === id)
     if (!r?.installed) return
