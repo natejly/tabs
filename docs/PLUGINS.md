@@ -144,7 +144,7 @@ Plugins can only add restrictions:
 - `ToolDef.skipApproval` (waives the owner's card) is allowed only for ids in `SKIP_APPROVAL_PLUGINS` (`plugins/skipapproval.ts`: `chromectl`, `imessage`). Packages and MCP servers cannot set it; boot or `register` throws.
 - A tool with a static string surface starting `host_` requires `host_shell` in `capabilities` (`checkSafety`). Function-valued surfaces cannot be checked statically.
 
-Server tests that enforce this (the caller's plan says CI runs them on every PR; I did not check the workflow files):
+Server tests that enforce this. `.github/workflows/pr.yml` runs the contract and boot tests on every PR, whatever it changes:
 
 - `plugins/contract.test.ts`: (a) plugins may not import `approvals`, `feel`, `toolpipeline`, `automode` beyond a baseline list that can only shrink; (b) floors/outbound never lower a gate outcome, for every built-in tool, and `untrustedFrom` only adds taint; (c) `checkSafety` holds for every built-in, and boot refuses jobs/threads/start without `halt`; (d) `scopeCtx` throws on the section 4 cases.
 - `plugins/boot.test.ts`: boots every built-in with the throwing scope handler, calls the read hooks, runs Stop all and `stop()`, and fails on any `PluginScopeError` or scope message in the log.
