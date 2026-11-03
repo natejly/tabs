@@ -165,7 +165,7 @@ const retrieval: PluginManifest = {
   suggestable: false,
   defaultEnabled: true,
   collections: [],
-  settings: { fields: [{ key: 'rerank', kind: 'toggle', label: 'Rerank search results', default: false, legacy: 'rerank' }] }, // retrieval owns the rerank pass
+  settings: { fields: [{ key: 'rerank', kind: 'toggle', label: 'Rerank search results', desc: 'Reorders the top hits with a local model when one is configured.', default: false, legacy: 'rerank' }] }, // retrieval owns the rerank pass
   schema: RAG_SCHEMA,
   provides: [
     provision('local', 'EmbeddingGemma 2 (local)', 'Hybrid keyword + meaning search; the model runs on this computer'),

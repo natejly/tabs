@@ -4,6 +4,7 @@ import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
 import { Icon, type IconName } from '../icons'
+import { toolIcon } from './toolIcon'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -67,14 +68,6 @@ const STATUS_LABEL: Record<Tool['status'], string> = {
   denied: 'Denied',
   cancelled: 'Cancelled',
 }
-
-const toolIcon = (name: string): IconName =>
-  /shell$/.test(name) ? 'terminal'
-  : /_(read_file|write_file|list_directory)$/.test(name) || name === 'write_document' ? 'file'
-  : name.startsWith('web_') ? 'globe'
-  : name === 'computer' ? 'terminal'
-  : name.startsWith('memory_') || name === 'conversation_search' ? 'brain'
-  : 'tool'
 
 export function StatusGlyph({ status }: { status: Tool['status'] }) {
   const label = STATUS_LABEL[status]
