@@ -256,6 +256,8 @@ public struct OutboxBody: Codable, Equatable, Hashable, Sendable {
 public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
     public var pluginId: String?; public var type: String; public var data: JSONValue?
     public var fallback: String; public var state: String?; public var note: String?; public var toolUseId: String?
+    /// Server-built card (CardModel); raw JSON so a malformed one can never fail the entry decode. See WidgetCardModel(card:).
+    public var card: JSONValue?
 }
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
 public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
