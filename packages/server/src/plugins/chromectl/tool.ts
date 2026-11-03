@@ -153,6 +153,7 @@ export const chromeTool: ToolDef = {
     fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : [])],
     warning: note(i),
   }),
+  coalesceKey: (i) => (typeof i._site === 'string' && i._site ? `chrome/${i._site}` : undefined), // per site, any action kind: a Docs edit interleaves clicks, keys and scrolls
   rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
   approved: (i, c) => { if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site) },
   async run(input, c) {

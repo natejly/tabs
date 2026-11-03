@@ -7,7 +7,7 @@ import { predicate } from '../../decisions.js'
 import { inActiveHours } from '../../heartbeat.js'
 import { clean } from '../../inbox.js'
 import { errMsg } from '../../util.js'
-import { pickAll } from '../google/accounts.js'
+import { pickReadable } from '../google/accounts.js'
 import { calendars, rangeEvents, visible } from '../google/calendar.js'
 import { g } from '../google/client.js'
 import { withZone } from '../google/time.js'
@@ -37,7 +37,7 @@ export const sources = {
   /** Last 14 days of inbox threads, newest message of each. */
   async gmail(ctx: Ctx, agentId: string, _now: number): Promise<Signal[]> {
     const out: Signal[] = []
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'gmail'), [])) {
       const l = await g(ctx, `${GMAIL}/threads`, { query: { q: 'in:inbox newer_than:14d', maxResults: 25 } }, a.id)
       for (const { id } of (l.threads ?? []) as { id: string }[]) {
         const t = await g(ctx, `${GMAIL}/threads/${encodeURIComponent(id)}`, { query: { format: 'metadata' } }, a.id)
@@ -59,7 +59,7 @@ export const sources = {
   async calendar(ctx: Ctx, agentId: string, now: number): Promise<Signal[]> {
     const tz = ctx.settings.timezone()
     const out = new Map<string, Signal>()
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'calendar'), [])) {
       const cals = visible(await calendars(ctx, a.id))
       for (const e of await rangeEvents(ctx, a.id, new Date(now).toISOString(), new Date(now + 7 * 24 * HOUR).toISOString(), tz, cals)) {
         const s = e.start?.dateTime, f = e.end?.dateTime
@@ -79,7 +79,7 @@ export const sources = {
   async gtasks(ctx: Ctx, agentId: string, now: number): Promise<Signal[]> {
     const tz = ctx.settings.timezone()
     const out: Signal[] = []
-    for (const a of safe(() => pickAll(ctx, agentId), [])) {
+    for (const a of safe(() => pickReadable(ctx, agentId, 'calendar'), [])) {
       const r = await g(ctx, `${TASKS}/lists/@default/tasks`, { query: { showCompleted: false, dueMax: new Date(now + 3 * 24 * HOUR).toISOString() } }, a.id)
       for (const t of (r.items ?? []) as { id: string; title?: string; due?: string; notes?: string; webViewLink?: string; updated?: string }[]) {
         if (!t.due) continue
