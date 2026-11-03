@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
 import { Field, Segmented, Switch } from '../ui'
-import { SchemaFields } from '../plugins/SchemaFields'
+import { SchemaSettings } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
 
@@ -111,7 +111,7 @@ export function ContextPage({ save }: { save: Save }) {
         <Switch checked={settings.loop.ctxtree ?? false} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </SettingRow>
       <ContextFields value={global} onChange={(v) => save(toPatch(settings, v))} />
-      <SchemaFields id="retrieval" save={save} />
+      <SchemaSettings id="retrieval" save={save} />
       {bots.length > 0 && (
         <>
           <Field label="Preview for">{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
