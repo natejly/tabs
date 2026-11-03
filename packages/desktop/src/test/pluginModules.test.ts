@@ -11,6 +11,10 @@ import { renderers as botOld } from '../renderer/src/widgets/botintro'
 import { renderers as botNew } from '../renderer/src/plugins/botintro/widgets'
 import { renderers as imOld } from '../renderer/src/widgets/imessage'
 import { renderers as imNew } from '../renderer/src/plugins/imessage/widgets'
+import * as imMsgOld from '../renderer/src/widgets/imessage/messages'
+import * as imMsgNew from '../renderer/src/plugins/imessage/messages'
+import * as devOld from '../renderer/src/lib/devices'
+import * as devNew from '../renderer/src/plugins/devices/devices'
 
 const R = path.join(import.meta.dirname, '../renderer/src')
 const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
@@ -28,6 +32,14 @@ test('old widget shims re-export the same objects', () => {
   assert.equal(coreOld, coreNew)
   assert.equal(botOld, botNew)
   assert.equal(imOld, imNew)
+})
+
+test('lib/devices and widgets/imessage/messages shims re-export the same functions', () => {
+  for (const [o, n] of [[devOld, devNew], [imMsgOld, imMsgNew]] as const) {
+    assert.deepEqual(Object.keys(o).sort(), Object.keys(n).sort())
+    for (const k of Object.keys(n)) assert.equal((o as Record<string, unknown>)[k], (n as Record<string, unknown>)[k], k)
+    assert.ok(Object.keys(n).length > 0)
+  }
 })
 
 test('app views: app.tsx present for exactly the old keys, notReady flags match, path helper keys by folder', () => {

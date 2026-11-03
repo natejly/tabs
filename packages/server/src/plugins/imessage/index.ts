@@ -5,7 +5,8 @@ import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { getHost, ImsgFail, NEED_MAC } from './host.js'
-import { clearOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
+import { imessageCards } from './cards.js'
+import { clearOutbox, haltOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { addRecipient, recipients } from './recipients.js'
 import { imessageTools } from './tools.js'
 import { cursors, imessageTriggers, startTrigger } from './trigger.js'
@@ -106,6 +107,7 @@ const imessage: PluginManifest = {
   requires: 'mac',
   collections: ['imessage_recipients', 'imessage_outbox', 'imessage_cursor'],
   widgets: imessageWidgets,
+  cards: imessageCards,
   triggers: imessageTriggers,
   guide: GUIDE,
   routes: (app, ctx) => (outboxRoutes(app, ctx), owner(app, ctx)),
@@ -119,6 +121,7 @@ const imessage: PluginManifest = {
     if (!v.available) return { state: 'needs_connection', hint: v.hint }
     return v.status?.fullDiskAccess ? { state: 'ready' } : { state: 'error', error: NEED_FDA }
   },
+  halt: haltOutbox, // Stop all cancels held texts now, not on the next 5s tick; the read-only new-text poll keeps running (the scheduler already skips routines while halted)
   purge: (ctx) => {
     clearOutbox(ctx)
     cursors(ctx).del('main')
