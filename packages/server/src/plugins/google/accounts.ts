@@ -32,6 +32,8 @@ function usable(ctx: Ctx, agentId: string): { rows: Account[]; ok: Account[] } {
 
 /** `account: 'all'`: every allowed account that is signed in. */
 export const pickAll = (ctx: Ctx, agentId: string): Account[] => usable(ctx, agentId).ok
+/** Background collectors: `pickAll` minus accounts whose level for `service` is Off, so a service the owner turned off is skipped silently, not logged as a failure. */
+export const pickReadable = (ctx: Ctx, agentId: string, service: Service): Account[] => pickAll(ctx, agentId).filter((a) => permsOf(a)[service] !== 'off')
 
 /**
  * The account a call runs as. `trusted` (an owner click on a card) names an account directly and skips the Bot's list.
