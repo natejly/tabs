@@ -36,6 +36,7 @@ import { UiCard } from '../genui/UiCard'
 import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
 import { WidgetCard } from './WidgetCard'
+import { entryRows } from '../../plugins/rows'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
@@ -370,6 +371,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       return <OutboxCard o={b} />
     case 'widget':
       if (!decisionWidget(b.type)) return <div className="tool-line hint" role="status">{b.fallback || b.type}</div>
+      { const Row = entryRows[b.type]; if (Row) return <Row entry={{ ...entry, body: b }} /> }
       return <WidgetCard entry={{ ...entry, body: b }} />
     case 'plan':
       return null
