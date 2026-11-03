@@ -2,6 +2,7 @@ import { CORE_PLUGIN } from '@boathouse/protocol'
 import type { AppRow } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { denyNonOwner } from './auth.js'
 import type { Ctx } from './ctx.js'
 import { isHidden, kindOf } from './plugins/registry.js'
 import { serverToolName, type PluginManifest } from './plugins/types.js'
@@ -63,6 +64,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   })
 
   app.put('/api/apps/:id/tools/:tool', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { policy } = z.object({ policy: z.enum(['allow', 'ask', 'block']) }).parse(await c.req.json())
     const m = plugin(c.req.param('id'))
     const tool = c.req.param('tool')

@@ -3,6 +3,7 @@ import type { PackageInfo, PackageOrigin } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { appRows } from '../../apps.js'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
@@ -40,6 +41,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })))
 
   app.put('/api/plugins/:id/enabled', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { enabled } = z.object({ enabled: z.boolean() }).parse(await c.req.json())
     const id = c.req.param('id')
     const m = ctx.plugins.get(id)
