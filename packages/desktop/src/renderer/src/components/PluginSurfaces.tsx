@@ -1,29 +1,13 @@
 import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
-import { VoiceAdvanced, VoiceSection } from '../pages/SettingsVoice'
-import { ChromeLogins } from './ChromeLogins'
-import { CodeDockHost } from './code/CodeDockHost'
-import { MeetingHost } from './meetings/MeetingHost'
 import { TalkProvider } from './TalkProvider'
-import { NotchHost, NotchSettings } from './Notch'
-import { VoiceHost } from './VoiceHost'
-import { VoicePanel } from './VoicePanel'
 
-const PANEL: Record<string, Record<string, FC<{ agentId?: string }>>> = {
-  voice: {
-    host: VoiceHost,
-    widget: ({ agentId }) => (agentId ? <VoicePanel agentId={agentId} /> : null),
-  },
-  meetings: { host: MeetingHost },
-  notch: { host: NotchHost },
-  coding: { host: CodeDockHost },
-}
-const SETTING: Record<string, Record<string, FC>> = {
-  voice: { voice: VoiceSection, engines: VoiceAdvanced },
-  notch: { notch: NotchSettings },
-  chromeimport: { logins: ChromeLogins },
-}
+type Surf = { panels?: Record<string, FC<{ agentId?: string }>>; settingsSections?: Record<string, FC> }
+// plugins/<id>/surfaces.tsx exports `panels` / `settingsSections`; no edit here to add a plugin's.
+const surfaces = Object.entries(import.meta.glob<Surf>('../plugins/*/surfaces.tsx', { eager: true })).map(([path, m]) => [/plugins\/([^/]+)\/surfaces\.tsx$/.exec(path)![1]!, m] as const)
+const PANEL: Record<string, Record<string, FC<{ agentId?: string }>>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.panels ? [[id, m.panels]] : [])))
+const SETTING: Record<string, Record<string, FC>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.settingsSections ? [[id, m.settingsSections]] : [])))
 
 /** Wraps the shell so voice can mount and unmount without remounting the chat. */
 export function VoiceGate({ children }: { children: ReactNode }) {
