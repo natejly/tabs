@@ -45,7 +45,7 @@ test('a voice utterance is one send to the Bot, and the call does not open a spe
   assert.doesNotMatch(talk, /\/api\/voice\/realtime|createSpeechToSpeech|speech-to-speech/)
   assert.match(talk, /voiceTurn\(/)
   assert.doesNotMatch(talk, /sendPrompt/)
-  const host = read('../renderer/src/components/VoiceHost.tsx')
+  const host = read('../renderer/src/plugins/voice/VoiceHost.tsx')
   assert.match(host, /turn\.origin === 'handsfree'\) return/)
 })
 

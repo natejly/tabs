@@ -1,6 +1,6 @@
 import type { FC } from 'react'
-import { VoiceHost } from '../../components/VoiceHost'
-import { VoicePanel } from '../../components/VoicePanel'
+import { VoiceHost } from './VoiceHost'
+import { VoicePanel } from './VoicePanel'
 import { VoiceAdvanced, VoiceSection } from './SettingsVoice'
 
 export const panels: Record<string, FC<{ agentId?: string }>> = {
