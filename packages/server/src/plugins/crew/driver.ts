@@ -4,6 +4,8 @@ import type { ThreadDriver } from '../types.js'
 import { Floor } from './floor.js'
 import { crews } from './store.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { cancelAllTyped } from '../agents/cancelall.js'
+import { stopAllWorkers } from '../../tools/task.js'
 
 /** Longest wait for a stopped floor to wind down before a new one opens. */
 const UNWIND_MS = 10_000
@@ -36,6 +38,8 @@ export const crewThreads: ThreadDriver = {
       { kind: 'user_message', text: req.text, initiator, ...(owner && chips?.length ? { mentions: chips } : {}), ...(from ? { from } : {}) },
       undefined, req.messageId,
     )
+    // "cancel all" in a crew thread never reaches a member's sendPrompt, so stop every member's workers here (the floor's own halt covers their turns).
+    if (cancelAllTyped(req)) for (const id of crew.memberIds) stopAllWorkers(ctx, id)
     const map = of(ctx)
     const open = map.get(crew.id)
     const taint = req.inheritSources?.length ? req.inheritSources : owner || from ? [] : [initiator]
