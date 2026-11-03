@@ -421,7 +421,9 @@ export class Approvals {
       const gk = status === 'pending' && p.coalesce && p.run ? `${p.run}|${home.id}|${p.coalesce}` : undefined
       const prev = gk ? ctx.tx.get(this.groups.get(gk) ?? '') : undefined
       let e: { entryId: string }
-      if (gk && prev?.body.kind === 'approval' && prev.body.status === 'approved') {
+      // Placement: tx has no move/delete, so reuse only when the card is still the latest approval in the chat (it then sits next to the newest tool rows); otherwise a fresh card at the bottom.
+      const lastApproval = gk ? ctx.tx.page(home.id, undefined, 100, home.sid).filter((x) => x.body.kind === 'approval').pop() : undefined
+      if (gk && prev?.body.kind === 'approval' && prev.body.status === 'approved' && lastApproval?.entryId === prev.entryId) {
         // Only an approved card folds in (denied / expired ends the group). The old id is settled, so a stale click on it resolves nothing.
         const history = [...(prev.body.history ?? []), prev.body.presentation?.fields?.[0]?.value || prev.body.summary].slice(-20)
         e = ctx.tx.update(prev.entryId, { ...body, history, decidedBy: undefined, reason: undefined, edited: undefined, review: undefined, model: undefined } as Partial<EntryBody>)!
