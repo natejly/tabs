@@ -1,5 +1,5 @@
 import { parseConnectLink } from '../connect'
-import { parseMeetingLink } from '../meetings/text'
+import { parseMeetingLink } from '../../plugins/meetings/lib/text'
 
 /**
  * Bundled brand marks for chat links. First matching row wins, and that icon is

@@ -1,8 +1,8 @@
 import type { AppRow } from '@boathouse/protocol'
 import { OutboxCard } from './entries/OutboxCard'
-import { MessagesView } from './apps/MessagesView'
+import { MessagesView } from '../plugins/imessage/MessagesView'
 import { mockImsgMessages, mockImsgThreads } from '../lib/mock'
-import { renderers } from '../widgets/imessage'
+import { renderers } from '../plugins/imessage/widgets'
 import { WidgetFrame } from '../widgets/WidgetFrame'
 
 const plugin = { id: 'imessage', name: 'Messages' } as AppRow

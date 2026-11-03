@@ -173,7 +173,7 @@ test('connect and disconnect go through the hooks; disconnect then purges the so
 
 test('start hooks run after migrate in recover and their stop functions run on shutdown', async () => {
   const log: string[] = []
-  const { ctx, cleanup } = mk([], acct([], { migrate: () => void log.push('migrate'), start: () => (log.push('start'), () => void log.push('stop')) }))
+  const { ctx, cleanup } = mk([], acct([], { migrate: () => void log.push('migrate'), start: () => (log.push('start'), () => void log.push('stop')), halt: () => 0 }))
   await recover(ctx)
   assert.deepEqual(log, ['migrate', 'start'])
   ctx.plugins.stop()
