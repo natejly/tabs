@@ -156,7 +156,7 @@ test('registry glob loads every widgets/<plugin>/index file, tsx included (core 
 })
 
 test('tasks rows opt out of the global stacked-label rule (check class)', () => {
-  const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/widgets/google/cal.tsx'), 'utf8')
+  const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/plugins/google/cal.tsx'), 'utf8')
   assert.match(src, /className=\{`check wg-task/)
 })
 

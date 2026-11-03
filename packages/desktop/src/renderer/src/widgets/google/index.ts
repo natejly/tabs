@@ -1,7 +1,2 @@
-import type { FC } from 'react'
-import type { WidgetProps } from '../kit'
-import { calRenderers } from './cal'
-import { mailRenderers } from './mail'
-export { reviews } from './review'
-
-export const renderers: Record<string, FC<WidgetProps>> = { ...mailRenderers, ...calRenderers }
+// Moved to plugins/google/ (P1c); this shim stays so widgets/registry.ts's glob still finds Google.
+export { renderers, reviews } from '../../plugins/google/widgets'
