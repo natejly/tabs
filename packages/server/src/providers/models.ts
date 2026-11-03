@@ -45,14 +45,15 @@ export const OPENAI_MODELS: OpenAiModel[] = [
 export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
 /** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
 export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+export const FIREWORKS_FAST = 'fireworks:accounts/fireworks/routers/glm-5p3-fast'
 
 /** The small model of each provider. Never another provider's: that would reset the Bot's session. */
-export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' }
+export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: FIREWORKS_FAST }
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
 const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
-  fireworks: { medium: 'fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', low: 'fireworks:accounts/fireworks/models/llama-v3p1-8b-instruct' },
+  fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_FAST },
   local: { medium: 'local:default', low: 'local:default' },
 }
 export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
@@ -95,7 +96,7 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
   }
   const k = KNOWN.find(([re]) => re.test(id))
   const c = /^claude-(opus|sonnet|haiku)-(\d+)(?:-(\d{1,2}))?(?:-|$)/.exec(id)
-  const short = provider === 'fireworks' ? id.replace(/^accounts\/[^/]+\/models\//, '') : id
+  const short = provider === 'fireworks' ? id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '') : id
   const label = c ? `Claude ${c[1]![0]!.toUpperCase()}${c[1]!.slice(1)} ${c[2]}${c[3] ? '.' + c[3] : ''}` : k?.[1] ?? short
   return { id: `${provider}:${id}`, label, ...(contextWindow ? { contextWindow } : {}), ...(k?.[2] ? { hint: k[2] } : {}) }
 }

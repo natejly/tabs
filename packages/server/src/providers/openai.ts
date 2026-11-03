@@ -102,7 +102,8 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
   return {
     async stream(req, h) {
       const modelId = splitModel(req.model).id
-      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, viaPlan ? PLAN_POLICY : undefined), h)))
+      const t0 = Date.now()
+      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, viaPlan ? PLAN_POLICY : undefined), h, { model: req.model, source: req.source, t0 })))
     },
     async review(req: ReviewRequest) {
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
@@ -119,9 +120,9 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
 }
 
 // The plan-paid Responses API streams items via output_item.done and completes with output: [].
-export async function readResponse(res: Response, h?: { start(k: 'text'): void; delta(k: 'text', t: string): void }): Promise<any> {
+export async function readResponse(res: Response, h?: { start(k: 'text'): void; delta(k: 'text', t: string): void }, tag?: { model?: string; source?: string; t0?: number }): Promise<any> {
   const items: any[] = []
-  for await (const e of sse(res)) {
+  for await (const e of sse(res, undefined, { provider: 'openai', ...tag })) {
     if (e.data === '[DONE]') break
     const d = JSON.parse(e.data)
     if (d.type === 'response.output_item.added' && d.item?.type === 'message') h?.start('text')
