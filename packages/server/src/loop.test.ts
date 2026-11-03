@@ -267,7 +267,9 @@ test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers)
     const [fast, same] = claude.calls
     assert.equal(fast.model, 'anthropic:claude-haiku-5-5')
     assert.deepEqual(fast.tools, same.tools) // the Bot's tools, unchanged
-    assert.deepEqual(fast.system, same.system) // persona, memory, context
+    const noModel = (s: typeof fast.system) => s.filter((b) => !(b as { text: string }).text.startsWith('You are running on ')) // the serving-model line names the turn's model, so it differs on purpose
+    assert.deepEqual(noModel(fast.system), noModel(same.system)) // persona, memory, context
+    assert.match((fast.system.at(-1) as { text: string }).text, /running on anthropic:claude-haiku-5-5/)
     assert.ok(fast.system.some((b: { cache_control?: unknown }) => b.cache_control), 'system keeps its cache breakpoint on the small model')
     assert.ok(fast.tools.some((t) => (t as { cache_control?: unknown }).cache_control), 'the tools keep their cache breakpoint on the small model')
     // fast turn reaches for a tool: not run on Haiku, the Bot's model takes over
