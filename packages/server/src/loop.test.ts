@@ -4,7 +4,7 @@ import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { createApp } from './http.js'
-import { loadCheckpoint } from './checkpoint.js'
+import { loadCheckpoint, saveCheckpoint } from './checkpoint.js'
 import { floorIdle } from './plugins/crew/driver.js'
 import { createCrew } from './plugins/crew/store.js'
 import { Cast } from './plugins/crew/testcast.js'
@@ -523,6 +523,20 @@ test('A2: Build after submit_plan continues the same plan card with the checkpoi
     const plans = ctx.tx.page(main.id).filter((e) => e.body.kind === 'plan')
     assert.equal(plans.length, 1, 'one plan card, updated in place')
     assert.deepEqual((plans[0].body as { todos: { id?: string; status: string }[] }).todos.map((t) => [t.id, t.status]), [['s1', 'completed'], ['s2', 'in_progress']])
+  } finally { cleanup() }
+})
+
+test('a routine run never sees or clobbers the chat\'s open plan checkpoint (friction #4 guard)', async () => {
+  const claude = new FakeClaude([[text('NO_REPLY')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const cp = { sessionId: main.currentSessionId, source: 'user' as const, todos: [{ id: 's1', content: 'rebuild the deck', status: 'in_progress' as const, dependsOn: [] }], effects: [] }
+    saveCheckpoint(ctx.db, main.id, cp)
+    await ctx.loop.runIsolated({ agent: main, text: 'refresh the board', wrapAs: 'dash', why: 'r', routine: { id: 'r1', runId: 'x1' } })
+    const sent = JSON.stringify(claude.calls[0].messages) + JSON.stringify(claude.calls[0].system)
+    assert.doesNotMatch(sent, /rebuild the deck/)
+    assert.deepEqual(loadCheckpoint(ctx.db, main.id)?.todos.map((t) => t.content), ['rebuild the deck'], 'the chat plan is untouched')
   } finally { cleanup() }
 })
 

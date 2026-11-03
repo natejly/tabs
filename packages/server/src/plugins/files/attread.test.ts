@@ -15,6 +15,7 @@ import { buildSnapshot, buildSystem, cachePrefix } from '../../snapshot.js'
 import { attachments, boxPath, claim, content, expire, type Attachment } from './attach.js'
 import { filesDir } from './paths.js'
 import { hasAttachments } from './attread.js'
+import { IMAGE_NOTE, parts } from '../../providers/wire.js'
 
 const A = { authorization: 'Bearer tok' }
 function withCtx(fn: (x: { ctx: Ctx; a: string; app: ReturnType<typeof createApp> }) => Promise<void>): Promise<void> {
@@ -211,4 +212,58 @@ test('a scanned PDF block names the real id in its attachment_read hint', () => 
   assert.match(t, /image: true/)
   assert.ok(t.includes(`{id: \\"${ref.id}\\", page`), t)
   assert.ok(!t.includes('${'))
+}))
+
+const FX = new URL('../../uploads/fixtures/', import.meta.url)
+const fx = (n: string) => fs.readFileSync(new URL(n, FX))
+const GIF = Buffer.from('R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==', 'base64')
+const WEBP = Buffer.from('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==', 'base64')
+
+test('images upload as attachments (png, jpeg, gif, webp); oversized ones get a readable 400', () => withCtx(async ({ app, a }) => {
+  for (const [n, b] of [['receipt.png', fx('receipt.png')], ['photo.jpg', fx('photo.jpg')], ['a.gif', GIF], ['a.webp', WEBP]] as const) {
+    const r = await upload(app, a, n, b)
+    assert.equal(r.kind, 'image')
+  }
+  const f = new FormData(); f.set('agentId', a); f.set('file', new File([new Uint8Array(Buffer.concat([fx('receipt.png'), Buffer.alloc(5 * MB + 1)]))], 'big.png'))
+  const r = await app.request('/api/attachments', { method: 'POST', headers: A, body: f })
+  assert.equal(r.status, 400)
+  assert.match(JSON.stringify(await r.json()), /too large; images can be up to 5 MB/)
+  const tall = Buffer.from(fx('receipt.png')); tall.writeUInt32BE(9000, 20) // IHDR height
+  const g = new FormData(); g.set('agentId', a); g.set('file', new File([new Uint8Array(tall)], 'tall.png'))
+  assert.equal((await app.request('/api/attachments', { method: 'POST', headers: A, body: g })).status, 400)
+}))
+
+test('an image attachment is a vision block this turn, a text line in history; non-vision models get IMAGE_NOTE', () => withCtx(async ({ ctx, a, app }) => {
+  const ref = await upload(app, a, 'receipt.png', fx('receipt.png'))
+  const r = await content(ctx, [ref], { documents: true })
+  const img = r.native.find((b) => b.type === 'image') as { source: { media_type: string; data: string } } | undefined
+  assert.equal(img?.source.media_type, 'image/png')
+  assert.equal(Buffer.from(img!.source.data, 'base64').length, fx('receipt.png').length)
+  assert.ok(!r.history.some((b) => b.type === 'image'))
+  assert.match(JSON.stringify(r.history), new RegExp(`image attachment receipt\\.png id=${ref.id}: use attachment_read`))
+  assert.ok(parts({ role: 'user', content: r.native }, false).some((p) => p.k === 'text' && p.text === IMAGE_NOTE))
+  assert.ok(parts({ role: 'user', content: r.native }, true).some((p) => p.k === 'image'))
+}))
+
+test('attachment_read image:true shows gif/webp/jpeg originals', () => withCtx(async ({ ctx, a, app }) => {
+  const refs = [await upload(app, a, 'a.gif', GIF), await upload(app, a, 'a.webp', WEBP), await upload(app, a, 'photo.jpg', fx('photo.jpg'))]
+  claim(ctx, a, refs.map((x) => x.id), ctx.agents.get(a)!.currentSessionId)
+  const types: string[] = []
+  for (const x of refs) { const shots: { mediaType: string; dataBase64: string }[] = []; await readWith(ctx, a, { id: x.id, image: true }, shots); types.push(shots[0]!.mediaType) }
+  assert.deepEqual(types, ['image/gif', 'image/webp', 'image/jpeg'])
+}))
+
+test('attachment_read pages "a-b" renders up to 4 page images; bad ranges are refused', () => withCtx(async ({ ctx, a, app }) => {
+  const p = await upload(app, a, 'six.pdf', pdf(['1', '2', '3', '4', '5', '6']))
+  claim(ctx, a, [p.id], ctx.agents.get(a)!.currentSessionId)
+  await assert.rejects(readWith(ctx, a, { id: p.id, image: true, pages: 'x' }, []), /pages looks like/)
+  await assert.rejects(readWith(ctx, a, { id: p.id, image: true, pages: '9-10' }, []), /6 pages/)
+  if (process.platform !== 'darwin') { await assert.rejects(readWith(ctx, a, { id: p.id, image: true, pages: '1-2' }, []), /needs macOS.*text/); return }
+  const shots: { mediaType: string; dataBase64: string }[] = []
+  assert.match(await readWith(ctx, a, { id: p.id, image: true, pages: '2-3' }, shots), /pages 2-3 as images/)
+  assert.equal(shots.length, 2)
+  shots.length = 0
+  const out = await readWith(ctx, a, { id: p.id, image: true, pages: '1-6' }, shots)
+  assert.equal(shots.length, 4)
+  assert.match(out, /at most 4 pages per call; continue with pages "5-6"/)
 }))
