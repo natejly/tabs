@@ -45,5 +45,8 @@ const coding: PluginManifest = {
     t.unref()
     return () => clearInterval(t)
   },
+  // A memory-paused (SIGSTOPped) run ignores the SIGTERM that the cursor/codex halt sends until it is continued: continue it so Stop all lands now. Those plugins count the stops.
+  haltAgent: (ctx, agentId) => { resumeLive(ctx, agentId); resumeCodex(ctx, agentId); return 0 },
+  halt: (ctx) => { for (const a of ctx.agents.list()) { resumeLive(ctx, a.id); resumeCodex(ctx, a.id) } return 0 },
 }
 export default coding
