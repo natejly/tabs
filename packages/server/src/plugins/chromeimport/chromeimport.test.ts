@@ -1048,5 +1048,5 @@ test('loop: a plan step failure note and the retried error are scrubbed (source 
 
 test('halt is a no-op: Stop all never pauses the expiry sweep', () => {
   assert.equal(typeof chromeimport.halt, 'function')
-  assert.equal(chromeimport.halt!(), 0)
+  assert.equal(chromeimport.halt!(makeCtx(new FakeClaude([])).ctx), 0)
 })
