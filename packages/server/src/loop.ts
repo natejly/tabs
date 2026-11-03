@@ -1550,7 +1550,7 @@ export class Loop {
       return s
     }
     let authorizedBy: AuthorizedBy | undefined
-    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
+    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string } }[] = []
     let thumb: Thumb | undefined
     let editNote: string | undefined
     let edited: string[] = []
