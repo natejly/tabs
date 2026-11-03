@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createChunker, CHUNK_MS, SAMPLE_MS, type Chunk, type Rec } from '../renderer/src/lib/meetings/chunker'
+import { createChunker, CHUNK_MS, SAMPLE_MS, type Chunk, type Rec } from '../renderer/src/plugins/meetings/lib/chunker'
 
 function rig(over: { rms?: () => number; failStartAt?: number } = {}) {
   let t = 1000

@@ -1,10 +1,10 @@
 import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { codeCommand } from '../renderer/src/lib/code/command'
-import { eventsToEntries } from '../renderer/src/lib/code/events'
-import { createCodeStore, pollMs } from '../renderer/src/lib/code/store'
-import { slugBranch, stateLabel } from '../renderer/src/lib/code/text'
+import { codeCommand } from '../renderer/src/plugins/coding/command'
+import { eventsToEntries } from '../renderer/src/plugins/claude-code/events'
+import { createCodeStore, pollMs } from '../renderer/src/plugins/claude-code/store'
+import { slugBranch, stateLabel } from '../renderer/src/plugins/claude-code/text'
 import { COMMANDS } from '../renderer/src/lib/commands'
 
 test('/code opens Coding and never stops a session', () => {
@@ -155,7 +155,7 @@ test('store: 404/409 clears the summary, network errors keep it', async () => {
 })
 
 test('addTool trims, drops blanks and duplicates', async () => {
-  const { addTool } = await import('../renderer/src/lib/code/permissions')
+  const { addTool } = await import('../renderer/src/plugins/claude-code/permissions')
   assert.deepEqual(addTool(['git'], '  pnpm test '), ['git', 'pnpm test'])
   assert.deepEqual(addTool(['git'], 'git'), ['git'])
   assert.deepEqual(addTool(['git'], '   '), ['git'])

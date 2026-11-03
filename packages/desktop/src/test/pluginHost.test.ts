@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppRow } from '@boathouse/protocol'
 import { moreEntries, rowsForMore } from '../renderer/src/lib/plugins'
-import { codingDesktop, createPluginHost, enabledDesktopIds, meetingsDesktop, panelsIn, voiceDesktop, voiceThreadOpen, voiceThreadStored } from '../renderer/src/lib/pluginHost'
+import { codingDesktop } from '../renderer/src/plugins/coding'
+import { createPluginHost, enabledDesktopIds, panelsIn } from '../renderer/src/lib/pluginHost'
+import { meetingsDesktop } from '../renderer/src/plugins/meetings'
+import { voiceDesktop } from '../renderer/src/plugins/voice'
+import { voiceThreadOpen, voiceThreadStored } from '../renderer/src/plugins/voice/thread'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 
