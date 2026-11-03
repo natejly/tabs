@@ -195,6 +195,7 @@ const retrieval: PluginManifest = {
     setModelsDir(path.join(ctx.cfg.dataRoot, 'models'))
     void warmLlamaInfo()
     const s = state(ctx)
+    s.watch.start()
     let dead = false
     const unsub = ctx.hub.subscribe((channel, payload) => {
       if (dead || channel !== 'canvas') return
