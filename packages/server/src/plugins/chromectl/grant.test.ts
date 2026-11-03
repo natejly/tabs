@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
+import fs from 'node:fs'
 import { createApp } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
@@ -75,14 +76,14 @@ test('policy: grantCovers is deny by default', () => {
   assert.equal(ok('tab_new', { url: 'https://a.com/' }), true)
   assert.equal(ok('tab_new'), false)
   for (const a of ['click', 'type', 'tab_close', 'tab_switch', 'handoff', 'weird']) assert.equal(ok(a), false, a)
-  for (const u of ['https://a.com/logout', 'https://a.com/account/sign-out', 'https://a.com/cart/checkout', 'https://a.com/x?do=delete', 'https://a.com/a/pay', 'https://a.com/unsubscribe/42', 'https://a.com/?action=transfer', 'https://a.com/donate', 'https://a.com/Order/1']) assert.equal(ok('navigate', { url: u }), false, u)
+  for (const u of ['https://a.com/logout', 'https://a.com/account/sign-out', 'https://a.com/cart/checkout', 'https://a.com/x?do=delete', 'https://a.com/a/pay', 'https://a.com/unsubscribe/42', 'https://a.com/?action=transfer', 'https://a.com/donate', 'https://a.com/Order/1', 'https://a.com/send', 'https://a.com/x?do=submit', 'https://a.com/publish/1']) assert.equal(ok('navigate', { url: u }), false, u)
   assert.equal(ok('navigate', { url: 'https://a.com/payments-history' }), true) // word-ish, not substring: documented ceiling
   assert.equal(ok('navigate', { url: 'not a url' }), false)
-  for (const k of ['PageDown', 'pageup', 'Home', 'End', 'Tab', 'Esc', 'Escape', 'Down', 'ArrowUp', 'shift+ArrowDown', 'ctrl+End', 'cmd+f', 'Meta+g', 'ctrl+a']) assert.equal(ok('key', { keys: k }), true, k)
-  for (const k of ['Enter', 'Return', 'Space', ' ', 'a', 'Backspace', 'Delete', 'ctrl+v', 'ctrl+x', 'ctrl+z', 'ctrl+c', 'alt+left', 'cmd+left', 'Tab Enter', 'Tab+Enter', 'shift+enter', ' Down', 'Down ', 'ctrl+Enter', '']) assert.equal(ok('key', { keys: k }), false, JSON.stringify(k))
-  for (const type of ['radio', 'checkbox', 'range', 'number', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'select-one', 'select-multiple']) assert.equal(ok('key', { keys: 'Down', target: { type } }), false, type)
-  assert.equal(ok('key', { keys: 'Down', target: { type: 'textbox', inForm: true } }), true) // caret in a text field
-  assert.equal(ok('key', { keys: 'Down', target: { isPassword: true } }), false)
+  for (const k of ['PageDown', 'pageup', 'Home', 'End', 'Tab', 'shift+Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'shift+ArrowDown', 'ctrl+End', 'cmd+f', 'Meta+g', 'ctrl+a']) assert.equal(ok('key', { keys: k }), true, k)
+  for (const k of ['Enter', 'Return', 'Space', ' ', 'a', 'Backspace', 'Delete', 'ctrl+v', 'ctrl+x', 'ctrl+z', 'ctrl+c', 'alt+left', 'cmd+left', 'Tab Enter', 'Tab+Enter', 'shift+enter', ' Down', 'Down ', 'up', 'down', 'left', 'right', 'esc', 'shift+down', 'command+a', 'Down',  'ctrl+Enter', '']) assert.equal(ok('key', { keys: k }), false, JSON.stringify(k))
+  for (const type of ['radio', 'checkbox', 'range', 'number', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'select-one', 'select-multiple']) assert.equal(ok('key', { keys: 'ArrowDown', target: { type } }), false, type)
+  assert.equal(ok('key', { keys: 'ArrowDown', target: { type: 'textbox', inForm: true } }), true) // caret in a text field
+  assert.equal(ok('key', { keys: 'ArrowDown', target: { isPassword: true } }), false)
 })
 
 test('grants: keyed by turn, exact host, cleared by clearGrants', () => {
@@ -100,13 +101,13 @@ test('grants: keyed by turn, exact host, cleared by clearGrants', () => {
 test('one approval covers scroll, open, navigation keys on that host; no card, audited as task-grant', async () => {
   const { m, asks, texts } = await after([
     { action: 'scroll', direction: 'down' }, { action: 'read_page' }, { action: 'navigate', url: `https://${HOST}/other` }, { action: 'tab_new', url: `https://${HOST}/home` },
-    { action: 'key', keys: 'PageDown' }, { action: 'key', keys: 'Down', ref: 't1' }, { action: 'key', keys: 'ctrl+End' },
+    { action: 'key', keys: 'PageDown' }, { action: 'key', keys: 'ArrowDown', ref: 't1' }, { action: 'key', keys: 'ctrl+End' },
   ])
   assert.equal(asks.length, 1, 'only the first action on the site asked')
   assert.match(asks[0], /Open https:\/\/app\.example\.com/)
   assert.equal(texts[0], APPROVE_TEXT)
   assert.equal(taskGrants(m.ctx), 6) // every gated follow-up; read_page is never gated
-  assert.deepEqual(m.web.log.filter((l) => l.startsWith('key')), ['key PageDown', 'key Down', 'key ctrl+End'])
+  assert.deepEqual(m.web.log.filter((l) => l.startsWith('key')), ['key PageDown', 'key ArrowDown', 'key ctrl+End'])
   for (const s of m.ext.sent) for (const k of ['_granted', '_host', '_site', '_allowed', '_sensitive']) assert.equal(k in s.args, false, `${s.cmd} leaked ${k}`)
 })
 
@@ -129,12 +130,13 @@ test('click, type and tab_new without a URL always ask', async () => {
 
 test('keys that act (Enter, Space, letters, delete, paste, chords) ask', async () => {
   const k = (keys: string[]) => keys.map((keys) => ({ action: 'key', keys, ref: 't1' })) // a run is capped in tool rounds
-  await allAsk(k(['Enter', 'Space', 'a', 'Backspace', 'Delete', 'ctrl+v', 'ctrl+x']))
+  await allAsk(k(['Enter', 'Space', 'a', 'up', 'down', 'esc', 'shift+down']))
+  await allAsk(k(['command+a', 'Backspace', 'Delete', 'ctrl+v', 'ctrl+x']))
   await allAsk(k(['ctrl+z', 'alt+left', 'cmd+left', 'Tab Enter', 'Tab+Enter', 'shift+enter']))
 })
 
 test('arrows on value controls, a Send control and a password field ask', async () => {
-  await allAsk(['r1', 'sel', 'snd', 'pw'].map((ref) => ({ action: 'key', keys: 'Down', ref })))
+  await allAsk(['r1', 'sel', 'snd', 'pw'].map((ref) => ({ action: 'key', keys: 'ArrowDown', ref })))
 })
 
 test('a sensitive approval mints nothing (and its card promises nothing)', async () => {
@@ -224,4 +226,57 @@ test('prepare: _granted and _host are always computed here, never taken from the
   // a different tab on another host: not covered
   m.web.url = 'https://mail.example.com/'
   assert.equal((await chromeTool.prepare!({ action: 'scroll' }, c))._granted, false)
+})
+
+test('the allowlist cannot drift from control.js KEYS: every plain allowlisted name is a KEYS name', () => {
+  const src = fs.readFileSync(new URL('../../../../../clients/browser-extension/control.js', import.meta.url), 'utf8')
+  const names = [...src.match(/const KEYS = \{([^}]*)\}/)![1].matchAll(/(\w+): \[/g)].map((x) => x[1].toLowerCase())
+  assert.ok(names.length > 10)
+  const keys = ['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab', 'pageup', 'pagedown', 'home', 'end', 'escape']
+  for (const k of keys) assert.ok(names.includes(k), k)
+  for (const k of ['up', 'down', 'left', 'right', 'esc', 'command']) assert.equal(grantCovers('key', { keys: k }) || grantCovers('key', { keys: `${k}+a` }), false, k)
+  // every other bare name the allowlist accepts must be a KEYS name
+  for (const k of [...names, 'a', 'b', 'up', 'down', 'esc', 'f1']) if (grantCovers('key', { keys: k })) assert.ok(names.includes(k), k)
+})
+
+/** A run that is not the owner's chat turn (routine/heartbeat), on the main Bot, answering every card. */
+async function runAs(m: M, source: 'routine' | 'heartbeat') {
+  const t = { agent: m.main, tAgentId: m.main.id, tSessionId: m.main.currentSessionId, mSessionId: m.main.currentSessionId }
+  m.ctx.msgs.append(t.mSessionId, { role: 'user', content: [{ type: 'text', text: 'work' }] })
+  let done = false
+  const p = m.ctx.loop.runConversation({ t, signal: new AbortController().signal, quiet: true, source }).then(() => { done = true })
+  const asks: string[] = []
+  while (!done) {
+    for (const c of cards(m.ctx, m.main.id)) if (c.status === 'pending') { asks.push(c.summary); m.ctx.approvals.resolve(c.approvalId, 'allow-once') }
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  await p
+  return asks
+}
+const decideOn = (m: M) => m.ctx.settings.put({ assistant: { ...m.ctx.settings.get().assistant, decide: true } })
+
+test('a routine run mints nothing, even with decide on', async () => {
+  const m = await mk(rounds([anchor, { action: 'scroll' }]))
+  decideOn(m)
+  const asks = await runAs(m, 'routine')
+  assert.equal(asks.length, 2, `asked for: ${asks.join(' | ')}`)
+  assert.equal(taskGrants(m.ctx), 0)
+})
+
+test('with decide on, an ungranted action on an unallowed site and a sensitive one after a grant still ask', async () => {
+  const m = await mk(rounds([anchor, { action: 'scroll' }, { action: 'click', ref: 'snd' }]))
+  m.web.url = HOME
+  decideOn(m)
+  const { asks } = await drive(m)
+  assert.equal(asks.length, 2, `asked for: ${asks.join(' | ')}`)
+  assert.match(asks[0], /Open/)
+  assert.match(asks[1], /Click/)
+})
+
+test('the real Stop all (interruptAll) clears grants through the plugin halt hook', async () => {
+  const m = await mk([])
+  const turn = { sources: new Set() } as unknown as TurnState
+  grantSite(turn, HOST)
+  m.ctx.loop.interruptAll()
+  assert.equal(hasGrant(turn, HOST), false)
 })
