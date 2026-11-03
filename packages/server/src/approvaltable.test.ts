@@ -73,7 +73,7 @@ test('approval table golden: gate outcome per built-in tool', () => {
           // loop.ts:1563 boxOnly refusal (boxOnly=true)
           facts.boxOnlyRefusal = isMacHostTool(def, owner) && true
           // loop.ts:1646 macChat name/surface part
-          facts.macChatEligible = onMacSurface(surfStr)
+          facts.macChatEligible = onMacSurface(ctx, owner, surfStr)
           facts.deckAutoAllow = attempt(() => deckAutoAllow(def.name, owner, { outbound: out0, destructive: destructive === true, policy: polOf(out0), blocked: false, hit: false, hard: facts.irreversible === true }))
           facts.inlineSafeSurface = !!surfStr && INLINE_SURFACES.has(surfStr)
           const cells: string[] = []
