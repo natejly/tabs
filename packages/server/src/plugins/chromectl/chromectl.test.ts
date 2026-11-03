@@ -231,17 +231,17 @@ test('mcp: tools/list has chrome; an ask goes to the extension and a deny is an 
   assert.match(denied.content[0].text, /The owner declined/)
   const confirm = ext.sent.find((m) => m.cmd === 'confirm')!
   assert.equal(confirm.args.site, 'example.com')
-  assert.equal(confirm.args.offerAllowSite, true)
+  assert.equal(confirm.args.offerAllowSite, false)
   assert.equal(ext.sent.some((m) => m.cmd === 'click'), false)
   // reading does not ask
   assert.equal((await call({ action: 'read_page' })).body.result.isError, undefined)
   assert.equal(ext.sent.filter((m) => m.cmd === 'confirm').length, 1)
-  // allow on this site: runs, and the site sticks, so the next one does not ask
+  // the extension cannot add a trusted site: allowSite is ignored, the action runs once, the next click asks again
   answer = { ok: true, allowSite: true }
   assert.match((await call({ action: 'click', ref: '1' })).body.result.content[0].text, /Clicked/)
-  assert.deepEqual(getSites(ctx), ['example.com'])
+  assert.deepEqual(getSites(ctx), [])
   await call({ action: 'click', ref: '1' })
-  assert.equal(ext.sent.filter((m) => m.cmd === 'confirm').length, 2)
+  assert.equal(ext.sent.filter((m) => m.cmd === 'confirm').length, 3)
 })
 
 test('tool: a redirect to an untrusted site closes the tab; localhost cannot be trusted', async () => {
