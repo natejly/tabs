@@ -2,7 +2,7 @@ import {
   AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
   ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PendingApproval, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
-import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
 import { notifyError, useApp } from '../context'
 import { MORNING_OFF, morningValue, withMorningChoice } from '../lib/briefing'
@@ -13,7 +13,7 @@ import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
-import { ADVANCED_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
+import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { openAppNext, openAutomatedNext } from '../lib/tour'
 import { PRESET_LABELS, presetOf } from '../lib/context'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
@@ -29,13 +29,9 @@ import { ContextPage } from './SettingsContext'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { QuickChecks } from './SettingsVoice'
 import { Apps } from './Apps'
-import { MemoryPage } from './SettingsMemory'
 import { Usage } from './Usage'
-import { PhoneAccess } from '../components/onboarding/PhoneAccess'
-import { DevicesPage } from './SettingsDevices'
 import { Routines } from './Routines'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
-import { ComputerSettings } from './SettingsComputer'
 import { RecentErrors } from './RecentErrors'
 import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
@@ -48,24 +44,31 @@ const MODE_LABEL: Record<Mode, string> = {
 }
 const LOCAL_LABEL: Record<PermissionLevel, string> = { ask: 'Ask every time', always: 'Always allow', never: 'Never' }
 
-const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = [
-  { id: 'general', label: 'General', icon: 'settings' },
-  { id: 'autonomy', label: 'Autonomy', icon: 'check' },
-  { id: 'appearance', label: 'Appearance', icon: 'image' },
-  { id: 'memory', label: 'Memory', icon: 'brain' },
-  { id: 'computer', label: 'Computer', icon: 'terminal' },
-  { id: 'apps', label: 'Apps', icon: 'apps' },
-  { id: 'devices', label: 'Devices', icon: 'computer' },
-  { id: 'usage', label: 'Usage', icon: 'usage' },
-  { id: 'activity', label: 'Activity', icon: 'activity' },
-  { id: 'routines', label: 'Routines', icon: 'routines' },
-  { id: 'models', label: 'Models', icon: 'sparkle' },
-  { id: 'context', label: 'Context', icon: 'brain' },
-  { id: 'limits', label: 'Limits', icon: 'ban' },
-  { id: 'system', label: 'System', icon: 'globe' },
-  { id: 'loop', label: 'Loop log', icon: 'activity' },
-  { id: 'health', label: 'Health', icon: 'activity' },
-]
+type PluginPage = { label: string; icon: IconName; Page: FC<{ save: Save; devMode: boolean }> }
+// plugins/<id>/settings.tsx exports `settingsPages` keyed by Settings page id; no edit here to add a plugin's.
+const PLUGIN_PAGES: Record<string, PluginPage> = Object.assign({}, ...Object.values(import.meta.glob<{ settingsPages: Record<string, PluginPage> }>('../plugins/*/settings.tsx', { eager: true })).map((m) => m.settingsPages))
+
+const CORE_PAGES: Partial<Record<SettingsPage, { label: string; icon: IconName }>> = {
+  general: { label: 'General', icon: 'settings' },
+  autonomy: { label: 'Autonomy', icon: 'check' },
+  appearance: { label: 'Appearance', icon: 'image' },
+  apps: { label: 'Apps', icon: 'apps' },
+  usage: { label: 'Usage', icon: 'usage' },
+  activity: { label: 'Activity', icon: 'activity' },
+  routines: { label: 'Routines', icon: 'routines' },
+  models: { label: 'Models', icon: 'sparkle' },
+  context: { label: 'Context', icon: 'brain' },
+  limits: { label: 'Limits', icon: 'ban' },
+  system: { label: 'System', icon: 'globe' },
+  loop: { label: 'Loop log', icon: 'activity' },
+  health: { label: 'Health', icon: 'activity' },
+}
+
+// nav.ts SETTINGS_PAGES owns tab order; a page with neither a core nor a plugin entry gets no tab.
+const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PAGES.flatMap((id) => {
+  const e = CORE_PAGES[id] ?? PLUGIN_PAGES[id]
+  return e ? [{ id, label: e.label, icon: e.icon }] : []
+})
 
 const NAV_MAX = () => 320
 
@@ -83,6 +86,7 @@ export function Settings() {
   const allowed = visibleSettingsPages(devMode)
   const pages = PAGES.filter((p) => allowed.includes(p.id))
   const cur = currentSettingsPage(page, pages.map((p) => p.id))
+  const Active = PLUGIN_PAGES[cur]?.Page
 
   /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
   const save: Save = async (patch) => {
@@ -164,10 +168,8 @@ export function Settings() {
             </>
           )}
           {cur === 'appearance' && <Appearance save={save} />}
-          {cur === 'memory' && <MemoryPage />}
-          {cur === 'computer' && <ComputerSettings />}
           {cur === 'apps' && <Apps />}
-          {cur === 'devices' && <>{devMode && <PhoneAccess kind="row" />}<DevicesPage /></>}
+          {Active && <Active save={save} devMode={devMode} />}
           
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
