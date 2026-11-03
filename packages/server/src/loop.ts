@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { addTrustedSite } from './trusted.js'
+import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
 import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
@@ -1662,6 +1664,7 @@ export class Loop {
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
             if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, always: !!g.always }) } catch { /* remembering never fails the call */ }
+            if (g.authorizedBy === 'approval' && g.always && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
           // E9: the daemon's own gate is on 'ask' and only takes a human approval, so Skip's 'standing' would be refused. Raise the per-chat Mac card once instead.

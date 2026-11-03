@@ -1,6 +1,6 @@
 import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { domainTrusted, normDomain } from '../../trusted.js'
+import { domainTrusted } from '../../trusted.js'
 
 /** Hosts (a bare registrable domain, or host + path prefix) whose query strings are not treated as a leak channel (search, docs, code, news, jobs). Never user-content suffixes (github.io, vercel.app, ...) or hosts that run owner-less code or take form posts (script/sites/docs-forms/translate.google.com, web.archive.org/save, googleusercontent.com). */
 export const BUILTIN_SITES: ReadonlySet<string> = new Set([
@@ -109,7 +109,6 @@ export const trustedUrl = (url: string, list: readonly string[]): boolean => { t
 
 /** The owner's trusted domains (Settings; shared with web_search and Chrome). */
 export const getSites = (ctx: Ctx): string[] => ctx.settings.get().trustedDomains
-export const addSite = (ctx: Ctx, site: string): void => { const d = normDomain(site); if (d && !getSites(ctx).includes(d)) ctx.settings.put({ trustedDomains: [...getSites(ctx), d] }) }
 
 /** Registrable domain of an http(s) URL, for the "Always allow" button. */
 export function siteOfUrl(url: string): string | undefined {
