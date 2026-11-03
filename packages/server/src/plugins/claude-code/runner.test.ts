@@ -202,7 +202,7 @@ t('steer pushes a user message with priority; steering an idle session runs it a
   await steer(x.ctx, id, 'then later', 'next')
   const p = x.fakes[0]!.pushed
   await waitFor(() => p.length === 3)
-  assert.equal(p[0]!.message.content, 'do it')
+  assert.match(String(p[0]!.message.content), /\n\ndo it$/)
   assert.equal(p[1]!.message.content, 'go left')
   assert.equal(p[1]!.priority, 'now')
   assert.equal(p[1]!.parent_tool_use_id, null)
@@ -263,6 +263,8 @@ t('resume passes the sdk session id and the same cwd; the first message is Conti
   await waitFor(() => x.fakes[2]!.pushed.length === 1)
   assert.equal(x.fakes[2]!.pushed[0]!.message.content, 'carry on with tests')
   assert.equal(x.fakes[0]!.options.resume, undefined)
+  assert.match(String(x.fakes[0]!.pushed[0]!.message.content), /^<boathouse>Boathouse asks the owner before each shell command.*<\/boathouse>\n\n/s) // only the new session's first message carries the hint
+  assert.equal(x.fakes[0]!.options.systemPrompt, undefined)
 })
 
 t('a thrown error fails the session with the stderr tail', [[init(), { stderr: 'boom: bad thing\n' }, { throw: new Error('process exited with code 1') }]], async (x) => {

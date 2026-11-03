@@ -438,10 +438,10 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    input.push(userMsg(text))
+    input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: CARD_HINT }, permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
