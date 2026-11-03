@@ -5,11 +5,10 @@ import { CtxWeakMap, RAW_CTX, rawCtx } from '../rawctx.js'
 import type { PluginManifest } from './types.js'
 
 /**
- * Scoped Ctx for a plugin (docs/research/plugin-architecture-refactor-1102.md §4.3). WARN-ONLY and NOT WIRED into any live call path.
+ * Scoped Ctx for a plugin (docs/research/plugin-architecture-refactor-1102.md §4.3). WARN-ONLY: wired via the registry's per-manifest view (registry.ts) and the tool run sites.
  *
- * Why not wired: per-ctx state is now keyed via `CtxWeakMap`/`CtxWeakSet` (rawctx.ts), so a proxy shares it with the kernel's raw ctx.
- * Still unwired because proxy members are not identity-stable (`ctx.fn`, `ctx.settings`, `ctx.agents` are re-bound/re-wrapped per get) and plugin hooks
- * have no single call choke point; see the P1a assessment before wiring.
+ * Per-ctx state is keyed via `CtxWeakMap`/`CtxWeakSet` (rawctx.ts), so a proxy shares it with the kernel's raw ctx. Members are read live on every get
+ * (createCtx assigns some after boot); only the derived bound fn / guard is cached, keyed by the raw value's identity, so `s.store === s.store`.
  *
  * Undeclared manifests (no `capabilities`) are not capability-scoped until Phase 6; safety-key and approvals warnings apply to all but `core`.
  */
@@ -30,25 +29,41 @@ const defaultWarn: Warn = (plugin, key, msg) => {
 const cache = new CtxWeakMap<Map<string, Ctx>>()
 export { rawCtx }
 
+export type Memo = Map<string | symbol, { src: unknown; out: unknown }>
+/** Derived value for `src`, rebuilt only when the live source identity changes. */
+export const memo = (m: Memo, k: string | symbol, src: unknown, make: () => unknown): unknown => {
+  const e = m.get(k)
+  if (e && e.src === src) return e.out
+  const out = make()
+  m.set(k, { src, out })
+  return out
+}
 /** Methods run against the real target, so class instances using `this` / private fields keep working. */
-const bind = (t: object, k: string | symbol, v: unknown): unknown => (typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v)
+const bind = (m: Memo, t: object, k: string | symbol, v: unknown): unknown => (typeof v === 'function' ? memo(m, k, v, () => (v as (...a: unknown[]) => unknown).bind(t)) : v)
 
 /** Proxy `t` so that calling `method` with a patch touching one of `keys` warns, then calls straight through. */
 function guard<T extends object>(t: T, method: string, keys: string[], onHit: (hit: string[]) => void): T {
+  const m: Memo = new Map()
   return new Proxy(t, {
     get(_, k) {
       const v = Reflect.get(t, k, t)
-      if (k !== method || typeof v !== 'function') return bind(t, k, v)
-      return (...a: unknown[]) => {
+      if (k !== method || typeof v !== 'function') return bind(m, t, k, v)
+      return memo(m, k, v, () => (...a: unknown[]) => {
         const patch = method === 'put' ? a[0] : a[1]
         if (patch && typeof patch === 'object') {
           const hit = keys.filter((x) => x in patch)
           if (hit.length) onHit(hit)
         }
         return (v as (...x: unknown[]) => unknown).apply(t, a)
-      }
+      })
     },
   })
+}
+
+/** Ctx for a tool owned by plugin `id`; raw when the owner is unknown (kernel tools). */
+export const ownerCtx = (ctx: Ctx, id: string | undefined): Ctx => {
+  const m = id ? ctx.plugins.get(id) : undefined
+  return m ? scopeCtx(ctx, m) : ctx
 }
 
 export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn): Ctx {
@@ -59,15 +74,12 @@ export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn):
   const hit = per.get(m.id)
   if (hit) return hit
   const w = (key: string, msg: string) => warn(m.id, key, `plugin ${m.id}: ${msg}`)
-  const members = new Map<string, unknown>()
+  const derived: Memo = new Map()
   const member = (k: string): unknown => {
-    if (members.has(k)) return members.get(k)
     const v = (real as unknown as Record<string, unknown>)[k]
-    let out: unknown = v
-    if (k === 'settings' && v) out = guard(v as object, 'put', SETTINGS_SAFETY, (h) => w(`settings.${h.join(',')}`, `settings.put touches safety key(s) ${h.join(', ')} (owner-only)`))
-    else if (k === 'agents' && v) out = guard(v as object, 'update', AGENT_SAFETY, (h) => w(`agents.${h.join(',')}`, `agents.update touches safety key(s) ${h.join(', ')} (owner-only)`))
-    members.set(k, out)
-    return out
+    if (k === 'settings' && v) return memo(derived, k, v, () => guard(v as object, 'put', SETTINGS_SAFETY, (h) => w(`settings.${h.join(',')}`, `settings.put touches safety key(s) ${h.join(', ')} (owner-only)`)))
+    if (k === 'agents' && v) return memo(derived, k, v, () => guard(v as object, 'update', AGENT_SAFETY, (h) => w(`agents.${h.join(',')}`, `agents.update touches safety key(s) ${h.join(', ')} (owner-only)`)))
+    return bind(derived, real, k, v)
   }
   const p: Ctx = new Proxy(real, {
     get(_, k) {
@@ -76,8 +88,7 @@ export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn):
       if (k === 'approvals') w('approvals', 'ctx.approvals is kernel-only and will not be exposed to plugins')
       const need = NEEDS[k]
       if (need && m.capabilities && !m.capabilities.includes(need)) w(`cap.${k}`, `ctx.${k} needs the ${need} capability, which the manifest does not declare`)
-      const v = member(k)
-      return k === 'settings' || k === 'agents' ? v : bind(real, k, v)
+      return member(k)
     },
   })
   per.set(m.id, p)
