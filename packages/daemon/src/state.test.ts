@@ -23,6 +23,13 @@ test('exitReason: unsupervised only when stale > 90s, no inflight, and --supervi
   assert.equal(exitReason({ ...base, daemon: mine, supervisor: null }), 'unsupervised')
 })
 
+test('exitReason: suspend gap skips one unsupervised verdict, normal cadence still exits, superseded unaffected', () => {
+  const stale = sup(base.now - 3_600_000)
+  assert.equal(exitReason({ ...base, daemon: mine, supervisor: stale, lastTick: base.now - 3_600_000 }), null)
+  assert.equal(exitReason({ ...base, daemon: mine, supervisor: stale, lastTick: base.now - 10_000 }), 'unsupervised')
+  assert.equal(exitReason({ ...base, daemon: { ...mine, pid: 11 }, supervisor: stale, lastTick: base.now - 3_600_000 }), 'superseded')
+})
+
 test('claimDaemonState bumps generation and writes 0600', () => {
   const root = mkdtempSync(join(tmpdir(), 'gb-state-'))
   assert.equal(claimDaemonState(root, 5).generation, 1)
