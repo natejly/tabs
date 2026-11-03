@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { TERM_CAP, TERM_PAGE, codeEventText, termAppend, termRead, termSeed, tmuxArgs, sendKeysArgs, termList, termRegister, termSnapshot } from './term.js'
-import { claudeArgs, assertSafeArgs } from './interactive.js'
+import { CARD_HINT, claudeArgs, assertSafeArgs } from './interactive.js'
 import { ttyEnv } from './runner.js'
 import { childEnv } from './term.js'
 
@@ -74,10 +74,10 @@ test('terminal registry lists newest first per Bot', () => {
 })
 
 test('interactive claude argv: prompt positional, mode mapped, never a bypass flag', () => {
-  assert.deepEqual(claudeArgs({ prompt: 'fix it', mode: 'ask' }), ['--permission-mode', 'default', '--', 'fix it'])
-  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'auto', model: 'sonnet', cont: true }), ['--permission-mode', 'acceptEdits', '--model', 'sonnet', '--continue', '--', 'x'])
+  assert.deepEqual(claudeArgs({ prompt: 'fix it', mode: 'ask' }), ['--permission-mode', 'default', '--append-system-prompt', CARD_HINT, '--', 'fix it'])
+  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'auto', model: 'sonnet', cont: true }), ['--permission-mode', 'acceptEdits', '--model', 'sonnet', '--continue', '--append-system-prompt', CARD_HINT, '--', 'x'])
   assert.equal(claudeArgs({ prompt: 'x', mode: 'allowed' })[1], 'default')
-  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'ask', settings: '/s.json' }), ['--permission-mode', 'default', '--settings', '/s.json', '--', 'x'])
+  assert.deepEqual(claudeArgs({ prompt: 'x', mode: 'ask', settings: '/s.json' }), ['--permission-mode', 'default', '--settings', '/s.json', '--append-system-prompt', CARD_HINT, '--', 'x'])
   for (const a of [claudeArgs({ prompt: '--dangerously-skip-permissions', mode: 'ask' })]) assert.ok(!a.slice(0, -1).some((x) => /dangerous|bypass/i.test(x))) // the prompt is after --
   assert.throws(() => assertSafeArgs(['--dangerously-skip-permissions', '--', 'x']))
   assert.throws(() => assertSafeArgs(['--permission-mode', 'bypassPermissions']))
