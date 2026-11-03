@@ -152,7 +152,8 @@ export const setConfig = (ctx: Ctx, c: Config): void => void cfgStore(ctx).put({
 
 const target = (ctx: Ctx, cfg: Config): Agent => { const a = cfg.agentId ? ctx.agents.get(cfg.agentId) : undefined; return a?.kind === 'bot' ? a : ctx.agents.ensureMain() }
 
-async function post(ctx: Ctx, agent: Agent, b: Built, why: string, notify: boolean): Promise<void> {
+async function post(ctx: Ctx, agent: Agent, b: Built, why: string, notify: boolean, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return // Stop all landed while the digest was being built
   // plain: the text carries email subjects and event titles written by other people.
   ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'assistant_text', text: b.text, streaming: false, plain: true, proactive: { source: 'routine', why } })
   if (notify) await push(ctx, agent.id, { title: 'Boathouse', message: b.headline }).catch(() => undefined)
@@ -161,7 +162,7 @@ async function post(ctx: Ctx, agent: Agent, b: Built, why: string, notify: boole
 export interface State { fetchedAt: number; events: Ev[] }
 const EVENT_TTL = 10 * 60_000, LOOKAHEAD = 2 * 3_600_000
 
-export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriever): Promise<void> {
+export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriever, signal?: AbortSignal): Promise<void> {
   const cfg = getConfig(ctx)
   if ((!cfg.morning.enabled && !cfg.meetings.enabled) || ctx.settings.get().halted) return
   const agent = target(ctx, cfg), tz = ctx.settings.timezone()
@@ -170,7 +171,7 @@ export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriev
     if (m >= t && m < t + 60 && kvGet(ctx.db, 'briefings:morning:last') !== day) {
       kvSet(ctx.db, 'briefings:morning:last', day)
       const b = await buildMorning(ctx, agent, cfg, now)
-      if (b) await post(ctx, agent, b, 'Morning briefing', cfg.morning.notify)
+      if (b) await post(ctx, agent, b, 'Morning briefing', cfg.morning.notify, signal)
     }
   }
   if (cfg.meetings.enabled) {
@@ -179,7 +180,7 @@ export async function tick(ctx: Ctx, now: number, st: State, retriever?: Retriev
       const key = `briefings:meet:${e.id}:${e.start}`
       if (e.allDay || e.declined || e.start <= now || e.start - now > cfg.meetings.leadMinutes * 60_000 || kvGet(ctx.db, key)) continue
       kvSet(ctx.db, key, '1')
-      await post(ctx, agent, await buildMeeting(ctx, agent, cfg, e, now, retriever), `Before ${clean(e.title, 80)}`, cfg.meetings.notify)
+      await post(ctx, agent, await buildMeeting(ctx, agent, cfg, e, now, retriever), `Before ${clean(e.title, 80)}`, cfg.meetings.notify, signal)
     }
   }
 }

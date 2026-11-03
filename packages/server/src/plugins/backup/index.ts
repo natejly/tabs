@@ -241,6 +241,7 @@ const manifest: PluginManifest = {
   collections: ['backup_config'],
   status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on backups on this app\'s page.' }),
   routes,
+  halt: () => 0, // a running backup is a local data copy that never acts for the owner; Stop all lets it finish
   start: (ctx) => {
     sweepStaleTmp(ctx.cfg.dataRoot)
     const t = setInterval(() => void tick(ctx), 60_000)
