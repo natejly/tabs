@@ -98,6 +98,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
     },
   } as Ctx
   ctx.plugins = new Plugins(ctx)
+  tx.cardOf = (pluginId, type, data, state) => ctx.plugins.get(pluginId)?.cards?.[type]?.model(data, state)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
   settings.registerPluginSchemas(ctx.plugins.list()) // before any plugin migrate
   settings.keyed = (p) => !!resolveKey(ctx, p)
