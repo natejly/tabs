@@ -12,7 +12,7 @@ import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
 import { phoneClick, pingReason } from './rules.js'
-import { CtxWeakMap } from '../../rawctx.js'
+import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 
 interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
   /** Idle expiry (ms epoch), slid forward on use. Rows from before expiry existed fall back to lastSeenAt + TTL. */
@@ -211,7 +211,7 @@ function routes(app: Hono, ctx: Ctx): void {
     rows(ctx).put({ ...d, revokedAt: Date.now() })
     ctx.bridge.revokeCredential(id)
     ctx.bridge.machines.del(id)
-    if (ctx.settings.get().agentBox === id) ctx.settings.put({ agentBox: null })
+    if (ctx.settings.get().agentBox === id) rawCtx(ctx).settings.put({ agentBox: null }) // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
     for (const a of ctx.agents.list()) if (a.agentBox === id) ctx.agents.update(a.id, { agentBox: null })
     closeSessions(ctx, id)
     ctx.audit.log('device_revoked', undefined, { deviceId: id, by: p?.kind === 'device' ? p.deviceId : 'owner' })
