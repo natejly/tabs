@@ -5,6 +5,7 @@ import type { PluginManifest } from '../types.js'
 import { crewsOf } from '../crew/store.js'
 import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
+import { tool as exportPdf } from './pdf.js'
 import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
@@ -26,7 +27,7 @@ const plugin: PluginManifest = {
   icon: 'file',
   version: '1.0.0',
   description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
-  tools: [...fileTools, attachmentTool, shareTool],
+  tools: [...fileTools, exportPdf, attachmentTool, shareTool],
   hot: ['file_read', 'file_edit'], // attachment_read has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: true,
