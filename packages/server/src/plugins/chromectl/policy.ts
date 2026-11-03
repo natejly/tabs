@@ -1,6 +1,7 @@
 import { registrableDomain } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
+import type { TurnState } from '../../tools/types.js'
 import { domainTrusted, normDomain } from '../../trusted.js'
 import { classifyControl } from '../computer/password.js'
 
@@ -58,3 +59,28 @@ export function classify(action: string, info: Info): { site: string; allowed: b
 /** Read-only actions never ask. Anything sensitive, or on a site the owner has not allowed, does. */
 export const decide = (o: { allowed: boolean; sensitive?: Sensitive; readOnly: boolean }): 'allow' | 'ask' =>
   o.readOnly ? 'allow' : o.sensitive || !o.allowed ? 'ask' : 'allow'
+
+/** Read-only grant: one owner approval on a host covers scroll/open/navigation keys there for this run only. Keyed by the run's TurnState, so it dies with the run and a worker never shares its parent's. */
+let grants = new WeakMap<TurnState, Set<string>>()
+export const grantSite = (turn: TurnState, host: string): void => { const s = grants.get(turn) ?? new Set(); s.add(host); grants.set(turn, s) }
+export const hasGrant = (turn: TurnState, host: string): boolean => !!grants.get(turn)?.has(host)
+/** Stop all: forget every grant. */
+export const clearGrants = (): void => { grants = new WeakMap() }
+/** Exact host with port (docs.google.com does not cover mail.google.com); undefined for non-http(s). */
+export const grantHost = (url: string): string | undefined => { try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`); return /^https?:$/.test(u.protocol) && u.host ? u.host : undefined } catch { return undefined } }
+
+/** Pages whose address does something when opened (sign out, buy, delete): never covered, even on a GET. */
+const SIDE_EFFECT_URL = /(^|[^a-z0-9])(logout|signout|sign-out|log-out|checkout|purchase|buy|pay|payment|order|confirm|unsubscribe|delete|remove|transfer|donate)([^a-z0-9]|$)/i
+/** Keys that only move or scroll. control.js splits on '+', so 'Tab Enter' or 'Tab+Enter' never match (full match, no whitespace stripping). */
+const NAV_KEY = /^(shift\+)?(arrowup|arrowdown|arrowleft|arrowright|up|down|left|right)$|^(pageup|pagedown|home|end|tab|esc|escape)$|^(ctrl|control|cmd|command|meta)\+(home|end|arrowup|arrowdown|up|down|a|f|g)$/i
+/** Arrows change the value of these; the caret in a text field is harmless. */
+const VALUE_CONTROLS = new Set(['radio', 'checkbox', 'range', 'number', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'select-one', 'select-multiple'])
+
+/** Whether a granted site covers this action. Deny by default: click, type, handoff and tab housekeeping always ask. */
+export function grantCovers(action: string, o: { url?: string; keys?: string; target?: Info['target'] }): boolean {
+  if (action === 'scroll') return true
+  if (action === 'navigate' || action === 'tab_new') { if (!o.url) return false; try { const u = new URL(o.url); return !SIDE_EFFECT_URL.test(decodeURIComponent(u.pathname + u.search)) } catch { return false } }
+  if (action !== 'key') return false
+  const t = o.target
+  return NAV_KEY.test(o.keys ?? '') && !t?.isPassword && !VALUE_CONTROLS.has((t?.type ?? '').toLowerCase())
+}
