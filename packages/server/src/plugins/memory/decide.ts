@@ -161,6 +161,7 @@ function publish(ctx: Ctx, agentId: string, scope: MemoryScope, text: string, re
 /** Decide, then write through the memory slot. Capture and memory_note share this. */
 export async function rememberLine(ctx: Ctx, agent: Agent, text: string, o: { scope?: MemoryScope; source?: string } = {}): Promise<string> {
   const scope = o.scope ?? 'bot'
+  ctx.slots.get('memory', { agent }).check?.(text) // fail fast: the LLM decide step is slow
   const d = await decideMemory(ctx, { agent, text, scope })
   if (d.op === 'NOOP' && d.id) return `Already remembered as ${d.id}.`
   const store = ctx.slots.get('memory', { agent })
