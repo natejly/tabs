@@ -42,7 +42,7 @@
       },
       {
         "name": "task",
-        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true.",
+        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true with worker stops that worker now (owner says stop/cancel).",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -54,6 +54,10 @@
             "prompt": {
               "type": "string",
               "description": "Complete, self-contained instructions and the expected result"
+            },
+            "stop": {
+              "type": "boolean",
+              "description": "With worker: stop its running work now instead of sending a follow-up (description/prompt not needed)"
             },
             "agent": {
               "type": "string",
@@ -75,10 +79,7 @@
               "description": "Allowlist of tool names the subagent may use. \"terminal\" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen)."
             }
           },
-          "required": [
-            "description",
-            "prompt"
-          ],
+          "required": [],
           "additionalProperties": false
         }
       },
@@ -689,7 +690,7 @@
       },
       {
         "name": "task",
-        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true.",
+        "description": "Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true with worker stops that worker now (owner says stop/cancel).",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -700,6 +701,10 @@
             "prompt": {
               "type": "string",
               "description": "Complete, self-contained instructions and the expected result"
+            },
+            "stop": {
+              "type": "boolean",
+              "description": "With worker: stop its running work now instead of sending a follow-up (description/prompt not needed)"
             },
             "agent": {
               "type": "string",
@@ -721,10 +726,7 @@
               "description": "Allowlist of tool names the subagent may use. \"terminal\" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen)."
             }
           },
-          "required": [
-            "description",
-            "prompt"
-          ]
+          "required": []
         }
       },
       {
