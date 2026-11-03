@@ -133,10 +133,9 @@ export const manifestOf = (ctx: Ctx, row: Installed): PluginManifest => ({
   bundle: () => installed(ctx).get(row.id)?.members ?? row.members,
 })
 
-/** disabledPlugins is a safety key. Kernel write (rawCtx) only for turning off (a tightening) or when `owner` says the caller passed denyNonOwner. */
-const setOff = (ctx: Ctx, id: string, off: boolean, owner = false) => {
+const setOff = (ctx: Ctx, id: string, off: boolean) => {
   const cur = ctx.settings.get().disabledPlugins
-  if (cur.includes(id) !== off) (off || owner ? rawCtx(ctx) : ctx).settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) })
+  if (cur.includes(id) !== off) rawCtx(ctx).settings.put({ disabledPlugins: off ? [...cur, id] : cur.filter((x) => x !== id) }) // kernel write kept as before 6A; device-reachable, owner gate is an open question (PR 6A)
 }
 export { setOff }
 
