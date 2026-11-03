@@ -1,0 +1,2 @@
+/** The whole message is a cancel-everything command ("nvm cancel all tasks", "stop everything"); anything with more words ("cancel all my meetings") is not. */
+export const CANCEL_ALL = /^\s*(?:(?:nvm|nevermind|never mind|ok(?:ay)?|hey|please|just)[\s,.!-]+)*(?:cancel|stop|quit|kill|abort|halt)\s+(?:all|everything)(?:\s+(?:of it|of that|the (?:work|tasks?|workers?|jobs?)|(?:tasks?|workers?|jobs?|work)))?(?:[\s,.!-]+(?:please|now|right now|immediately))*\s*[.!]*\s*$/i
