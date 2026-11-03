@@ -10,5 +10,5 @@ export function ApprovalCard({ approval, agentId }: { approval: Extract<EntryBod
   const [on, setOn] = useState(widgetsReady())
   useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
   if (!on) return null
-  return <ApprovalCardView approval={approval} dev={devMode} agents={agents} reviews={reviews} agentId={agentId} />
+  return <ApprovalCardView key={approval.approvalId} approval={approval} dev={devMode} agents={agents} reviews={reviews} agentId={agentId} />
 }

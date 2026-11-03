@@ -7,7 +7,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { newRec } from './fakesdk.js'
 import { runWidgetAction } from '../core/widgets.js'
-import { autoAllowed, canUseToolFor, dangerous, detailOf, surfaceFor } from './perms.js'
+import { autoAllowed, canUseToolFor, cardDetail, dangerous, detailOf, surfaceFor } from './perms.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
 type Push = { agentId: string; title?: string; message: string; urgent?: boolean; click?: string }
@@ -64,7 +64,7 @@ t('an ask creates an approval card in the owning Bot chat, an inbox item and one
   assert.equal(cards[0]!.body.surface, 'host_shell')
   assert.equal(cards[0]!.body.status, 'pending')
   assert.equal(cards[0]!.body.title, 'Claude Code: Bash')
-  assert.equal(cards[0]!.body.detail, 'echo hunter2 && make deploy')
+  assert.equal(cards[0]!.body.detail, 'In /tmp\necho hunter2 && make deploy\n\nSteps:\n1. echo hunter2\n2. make deploy')
   assert.ok(x.ctx.inbox.list().some((i) => i.id === `approval:${id}`))
   assert.equal(x.pushes.length, 1)
   assert.doesNotMatch(JSON.stringify(x.pushes[0]), /hunter2|make deploy/)
@@ -333,4 +333,12 @@ t('Bot Skip: reading server.json / the data root is a vault floor card, other ho
   assert.equal(await outcome(x, 'Bash', { command: 'cat ~/.boathouse/server.json' }), 'CARD')
   assert.equal(await outcome(x, 'Bash', { command: `cat ${x.ctx.cfg.dataRoot}/server.json` }), 'CARD')
   assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'ALLOW')
+})
+
+test('cardDetail: exact command, cwd, one line per step; Read shows its exact path', () => {
+  const d = cardDetail('/repo', 'Bash', { command: 'which pandoc && pandoc --version; ls ~/Downloads' })
+  assert.ok(d.startsWith('In /repo\nwhich pandoc && pandoc --version; ls ~/Downloads'))
+  assert.ok(d.includes('1. which pandoc\n2. pandoc --version\n3. ls ~/Downloads'))
+  assert.equal(cardDetail('/repo', 'Bash', { command: 'ls' }), 'In /repo\nls')
+  assert.equal(detailOf('Read', { file_path: '/Users/me/Downloads/a.pdf' }), '/Users/me/Downloads/a.pdf')
 })

@@ -4,7 +4,7 @@ import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
 import type { Agent, AgentStatus, ManifestItem, AttachmentRef, AuthorizedBy, BotFrom, Effort, ImageInput, Initiator, MentionChip, SendPromptRequest, SendPromptResponse, Thumb, ToolStatus, TurnStats, ViewingRef } from '@boathouse/protocol'
 import type { BetaMessage, Block, Msg, StreamHandlers, SystemBlock, TurnRequest } from './claude.js'
-import { describeApiError, isImageError } from './claude.js'
+import { describeApiError, isImageError, isNodeNet } from './claude.js'
 import { checkImage } from './image.js'
 import type { Ctx } from './ctx.js'
 import { kvGet, kvSet } from './db.js'
@@ -56,6 +56,8 @@ const PREWARM_MS = 240_000 // P8
 const UNWIND_MS = 10_000 // L10: longest wait for a stopped run to unwind before it is detached
 const TOOL_DEADLINE_MS = 10 * 60_000 // T2: no tool call holds a turn longer than this
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
+/** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
+const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
@@ -1550,7 +1552,7 @@ export class Loop {
       return s
     }
     let authorizedBy: AuthorizedBy | undefined
-    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
+    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string } }[] = []
     let thumb: Thumb | undefined
     let editNote: string | undefined
     let edited: string[] = []
@@ -1658,7 +1660,7 @@ export class Loop {
             ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
             skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
-            recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
+            recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input),
             grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,
           })
           if (!skip) {
@@ -1727,6 +1729,11 @@ export class Loop {
       } catch (e) {
         // L12: one retry, never of an irreversible call (the approval covered one run) or after a timeout (the first may still be running).
         if (signal.aborted || !(planned || turn.planEntryId || planOpen(ctx.db, t.agent.id, t.mSessionId, true)) || hard || TIMEOUT.test(errMsg(e))) throw e
+        if (!transientErr(e)) {
+          const why = scrub(errMsg(e))
+          const blocked = this.failStep(t, turn, why)
+          throw new Error(`${why}\nThis is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
+        }
         await new Promise((r) => setTimeout(r, PLAN_RETRY_MS))
         if (signal.aborted) throw e
         try {

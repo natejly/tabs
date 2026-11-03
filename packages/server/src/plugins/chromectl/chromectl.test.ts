@@ -509,3 +509,9 @@ test('E14: confirm / place order, Enter in a form input and submit on a password
   assert.equal(classify('click', { ...on, target: { type: 'submit', text: 'Go' } }).sensitive, undefined)
   assert.equal(decide({ allowed: true, sensitive: 'send', readOnly: false }), 'ask')
 })
+
+test('tool: coalesceKey is per site, undefined without one', () => {
+  assert.equal(chromeTool.coalesceKey!({ action: 'click', _site: 'google.com' }), 'chrome/google.com')
+  assert.equal(chromeTool.coalesceKey!({ action: 'scroll', _site: 'google.com' }), 'chrome/google.com')
+  assert.equal(chromeTool.coalesceKey!({ action: 'tabs_list' }), undefined)
+})

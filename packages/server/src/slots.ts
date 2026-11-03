@@ -155,6 +155,8 @@ export interface LocalExec {
   shell: { id: 'zsh' | 'bash' | 'powershell'; label: string; pathHint: string }
   exec(cmd: string, o: { cwd?: string; timeoutSec: number; signal: AbortSignal; authorizedBy: AuthorizedBy; machineId?: string; onChunk?: (s: string) => void }): Promise<{ output: string; exitCode: number | string }>
   read(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<string>
+  /** The file's raw bytes (a PDF), through the same daemon `read` frame and its path checks. */
+  readBytes(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<Buffer>
   ls(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<DirEntry[]>
   write(path: string, content: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<void>
 }
