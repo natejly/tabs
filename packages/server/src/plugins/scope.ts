@@ -18,13 +18,14 @@ export class PluginScopeError extends Error {
 }
 
 /**
- * Built-ins that gate/resolve approvals through `ctx.approvals` today (claude-code prompts, agents exchange, chromectl decisions, vault).
- * Moving them off it needs a feature refactor, tracked as an open question; no other plugin may read it. `core` is the kernel (raw ctx).
+ * Built-ins allowed to read `ctx.approvals`. Derived from the plugin import closure (contract.test.ts (e)): the direct users are claude-code,
+ * agents (exchange gate), chromectl (decisions-browser gate) and vault; the rest import those modules and run them with their own scoped ctx.
+ * A TEMPORARY built-in list: moving off `ctx.approvals` needs a feature refactor, tracked as an open question. `core` is the kernel (raw ctx).
  */
-export const APPROVALS_PLUGINS: ReadonlySet<string> = new Set(['claude-code', 'agents', 'chromectl', 'vault'])
+export const APPROVALS_PLUGINS: ReadonlySet<string> = new Set(['claude-code', 'agents', 'chromectl', 'vault', 'mac', 'onboarding', 'crew', 'codex', 'coding', 'health', 'recovery'])
 
 export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities', 'agentBox']
-const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes', 'agentBox']
+export const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes', 'agentBox']
 
 const defaultWarn: Warn = (plugin, key, msg) => { throw new PluginScopeError(plugin, key, msg) }
 
