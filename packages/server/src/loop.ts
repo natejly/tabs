@@ -20,7 +20,7 @@ import { FAST, providerOf } from './providers/models.js'
 import { pruneImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
-import { buildSnapshot, buildSystem, type Snapshot } from './snapshot.js'
+import { buildSnapshot, buildSystem, taintFromResult, type Snapshot } from './snapshot.js'
 import { addItems } from './plugins/manifest.js'
 import { agentForTurn, injectedItems, notifyRequest, openedItems, saveManifest } from './turnhooks.js'
 import { redactSecrets, redactStreaming, redactValue, redactWindow } from './redact.js'
@@ -1727,6 +1727,7 @@ export class Loop {
         }
       }
       this.taint(snap, turn, u.name)
+      taintFromResult(snap, turn, u.name, out)
       if (side) this.noteEffect(t, turn, u.name, input, out, hard && !HOLD_TEXT.test(out)) // reversible calls only refresh the step result; refusals are never memoised
       // A reversible call nobody approved gets an Undo on its card; the model is told so it can say it.
       const undoNote = authorizedBy !== 'approval' ? recordUndo(ctx, entryId, t.agent.id, snap.owner.get(u.name), def, { input, output: out, t }) : ''

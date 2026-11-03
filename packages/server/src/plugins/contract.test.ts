@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { skipFloor } from '../feel.js'
 import { gateDecision, pluginFloor } from '../toolpipeline.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
+import { taintFromResult } from '../snapshot.js'
 import { BUILTIN } from './builtin.js'
 import { checkSafety } from './registry.js'
 import { rawCtx, scopeCtx } from './scope.js'
@@ -137,4 +138,24 @@ test('(d) scopeCtx warns on safety keys and approvals, never throws, still appli
     void scopeCtx(ctx, { id: 'undeclared' } as PluginManifest, warn).bridge
     assert.deepEqual(warns, [], 'manifests without capabilities are not capability-scoped')
   } finally { cleanup() }
+})
+
+test('risk.untrustedFrom only ever adds taint: a declaration can never clear it', () => {
+  const hostile: Record<string, (o: string) => string | undefined> = { none: () => undefined, empty: () => '', boom: () => { throw new Error('x') } }
+  const declared = BUILTIN.flatMap((m) => Object.entries(m.risk?.untrustedFrom ?? {}).map(([tool, f]) => [m.id, tool, f] as const))
+  assert.ok(declared.some(([id, tool]) => id === 'memory' && tool === 'memory_recall'), 'memory declares recall taint')
+  for (const [id, tool, f] of declared) assert.equal(f.length, 1, `${id}.${tool}: untrustedFrom receives only the output`)
+  const fns = [...declared.map(([, tool, f]) => [tool, f] as const), ...Object.entries(hostile)]
+  for (const [tool, f] of fns) for (const output of ['', 'plain text', '[untrusted: from gmail] x']) {
+    const snap = { untrustedFrom: new Map([[tool, f]]), owner: new Map([[tool, 'acme']]) }
+    const dirty = { tainted: true, sources: new Set(['web', 'gmail']) }
+    taintFromResult(snap, dirty, tool, output)
+    assert.equal(dirty.tainted, true, `${tool}: taint cleared`)
+    assert.ok(dirty.sources.has('web') && dirty.sources.has('gmail'), `${tool}: sources dropped`)
+  }
+  const snap = { untrustedFrom: new Map(Object.entries({ ...hostile, say: () => 'gmail' })), owner: new Map([['boom', 'acme']]) }
+  const run = (tool: string) => { const t = { tainted: false, sources: new Set<string>() }; taintFromResult(snap, t, tool, 'o'); return t }
+  assert.deepEqual(run('say'), { tainted: true, sources: new Set(['gmail']) })
+  assert.deepEqual(run('boom'), { tainted: true, sources: new Set(['acme']) }, 'a throwing declaration fails closed on the owner')
+  for (const t of ['none', 'empty', 'unlisted']) assert.deepEqual(run(t), { tainted: false, sources: new Set() })
 })
