@@ -91,7 +91,7 @@ const dateOf = (ms: number, tz: string): string => new Intl.DateTimeFormat('en-C
 const nextDate = (d: string): string => new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) + 1)).toISOString().slice(0, 10)
 const weekend = (ms: number, tz: string): boolean => /^S/.test(new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(ms))
 export interface MorningBits {
-  events: { title: string; when: string }[]
+  events: { title: string; when: string; /** A timed event whose start has passed. */ started?: boolean }[]
   mail?: { count: number; recent: { from: string; subject: string }[] }
   waiting: number
 }
@@ -102,7 +102,8 @@ export function morningNote(b: MorningBits): string | undefined {
   const ev = b.events.filter((e) => e.title)
   if (ev.length) {
     const bit = (e: { title: string; when: string }) => e.when === 'all day' ? `${e.title} (all day)` : e.when ? `${e.title} at ${e.when}` : e.title
-    parts.push(ev.length <= 3 ? `Today: ${ev.map(bit).join(', ')}.` : `You have ${ev.length} things today, starting with ${bit(ev[0]!)}.`)
+    const next = ev.find((e) => !e.started)
+    parts.push(ev.length <= 3 ? `Today: ${ev.map(bit).join(', ')}.` : ev[0]!.started && next ? `You have ${ev.length} things today, next up ${bit(next)}.` : `You have ${ev.length} things today, starting with ${bit(ev[0]!)}.`)
   }
   if (b.mail && b.mail.count > 0) {
     const n = b.mail.count
@@ -124,7 +125,7 @@ export async function buildMorning(ctx: Ctx, agent: Agent, cfg: Config, now: num
   const mail = s.email ? await sources.mail(ctx, agent.id).catch(() => undefined) : undefined
   const waiting = s.inbox ? ctx.inbox.list().filter((i) => i.actionable).length : 0
   const text = morningNote({
-    events: evs.map((e) => ({ title: clean(e.title, 100), when: e.allDay ? 'all day' : hm(e.start, tz) })),
+    events: evs.map((e) => ({ title: clean(e.title, 100), when: e.allDay ? 'all day' : hm(e.start, tz), started: !e.allDay && e.start <= now })),
     ...(mail?.count ? { mail: { count: mail.count, recent: mail.recent.map((m) => ({ from: clean(m.from, 40), subject: clean(m.subject, 80) })) } } : {}),
     waiting,
   })
