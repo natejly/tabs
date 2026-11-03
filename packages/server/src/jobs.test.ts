@@ -209,6 +209,21 @@ test('a failing completion wake records an error and tells the owner', async () 
   } finally { cleanup() }
 })
 
+test('a worker finishing after its routine run ended is dropped quietly: no wake, no error, no inbox item', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    let wakes = 0
+    ctx.loop.sendPrompt = async () => { wakes++; throw new Error('No such agent') }
+    const { task } = ctx.tasks.start('rt:r1', 'subagent', 'dashboard refresh', undefined, { sessionId: 'rt:r1' })
+    ctx.tasks.finish(task.id, 'done', 'board v7', true)
+    await new Promise((r) => setTimeout(r, 20))
+    assert.equal(wakes, 0)
+    assert.equal(ctx.inbox.list().some((i) => i.id.startsWith('wake-failed:')), false)
+    assert.equal(ctx.tasks.get(task.id)?.status, 'done')
+    assert.match(ctx.tasks.get(task.id)?.result ?? '', /board v7/)
+  } finally { cleanup() }
+})
+
 test('touched handle jobs do not stall; idle ones never stall until a normal touch', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const wakes: string[] = []
