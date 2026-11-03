@@ -81,7 +81,7 @@ test('context: listed by name · size · version, small files inlined smallest f
   await mk(ctx, a, 'x'.repeat(100_000), 'big.txt') // 25k tokens: over the 20k budget alone
   const d = turn(); d.sources.add('web')
   await call(ctx, a, 'file_create', { name: 'dirty.md', text: 'DIRTY-BODY' }, d)
-  const all = await buildSystem(ctx, ctx.agents.get(a)!, buildSnapshot(ctx, ctx.agents.get(a)!))
+  const all = (await buildSystem(ctx, ctx.agents.get(a)!, buildSnapshot(ctx, ctx.agents.get(a)!))).filter((b) => !b.text.startsWith('You are running on ')) // the serving-model line (providers, ambient) trails the context blocks
   const text = all.map((b) => b.text).join('\n')
   assert.match(text, /s\.md · 10 B · v1/)
   assert.match(text, /big\.txt · 97\.7 KB · v1/)
