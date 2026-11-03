@@ -10,10 +10,8 @@ export const EXTENSION_IDS = ['ddhfbohjlpendkdhjjbhkbddcnmmfgik']
 export const allowedOrigins = (): Set<string> =>
   new Set([...EXTENSION_IDS, ...(process.env.BOATHOUSE_EXTENSION_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean)].map((id) => `chrome-extension://${id}`))
 
-/** Turn Your Chrome on globally (undoes a global off), and for every Bot on the first-ever pairing only: a re-pair (or a second profile) must not give it back to a Bot the owner removed it from. */
+/** Turn Your Chrome on for every Bot on the first-ever pairing only (a re-pair must not give it back to a Bot the owner removed it from). Never undoes a global off: pairing has no owner proof. */
 function enableYourChrome(ctx: Ctx, firstPairing: boolean): void {
-  const off = ctx.settings.get().disabledPlugins
-  if (off.includes('chromectl')) ctx.settings.put({ disabledPlugins: off.filter((id) => id !== 'chromectl') })
   const m = ctx.plugins.get('chromectl')
   if (m && firstPairing) ctx.plugins.enableForAll(m)
 }
