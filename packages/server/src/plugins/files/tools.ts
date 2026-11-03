@@ -218,7 +218,7 @@ function ownerOf(c: ToolCtx, p: string): { ref: OwnerRef; rel: string } {
   return { ref: { id: s.own, shared: false }, rel: p }
 }
 /** A file by `id` (as before) or by `path`. */
-const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
+export const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
   const s = scopeIds(c)
   // Whatever the Bot's shell wrote since the last look is the Bot's, with this turn's taint.
   const by = { author: 'bot' as const, ...([...c.turn.sources][0] ? { source: [...c.turn.sources][0] } : {}) }
@@ -234,8 +234,8 @@ const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
   if (!f) throw new Error(`No such file "${i.path}"`)
   return f
 }
-const card = (c: ToolCtx, f: BotFile) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'file', id: f.id, title: f.name, version: f.version }, c.t.author)
-const taint = (c: ToolCtx, source?: string) => { if (source) (c.turn.tainted = true, c.turn.sources.add(source)) }
+export const card = (c: ToolCtx, f: BotFile) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'file', id: f.id, title: f.name, version: f.version }, c.t.author)
+export const taint = (c: ToolCtx, source?: string) => { if (source) (c.turn.tainted = true, c.turn.sources.add(source)) }
 
 /** Present-time lookup (no ToolCtx): a file by id or path among this Bot's and its crews' files. */
 function peek(ctx: Ctx, agent: Agent, i: Record<string, unknown>, pathKey = 'path'): BotFile | undefined {
