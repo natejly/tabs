@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { estimateUsd } from '../usage.js'
-import { describeModel, migrateOpenAi, normModel, priceOf, splitModel } from './models.js'
+import { FAST, FIREWORKS_FAST, describeModel, migrateOpenAi, normModel, priceOf, splitModel, tierModel } from './models.js'
 
 const t = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6, serverTools: 0 }
 
@@ -47,4 +47,11 @@ test('migrateOpenAi: removed ids -> gpt-6.1-sol, old cheap slots -> gpt-6-luna, 
   assert.equal(migrateOpenAi('fireworks:x', true), 'fireworks:x')
   assert.equal(migrateOpenAi('anthropic:claude-haiku-5-5', true), 'anthropic:claude-haiku-5-5')
   for (const m of ['openai:gpt-4.1', 'openai:gpt-5-nano']) assert.equal(migrateOpenAi(migrateOpenAi(m, true), true), migrateOpenAi(m, true))
+})
+
+test('fireworks tiers and FAST point at live models, not the retired llama ids', () => {
+  assert.equal(FAST.fireworks, FIREWORKS_FAST)
+  assert.equal(tierModel('fireworks', 'low'), FIREWORKS_FAST)
+  assert.equal(tierModel('fireworks', 'medium'), 'fireworks:accounts/fireworks/models/glm-5p3')
+  assert.equal(describeModel('fireworks', 'accounts/fireworks/routers/glm-5p3-fast')?.label, 'glm-5p3-fast')
 })

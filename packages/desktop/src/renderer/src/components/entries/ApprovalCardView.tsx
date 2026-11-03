@@ -218,6 +218,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
         </span>
       </div>
       {approval.intent && <div className="approval-intent">{approval.intent}</div>}
+      {approval.history?.length ? <div className="approval-hint">{approval.history.length} earlier, each approved by you: {approval.history.join(', ')}</div> : null}
       {pending && approval.autoReason && <div className="approval-hint">Auto: {approval.autoReason}</div>}
       {approval.note && <div className="approval-hint">{approval.note}</div>}
       {Review && approval.review ? (

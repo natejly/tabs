@@ -1031,7 +1031,7 @@ export class Loop {
         // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
           ? Promise.all(ctx.plugins.activeFor(t.agent).map(async (p) => {
-            try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.note !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length) }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
+            try { return await p.notes?.(ctx, t.agent, { text: m.text, t, signal, voice: m.note !== undefined, messageId: m.messageId, files: !!(m.images?.length || m.attachments?.length), owner: !m.from && !m.wrapAs }, () => true) } catch (e) { log.error('plugin', `[plugin ${p.id}] notes failed: ${errMsg(e)}`); return undefined }
           }))
           : Promise.resolve([])
         hint = m.text
@@ -1552,7 +1552,7 @@ export class Loop {
       return s
     }
     let authorizedBy: AuthorizedBy | undefined
-    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png'; data: string } }[] = []
+    const images: { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string } }[] = []
     let thumb: Thumb | undefined
     let editNote: string | undefined
     let edited: string[] = []
@@ -1660,7 +1660,7 @@ export class Loop {
             ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
             skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
-            recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
+            recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input),
             grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,
           })
           if (!skip) {

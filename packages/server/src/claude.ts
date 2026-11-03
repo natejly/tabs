@@ -5,7 +5,7 @@ import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
 import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
 import { PlanStop } from './plugins/chatgpt/pay.js'
-import { ProviderError, StreamStall } from './providers/wire.js'
+import { ProviderError, StreamStall, TtftTimeout } from './providers/wire.js'
 import { estimateUsd, tokensOf, type Tokens, type Usage } from './usage.js'
 
 export type BetaMessage = Anthropic.Beta.Messages.BetaMessage
@@ -474,6 +474,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     const m = safeProviderText((e as any).error?.error?.message ?? (e as any).error?.message)
     return { message: `${e.status ? `Model error (${e.status})` : 'Anthropic error'}${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
+  if (e instanceof TtftTimeout) return { message: `The model didn't start answering within ${e.capMs >= 60_000 ? `${+(e.capMs / 60_000).toFixed(1)} minutes` : `${Math.round(e.capMs / 1000)}s`}`, code: 'timeout' }
   if (e instanceof ConfigError) return { message: e.message, code: 'config' }
   if (e instanceof BudgetError) return { message: e.message, code: 'budget' }
   if (e instanceof HaltedError) return { message: e.message, code: 'halted' }
