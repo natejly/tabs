@@ -1,7 +1,7 @@
 import type { AppRow } from '@boathouse/protocol'
 import { useApp } from '../../context'
 import { useDesktopPlugins } from '../../lib/useDesktopPlugins'
-import { ReposSettings } from '../../components/code/ReposSettings'
+import { ReposSettings } from './ReposSettings'
 import { useCode } from '../../components/code/hooks'
 
 /** The Claude Code app's page. Repo settings are Dev mode only. Your Bot starts sessions from chat. */
