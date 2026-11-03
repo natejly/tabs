@@ -401,9 +401,8 @@ async function drawChrome() {
   $('allow').parentElement.hidden = !host || !st.connected || !host.includes('.') || /^[\d.]+$/.test(host); // localhost and IPs can't be trusted
   $('host').textContent = host;
   $('allow').checked = inSite(host, st.sites);
-  const save = async (sites) => { await ctl({ type: 'control:sites', sites }); drawChrome(); };
-  $('allow').onchange = () => save($('allow').checked ? [...st.sites, host] : st.sites.filter((s) => !(host === s || host.endsWith('.' + s))));
-  $('sites').replaceChildren(...st.sites.map((s) => h('div', {}, s, h('button', { textContent: '×', title: 'Remove ' + s, ariaLabel: 'Remove ' + s, onclick: () => save(st.sites.filter((v) => v !== s)) }))));
+  $('allow').disabled = true; // read-only: only the owner changes sites, in the Boathouse app
+  $('sites').replaceChildren(...st.sites.map((s) => h('div', {}, s)), h('p', { className: 'muted', textContent: 'Change allowed sites in the Boathouse app.' }));
 }
 api.tabs.onUpdated.addListener(() => S.sheet && drawChrome());
 api.tabs.onRemoved.addListener(() => S.sheet && drawChrome());

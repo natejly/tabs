@@ -30,8 +30,7 @@ test('a web-page context may only stop', () => {
 
 test('extension pages: bad shapes rejected', () => {
   const bad = [
-    { type: 'control:sites', sites: 'a.com' }, { type: 'control:sites', sites: Array(501).fill('a.com') }, { type: 'control:sites', sites: ['a.com', 5] },
-    { type: 'control:sites', sites: ['x'.repeat(256)] }, { type: 'control:stop', on: 'yes' }, { type: 'control:stop' },
+    { type: 'control:sites', sites: ['a.com'] }, { type: 'control:stop', on: 'yes' }, { type: 'control:stop' },
     { type: 'send', mode: 'all' }, { type: 'send', mode: 'page', note: 'x'.repeat(5001) }, { type: 'send', mode: 'page', note: 5 },
     { type: 'approve', id: 5, ok: true }, { type: 'approve', id: 'x', ok: 'true' }, { type: 'approve', id: 'x', ok: true, allowSite: 1 },
     { type: 'nope' }, { type: 5 }, {}, null, 'stop', [],
@@ -41,7 +40,7 @@ test('extension pages: bad shapes rejected', () => {
 
 test('extension pages: valid messages pass', () => {
   const ok = [
-    { type: 'control:sites', sites: ['a.com'] }, { type: 'control:sites', sites: Array(500).fill('a.com') }, { type: 'control:stop', on: true },
+    { type: 'control:stop', on: true },
     { type: 'send', mode: 'selection', note: 'hi' }, { type: 'send', mode: 'page', note: 'x'.repeat(5000) }, { type: 'send', mode: 'page' }, { type: 'test' }, { type: 'stop' },
     { type: 'approve', id: 'abc', ok: false, allowSite: false }, { type: 'control:status' }, { type: 'control:pair' }, { type: 'control:pair-panel' }, { type: 'control:enable' }, { type: 'control:disable' },
   ];

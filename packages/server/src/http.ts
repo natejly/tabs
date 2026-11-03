@@ -334,7 +334,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
   const HASH = z.string().regex(/^[0-9a-f]{64}$/)
-  app.post('/api/approvals/:id/rule', async (c) => c.json(ctx.approvals.makeRule(c.req.param('id'), z.object({ actionHash: HASH }).parse(await c.req.json()).actionHash)))
+  app.post('/api/approvals/:id/rule', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // writes autoReview
+    return c.json(ctx.approvals.makeRule(c.req.param('id'), z.object({ actionHash: HASH }).parse(await c.req.json()).actionHash))
+  })
   app.post('/api/approvals/:id/resolve', async (c) => {
     const { resolution, actionHash, proof, edits } = z.object({ actionHash: HASH, resolution: z.enum(['allow-once', 'deny', 'always', 'always-chat']), proof: z.string().max(200).optional(), edits: z.record(z.unknown()).optional() }).parse(await c.req.json())
     if (!(await ctx.approvals.resolve(c.req.param('id'), resolution, proof, edits, actionHash))) throw new HttpError(404, 'No pending approval with that id')
@@ -435,7 +438,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = ['trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const top = ['trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       if (top || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
     const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)

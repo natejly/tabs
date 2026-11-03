@@ -627,7 +627,6 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
     if (msg.type === 'control:enable') { await chrome.storage.local.set({ controlEnabled: true }); return 'ok'; }
     if (msg.type === 'control:disable') { await disable(); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
-    if (msg.type === 'control:sites') return ask('sites:set', { sites: msg.sites });
     throw new Error('unknown control message');
   })();
 }
