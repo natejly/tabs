@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import type { Crew } from '@boathouse/protocol'
-import { taskTools } from '../../tools/task.js'
+import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
+import { CANCEL_ALL } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
 import { botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, pruneExchanges, setMuted } from './exchange.js'
@@ -62,6 +63,12 @@ const agents: PluginManifest = {
       })
       return c.json({ exchange: x, lines })
     })
+  },
+  // "cancel all" must not queue behind the running worker (chains) nor wait on the model: stop the Bot's workers before its turn, then tell it.
+  async notes(ctx, agent, m) {
+    if (!m.owner || !CANCEL_ALL.test(m.text)) return undefined
+    const ids = stopAllWorkers(ctx, agent.id)
+    return ids.length ? { text: `<notice>The owner asked to cancel everything. Boathouse already stopped ${ids.length} running worker(s) (${ids.join(', ')}) and dropped their queued follow-ups; do not restart them. Confirm briefly.</notice>` } : undefined
   },
   start: watchIdentity,
   outbound: [],
