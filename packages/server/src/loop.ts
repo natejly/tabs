@@ -27,7 +27,7 @@ import { redactSecrets, redactStreaming, redactValue, redactWindow } from './red
 import { LOAD_TOOLS_NAME, LOCAL_SEARCH_NAME } from './toolsearch.js'
 import { autoVets, describeEdits } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, toPlanItems } from './checkpoint.js'
-import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, openCall, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
+import { auditView, closeCall, deckAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, widgetPoster } from './toolpipeline.js'
 import type { Target, ToolDef, TurnState } from './tools/types.js'
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
@@ -35,7 +35,7 @@ import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
-import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, toolWhere, whereOverride } from '@boathouse/protocol'
+import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
 import { claimsDone, dangerHit, DONE_NUDGE, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const FLUSH_MS = 100 // ~10 Hz streaming upserts
@@ -1568,7 +1568,7 @@ export class Loop {
     }
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
-    if (u.name.startsWith('host_') && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
+    if (isMacHostTool(def, snap.owner.get(u.name)) && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
 
     // Before prepare and the gate: a malformed call never reaches either, so nothing can run on an input the model did not mean.
     if (INVALID_ARGS in input) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', 'Your arguments were not valid JSON (cut off or malformed); resend the call.', true) }
@@ -1603,11 +1603,14 @@ export class Loop {
         const assistant = ctx.settings.get().assistant
         const hit = dangerHit(u.name, input, assistant.danger, { outbound, irreversible: !!def?.irreversible?.(input), cwd: typeof input.cwd === 'string' ? input.cwd : undefined })
         // A Skip floor (send, payment, force-push, vault) is judged here so the plan, decide and Skip paths all agree on it.
-        const floor = skipFloor(u.name, input, { send: snap.outbound.has(u.name) && (def?.outboundIf?.(input) ?? true) })
+        // Kernel floor first; the owner plugin's risk.floors only adds one when the kernel has none (gate gets both, so the layers agree).
+        const kFloor = skipFloor(u.name, input, { send: snap.outbound.has(u.name) && (def?.outboundIf?.(input) ?? true) })
+        const pFloor = pluginFloor(ctx, snap.owner.get(u.name), u.name)
+        const floor = kFloor ?? pFloor
         // ponytail: a tainted turn still asks (prompt injection). A screen click is not classified; it follows the surface mode.
         const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned, blocked: mode === 'blocked', policy, floor: !!floor })
         // Auto mode: a call that would run unasked is still classified (E2); unsure or no key -> the card.
-        const autoVet = gd.kind === 'decide' && source === 'user' && mode !== 'blocked' && !!ctx.agents.get(t.agent.id)?.autoMode && autoVets(u.name, snap.owner.get(u.name), input, !!def.write || !!surface)
+        const autoVet = gd.kind === 'decide' && source === 'user' && mode !== 'blocked' && !!ctx.agents.get(t.agent.id)?.autoMode && autoVets(def, snap.owner.get(u.name), input, !!def.write || !!surface)
         // An open plan runs reversible steps on its own. Send, spend, delete and other irreversible steps still stop for one approval.
         if (gd.kind === 'plan') {
           ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, reason: 'plan' })
@@ -1624,7 +1627,7 @@ export class Loop {
           // a tainted turn, a routine/heartbeat/background run, a subagent, or a tool that resolves vault secrets.
           const redacted = auditView(def.auditRedact, input)
           // One Mac approval per chat: later calls on a host_* surface run unasked unless something forces the owner (destructive, danger list, taint, Ask).
-          const macChat = toolWhere(u.name) === 'mac' && gateSurface.startsWith('host_') && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
+          const macChat = onMacSurface(gateSurface) && source === 'user' && !o.child && mode !== 'blocked' && !hit && !floor
           // A standing grant ("Always allow <tool> for this Bot") waives the card on an attended owner turn only, never past taint, a floor, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
           const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
           const standing = grantable && source === 'user' && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name) // E12: attended owner turns only; grantable excludes taint and floors
@@ -1634,7 +1637,7 @@ export class Loop {
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
             ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
-            skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
+            skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input),
             grant: grantable && !def.rememberLabel?.(input), chatRule: grantable && !gd.force, run: guard.turnId, ...over,
@@ -1650,7 +1653,7 @@ export class Loop {
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
           // E9: the daemon's own gate is on 'ask' and only takes a human approval, so Skip's 'standing' would be refused. Raise the per-chat Mac card once instead.
-          if (authorizedBy === 'standing' && gateSurface?.startsWith('host_') && toolWhere(u.name) === 'mac' && source === 'user' && !o.child
+          if (authorizedBy === 'standing' && onMacSurface(gateSurface) && source === 'user' && !o.child
             && ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined)?.localToolPermission === 'ask') {
             if (ctx.approvals.macAllowed(t.mSessionId)) authorizedBy = 'approval'
             else {
