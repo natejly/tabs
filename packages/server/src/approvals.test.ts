@@ -662,3 +662,33 @@ test('shell card: a 2148-char command says it is cut; a force-push says it overw
   const plain = sanitizePresentation(await presentShell('Run?')({} as never, { command: 'git push origin main' } as never, {} as never))
   assert.equal(plain.summary, 'Pushes commits')
 })
+
+test('coalesce: repeat cards in one run fold into one entry; each call keeps its own id; stale ids resolve nothing', async () => {
+  const { ctx, agent, approvalEntries } = setup(undefined)
+  ctx.agents.update(agent.id, { approvalModes: { box_shell: 'needs-approval' } })
+  const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+  const call = (key: string, label: string, run = 'r1') => {
+    const te = ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
+    return ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: te.entryId, input: { command: label }, summary: label, detail: label, signal: new AbortController().signal, run, coalesce: key })
+  }
+  const pendingId = () => (approvalEntries().find((e) => e.body.kind === 'approval' && e.body.status === 'pending')!.body as { approvalId: string }).approvalId
+  const ids: string[] = []
+  for (const label of ['Scroll up', 'Scroll up again', 'Press ESC']) {
+    const p = call('chrome/google.com/scroll', label)
+    await waitFor(() => approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending' && e.body.summary === label))
+    const id = pendingId()
+    for (const old of ids) assert.equal(ctx.approvals.resolve(old, 'allow-once'), false) // a stale id never approves the current action
+    assert.equal(approvalEntries().length, 1)
+    ids.push(id)
+    assert.equal(ctx.approvals.resolve(id, 'allow-once'), true)
+    assert.equal((await p).ok, true)
+  }
+  assert.equal(new Set(ids).size, 3)
+  const body = approvalEntries()[0].body as { history?: string[]; status: string }
+  assert.deepEqual(body.history, ['Scroll up', 'Scroll up again'])
+  // another key or run starts a new card
+  const other = call('chrome/other.net/scroll', 'x'); await waitFor(() => approvalEntries().length === 2)
+  const nr = call('chrome/google.com/scroll', 'y', 'r2'); await waitFor(() => approvalEntries().length === 3)
+  ctx.approvals.resolve(pendingId(), 'deny'); ctx.approvals.denyAll?.('t')
+  await Promise.all([other, nr])
+})
