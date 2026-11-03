@@ -1,6 +1,6 @@
 import type { CodeEvent, Entry, EntryBody } from '@boathouse/protocol'
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { eventsToEntries } from '../../lib/code/events'
+import { eventsToEntries } from '../claude-code/events'
 import { BubbleWrap } from '../../components/entries/BubbleWrap'
 import { ToolCard } from '../../components/entries/ToolCard'
 import { Markdown } from '../../components/Markdown'

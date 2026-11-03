@@ -99,6 +99,7 @@ const imessage: PluginManifest = {
   icon: 'message',
   version: '1.0.0',
   description: "Read and send texts on the owner's Mac",
+  capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   tools: imessageTools,
   hot: ['messages_threads'],
   outbound: ['messages_send'],

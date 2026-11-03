@@ -36,6 +36,7 @@ export function checkDeclarations(ms: PluginManifest[]): { colls: string[]; sche
   }
   for (const m of ms) {
     checkSafety(m)
+    if ((m.jobs?.length || m.threads || m.start) && !m.halt) throw new Error(`plugin ${m.id}: declares jobs/threads/start but no halt()`)
     for (const c of m.collections ?? []) claim(c.toLowerCase(), m.id)
     for (const s of m.schema ?? []) {
       const t = tableOf(s)
@@ -98,7 +99,7 @@ export class Plugins {
   private views = new WeakMap<PluginManifest, PluginManifest>()
   /**
    * Per-manifest view (identity-stable, idempotent): reads live from the original, and every ctx-taking hook (also inside inbox, threads, jobs, widgets)
-   * gets `scopeCtx(ctx, original)` in place of the registry's raw ctx. Warn-only. `tools`/`provides` stay original.
+   * gets `scopeCtx(ctx, original)` in place of the registry's raw ctx (violations throw). `tools`/`provides` stay original.
    */
   view(m: PluginManifest): PluginManifest {
     const o = unview(m)
