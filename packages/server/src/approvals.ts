@@ -276,6 +276,8 @@ export class Approvals {
   private macChats = new Set<string>()
   /** E23: runs that already sent their one push. */
   private pushed = new Set<string>()
+  /** run|chat|coalesce key -> the card entry later requests fold into. */
+  private groups = new Map<string, string>()
   /** Chats whose current turn the owner pinned to the Bot's own computer. */
   private boxChats = new Set<string>()
   /** The owner's "always approve in this chat" choices. */
@@ -332,6 +334,8 @@ export class Approvals {
     /** 'touchid': a plain click is not enough; resolve needs `verify(nonce, proof)` to pass. Unattended runs are denied at once; expires after 2 minutes. */
     strength?: ApprovalStrength
     verify?: (nonce: string, proof: string) => boolean
+    /** Same key within one run folds a repeat card into the last one (resolved Approve) instead of adding another; each call still asks and keeps its own id. */
+    coalesce?: string
     /** Extra fields for the approval card (set by the plugin that asked). */
     card?: Record<string, unknown>
     /** The inputs are secrets: no chat rule, no model-refined intent. */
@@ -413,7 +417,20 @@ export class Approvals {
     // An isolated routine run's tool cards live in a hidden `rt:` scope that is deleted when the run ends; its approval card goes in the Bot's real chat so Inbox/phone links resolve.
     const home = t.tAgentId.startsWith('rt:') ? { id: t.agent.id, sid: t.agent.currentSessionId } : { id: t.tAgentId, sid: t.tSessionId }
     const addEntry = (status: ApprovalStatus, extra: { decidedBy?: DecidedBy; reason?: string; expiresAt?: number; unattended?: boolean; rule?: string; review?: { type: string; data: unknown } }, approvalId = uid()) => {
-      const e = ctx.tx.add(home.id, home.sid, { ...base, approvalId, status, actionHash: hash, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }, t.author)
+      const body = { ...base, approvalId, status, actionHash: hash, ...(touchid ? { strength: 'touchid' as const, ...(status === 'pending' ? { nonce } : {}) } : {}), ...extra }
+      const gk = status === 'pending' && p.coalesce && p.run ? `${p.run}|${home.id}|${p.coalesce}` : undefined
+      const prev = gk ? ctx.tx.get(this.groups.get(gk) ?? '') : undefined
+      let e: { entryId: string }
+      // Placement: tx has no move/delete, so reuse only when the card is still the latest approval in the chat (it then sits next to the newest tool rows); otherwise a fresh card at the bottom.
+      const lastApproval = gk ? ctx.tx.page(home.id, undefined, 100, home.sid).filter((x) => x.body.kind === 'approval').pop() : undefined
+      if (gk && prev?.body.kind === 'approval' && prev.body.status === 'approved' && lastApproval?.entryId === prev.entryId) {
+        // Only an approved card folds in (denied / expired ends the group). The old id is settled, so a stale click on it resolves nothing.
+        const history = [...(prev.body.history ?? []), prev.body.presentation?.fields?.[0]?.value || prev.body.summary].slice(-20)
+        e = ctx.tx.update(prev.entryId, { ...body, history, decidedBy: undefined, reason: undefined, edited: undefined, review: undefined, model: undefined } as Partial<EntryBody>)!
+      } else {
+        e = ctx.tx.add(home.id, home.sid, body, t.author)
+        if (gk) { this.groups.set(gk, e.entryId); if (this.groups.size > 200) this.groups.delete(this.groups.keys().next().value!) }
+      }
       this.coll.put({ id: approvalId, agentId: home.id, entryId: e.entryId, toolEntryId: p.toolEntryId, surface: p.surface, status, rule: ruleFor(p.toolName, p.auditInput ?? p.input), actionHash: hash })
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
         approvalId, toolName: p.toolName, surface: p.surface, intent: base.intent, input: p.auditInput ?? p.input, status, actionHash: hash, ...(p.presentation && !p.auditRedact?.length ? { presentation: p.presentation } : {}), ...extra, // a tool whose audit input is redacted (message bodies) keeps its card out of the audit log too
