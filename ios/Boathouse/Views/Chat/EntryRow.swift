@@ -91,7 +91,7 @@ struct EntryRow: View, Equatable {
                 QuestionsWidgetView(entryId: entry.entryId, agentId: agentId, q: qs, active: w.state == nil || w.state == "active")
             } else if let card = ChoiceCard.parse(type: w.type, data: w.data) {
                 ChoiceCardView(entryId: entry.entryId, card: card, active: w.state == nil || w.state == "active", note: w.note)
-            } else if let m = WidgetCards.model(type: w.type, data: w.data, state: w.state, fallback: w.fallback) {
+            } else if let m = WidgetCards.resolve(type: w.type, data: w.data, state: w.state, fallback: w.fallback, card: w.card) {
                 WidgetModelCard(entryId: entry.entryId, agentId: agentId, model: m, note: w.note)
             }
         case .suggestion(let s): SuggestionCard(s: s)
@@ -661,7 +661,7 @@ struct Inline: View {
     }
 }
 
-/// A desktop widget type without its own view (see WidgetCards): title, lines, rows, and the desktop's actions.
+/// Generic widget card (see WidgetCards): phone-built models for desktop types without their own view, and the server's `card` for plugin types. Title, lines, rows, actions; `confirm` actions ask first.
 struct WidgetModelCard: View {
     @Environment(AppState.self) private var state
     @Environment(\.openURL) private var openURL
@@ -671,6 +671,7 @@ struct WidgetModelCard: View {
     let note: String?
     @State private var typing: WidgetCardModel.Action?
     @State private var words = ""
+    @State private var confirming: WidgetCardModel.Action?
     @State private var busy = false
 
     var body: some View {
@@ -683,14 +684,14 @@ struct WidgetModelCard: View {
                 ForEach(Array(model.lines.enumerated()), id: \.offset) { _, l in Text(l).font(.footnote).foregroundStyle(Theme.text2) }
                 ForEach(model.rows) { r in
                     if let t = r.toggle {
-                        Button { run(t) } label: { rowLabel(r) }.buttonStyle(.plain).disabled(busy || !state.canWrite)
+                        Button { t.confirm ? (confirming = t) : run(t) } label: { rowLabel(r) }.buttonStyle(.plain).disabled(busy || !state.canWrite)
                             .accessibilityLabel(r.title).accessibilityAddTraits(r.done == true ? .isSelected : [])
                     } else { rowLabel(r) }
                 }
                 if let t = typing {
                     TextField(t.label, text: $words, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
                     HStack {
-                        Button("Send") { var a = t; a.input[t.textKey ?? "text"] = .string(words); run(a) { typing = nil; words = "" } }
+                        Button("Send") { var a = t; a.input[t.textKey ?? "text"] = .string(words); if t.confirm { confirming = a; typing = nil; words = "" } else { run(a) { typing = nil; words = "" } } }
                             .buttonStyle(AccentButtonStyle()).disabled(busy || words.trimmingCharacters(in: .whitespaces).isEmpty)
                         Button("Cancel") { typing = nil }.buttonStyle(AccentButtonStyle(filled: false))
                     }
@@ -699,7 +700,7 @@ struct WidgetModelCard: View {
                         HStack(spacing: 8) {
                             ForEach(model.actions) { a in
                                 Button(a.label) {
-                                    if let u = a.url { openURL(u) } else if a.textKey != nil { typing = a } else { run(a) }
+                                    if let u = a.url { openURL(u) } else if a.textKey != nil { typing = a } else if a.confirm { confirming = a } else { run(a) }
                                 }
                                 .buttonStyle(AccentButtonStyle(filled: a.primary)).frame(minHeight: 44)
                                 .disabled(busy || (a.url == nil && !state.canWrite))
@@ -710,6 +711,10 @@ struct WidgetModelCard: View {
                     HStack(spacing: 8) { BHIcon(name: "check", size: 13).foregroundStyle(Theme.ok); Text(note).font(.subheadline) }
                 }
             }
+        }
+        .confirmationDialog(confirming.map { "\($0.label)?" } ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible) {
+            if let a = confirming { Button(a.label) { run(a) } }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
