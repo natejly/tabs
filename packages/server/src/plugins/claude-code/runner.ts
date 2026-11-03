@@ -21,7 +21,7 @@ import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
-import { claudeArgs } from './interactive.js'
+import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
@@ -438,7 +438,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    input.push(userMsg(text))
+    input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
       permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
