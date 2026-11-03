@@ -1,6 +1,7 @@
 import type { Msg, SystemBlock, ToolParam } from '../claude.js'
 import type { Tokens } from '../usage.js'
 import { fetchWithPolicy, type FetchPolicy } from '../util.js'
+import { log } from '../log.js'
 
 /** Non-Anthropic HTTP failure; `describeApiError` turns it into the transcript message. */
 export class ProviderError extends Error {
@@ -17,6 +18,14 @@ export class ProviderError extends Error {
 export class StreamStall extends Error {
   constructor(idleMs: number) { super(`stream stalled: no data for ${Math.round(idleMs / 1000)}s`); this.name = 'StreamStall' }
 }
+/** No real event (content/tool/reasoning) within the cap, though keepalives may have flowed. A StreamStall so every retry/failover path treats it the same. */
+export class TtftTimeout extends StreamStall {
+  constructor(public capMs: number) { super(capMs); this.message = `no first token after ${Math.round(capMs / 1000)}s`; this.name = 'TtftTimeout' }
+}
+/** Well above the slowest legit reasoning start seen (176s). */
+export const ttftCapMs = (): number => Number(process.env.BOATHOUSE_TTFT_MS) || 300_000
+// Handshake/keepalive events that arrive before the model has produced anything.
+const NOT_REAL = /^(ping|keepalive|response\.(created|queued|in_progress))$|keep-?alive/i
 
 export const requestIdOf = (res: Response): string | undefined => res.headers?.get('x-request-id') ?? res.headers?.get('request-id') ?? undefined
 /** A mid-stream `error` event (OpenAI Responses / chat-completions shapes) as a ProviderError; the raw event is the message when it carries none. */
@@ -99,10 +108,15 @@ export const usageOf = (input: number, output: number, cached: number, webSearch
   server_tool_use: { web_search_requests: webSearches, web_fetch_requests: 0 },
 })
 
-/** SSE events as {event, data} (data joined, no `[DONE]` filtering). Throws when no chunk arrives for `idleMs`. */
-export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ event: string; data: string }> {
+/** SSE events as {event, data} (data joined, no `[DONE]` filtering). Throws StreamStall when no chunk arrives for `idleMs`, TtftTimeout when no real event arrives within `ttftMs` of the call (`t0`).
+ *  `tag` (provider/model/source) makes it log one line at the end with timing and event-type counts (names only, never content). */
+export async function* sse(res: Response, idleMs = 90_000, tag?: { provider: string; model?: string; source?: string; t0?: number; ttftMs?: number }): AsyncGenerator<{ event: string; data: string }> {
   const dec = new TextDecoder()
   let buf = ''
+  const t0 = tag?.t0 ?? Date.now()
+  const cap = tag?.ttftMs ?? ttftCapMs()
+  let ttft: number | undefined
+  const counts: Record<string, number> = {}
   const take = function* (final: boolean) {
     for (;;) {
       const i = buf.search(/\r?\n\r?\n/)
@@ -115,20 +129,39 @@ export async function* sse(res: Response, idleMs = 90_000): AsyncGenerator<{ eve
         if (line.startsWith('event:')) event = line.slice(6).trim()
         else if (line.startsWith('data:')) data.push(line.slice(5).replace(/^ /, ''))
       }
-      if (data.length) yield { event, data: data.join('\n') }
+      if (data.length) {
+        const joined = data.join('\n')
+        const kind = event || /"type"\s*:\s*"([\w.-]+)"/.exec(joined.slice(0, 200))?.[1] || 'data'
+        if (kind in counts || Object.keys(counts).length < 24) counts[kind] = (counts[kind] ?? 0) + 1
+        if (ttft === undefined && joined.trim() && !NOT_REAL.test(kind)) ttft = Date.now() - t0
+        yield { event, data: joined }
+      }
     }
   }
   const it = (res.body as unknown as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]()
+  let outcome = 'ok'
+  // one timer for the whole wait for a first real event; keepalives never reset it
+  let ttftT: ReturnType<typeof setTimeout> | undefined
+  const noToken = new Promise<never>((_, rej) => { ttftT = setTimeout(() => rej(new TtftTimeout(cap)), Math.max(0, cap - (Date.now() - t0))) })
+  noToken.catch(() => {})
   try {
     for (;;) {
       let t: ReturnType<typeof setTimeout> | undefined
       const stall = new Promise<never>((_, rej) => { t = setTimeout(() => rej(new StreamStall(idleMs)), idleMs) })
-      const r = await Promise.race([it.next(), stall]).finally(() => clearTimeout(t))
+      const r = await Promise.race(ttft === undefined ? [it.next(), stall, noToken] : [it.next(), stall]).finally(() => clearTimeout(t))
       if (r.done) break
       buf += dec.decode(r.value, { stream: true })
       yield* take(false)
+      if (ttft !== undefined) clearTimeout(ttftT)
     }
-  } catch (e) { void it.return?.(); throw e }
+  } catch (e) {
+    outcome = e instanceof TtftTimeout ? 'ttft_timeout' : e instanceof StreamStall ? 'stall' : (e as Error)?.name === 'AbortError' ? 'aborted' : 'error'
+    void it.return?.() // cancels the body, closing the connection
+    throw e
+  } finally {
+    clearTimeout(ttftT)
+    if (tag) log.info('stream', 'model stream timing', { provider: tag.provider, model: tag.model, source: tag.source, ttftMs: ttft, totalMs: Date.now() - t0, outcome, events: counts })
+  }
   buf += dec.decode()
   yield* take(true)
 }
