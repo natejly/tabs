@@ -646,7 +646,7 @@
       "Not connected: Generative UI (genui), Files (files), Code mode (code), Google Workspace (google), Messages (imessage), Phone notifications (notify), Vault (vault), Meetings (meetings), Claude Code (claude-code), Cursor (cursor), Codex (codex), Your Chrome (chromectl)",
       "Your memory is empty. Record the first memory with memory_note.",
       "The owner's computer runs zsh on macOS; host_shell runs zsh -lc. Paths look like /Users/….",
-      "You are running on anthropic:claude-sonnet-5-5 (set by the owner in Settings; it may change per Bot or turn). If asked which model you are, say this."
+      "You are running on anthropic:claude-sonnet-5-5 (set in Settings; may vary by Bot or turn). If asked your model, say this."
     ]
   },
   "fireworks": {
@@ -1315,7 +1315,7 @@
       "Your memory is empty. Record the first memory with memory_note.",
       "The owner's computer runs zsh on macOS; host_shell runs zsh -lc. Paths look like /Users/….",
       "Web: you can read a public page with web_fetch when you have its URL, but you have no web search here. If you need to look something up, say so or ask the owner for a link.",
-      "You are running on fireworks:accounts/x/models/y (set by the owner in Settings; it may change per Bot or turn). If asked which model you are, say this."
+      "You are running on fireworks:accounts/x/models/y (set in Settings; may vary by Bot or turn). If asked your model, say this."
     ]
   }
 }
