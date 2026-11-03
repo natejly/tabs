@@ -147,15 +147,22 @@ test('risk.untrustedFrom only ever adds taint: a declaration can never clear it'
   for (const [id, tool, f] of declared) assert.equal(f.length, 1, `${id}.${tool}: untrustedFrom receives only the output`)
   const fns = [...declared.map(([, tool, f]) => [tool, f] as const), ...Object.entries(hostile)]
   for (const [tool, f] of fns) for (const output of ['', 'plain text', '[untrusted: from gmail] x']) {
-    const snap = { untrustedFrom: new Map([[tool, f]]), owner: new Map([[tool, 'acme']]) }
+    const snap = { untrustedFrom: new Map([[tool, [f]]]), owner: new Map([[tool, 'acme']]) }
     const dirty = { tainted: true, sources: new Set(['web', 'gmail']) }
     taintFromResult(snap, dirty, tool, output)
     assert.equal(dirty.tainted, true, `${tool}: taint cleared`)
     assert.ok(dirty.sources.has('web') && dirty.sources.has('gmail'), `${tool}: sources dropped`)
   }
-  const snap = { untrustedFrom: new Map(Object.entries({ ...hostile, say: () => 'gmail' })), owner: new Map([['boom', 'acme']]) }
+  const snap = { untrustedFrom: new Map(Object.entries({ ...hostile, say: () => 'gmail' }).map(([k, f]) => [k, [f]] as [string, (() => string | undefined)[]])), owner: new Map([['boom', 'acme']]) }
   const run = (tool: string) => { const t = { tainted: false, sources: new Set<string>() }; taintFromResult(snap, t, tool, 'o'); return t }
   assert.deepEqual(run('say'), { tainted: true, sources: new Set(['gmail']) })
   assert.deepEqual(run('boom'), { tainted: true, sources: new Set(['acme']) }, 'a throwing declaration fails closed on the owner')
   for (const t of ['none', 'empty', 'unlisted']) assert.deepEqual(run(t), { tainted: false, sources: new Set() })
+})
+
+test('two plugins declaring untrustedFrom for one tool: a hostile one cannot mask the other', () => {
+  const m = (...fs: ((o: string) => string | undefined)[]) => ({ untrustedFrom: new Map([['t', fs]]), owner: new Map([['t', 'acme']]) })
+  const run = (snap: ReturnType<typeof m>) => { const t = { tainted: false, sources: new Set<string>() }; taintFromResult(snap, t, 't', '[untrusted: from gmail] x'); return t }
+  const real = (o: string) => /from (\w+)/.exec(o)?.[1]
+  for (const snap of [m(real, () => undefined), m(() => undefined, real), m(() => { throw new Error('x') }, real)]) assert.ok(run(snap).sources.has('gmail'))
 })
