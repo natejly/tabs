@@ -968,6 +968,8 @@ export type EntryBody =
       intent?: string
       detail: string
       presentation?: Presentation
+      /** Earlier approved calls folded into this card (same run, same coalesce key); the card itself shows the current pending one. */
+      history?: string[]
       status: ApprovalStatus
       decidedBy?: DecidedBy
       reason?: string

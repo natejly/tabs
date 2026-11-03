@@ -153,7 +153,7 @@ test('plan: a failed step is retried once, then downstream steps are failed', as
   let n = 0
   const { plugin } = flakyPlugin(async () => {
     n++
-    if (n < 2) throw new Error('nope')
+    if (n < 2) throw new TypeError('fetch failed')
     return 'ok'
   })
   const claude = new FakeClaude([
@@ -174,7 +174,7 @@ test('plan: a failed step is retried once, then downstream steps are failed', as
   } finally { cleanup() }
 
   let m = 0
-  const again = flakyPlugin(async () => { m++; throw new Error('still nope') })
+  const again = flakyPlugin(async () => { m++; throw new Error('Upstream HTTP 503') })
   const claude2 = new FakeClaude([
     [toolUse('p', 'todo_write', { todos: [{ content: 'try flaky', status: 'in_progress' }, { content: 'then this', status: 'pending' }] })],
     [toolUse('f', 'flaky_step', {})],
@@ -193,6 +193,27 @@ test('plan: a failed step is retried once, then downstream steps are failed', as
     const call = bodies(made.ctx, main.id).find((b) => b.kind === 'tool_call' && b.name === 'flaky_step')
     assert.ok(call && call.kind === 'tool_call' && /Steps that depend on this one were marked failed: then this/.test(call.output ?? ''))
   } finally { made.cleanup() }
+})
+
+test('plan: a deterministic tool error is not retried', async () => {
+  let n = 0
+  const { plugin } = flakyPlugin(async () => { n++; throw new Error('Google sign-in expired') })
+  const claude = new FakeClaude([
+    [toolUse('p', 'todo_write', { todos: [{ content: 'try flaky', status: 'in_progress' }, { content: 'then this', status: 'pending' }] })],
+    [toolUse('f', 'flaky_step', {})],
+    [text('stopped')],
+  ])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    ctx.plugins.register(plugin)
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: [...(main.plugins ?? []), 'flakyplug'] })
+    await send(ctx, main.id, 'u', 'try')
+    await ctx.loop.idle(main.id)
+    assert.equal(n, 1)
+    const call = bodies(ctx, main.id).find((b) => b.kind === 'tool_call' && b.name === 'flaky_step')
+    assert.ok(call && call.kind === 'tool_call' && /marked failed: then this/.test(call.output ?? '') && !/Retried once/.test(call.output ?? ''))
+  } finally { cleanup() }
 })
 
 test('plan: an interrupted run resumes at the first unfinished step', async () => {
