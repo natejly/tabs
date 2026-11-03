@@ -106,6 +106,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   const run = (sig: AbortSignal, model?: string, n = 1) => {
     const sid = n > 1 ? `${mSessionId}:r${n}` : mSessionId // a retry gets a fresh child session
     const p = (chains.get(id) ?? Promise.resolve()).then(async () => {
+      if (sig.aborted) return '' // cancelled while queued behind the worker's earlier run: never start
       ctx.msgs.repair(sid) // answers tool_use left dangling by a run a restart cancelled
       const base = ctx.msgs.load(sid).length // a follow-up shares the session: only this run's messages count
       ctx.msgs.append(sid, { role: 'user', content: [{ type: 'text', text: contextLine(ctx.settings.timezone()) }, { type: 'text', text: message }] })
@@ -185,6 +186,18 @@ function stopWorker(c: ToolCtx, worker: string): string {
   return n ? `Stopped worker ${worker} (${n} run(s) cancelled).` : `Worker ${worker} is not running; nothing to stop.`
 }
 
+/** Stops every running worker of a Bot at once: aborts the runs (which denies their pending approval cards) and drops queued follow-ups. Returns the worker ids stopped. */
+export function stopAllWorkers(ctx: ToolCtx['ctx'], agentId: string): string[] {
+  const stopped = new Set<string>()
+  for (const x of ctx.tasks.list(agentId)) {
+    if (x.kind !== 'subagent' || x.status !== 'running') continue
+    const w = x.worker ?? x.id
+    if (ctx.tasks.cancel(x.id)) stopped.add(w)
+    chains.delete(w)
+  }
+  return [...stopped]
+}
+
 export const taskTools: ToolDef[] = [
   {
     name: 'ask_bot',
@@ -206,11 +219,11 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true with worker stops that worker now (owner says stop/cancel).',
+      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true with worker stops that worker now; stop: true alone stops all your running workers (owner says stop/cancel).',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
-      stop: { type: 'boolean', description: 'With worker: stop its running work now instead of sending a follow-up (description/prompt not needed)' },
+      stop: { type: 'boolean', description: 'Stop running work now (that worker, or all your workers when worker is omitted) instead of sending a follow-up (description/prompt not needed)' },
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
@@ -224,7 +237,10 @@ export const taskTools: ToolDef[] = [
     detail: (i) => String(i.prompt ?? ''),
     run: async (i, c) => {
       if (i.stop === true) {
-        if (typeof i.worker !== 'string' || !i.worker) throw new Error('task failed because stop needs worker.')
+        if (typeof i.worker !== 'string' || !i.worker) {
+          const ids = stopAllWorkers(c.ctx, c.t.tAgentId)
+          return ids.length ? `Stopped ${ids.length} worker(s): ${ids.join(', ')}.` : 'No workers are running; nothing to stop.'
+        }
         return stopWorker(c, i.worker)
       }
       return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
