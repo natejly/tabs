@@ -1,8 +1,8 @@
 import type { CodeSession } from '@boathouse/protocol'
 import { useEffect, useMemo } from 'react'
 import { useApp } from '../../context'
-import { codeApi } from '../../lib/code/api'
-import { codingRows, type CodingRow } from '../../lib/code/rows'
+import { codeApi } from '../claude-code/api'
+import { codingRows, type CodingRow } from './rows'
 import { EmptyState } from '../../ui'
 import { useCodeConfig, usePoll, useVisible } from './hooks'
 
