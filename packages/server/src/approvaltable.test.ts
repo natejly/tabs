@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
-import { AUTONOMY_LEVELS, toolWhere, type Mode } from '@boathouse/protocol'
+import { AUTONOMY_LEVELS, type Mode } from '@boathouse/protocol'
 import { autoVets, alwaysHuman } from './approvals.js'
 import { autoFloor } from './automode.js'
 import { irreversible } from './checkpoint.js'
 import { dangerHit, skipFloor } from './feel.js'
 import { BUILTIN } from './plugins/builtin.js'
-import { deckAutoAllow, gateDecision, isOutbound, surfaceOf } from './toolpipeline.js'
+import { deckAutoAllow, gateDecision, isMacHostTool, isOutbound, onMacSurface, surfaceOf } from './toolpipeline.js'
 import { toolSurface, type ToolDef, type TurnState } from './tools/types.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
@@ -66,14 +66,14 @@ test('approval table golden: gate outcome per built-in tool', () => {
           facts.floor = attempt(() => skipFloor(def.name, input, { send: listed && (def.outboundIf?.(input) ?? true) }) ?? null)
           facts.autoFloor = attempt(() => autoFloor(surfStr ?? '', def.name, input, { send: listed && (def.outboundIf?.(input) ?? true) }) ?? null)
           facts.alwaysHuman = attempt(() => alwaysHuman(surfStr ?? '', def.name, input))
-          facts.autoVets = attempt(() => autoVets(def.name, owner, input, !!def.write || !!surface0))
+          facts.autoVets = attempt(() => autoVets(def, owner, input, !!def.write || !!surface0))
           const destructive = attempt(() => !!def.destructive?.(input))
           facts.destructive = destructive
           facts.irreversible = attempt(() => irreversible(def, input, { outbound: out0, destructive: destructive === true }))
           // loop.ts:1563 boxOnly refusal (boxOnly=true)
-          facts.boxOnlyRefusal = def.name.startsWith('host_') && true
+          facts.boxOnlyRefusal = isMacHostTool(def, owner) && true
           // loop.ts:1646 macChat name/surface part
-          facts.macChatEligible = toolWhere(def.name) === 'mac' && !!surfStr?.startsWith('host_')
+          facts.macChatEligible = onMacSurface(surfStr)
           facts.deckAutoAllow = attempt(() => deckAutoAllow(def.name, owner, { outbound: out0, destructive: destructive === true, policy: polOf(out0), blocked: false, hit: false, hard: facts.irreversible === true }))
           facts.inlineSafeSurface = !!surfStr && INLINE_SURFACES.has(surfStr)
           const cells: string[] = []
@@ -100,7 +100,7 @@ test('approval table golden: gate outcome per built-in tool', () => {
                   const floor = skipFloor(def.name, input, { send: listed && (def.outboundIf?.(input) ?? true) })
                   // loop.ts:1599 gateDecision with planned=false
                   const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned: false, blocked: mode2 === 'blocked', policy, floor: !!floor })
-                  const av = gd.kind === 'decide' && autoVets(def.name, owner, input, !!def.write || !!surface)
+                  const av = gd.kind === 'decide' && autoVets(def, owner, input, !!def.write || !!surface)
                   const deck = deckAutoAllow(def.name, owner, { outbound, destructive, policy, blocked: mode2 === 'blocked', hit: !!hit, hard })
                   const kind = gd.kind === 'plan' ? 'plan' : deck ? 'deck' : gd.kind === 'decide' ? `decide${av ? '+av' : ''}` : gd.force ? 'gate!' : 'gate'
                   // approvals.gate with skip (approvals.ts:358-364): waived unless the mode is blocked or a floor applies.
