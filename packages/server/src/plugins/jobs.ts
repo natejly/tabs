@@ -2,9 +2,10 @@ import type { Ctx } from '../ctx.js'
 import { log } from '../log.js'
 import { errMsg } from '../util.js'
 import type { PluginManifest } from './types.js'
+import { CtxWeakMap } from '../rawctx.js'
 
 /** In-flight job runs per ctx, so Stop all can abort them. */
-const running = new WeakMap<Ctx, Set<AbortController>>()
+const running = new CtxWeakMap<Set<AbortController>>()
 
 /**
  * Kernel runner for `PluginManifest.jobs`: one unref'd interval per job (ms; ponytail: no cron yet, add when a plugin needs a wall-clock schedule).

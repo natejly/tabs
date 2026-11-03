@@ -13,6 +13,7 @@ import { g } from '../google/client.js'
 import { withZone } from '../google/time.js'
 import { classify, isBulk, type Candidate, type Signal } from './rules.js'
 import { expired, fingerprint, near, prioritize, shouldSurface, type Nudge } from './state.js'
+import { CtxWeakSet } from '../../rawctx.js'
 
 export interface Config { enabled: boolean; everyHours: number; idleCheckin: boolean }
 export const DEFAULTS: Config = { enabled: true, everyHours: 3, idleCheckin: true }
@@ -118,7 +119,7 @@ export function rowOf(ctx: Ctx, n: Nudge): InboxPublish {
   return { id: n.id, pluginId: 'proactive', agentId: n.agentId, kind: 'info', title: clean(n.title, 120), summary: clean(`${n.why}${when} · next: ${n.next}`, 300), actionable: true, href: `chat/${n.agentId}`, actions: actionsOf(n) }
 }
 
-const running = new WeakSet<Ctx>()
+const running = new CtxWeakSet()
 const lastFail = new Map<string, string>()
 const num = (ctx: Ctx, k: string): number => Number(kvGet(ctx.db, k)) || 0
 

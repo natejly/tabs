@@ -1,15 +1,15 @@
 import { CORE_PLUGIN, type Capability } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { log } from '../log.js'
+import { CtxWeakMap, RAW_CTX, rawCtx } from '../rawctx.js'
 import type { PluginManifest } from './types.js'
 
 /**
  * Scoped Ctx for a plugin (docs/research/plugin-architecture-refactor-1102.md §4.3). WARN-ONLY and NOT WIRED into any live call path.
  *
- * Why not wired: ~30 modules key per-ctx state in `WeakMap<Ctx, ...>` (retrieval.ts, auth.ts, plugins/core/ctxindex.ts,
- * claude-code term/runner/merge, cursor/run.ts, codex/run.ts, ...; grep `WeakMap<Ctx`) and the kernel holds the raw ctx. A plugin handed a
- * different object identity would get a second, empty copy of that state (Stop all would miss live Claude Code / Cursor sessions).
- * Wiring needs each of those sites to key by `rawCtx(ctx)` first (follow-up); `rawCtx` is exported so that change is mechanical.
+ * Why not wired: per-ctx state is now keyed via `CtxWeakMap`/`CtxWeakSet` (rawctx.ts), so a proxy shares it with the kernel's raw ctx.
+ * Still unwired because proxy members are not identity-stable (`ctx.fn`, `ctx.settings`, `ctx.agents` are re-bound/re-wrapped per get) and plugin hooks
+ * have no single call choke point; see the P1a assessment before wiring.
  *
  * Undeclared manifests (no `capabilities`) are not capability-scoped until Phase 6; safety-key and approvals warnings apply to all but `core`.
  */
@@ -27,11 +27,8 @@ const defaultWarn: Warn = (plugin, key, msg) => {
   log.warn('scope', msg, { plugin, key })
 }
 
-const raw = new WeakMap<object, Ctx>() // scoped proxy -> real ctx
-const cache = new WeakMap<Ctx, Map<string, Ctx>>()
-
-/** The real ctx behind a scoped one; identity for a raw ctx. */
-export const rawCtx = (c: Ctx): Ctx => raw.get(c) ?? c
+const cache = new CtxWeakMap<Map<string, Ctx>>()
+export { rawCtx }
 
 /** Methods run against the real target, so class instances using `this` / private fields keep working. */
 const bind = (t: object, k: string | symbol, v: unknown): unknown => (typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v)
@@ -74,6 +71,7 @@ export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn):
   }
   const p: Ctx = new Proxy(real, {
     get(_, k) {
+      if (k === RAW_CTX) return real
       if (typeof k === 'symbol') return Reflect.get(real, k, real)
       if (k === 'approvals') w('approvals', 'ctx.approvals is kernel-only and will not be exposed to plugins')
       const need = NEEDS[k]
@@ -82,7 +80,6 @@ export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn):
       return k === 'settings' || k === 'agents' ? v : bind(real, k, v)
     },
   })
-  raw.set(p, real)
   per.set(m.id, p)
   return p
 }

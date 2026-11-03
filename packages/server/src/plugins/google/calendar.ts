@@ -3,6 +3,7 @@ import type { Review } from '../../approvals.js'
 import { HttpError } from '../../util.js'
 import { accounts, g } from './client.js'
 import { isDateOnly, withZone } from './time.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 const CAL = 'https://www.googleapis.com/calendar/v3'
 const enc = encodeURIComponent
@@ -32,7 +33,7 @@ export interface CalPref { id: string; included: boolean }
 export const calPrefs = (ctx: Ctx) => ctx.store<CalPref>('google_cal_pref')
 const prefKey = (accountId: string, calId: string) => `${accountId}:${calId}`
 
-const listed = new WeakMap<Ctx, Map<string, { at: number; who: number; list: Cal[] }>>()
+const listed = new CtxWeakMap<Map<string, { at: number; who: number; list: Cal[] }>>()
 const LIST_TTL_MS = 30_000
 const PRIMARY: Cal = { id: 'primary', name: 'Calendar', primary: true, selected: true, hidden: false, writable: true }
 

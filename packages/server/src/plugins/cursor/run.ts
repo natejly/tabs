@@ -5,6 +5,7 @@ import { DEFAULT_MODEL } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { addWorktree, git } from '../claude-code/git.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 export const DEFAULT_CURSOR_MODEL = 'grok-4.7-high'
 
@@ -197,9 +198,9 @@ interface Live {
   pendingOwner: (Job & { cwd: string })[]
 }
 
-const byCtx = new WeakMap<Ctx, Map<string, Live>>()
+const byCtx = new CtxWeakMap<Map<string, Live>>()
 const livesOf = (ctx: Ctx) => byCtx.get(ctx) ?? (byCtx.set(ctx, new Map()), byCtx.get(ctx)!)
-const ownerLines = new WeakMap<Ctx, Map<string, string[]>>()
+const ownerLines = new CtxWeakMap<Map<string, string[]>>()
 const linesOf = (ctx: Ctx) => ownerLines.get(ctx) ?? (ownerLines.set(ctx, new Map()), ownerLines.get(ctx)!)
 const slug = (t: string) => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'cursor'
 const quietSink = (): Sink => ({ signal: new AbortController().signal, progress() {}, finish() {} })

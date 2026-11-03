@@ -3,10 +3,11 @@ import type { Ctx } from '../../ctx.js'
 import type { ThreadDriver } from '../types.js'
 import { Floor } from './floor.js'
 import { crews } from './store.js'
+import { CtxWeakMap } from '../../rawctx.js'
 
 /** Longest wait for a stopped floor to wind down before a new one opens. */
 const UNWIND_MS = 10_000
-const floors = new WeakMap<Ctx, Map<string, Floor>>()
+const floors = new CtxWeakMap<Map<string, Floor>>()
 const of = (ctx: Ctx) => floors.get(ctx) ?? (floors.set(ctx, new Map()), floors.get(ctx)!)
 
 /** The open floor of a crew thread, if one is running. */

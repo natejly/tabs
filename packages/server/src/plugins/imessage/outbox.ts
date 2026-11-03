@@ -5,6 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { getHost } from './host.js'
+import { CtxWeakSet } from '../../rawctx.js'
 
 export const HOLD_MS = 90_000
 export const STALE_MS = 600_000
@@ -56,7 +57,7 @@ export function holdText(c: Pick<ToolCtx, 'ctx' | 't'>, m: { to: string; name: s
   return id
 }
 
-const sweeping = new WeakSet<Ctx>()
+const sweeping = new CtxWeakSet()
 /** Send what is due. Never retries. `sending` found here died mid-send: unknown outcome, never auto-resent. */
 export async function sweep(ctx: Ctx, now = Date.now()): Promise<void> {
   if (sweeping.has(ctx)) return
