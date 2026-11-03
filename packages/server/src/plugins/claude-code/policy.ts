@@ -8,7 +8,7 @@ import { isDestructive, parse } from '../../destructive.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside } from './perms.js'
 import { ask } from './prompts.js'
-import { liveRec, stepOf } from './runner.js'
+import { HALTED, liveRec, stepOf } from './runner.js'
 import { config, repoOf, type Rec } from './store.js'
 import { redactSecrets } from '../../redact.js'
 import { fetchNeedsAsk, pii, suspicious, trustedUrl, urlParts } from '../web/gate.js'
@@ -357,6 +357,7 @@ const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse
 export async function hookDecision(ctx: Ctx, id: string, h: Record<string, unknown>, signal: AbortSignal = new AbortController().signal): Promise<Record<string, unknown> | undefined> {
   const rec = liveRec(ctx, id), ev = h.hook_event_name
   if (!rec || (ev !== 'PermissionRequest' && ev !== 'PreToolUse') || typeof h.tool_name !== 'string') return
+  if (ctx.settings.get().halted && ev === 'PreToolUse') return { hookSpecificOutput: { hookEventName: ev, permissionDecision: 'deny', permissionDecisionReason: HALTED } } // F1: Stop all; PermissionRequest denies in ask
   const toolInput = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
   if (ev === 'PermissionRequest') {
     if (ANSWERED.has(h.tool_name)) return

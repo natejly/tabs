@@ -17,7 +17,7 @@ import { mem } from './memory.js'
 import { CODING_FREE_PCT, hasCodingSkill } from '../coding/gate.js'
 import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
-import { restoreWaiting } from './prompts.js'
+import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { addEvent, config, env as clock, events, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
@@ -745,6 +745,21 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
   }
   finish(ctx, l, 'stopped')
   shut(l)
+}
+
+/**
+ * F1: Stop all. Deny the cards waiting on the owner, then interrupt (Esc / query.interrupt) every session mid-turn. Nothing is killed: stop, status and logs stay open.
+ * Returns how many sessions were interrupted.
+ */
+export function haltSessions(ctx: Ctx): number {
+  denyPendingHalted(ctx)
+  let n = 0
+  for (const [id, l] of livesOf(ctx)) {
+    if (l.rec.state !== 'running' && l.rec.state !== 'waiting') continue
+    n++
+    void interrupt(ctx, id).catch(() => {}) // one session failing to interrupt must not stop the rest
+  }
+  return n
 }
 
 /** The attached pty's pid, for crash recovery's liveness check. */
