@@ -135,7 +135,7 @@
       },
       {
         "name": "canvas_create",
-        "description": "Create a live React canvas the owner can open beside the chat. Returns its id; change it later with canvas_edit.",
+        "description": "Create a live React canvas beside the chat. Returns its id; change it with canvas_edit.",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -158,7 +158,7 @@
       },
       {
         "name": "canvas_style",
-        "description": "The owner's dashboard style guide and review checklist. Call before writing or substantially redesigning a canvas.",
+        "description": "Owner's dashboard style guide and checklist. Call before writing or redesigning a canvas.",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -779,7 +779,7 @@
       },
       {
         "name": "canvas_create",
-        "description": "Create a live React canvas the owner can open beside the chat. Returns its id; change it later with canvas_edit.",
+        "description": "Create a live React canvas beside the chat. Returns its id; change it with canvas_edit.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -800,7 +800,7 @@
       },
       {
         "name": "canvas_style",
-        "description": "The owner's dashboard style guide and review checklist. Call before writing or substantially redesigning a canvas.",
+        "description": "Owner's dashboard style guide and checklist. Call before writing or redesigning a canvas.",
         "input_schema": {
           "type": "object",
           "properties": {},
