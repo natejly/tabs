@@ -298,7 +298,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'tool_call':
       return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} entryId={entry.entryId} /></>
     case 'approval':
-      return <>{byline}<ApprovalCard approval={b} agentId={entry.agentId} /></>
+      return <>{byline}<ApprovalCard key={b.approvalId} approval={b} agentId={entry.agentId} /></>
     case 'routine_event':
       return (
         <div className="meta-row hint">Routine {b.event} · {b.name}</div>
