@@ -22,7 +22,7 @@ const providers: PluginManifest = {
   // Nothing else in the prompt names the serving model, so "what model are you" had no answer.
   ambient: true,
   contextInfo: () => ({ label: 'Model', group: 'plugin' }),
-  context: (ctx, agent) => `You are running on ${ctx.settings.modelFor(agent)} (set by the owner in Settings; it may change per Bot or turn). If asked which model you are, say this.`,
+  context: (ctx, agent) => `You are running on ${ctx.settings.modelFor(agent)} (set in Settings; may vary by Bot or turn). If asked your model, say this.`,
   routes: (app, ctx) => {
     app.get('/api/providers', async (c) => c.json(await allProviders(ctx)))
     app.put('/api/providers/:id', async (c) => {
