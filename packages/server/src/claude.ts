@@ -416,6 +416,7 @@ const OUT_OF_QUOTA = /usage.?limit|plan.?limit|quota|credit balance|insufficient
  */
 export function retryDelay(e: unknown, attempt: number): number | null {
   if (attempt > MAX_RETRIES) return null
+  if (e instanceof TtftTimeout && attempt > 1) return null // each attempt is a silent cap-long wait; one retry, not 5x3min
   const x = e as any
   if (OUT_OF_QUOTA.test(`${x?.code ?? ''} ${bodyType(e) ?? ''} ${x?.message ?? ''}`)) return null
   const step = guardTiming.retryMs

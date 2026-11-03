@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { guardTiming, withGuards, type TurnRequest } from '../claude.js'
+import { guardTiming, retryDelay, withGuards, type TurnRequest } from '../claude.js'
 import { initLog } from '../log.js'
 import { createOpenAI } from './openai.js'
 import { sse, StreamStall, TtftTimeout, ttftCapMs } from './wire.js'
@@ -136,7 +136,7 @@ test('TtftTimeout is retried: keepalive-only first attempt, tokens on the second
   } finally { if (was === undefined) delete process.env.BOATHOUSE_TTFT_MS; else process.env.BOATHOUSE_TTFT_MS = was }
 })
 
-test('every attempt timing out ends with one TtftTimeout after MAX_RETRIES+1 calls, all bodies cancelled, nothing streamed', async () => {
+test('every attempt timing out ends with one TtftTimeout after 2 calls, all bodies cancelled, nothing streamed', async () => {
   const was = process.env.BOATHOUSE_TTFT_MS
   process.env.BOATHOUSE_TTFT_MS = '40'
   try {
@@ -144,8 +144,14 @@ test('every attempt timing out ends with one TtftTimeout after MAX_RETRIES+1 cal
     const { c, calls } = client(Array.from({ length: 6 }, () => keepalives(() => cancelled++)))
     const seen: string[] = []
     await quiet(() => assert.rejects(c.stream(R, { start: (k: string) => seen.push(k), delta: (_k: string, t: string) => seen.push(t) } as any), (e) => e instanceof TtftTimeout))
-    assert.equal(calls(), 5)
-    assert.equal(cancelled, 5)
+    assert.equal(calls(), 2)
+    assert.equal(cancelled, 2)
     assert.deepEqual(seen, [])
   } finally { if (was === undefined) delete process.env.BOATHOUSE_TTFT_MS; else process.env.BOATHOUSE_TTFT_MS = was }
+})
+
+test('retryDelay: TtftTimeout gets one retry, a plain StreamStall keeps the full budget', () => {
+  assert.ok(retryDelay(new TtftTimeout(180_000), 1) !== null)
+  assert.equal(retryDelay(new TtftTimeout(180_000), 2), null)
+  assert.ok(retryDelay(new StreamStall(90_000), 2) !== null)
 })
