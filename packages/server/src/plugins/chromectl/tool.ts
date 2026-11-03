@@ -155,7 +155,7 @@ export const chromeTool: ToolDef = {
   }),
   coalesceKey: (i) => (typeof i._site === 'string' && i._site ? `chrome/${i._site}` : undefined), // per site, any action kind: a Docs edit interleaves clicks, keys and scrolls
   rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
-  approved: (i, c) => { if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site) },
+  approved: (i, c) => { if (c.ownerAlways && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site) },
   async run(input, c) {
     return act(c.ctx, input, { signal: c.signal, attach: (dataBase64) => c.attach?.([{ mediaType: 'image/jpeg', dataBase64 }]), agentId: c.t.tAgentId })
   },

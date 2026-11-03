@@ -220,17 +220,19 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
 test('a remember card: always approves, reports always, and leaves the surface mode alone', async () => {
   const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
   try {
-    const run = async (remember?: string) => {
+    const run = async (remember?: string, by?: 'owner' | 'device') => {
       const tu = s.ctx.tx.add(s.agent.id, s.agent.currentSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
       const t = { agent: s.agent, tAgentId: s.agent.id, tSessionId: s.agent.currentSessionId, mSessionId: s.agent.currentSessionId }
       const p = s.ctx.approvals.gate({ t, surface: 'host_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: tu.entryId, input: {}, summary: 's', detail: 'd', signal: new AbortController().signal, force: true, remember })
       await waitFor(() => s.approvalEntries().length > 0)
       const b = s.approvalEntries().at(-1)!.body
       assert.equal(b.kind === 'approval' && b.remember, remember ?? undefined)
-      s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always')
+      s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'always', undefined, undefined, undefined, by)
       return p
     }
-    assert.deepEqual(await run('Always allow example.com'), { ok: true, authorizedBy: 'approval', always: true })
+    assert.deepEqual(await run('Always allow example.com', 'owner'), { ok: true, authorizedBy: 'approval', always: true, ownerAlways: true })
+    for (const by of ['device', undefined] as const) assert.deepEqual(await run('Always allow example.com', by), { ok: true, authorizedBy: 'approval', always: true }) // fail closed: no ownerAlways
+    assert.equal(s.ctx.audit.list({ limit: 100 }).filter((e) => e.kind === 'approval_always_not_owner').length, 2)
     assert.notEqual(s.ctx.agents.get(s.agent.id)!.approvalModes?.host_shell, 'always-allow')
     assert.equal(s.ctx.agents.get(s.agent.id)!.allowTools, undefined) // a remember card never grants
   } finally {
