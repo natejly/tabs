@@ -6,7 +6,7 @@ import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'no
 import { hostname } from 'node:os'
 import { scrubEnv } from './env'
 import { daemonBackoffMs } from './logic'
-import { app } from 'electron'
+import { app, powerMonitor } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { mintCredential, serverUrl } from './server'
 import { lifecycle } from './state'
@@ -62,7 +62,12 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
 
 /** Starts the daemon and respawns it whenever it exits (2 s -> 60 s backoff; exit 3 = credential rejected, retry fast). */
 export function startDaemon(): void {
-  beat ??= setInterval(writeSupervisor, 30_000)
+  if (!beat) {
+    beat = setInterval(writeSupervisor, 30_000)
+    // After sleep the daemon's check can run before this interval; beat right away on wake.
+    powerMonitor.on('resume', () => writeSupervisor())
+    powerMonitor.on('unlock-screen', () => writeSupervisor())
+  }
   const run = async (attempt: number): Promise<void> => {
     if (lifecycle.isQuitting) return
     const startedAt = Date.now()
