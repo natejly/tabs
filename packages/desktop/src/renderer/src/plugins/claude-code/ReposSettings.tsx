@@ -2,10 +2,10 @@ import { DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodePermissions, type C
 import { useEffect, useState } from 'react'
 import { errText } from '../../api'
 import { useApp } from '../../context'
-import { codeApi, type CodeWorktree } from '../../lib/code/api'
-import { addTool, MODES, TOOL_SUGGESTIONS } from '../../lib/code/permissions'
+import { codeApi, type CodeWorktree } from './api'
+import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
 import { Banner, Field, Spinner } from '../../ui'
-import { useCodeConfig } from '../../components/code/hooks'
+import { useCodeConfig } from '../coding/hooks'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
   { value: 'cli', label: 'Your Claude login (subscription)' },

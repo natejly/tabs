@@ -230,6 +230,7 @@ function routes(app: Hono, ctx: Ctx): void {
 }
 
 const devices: PluginManifest = {
+  capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   id: 'devices', name: 'Devices', icon: 'laptop', version: '1.0.0', description: 'Paired computers and phones',
   hidden: true, suggestable: false, defaultEnabled: false, tools: [], hot: [], outbound: [], collections: ['devices', 'device_settings'],
   start: watchPhone,
