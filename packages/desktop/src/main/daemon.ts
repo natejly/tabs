@@ -62,9 +62,12 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
 
 /** Starts the daemon and respawns it whenever it exits (2 s -> 60 s backoff; exit 3 = credential rejected, retry fast). */
 export function startDaemon(): void {
-  beat ??= setInterval(writeSupervisor, 30_000)
-  // After sleep the daemon's check can run before this interval; beat right away on wake.
-  for (const ev of ['resume', 'unlock-screen'] as const) powerMonitor.on(ev, writeSupervisor)
+  if (!beat) {
+    beat = setInterval(writeSupervisor, 30_000)
+    // After sleep the daemon's check can run before this interval; beat right away on wake.
+    powerMonitor.on('resume', () => writeSupervisor())
+    powerMonitor.on('unlock-screen', () => writeSupervisor())
+  }
   const run = async (attempt: number): Promise<void> => {
     if (lifecycle.isQuitting) return
     const startedAt = Date.now()
