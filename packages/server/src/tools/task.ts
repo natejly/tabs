@@ -173,6 +173,18 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
   }
 }
 
+/** Follow-ups queue behind a worker's current run (chains), so "cancel" sent as a prompt waits; this aborts its running tasks now. */
+function stopWorker(c: ToolCtx, worker: string): string {
+  const { ctx, t } = c
+  const subs = ctx.tasks.list(t.tAgentId).filter((x) => x.kind === 'subagent')
+  if (!subs.some((x) => x.id === worker || x.worker === worker)) throw new Error(`task failed because there is no worker "${worker}".`)
+  const running = subs.filter((x) => x.status === 'running' && (x.worker ?? x.id) === worker)
+  let n = 0
+  for (const x of running) if (ctx.tasks.cancel(x.id)) n++
+  chains.delete(worker)
+  return n ? `Stopped worker ${worker} (${n} run(s) cancelled).` : `Worker ${worker} is not running; nothing to stop.`
+}
+
 export const taskTools: ToolDef[] = [
   {
     name: 'ask_bot',
@@ -194,23 +206,29 @@ export const taskTools: ToolDef[] = [
     // Older name of ask_bot (and of background copies of yourself); still works.
     name: 'task',
     description:
-      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true.',
+      'Hand a self-contained job to a worker: a copy of you, or another Bot via agent. It cannot see this chat. Follow the task rules in your instructions (when to delegate, worker id for follow-ups, tools allowlist). background defaults to true. stop: true with worker stops that worker now (owner says stop/cancel).',
     properties: {
       description: S('Short title for the job'),
       prompt: S('Complete, self-contained instructions and the expected result'),
+      stop: { type: 'boolean', description: 'With worker: stop its running work now instead of sending a follow-up (description/prompt not needed)' },
       agent: S('Optional id or exact name of another Bot to do the job as (uses that Bot\'s persona and plugins)'),
       worker: S('Id of a worker from an earlier task to continue in the same workstream (it keeps everything it already did and read)'),
       background: { type: 'boolean', description: 'Default true: the result arrives later as a message. false = wait for the result (only for a quick job you need before you can reply)' },
       tools: { type: 'array', items: { type: 'string' }, description: 'Allowlist of tool names the subagent may use. "terminal" grants shell tools (box_shell, host_shell, host_session_*); box_shell also grants computer (the same box screen). Omit or ["*"] for all default tools (no shell); [] for no tools. Unknown names are an error. task cannot be granted.' },
     },
-    required: ['description', 'prompt'],
+    required: [],
     surface: 'subagent',
     parentOnly: true,
     present: presentTask,
-    summary: (i) => `Start subagent: ${i.description}`,
-    detail: (i) => String(i.prompt),
-    run: (i, c) =>
-      startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } }),
+    summary: (i) => (i.stop ? `Stop worker ${i.worker}` : `Start subagent: ${i.description}`),
+    detail: (i) => String(i.prompt ?? ''),
+    run: (i, c) => {
+      if (i.stop === true) {
+        if (typeof i.worker !== 'string' || !i.worker) throw new Error('task failed because stop needs worker.')
+        return Promise.resolve(stopWorker(c, i.worker))
+      }
+      return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
+    },
   },
   {
     // Legacy name, kept so existing Bots/prompts keep working: always background.
