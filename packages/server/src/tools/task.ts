@@ -222,10 +222,10 @@ export const taskTools: ToolDef[] = [
     present: presentTask,
     summary: (i) => (i.stop ? `Stop worker ${i.worker}` : `Start subagent: ${i.description}`),
     detail: (i) => String(i.prompt ?? ''),
-    run: (i, c) => {
+    run: async (i, c) => {
       if (i.stop === true) {
         if (typeof i.worker !== 'string' || !i.worker) throw new Error('task failed because stop needs worker.')
-        return Promise.resolve(stopWorker(c, i.worker))
+        return stopWorker(c, i.worker)
       }
       return startTask(c, { description: str(i.description, 'description'), prompt: str(i.prompt, 'prompt'), agent: typeof i.agent === 'string' ? i.agent : undefined, worker: typeof i.worker === 'string' ? i.worker : undefined, background: i.background !== false, tools: parseTools(i.tools), retry: { tool: 'task', input: i } })
     },
