@@ -147,6 +147,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Per-turn routing for an owner (`initiator: 'user'`) message. First defined `turnModel` / `preface` / `note` across plugins wins.
    * Asked of every registered plugin, enabled or not (as the voice routing always was). `busy` = a turn is live or the message is being steered into one.
    * `turnModel` runs this turn on another model; `preface` and `note` are extra text blocks (preface, then the note) in the turn's user message.
+   * A `turnModel` turn that calls a non-`endsTurn` tool is handed back to the Bot's model and audited as `<pluginId>.escalated`.
    */
   turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
   /** What this plugin's Ctx may expose. Declarative only for now; never includes a settings:safety capability. A tool with a static host_* surface must list 'host_shell' (checked at boot). */
