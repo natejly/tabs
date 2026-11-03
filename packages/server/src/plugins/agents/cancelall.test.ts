@@ -109,9 +109,11 @@ test('crew chat: cancel all stops every member\'s workers', async () => {
   try {
     const [a, b] = ['Ann', 'Ben'].map((name) => ctx.agents.create({ name, instructions: name }))
     const crew = createCrew(ctx, { name: 'Trip', memberIds: [a!.id, b!.id] })
-    const ws = [a!, b!].map((m) => ctx.tasks.start(m.id, 'subagent', 'w').signal)
+    const ws = [a!.id, b!.id, crew.id].map((id) => ctx.tasks.start(id, 'subagent', 'w').signal) // the floor starts a member's workers under the crew id
+    await ctx.loop.sendPrompt({ agentId: crew.id, messageId: 'k0', text: 'cancel all', initiator: 'routine' })
+    assert.deepEqual(ws.map((w) => w.aborted), [false, false, false]) // not the owner
     await ctx.loop.sendPrompt({ agentId: crew.id, messageId: 'k1', text: 'cancel all' })
-    assert.deepEqual(ws.map((w) => w.aborted), [true, true])
+    assert.deepEqual(ws.map((w) => w.aborted), [true, true, true])
   } finally { ctx.loop.interruptAll(); cleanup() }
 })
 

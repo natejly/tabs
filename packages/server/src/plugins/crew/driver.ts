@@ -38,8 +38,8 @@ export const crewThreads: ThreadDriver = {
       { kind: 'user_message', text: req.text, initiator, ...(owner && chips?.length ? { mentions: chips } : {}), ...(from ? { from } : {}) },
       undefined, req.messageId,
     )
-    // "cancel all" in a crew thread never reaches a member's sendPrompt, so stop every member's workers here (the floor's own halt covers their turns).
-    if (cancelAllTyped(req)) for (const id of crew.memberIds) stopAllWorkers(ctx, id)
+    // "cancel all" in a crew thread never reaches a member's sendPrompt, so stop the workers here (the floor's own halt covers their turns). Floor turns own their tasks under the crew id, so stop that and each member's.
+    if (owner && cancelAllTyped(req)) for (const id of [crew.id, ...crew.memberIds]) stopAllWorkers(ctx, id)
     const map = of(ctx)
     const open = map.get(crew.id)
     const taint = req.inheritSources?.length ? req.inheritSources : owner || from ? [] : [initiator]
