@@ -102,7 +102,7 @@ test('(d) scopeCtx warns on safety keys and approvals, never throws, still appli
 
     const safety: Record<string, unknown> = {
       halted: true, autonomy: 'high', autonomyOverride: true, approvalModes: { host_shell: 'needs-approval' }, toolPolicy: { x: 'ask' },
-      trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {},
+      trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
     }
     for (const [k, v] of Object.entries(safety)) {
       warns.length = 0

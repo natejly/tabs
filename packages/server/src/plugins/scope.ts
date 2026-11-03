@@ -14,7 +14,7 @@ import type { PluginManifest } from './types.js'
  */
 export type Warn = (plugin: string, key: string, msg: string) => void
 
-export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities']
+export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities', 'agentBox']
 const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes']
 /** Ctx member -> capability a plugin must declare to touch it. Kept tiny on purpose. */
 const NEEDS: Record<string, Capability> = { bridge: 'host_shell', vault: 'vault:resolve' }
