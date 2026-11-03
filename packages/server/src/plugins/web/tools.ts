@@ -2,7 +2,7 @@ import dns from 'node:dns'
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
-import { addSite, cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl, trustedUrl } from './gate.js'
+import { cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl, trustedUrl } from './gate.js'
 import { urlItem } from './present.js'
 import { domainTrusted } from '../../trusted.js'
 import type { Ctx } from '../../ctx.js'
@@ -136,7 +136,7 @@ export const webFetchTool: ToolDef = {
   taintGate: (i, c) => !(c && trustedUrl(String(i.url ?? ''), getSites(c.ctx))) && fetchNeedsAsk(String(i.url ?? ''), { seen: c?.turn.seen }), // a trusted host never asks; see fetchNeedsAsk for the ceiling
   prepare: async (i) => ({ ...i, url: cleanUrl(String(i.url ?? '')) }), // the card and audit show what is fetched
   rememberLabel: (i) => { const s = siteOfUrl(String(i.url ?? '')); return s ? `Always allow ${s}` : undefined },
-  approved: (i, c) => { const s = siteOfUrl(String(i.url ?? '')); if (c.always && s) addSite(c.ctx, s) },
+  alwaysSite: (i) => siteOfUrl(String(i.url ?? '')), // the kernel adds it via the owner-only trusted-sites path
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
   run: async (i, c) => fetchPage(cleanUrl(str(i.url, 'url')), { signal: c.signal }),
@@ -153,7 +153,8 @@ export const webSearchTool: ToolDef = {
   outboundWhenTainted: true,
   taintGate: (_i, c) => !(c && (searchChats.has(c.t.mSessionId) || trustedProvider(c))),
   rememberLabel: () => `Always allow ${BRAVE_HOST}`, // local search is always Brave
-  approved: (_i, c) => { searchChats.add(c.t.mSessionId); const h = providerHost(c); if (c.always && h) addSite(c.ctx, h) },
+  approved: (_i, c) => { searchChats.add(c.t.mSessionId) },
+  alwaysSite: (_i, c) => providerHost(c), // the kernel adds it via the owner-only trusted-sites path
   summary: (i) => `Search ${String(i.query ?? '')}`,
   run: async (i, c) => c.ctx.slots.get('search', { agent: c.t.agent }).search!(str(i.query, 'query'), { signal: c.signal }),
 }

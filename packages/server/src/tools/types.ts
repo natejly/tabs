@@ -132,6 +132,8 @@ export interface ToolDef {
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
   approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; always: boolean }): void
+  /** Site the owner's "Always" click should trust. The kernel adds it to trustedDomains (owner-only); the tool never writes the list itself. */
+  alwaysSite?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target }): string | undefined
   /** A plugin `outbound` tool is outbound only when this returns true (e.g. an event with attendees). Default: always. */
   outboundIf?(input: Record<string, unknown>): boolean
   /** Cannot be undone (a permanent delete). Default: outbound or destructive. Consulted by the plan gate. */
