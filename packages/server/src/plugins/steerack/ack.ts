@@ -1,9 +1,8 @@
 import type { Entry } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
-import { providerOf } from '../../providers/models.js'
+import { FAST, providerOf } from '../../providers/models.js'
 import { tierModel } from '../../routing.js'
-import { FAST } from '../../voiceRoute.js'
 import { fallbackLabel, scrub } from '../activity/narrator.js'
 
 export const TIMEOUT_MS = 2500

@@ -6,7 +6,7 @@ import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
 import type { Ctx } from '../ctx.js'
 import type { Provision } from '../slots.js'
-import type { SlotId } from '@boathouse/protocol'
+import type { SlotId, SettingsSchema, CardSpec } from '@boathouse/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
 import type { SkipFloor } from '../feel.js'
 
@@ -69,6 +69,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Coll tables this plugin owns (`ctx.store(name)`). Duplicates across plugins fail at startup.
    */
   collections?: string[]
+  /** Plugin-owned settings, stored under settings.plugins[id]. Never safety keys (rejected at boot). */
+  settings?: SettingsSchema
+  /** Metadata only; nothing renders it yet (iOS generic card lands in Phase 1). */
+  cards?: Record<string, CardSpec>
   /** Raw CREATE TABLE IF NOT EXISTS statements this plugin owns. */
   schema?: string[]
   /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
@@ -133,8 +137,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
    */
   threads?: ThreadDriver
-  /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called by Stop all; must resolve within 5 s (a bounded runner lands in a later PR; today it is called sync). */
-  halt?(ctx: Ctx): number | void
+  /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called synchronously by Stop all; a throw is logged and never blocks it. A returned Promise is not awaited (Stop all stays immediate); its rejection is logged. */
+  halt?(ctx: Ctx): number | void | Promise<number | void>
+  /** Background jobs run by the kernel every `every` ms (cron later): skipped while halted or while the last run is in flight; `signal` aborts on Stop all. Errors are logged. */
+  jobs?: { id: string; every: number; run(ctx: Ctx, signal: AbortSignal): Promise<void> }[]
+  /**
+   * Per-turn routing for an owner (`initiator: 'user'`) message. First defined `turnModel` / `preface` / `note` across plugins wins.
+   * Asked of every registered plugin, enabled or not (as the voice routing always was). `busy` = a turn is live or the message is being steered into one.
+   * `turnModel` runs this turn on another model; `preface` and `note` are extra text blocks (preface, then the note) in the turn's user message.
+   */
+  turnRoute?(ctx: Ctx, t: { agent: Agent; req: SendPromptRequest; initiator: Initiator; busy: boolean }): { turnModel?: string; preface?: string; note?: string } | undefined
   /** What this plugin's Ctx may expose. Declarative only for now; never includes a settings:safety capability. A tool with a static host_* surface must list 'host_shell' (checked at boot). */
   capabilities?: Capability[]
   /**
