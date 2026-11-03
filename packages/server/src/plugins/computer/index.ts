@@ -84,6 +84,8 @@ const computer: PluginManifest = {
     t.unref()
     return () => clearTimeout(t)
   },
+  halt: () => 0, // start() only schedules first-run runtime setup and the image build, which is not agent work: nothing to stop on Stop all
+  client: { ios: 'bespoke' }, // iOS draws the handoff card itself (EntryRow HandoffCard) and builds newfiles/delivered via WidgetCards.custom: no `cards` here
   // ponytail: resets the Bot's chosen sandbox only; a box left on another provider after a switch is not reaped.
   upgrades: displayUpgrades,
   // Prompt bytes stay as they were: the how-to lives in the tool description, and this block appears only after the owner took the screen.
