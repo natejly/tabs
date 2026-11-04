@@ -19,6 +19,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @AppStorage("ipad-inspector") private var inspector = false
+    @AppStorage("avatar.presence") private var presence = false
     @State private var confirmStop = false
     @State private var confirmSkip = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
@@ -301,7 +302,8 @@ struct ChatView: View {
 
     private var botHeader: some View {
         HStack(spacing: 8) {
-            BotAvatar(agent: agent, size: 28)
+            if presence { MoodAvatar(agent: agent, size: 28, entries: state.entries[id] ?? [], needsApproval: state.approvalBotIds.contains(id)) }
+            else { BotAvatar(agent: agent, size: 28) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(state.name(of: id)).font(.system(size: 17, weight: .medium)).lineLimit(1)
                 if let a = agent, a.status != .idle {
