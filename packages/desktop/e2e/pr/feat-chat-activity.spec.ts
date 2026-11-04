@@ -2,15 +2,15 @@ import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
-// CHAT_ACTIVITY_SHOTS=<dir> saves screenshots; CHAT_ACTIVITY_CPU=1 runs the CPU comparison and writes <tmp>/cpu.json.
+// CHAT_ACTIVITY_SHOTS=<dir> saves screenshots; CHAT_ACTIVITY_CPU=<file.json> runs the CPU comparison (slow, wants a quiet machine) and writes its results there.
 const SHOTS = process.env.CHAT_ACTIVITY_SHOTS
-const CPU_OUT = '/Users/natejly/.claude/jobs/db3983cc/tmp/cpu.json'
+const CPU_OUT = process.env.CHAT_ACTIVITY_CPU
 const ENTRIES = {
   'chat-activity': { match: 'chat activity hold', tool: 'calendar_list', input: {}, holdMs: 6000 },
-  'chat-activity-long': { match: 'chat activity long', tool: 'calendar_list', input: {}, holdMs: 28_000 },
+  'chat-activity-long': { match: 'chat activity long', tool: 'calendar_list', input: {}, holdMs: 45_000 },
 }
 let before = ''
-let nextBot = 5 // each test works in its own Bot so a turn still holding never leaks into the next
+let nextBot = 0 // each test works in its own Bot so a turn still holding never leaks into the next (cycles Bot 05-24; the CPU scenarios wait for the turn to end)
 test.beforeEach(async ({ env }) => {
   before = readFileSync(env.fakeScript, 'utf8')
   writeFileSync(env.fakeScript, JSON.stringify({ ...ENTRIES, ...JSON.parse(before) }, null, 2))
@@ -21,7 +21,7 @@ test.afterEach(async ({ page, env }) => { // the page is shared by the worker
   await page.evaluate(async () => { try { localStorage.removeItem('boathouse.avatarPresence') } catch { /* */ } try { await (window as any).desktop?.setDevMode?.(false) } catch { /* */ } })
 })
 
-const bot = () => `Bot ${String(nextBot++).padStart(2, '0')}`
+const bot = () => `Bot ${String(5 + (nextBot++ % 20)).padStart(2, '0')}`
 async function openBot(page: Page, name: string) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
@@ -143,8 +143,8 @@ const sample = async (env: { app: import('@playwright/test').ElectronApplication
   return { total: m.reduce((s, p) => s + p.cpu.percentCPUUsage, 0), Tab: by('Tab'), GPU: by('GPU'), Browser: by('Browser') }
 })
 test('h. CPU: idle vs working with the mini Bot off, on, and under reduced motion', async ({ page, env }) => {
-  test.skip(!process.env.CHAT_ACTIVITY_CPU, 'CHAT_ACTIVITY_CPU=1 to run')
-  test.setTimeout(900_000)
+  test.skip(!CPU_OUT, 'set CHAT_ACTIVITY_CPU=<output file> to run')
+  test.setTimeout(1_800_000)
   const results: { scenario: string; round: number; total: number; Tab: number; GPU: number; Browser: number }[] = []
   const run = async (scenario: string, round: number) => {
     await page.emulateMedia({ reducedMotion: scenario === 'working-reduced' ? 'reduce' : null })
@@ -153,21 +153,25 @@ test('h. CPU: idle vs working with the mini Bot off, on, and under reduced motio
     if (scenario === 'idle') await openBot(page, bot()); else await ask(page, 'chat activity long')
     if (scenario !== 'idle') {
       await expect(page.locator('.typing-row .activity-line')).toBeVisible({ timeout: 20_000 })
-      expect(await page.locator('.typing-row .ava-mini').count(), scenario).toBe(scenario === 'working-on' || scenario === 'working-reduced' ? 1 : 0)
+      expect(await page.locator('.typing-row .ava-mini').count(), scenario).toBe(scenario === 'working-off' ? 0 : 1)
+      if (scenario === 'working-nomini') { // pref stays on, so the big presence Bot is mounted: only the mini is removed
+        await page.addStyleTag({ content: '.ava-mini{display:none}' })
+        await expect(page.locator('.chat .ava')).toBeVisible()
+        await expect(page.locator('.typing-row .ava-mini')).toBeHidden()
+      }
     }
     await page.waitForTimeout(1500)
     await sample(env)
     const s: Sample[] = []
-    for (let i = 0; i < 4; i++) { await page.waitForTimeout(5000); s.push(await sample(env)) }
+    for (let i = 0; i < 6; i++) { await page.waitForTimeout(5000); s.push(await sample(env)) }
     const avg = (k: keyof Sample) => +(s.reduce((a, x) => a + x[k], 0) / s.length).toFixed(2)
     results.push({ scenario, round, total: avg('total'), Tab: avg('Tab'), GPU: avg('GPU'), Browser: avg('Browser') })
     if (scenario !== 'idle') await expect(row(page)).toHaveCount(0, { timeout: 30_000 })
-    if (SHOTS && scenario === 'working-on' && round === 1) { /* shots come from the first test */ }
   }
-  const order = [['idle', 'working-off', 'working-on', 'working-reduced'], ['idle', 'working-reduced', 'working-on', 'working-off']]
-  for (const [i, names] of order.entries()) for (const n of names) await run(n, i + 1)
+  const all = ['idle', 'working-off', 'working-nomini', 'working-on', 'working-reduced']
+  for (let round = 0; round < 3; round++) for (const n of [...all.slice(round), ...all.slice(0, round)]) await run(n, round + 1) // rotated order
   await page.emulateMedia({ reducedMotion: null })
-  writeFileSync(CPU_OUT, JSON.stringify(results, null, 2))
+  writeFileSync(CPU_OUT!, JSON.stringify(results, null, 2))
   console.log('scenario\tround\ttotal%\tTab%\tGPU%\tBrowser%')
   for (const r of results) console.log(`${r.scenario}\t${r.round}\t${r.total}\t${r.Tab}\t${r.GPU}\t${r.Browser}`)
 })
