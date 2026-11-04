@@ -5,6 +5,7 @@ import type { PluginManifest } from '../types.js'
 import { crewsOf } from '../crew/store.js'
 import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
+import { tool as exportPdf } from './pdf.js'
 import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
@@ -21,11 +22,12 @@ const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw new
 
 const plugin: PluginManifest = {
   id: 'files',
+  halt: () => 0, // start() watches and indexes files (local, reactive); no agent turn or outbound action to stop
   name: 'Files',
   icon: 'file',
   version: '1.0.0',
   description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
-  tools: [...fileTools, attachmentTool, shareTool],
+  tools: [...fileTools, exportPdf, attachmentTool, shareTool],
   hot: ['file_read', 'file_edit'], // attachment_read has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: true,

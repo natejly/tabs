@@ -28,6 +28,7 @@ const acct = (ctx: Ctx, agentId: string, want: unknown) => { try { return pick(c
 
 const google: PluginManifest = {
   id: 'google',
+  halt: () => 0, // start() runs the send outbox, which cancels queued sends while settings.halted; the Gmail poll is a kernel job, skipped while halted
   name: 'Google Workspace',
   icon: 'mail',
   homepage: 'https://google.com',

@@ -2,7 +2,7 @@ import type { CodeSession } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { getSessions } from '../renderer/src/lib/dock'
-import { syncCodeDock } from '../renderer/src/lib/code/dock'
+import { syncCodeDock } from '../renderer/src/plugins/claude-code/dock'
 
 const rec = (id: string, over: Partial<CodeSession> = {}): CodeSession => ({ id, agentId: 'a', repoId: 'r', cwd: '/x', title: `T${id}`, prompt: 'p', source: 'user', state: 'running', live: true, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1000, startedAt: 1000, ...over }) as CodeSession
 const calls: string[] = []

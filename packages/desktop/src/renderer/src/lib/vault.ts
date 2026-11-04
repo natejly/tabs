@@ -10,4 +10,3 @@ export const approvalOf = (a: Extract<EntryBody, { kind: 'approval' }>) => ({
   request: a.vault?.request,
 })
 
-export * from '../plugins/vault/lib'
