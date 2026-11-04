@@ -1589,7 +1589,7 @@ export class Loop {
     }
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
-    if (isMacHostTool(def, snap.owner.get(u.name)) && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
+    if ((isMacHostTool(def, snap.owner.get(u.name)) || def.ownerMac) && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
 
     // Before prepare and the gate: a malformed call never reaches either, so nothing can run on an input the model did not mean.
     if (INVALID_ARGS in input) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', 'Your arguments were not valid JSON (cut off or malformed); resend the call.', true) }
@@ -1652,12 +1652,15 @@ export class Loop {
           // A standing grant ("Always allow <tool> for this Bot") waives the card on an attended owner turn only, never past taint, a floor, destructive, danger-list, Ask or blocked. Secret use has its own strict vault_use gate, so shell tools stay grantable.
           const grantable = !tainted && !destructive && !hit && !floor && policy !== 'ask' && mode !== 'blocked' // E12: a floor (send, payment, force-push) is never grantable
           const standing = grantable && source === 'user' && !!ctx.agents.get(t.agent.id)?.allowTools?.includes(u.name) // E12: attended owner turns only; grantable excludes taint and floors
-          const skip = standing || !autoVet && (!askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
+          // An owner-minted waiver (the tool's own task grant) holds in a worker too: the owner clicked that run's own card. Same limits as a standing grant, plus no forced ask.
+          const taskOk = !tainted && !hit && !floor && policy !== 'ask' && mode !== 'blocked' && !def.vault && (source === 'user' || source === 'task')
+          const taskGranted = taskOk && !destructive && !gd.force && !autoVet && !!def.taskGrant?.(input)
+          const skip = standing || taskGranted || !autoVet && (!askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId)))
-          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : {}) })
+          if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : taskGranted ? { reason: 'task-grant' } : {}) })
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface] }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
+            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
             skip: source === 'user' && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input),
@@ -1670,7 +1673,7 @@ export class Loop {
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
-            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, always: !!g.always }) } catch { /* remembering never fails the call */ }
+            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, turn, always: !!g.always }) } catch { /* remembering never fails the call */ }
             if (g.authorizedBy === 'approval' && g.always && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }

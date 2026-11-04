@@ -199,7 +199,7 @@ test('TTFT cap: keepalives alone do not count as a first token', async () => {
   const e = (r as PromiseRejectedResult).reason
   assert.ok(e instanceof TtftTimeout && e instanceof StreamStall && /no first token after/.test(e.message))
   assert.ok(isTransient(e))
-  assert.match(describeApiError(new TtftTimeout(300_000)).message, /didn't start answering within 5 minutes/)
+  assert.match(describeApiError(new TtftTimeout(180_000)).message, /didn't start answering within 3 minutes/)
   assert.equal(lines.length, 1)
   assert.equal(lines[0].fields.outcome, 'ttft_timeout')
   assert.equal(lines[0].fields.ttftMs, undefined)
@@ -240,6 +240,7 @@ test('strict fallback regex: a bare tools.N 400 does not disable strict', () => 
   assert.ok(!STRICT_REJECTED.test('tools.3.custom.input_schema: invalid'))
   assert.ok(STRICT_REJECTED.test('strict tool use is not supported'))
   assert.ok(STRICT_REJECTED.test('tools.0: additionalproperties must be false'))
+  assert.ok(STRICT_REJECTED.test('Schemas contains too many optional parameters (45), which would make grammar compilation inefficient. Reduce the number of optional parameters in your tool schemas (limit: 24).'.toLowerCase()))
 })
 
 test('review: the caller signal aborts the Anthropic call; withGuards forwards it', async () => {

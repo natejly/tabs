@@ -305,6 +305,7 @@ const hostShell = [toolUse('t1', 'host_shell', { command: 'ls ~', description: '
 test('unattended approval: the card is in the Bot\'s real chat, listed in the Inbox, and resolves over /api/approvals', async () => {
   await withCtx([hostShell, [text('ok')]], async ({ ctx, main }) => {
     addMac(ctx)
+    ;(ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50 // no daemon polls: skip the 30 s pickup wait
     ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
     const r = mkRoutine(ctx, main)
     const run = ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
