@@ -410,11 +410,28 @@ function retryAfterMs(e: unknown): number | undefined {
   return raw !== undefined && raw !== null && raw !== '' && Number.isFinite(sec) && sec >= 0 ? sec * 1000 : undefined
 }
 const OUT_OF_QUOTA = /usage.?limit|plan.?limit|quota|credit balance|insufficient|billing/i
+const RATE_CODE = /^rate_limit(_exceeded|ed)$/i
+/** A short provider rate limit (per-minute tokens/requests), HTTP 429 or an in-stream failure with no status; never a usage/quota/plan stop. */
+function isProviderRateLimit(e: unknown): boolean {
+  if (!(e instanceof ProviderError) || e.resetsInSeconds !== undefined || e.resetsAt !== undefined) return false
+  if (OUT_OF_QUOTA.test(`${e.code ?? ''} ${e.message}`)) return false
+  return e.status === 429 || RATE_CODE.test(e.code ?? '')
+}
+/** "try again in 1.156s" / "in 20ms" / "in 1m3s" from a provider message, in ms. */
+function messageWaitMs(msg: string): number | undefined {
+  const m = /try again in ((?:\d+(?:\.\d+)?(?:ms|[smh]))+)/i.exec(msg)
+  if (!m) return undefined
+  const unit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 } as const
+  let t = 0
+  for (const [, n, u] of m[1]!.matchAll(/(\d+(?:\.\d+)?)(ms|[smh])/gi)) t += Number(n) * unit[u!.toLowerCase() as keyof typeof unit]
+  return t
+}
 
 /**
  * Wait before retry number `attempt` (1 = the first retry) of a model call that failed before streaming, or null when the failure is terminal.
  * Transient set only (see isTransient) plus one cautious extra retry of an Anthropic 429 (the SDK already retried it 3x). Backoff 500ms·2^(n-1) ±20%, cap 8s;
- * a provider Retry-After wins when it is at most 30s, a longer one gives up. Quota/usage-limit, auth, invalid-request and context errors are never retried.
+ * a provider Retry-After wins when it is at most 30s, a longer one gives up. A ProviderError rate limit (429, or the in-stream `rate_limit_exceeded` that has no status) gets 2 retries
+ * waiting the provider hint (retryAfter, else "try again in 1.2s" from the message) but at least 4 steps; plan usage limits (resetsInSeconds/resetsAt) never. Quota/usage-limit, auth, invalid-request and context errors are never retried.
  */
 export function retryDelay(e: unknown, attempt: number): number | null {
   if (attempt > MAX_RETRIES) return null
@@ -423,6 +440,12 @@ export function retryDelay(e: unknown, attempt: number): number | null {
   if (OUT_OF_QUOTA.test(`${x?.code ?? ''} ${bodyType(e) ?? ''} ${x?.message ?? ''}`)) return null
   const step = guardTiming.retryMs
   const backoff = Math.min(step * 2 ** (attempt - 1), step * 16) * (0.8 + Math.random() * 0.4)
+  if (isProviderRateLimit(e)) {
+    if (attempt > 2) return null
+    const hint = retryAfterMs(e) ?? messageWaitMs((e as Error).message)
+    if (hint !== undefined && hint > MAX_RETRY_AFTER_MS) return null
+    return Math.round(Math.max(hint !== undefined ? hint * guardTiming.scale : backoff, step * 4))
+  }
   const ra = retryAfterMs(e)
   if (ra !== undefined && ra > MAX_RETRY_AFTER_MS) return null
   const wait = ra !== undefined ? ra * guardTiming.scale : backoff
@@ -486,6 +509,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     if (e.status === 401 || e.status === 403) return { message: `The ${e.provider} API key was rejected`, code: 'auth' }
     if (e.status === 429) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' }
     if (e.status === 503 || e.status === 529 || (e.status ?? 0) >= 500) return { message: 'Model provider is overloaded', code: 'overloaded' }
+    if (isProviderRateLimit(e)) return { message: 'Rate limited by the model provider; try again shortly', code: 'rate_limited' } // in-stream failures carry the org id in their text
     const m = safeProviderText(e.message)
     if (e.status === undefined) return { message: `${e.provider} error${m ? `: ${m}` : ''}${e.code ? ` (${safeProviderText(e.code)})` : ''}`, code: 'api_error' }
     return { message: `Model error (${e.status})${m ? `: ${m}` : ''}`, code: 'api_error' }
