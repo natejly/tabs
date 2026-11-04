@@ -253,9 +253,13 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/stop-all', (c) => {
     ctx.settings.setHalted(true)
     const loop = ctx.loop as unknown as { interruptAll?(): unknown }
+    const deny = () => ctx.approvals.denyAll('Stopped by the kill switch', 'stop-all')
+    // Before the aborts, or they settle these cards as 'interrupted' by 'user', uncounted. Nothing here awaits, so a denied tool can't resume until its run is aborted too.
+    let deniedApprovals = 0
+    try { deniedApprovals = deny() } catch (e) { log.error('plugin', `[stop-all] denyAll failed: ${errMsg(e)}`) } // the rest of the kill switch must still run
     let interrupted: unknown
     try { interrupted = loop.interruptAll?.() } catch (e) { log.error('plugin', `[stop-all] interruptAll failed: ${errMsg(e)}`) } // the rest of the kill switch must still run
-    const deniedApprovals = ctx.approvals.denyAll('Stopped by the kill switch')
+    deniedApprovals += deny() // and any card raised during teardown
     let pausedRoutines = 0
     for (const r of ctx.scheduler.list()) if (!r.paused) (ctx.scheduler.update(r.id, { paused: true, pausedBy: 'halt' }), pausedRoutines++)
     ctx.audit.log('kill_switch', undefined, { action: 'stop-all', interrupted: interrupted ?? null, deniedApprovals, pausedRoutines, ...actorOf(pc(c)) })

@@ -643,10 +643,9 @@ export class Approvals {
   }
 
   /** H7: deny everything waiting on the owner. */
-  denyAll(reason: string): number {
+  denyAll(reason: string, by: DecidedBy = 'user'): number {
     const ids = [...this.waiters.keys()]
-    for (const id of ids) this.finish(id, 'denied', reason, 'user')
-    return ids.length
+    return ids.filter((id) => this.finish(id, 'denied', reason, by)).length
   }
 
   /** First resolution wins: false when the approval was already settled. */

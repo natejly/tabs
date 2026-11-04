@@ -624,6 +624,45 @@ test('stopAll counts every live child (turn, review, pooled), kills them, and re
   } finally { r.cleanup() }
 })
 
+test('stopAll leaves a turn that carries an abort signal to its run: hanging, between tool rounds, but a warm idle child still counts', async () => {
+  const tools = [{ name: 'echo2', description: 'e', input_schema: { type: 'object', properties: {} } }] as never
+  const r = rig({ turns: [[{ blocks: [], hang: true }]] })
+  try {
+    const p = r.client.stream(req({ signal: new AbortController().signal }), handlers().h).then(() => undefined, (e: Error) => e)
+    await waitFor(() => r.of('stdin').length === 1)
+    assert.equal(r.client.stopAll(), 0)
+    await dies(pids(r)[0]!)
+    assert.equal(((await p) as Error).name, 'AbortError')
+  } finally { r.cleanup() }
+
+  const r2 = rig({ turns: [[{ blocks: [U('t1', 'echo2', { x: 'a' })] }]] })
+  try {
+    assert.equal((await r2.client.stream(req({ tools, signal: new AbortController().signal }), handlers().h)).stop_reason, 'tool_use')
+    assert.equal(r2.client.stopAll(), 0, 'parked between rounds: the run still owns it')
+    await dies(pids(r2)[0]!)
+  } finally { r2.cleanup() }
+
+  const r3 = rig({ turns: [[T('done')]] })
+  try {
+    assert.equal((await r3.client.stream(req({ signal: new AbortController().signal }), handlers().h)).stop_reason, 'end_turn')
+    assert.equal(r3.client.stopAll(), 1, 'finished and idle: a warm child')
+    await dies(pids(r3)[0]!)
+  } finally { r3.cleanup() }
+})
+
+test('Stop all over a real busy run counts it once (run, not run plus child)', async () => {
+  const r = rig({ turns: [[{ blocks: [], hang: true }]] })
+  const m = makeCtx(r.client, undefined, [{ id: 'cp-halt', name: 'cp', icon: 'x', version: '1', description: '', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, halt: () => r.client.stopAll() }])
+  try {
+    m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' })
+    const main = m.ctx.agents.ensureMain()
+    await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => r.of('stdin').length === 1)
+    assert.equal(m.ctx.loop.interruptAll(), 1)
+    await dies(pids(r)[0]!)
+  } finally { r.cleanup(); m.cleanup() }
+})
+
 test('stopAll: a review that ignores SIGTERM is killed by the SIGKILL escalation', async () => {
   const r = rig({ review: { ignoreTerm: true } })
   try {
