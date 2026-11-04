@@ -24,6 +24,7 @@ import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
 import { resolvedGlobal, toPatch } from './SettingsContext'
 import { SettingRow } from './settingRow'
+import { SchemaSettings } from '../plugins/SchemaSettings'
 import { LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { PluginSettings } from '../components/PluginSurfaces'
@@ -144,7 +145,7 @@ export function Settings() {
               <SaveLongReplies />
               <QuickChecks save={save} part="switch" />
               <MorningNote />
-              <ProactiveCheckins devMode={devMode} />
+              <ProactiveCheckins devMode={devMode} saveSettings={save} />
               <TimezoneSection save={save} />
               <Webhooks save={save} />
               <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
@@ -165,7 +166,7 @@ export function Settings() {
             )}
             </>
           )}
-          {cur === 'appearance' && <Appearance save={save} />}
+          {cur === 'appearance' && <><Appearance save={save} /><Placed title="Avatar" place="appearance" /></>}
           {cur === 'apps' && <Apps />}
           {Active && <Active save={save} devMode={devMode} />}
           
@@ -361,7 +362,7 @@ function MorningNote() {
 const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
 
 /** Background check-ins that leave a note in the Inbox. "Run now" is for Dev mode. */
-function ProactiveCheckins({ devMode }: { devMode: boolean }) {
+function ProactiveCheckins({ devMode, saveSettings }: { devMode: boolean; saveSettings: Save }) {
   type Cfg = { enabled: boolean; everyHours: number; idleCheckin: boolean }
   const [cfg, setCfg] = useState<Cfg | null>(null)
   const [err, setErr] = useState<unknown>(null)
@@ -388,6 +389,7 @@ function ProactiveCheckins({ devMode }: { devMode: boolean }) {
           </select>
         )}
       </SettingRow>
+      {cfg.enabled && <SchemaSettings id="proactive" save={saveSettings} />}
       {devMode && (
         <SettingRow label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
           <button className="btn" disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>Run now</button>
@@ -670,7 +672,7 @@ function TrustedDomains({ save }: { save: Save }) {
   const add = () => { if (draft.trim()) { void save({ trustedDomains: [...list, draft.trim()] }); setDraft('') } }
   return (
     <>
-      <p className="hint desc">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content.</p>
+      <p className="hint desc">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content. Chrome matches each entry's exact host; web fetch and search also cover its subdomains.</p>
       {list.map((d) => (
         <div key={d} className="row gap">
           <span className="grow">{d}</span>

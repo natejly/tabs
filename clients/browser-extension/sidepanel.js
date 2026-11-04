@@ -336,7 +336,7 @@ $('send').onclick = send;
 $('halt').onclick = () => call('POST', '/api/interrupt', { agentId: S.botId }).catch(fail);
 
 // ---- Chrome sheet: what the popup used to do, plus the Boathouse tab group ----
-const inSite = (host, sites) => sites.some((s) => host === s || host.endsWith('.' + s));
+const inSite = (host, sites) => sites.includes(host);
 const say = (t) => ($('msg').textContent = t);
 const OPTIONS_HINT = 'Open options to paste a token for this server.';
 
