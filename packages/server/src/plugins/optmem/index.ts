@@ -101,6 +101,7 @@ function store(ctx: Ctx): MemoryStore {
       const nap = m.nextNap(key)
       return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${old !== undefined ? ` Supersedes #${old}.` : ''}${nap ? `\n\n${nap}` : ''}`
     },
+    check: (text) => { oneLine(text) },
     async recall(agentId, query, o = {}) {
       const own = o.scope === 'owner' ? undefined : m.recall(agentId, query)
       const shared = o.scope === 'bot' ? 'No match.' : m.recall(OWNER, query)
