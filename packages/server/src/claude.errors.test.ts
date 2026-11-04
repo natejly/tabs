@@ -66,8 +66,8 @@ test('no retry once output streamed', async () => {
   await assert.rejects(withGuards(c, guards()).stream(R(), H))
   assert.equal(calls(), 1)
 })
-test('no retry on 400/401/429 (non-Anthropic), usage limit, or abort', async () => {
-  for (const e of [new ProviderError('OpenAI', 400, 'bad'), new ProviderError('OpenAI', 401, 'no'), new ProviderError('OpenAI', 429, 'slow'), new ProviderError('OpenAI', 500, 'You hit your usage limit', { code: 'usage_limit_reached' })]) {
+test('no retry on 400/401, usage limit, or abort', async () => {
+  for (const e of [new ProviderError('OpenAI', 400, 'bad'), new ProviderError('OpenAI', 401, 'no'), new ProviderError('OpenAI', 500, 'You hit your usage limit', { code: 'usage_limit_reached' })]) {
     const { c, calls } = clientFailing([e])
     await assert.rejects(withGuards(c, guards()).stream(R(), H))
     assert.equal(calls(), 1)
@@ -158,12 +158,49 @@ test('retryDelay honors Retry-After up to 30s, gives up beyond', () => {
     assert.equal(retryDelay(new ProviderError('OpenAI', 503, 'x', { retryAfter: 2 }), 1), 2000)
   } finally { guardTiming.scale = 0.001 }
 })
-test('retryDelay: Anthropic 429 gets one extra retry, other 429s none', () => {
+test('retryDelay: Anthropic 429 gets one extra retry', () => {
   const a = Anthropic.APIError.generate(429, undefined, 'slow', new Headers({ 'retry-after': '2' }))
   assert.ok(retryDelay(a, 1) !== null)
   assert.equal(retryDelay(a, 2), null)
   assert.ok(retryDelay(Anthropic.APIError.generate(429, undefined, 'slow', new Headers()), 1)! >= 4) // floor of 4 steps
-  assert.equal(retryDelay(new ProviderError('OpenAI', 429, 'slow'), 1), null)
+})
+const TPM = 'Rate limit reached for gpt-6.1-sol in organization org-test on tokens per min (TPM): Limit 1000000, Used 918766, Requested 100510. Please try again in 1.156s. Visit https://platform.openai.com/account/rate-limits to learn more.'
+const inStream = (message = TPM, o: ConstructorParameters<typeof ProviderError>[3] = { code: 'rate_limit_exceeded' }) => new ProviderError('OpenAI', undefined, message, o)
+test('retryDelay: in-stream TPM limit (no status) retries twice, waiting the hint but at least 4 steps', () => {
+  guardTiming.scale = 1
+  try {
+    const w = retryDelay(inStream(), 1)!
+    assert.ok(w >= 1156 && w < 1200)
+    assert.ok(retryDelay(inStream(), 2)! >= 1156)
+    assert.equal(retryDelay(inStream(), 3), null)
+    assert.equal(retryDelay(inStream('Please try again in 20ms.'), 1), 20)
+    assert.equal(retryDelay(inStream('Please try again in 2ms.'), 1), 4) // floor: 4 steps of 1ms
+    assert.equal(retryDelay(inStream('try again in 1m3s'), 1), null) // 63s is over the 30s cap
+    assert.ok(retryDelay(inStream('rate limited'), 1)! >= 4) // no hint: backoff, same floor
+    assert.equal(retryDelay(new ProviderError('OpenAI', 429, 'slow', { retryAfter: 2 }), 1), 2000)
+    assert.equal(retryDelay(new ProviderError('OpenAI', 429, 'slow', { retryAfter: 120 }), 1), null)
+    assert.equal(retryDelay(inStream('Please try again in 6m0s.'), 1), null)
+  } finally { guardTiming.scale = 0.001 }
+})
+test('retryDelay: rate-limit codes that are really quota or plan limits are not retried', () => {
+  for (const e of [inStream('x', { code: 'insufficient_quota' }), inStream('You exceeded your current quota', { code: 'rate_limit_exceeded' }), inStream('You hit your usage limit'), new ProviderError('OpenAI', 429, 'slow', { resetsInSeconds: 60 }), new ProviderError('OpenAI', 429, 'slow', { resetsAt: 1 }), new ProviderError('OpenAI', 429, 'You have hit your usage limit')]) assert.equal(retryDelay(e, 1), null)
+  assert.equal(retryDelay(Object.assign(new Error('a'), { name: 'AbortError' }), 1), null)
+})
+test('describeApiError: in-stream rate limit is friendly and leaks no org id', () => {
+  const d = describeApiError(inStream())
+  assert.equal(d.code, 'rate_limited')
+  assert.doesNotMatch(d.message, /org-/)
+})
+test('withGuards: an in-stream rate limit is retried, with the budget re-checked', async () => {
+  const { c, calls } = clientFailing([inStream()])
+  let checks = 0
+  const g = { ...guards(), usage: { check: () => { checks++; return undefined }, record() {}, pause() {} } as any }
+  assert.equal(await withGuards(c, g).stream(R(), H), msg)
+  assert.equal(calls(), 2)
+  assert.equal(checks, 2)
+  const t = clientFailing([inStream(), inStream(), inStream()])
+  await assert.rejects(withGuards(t.c, guards()).stream(R(), H))
+  assert.equal(t.calls(), 3)
 })
 test('retryDelay: terminal errors', () => {
   for (const e of [Anthropic.APIError.generate(400, undefined, 'bad', new Headers()), Anthropic.APIError.generate(401, undefined, 'no', new Headers()), new ProviderError('OpenAI', 403, 'no'), new ProviderError('OpenAI', 400, 'ctx', { code: 'context_length_exceeded' }), Object.assign(new Error('a'), { name: 'AbortError' })]) assert.equal(retryDelay(e, 1), null)
