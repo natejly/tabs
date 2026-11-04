@@ -166,7 +166,7 @@ export function Settings() {
             )}
             </>
           )}
-          {cur === 'appearance' && <Appearance save={save} />}
+          {cur === 'appearance' && <><Appearance save={save} /><Placed title="Avatar" place="appearance" /></>}
           {cur === 'apps' && <Apps />}
           {Active && <Active save={save} devMode={devMode} />}
           
