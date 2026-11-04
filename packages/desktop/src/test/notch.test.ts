@@ -26,6 +26,8 @@ test('protocol v1 round-trips and drops bad messages', () => {
     { v: 1, op: 'settings', hideFullscreen: false, fallback: true, display: '12' },
     { v: 1, op: 'quit' },
     { v: 1, op: 'reply', text: 'On it.' },
+    { v: 1, op: 'status', text: 'Listening' },
+    { v: 1, op: 'status', text: '' },
   ]
   for (const m of samples) {
     const line = encodeTo(m)
@@ -47,6 +49,11 @@ test('protocol v1 round-trips and drops bad messages', () => {
   assert.equal(decodeTo('{"v":1,"op":"state"}'), null)
   assert.equal(decodeTo('{"v":1,"op":"state","voice":{"active":true,"muted":false,"level":[2]},"meeting":{"recording":false,"transcribing":false,"startedAt":null}}'), null)
   assert.equal(decodeTo('{"v":1,"op":"reply","text":""}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"status","text":"a\\nb"}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"status","text":"a\\u2028b"}'), null)
+  assert.equal(decodeTo(`{"v":1,"op":"status","text":"${'x'.repeat(81)}"}`), null)
+  assert.equal(decodeTo(`{"v":1,"op":"status","text":"${'x'.repeat(80)}"}`)?.op, 'status')
+  assert.equal(decodeTo('{"v":1,"op":"status"}'), null)
   assert.equal(decodeFrom('not json'), null)
   assert.equal(decodeFrom('{"v":1,"op":"ready","sharing":"readOnly","windows":[7]}'), null)
   assert.equal(decodeFrom('{"v":1,"op":"submit","text":"hi\\nthere"}'), null)
@@ -171,4 +178,16 @@ test('helper lifecycle: quit, stdin close, kill, and capture exclusion', async (
   await proc3.stop()
   assert.equal(stuck.ended, true)
   assert.deepEqual(stuck.signals, ['SIGTERM', 'SIGKILL'])
+})
+
+test('status before the helper starts replays only the latest, and not after a restart', async () => {
+  const f = new Fake()
+  const proc = createNotchProc({ spawn: () => (f as unknown as ChildProcess), binary: async () => '/bin/notch', onCmd: () => {} })
+  proc.send({ v: 1, op: 'status', text: 'Listening' })
+  proc.send({ v: 1, op: 'status', text: 'Finishing' })
+  await proc.start()
+  const sent = f.written.filter((s) => s.includes('"status"'))
+  assert.equal(sent.length, 1)
+  assert.ok(sent[0]!.includes('Finishing'))
+  assert.equal(proc.running(), true)
 })
