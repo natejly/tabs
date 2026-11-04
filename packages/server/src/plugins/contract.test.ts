@@ -10,32 +10,34 @@ import { FakeClaude, makeCtx } from '../testutil.js'
 import { taintFromResult } from '../snapshot.js'
 import { BUILTIN } from './builtin.js'
 import { checkDeclarations, checkSafety } from './registry.js'
-import { AGENT_SAFETY, APPROVALS_PLUGINS, PluginScopeError, rawCtx, scopeCtx, SETTINGS_SAFETY } from './scope.js'
+import { AGENT_SAFETY, PluginScopeError, rawCtx, scopeCtx, SETTINGS_SAFETY } from './scope.js'
 import { outboundOf, type PluginManifest } from './types.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-// (a) Kernel gate modules plugins may not import. Existing violators are the baseline; it can only shrink.
-const BASELINE = [
-  'ambition/index.ts -> feel', 'chromectl/decisions-browser.ts -> toolpipeline', 'claude-code/perms.ts -> feel',
-  'claude-code/prompts.ts -> approvals', 'claude-code/prompts.ts -> automode', 'claude-code/prompts.ts -> feel',
-  'core/widgets.ts -> toolpipeline', 'crew/route.ts -> toolpipeline', 'google/calendar.ts -> approvals', 'google/compose.ts -> approvals',
-  'google/tools.ts -> approvals', 'google/widgets.ts -> toolpipeline', 'proactive/decide.ts -> feel', 'proactive/index.ts -> feel', 'routines/index.ts -> feel',
-]
-const GATE_IMPORT = /(?:from|import\()\s*'(?:\.\.\/)+(approvals|feel|toolpipeline|automode)(?:\.js)?'/g
+// (a) Kernel gate modules plugins may not import. The one allowed door is ../gateapi.js (pure helpers; its export list is pinned below). gatectx is banned too: makeGate would sidestep the capability.
+const GATE_PLUGINS: string[] = ['agents', 'chromectl', 'claude-code', 'codex', 'coding', 'crew', 'health', 'mac', 'onboarding', 'recovery', 'vault']
+const GATE_IMPORT = /(?:from|import\s*\(?)\s*'(?:\.\.\/)+(approvals|feel|toolpipeline|automode|gatectx)(?:\.js)?'/g
 
 function tsFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tsFiles(path.join(dir, e.name)) : e.name.endsWith('.ts') && !/\.test\.ts$/.test(e.name) ? [path.join(dir, e.name)] : []))
 }
 
-test('(a) plugins import no kernel gate module beyond the baseline', (t) => {
-  const found = new Set<string>()
+test('(a) plugins import no kernel gate module (approvals, feel, toolpipeline, automode); gateapi is the only door', () => {
+  const found: string[] = []
   for (const d of fs.readdirSync(here, { withFileTypes: true }).filter((e) => e.isDirectory())) {
-    for (const f of tsFiles(path.join(here, d.name))) for (const m of fs.readFileSync(f, 'utf8').matchAll(GATE_IMPORT)) found.add(`${path.relative(here, f)} -> ${m[1]}`)
+    for (const f of tsFiles(path.join(here, d.name))) for (const m of fs.readFileSync(f, 'utf8').matchAll(GATE_IMPORT)) found.push(`${path.relative(here, f)} -> ${m[1]}`)
   }
-  t.diagnostic(`baseline gate imports (${BASELINE.length}): ${BASELINE.join('; ')}`)
-  assert.deepEqual([...found].filter((x) => !BASELINE.includes(x)).sort(), [], 'new plugin import of a kernel gate module')
-  assert.deepEqual(BASELINE.filter((x) => !found.has(x)), [], 'baseline entry no longer imports it: remove it from BASELINE')
+  assert.deepEqual(found.sort(), [], 'plugin imports a kernel gate module: use ../../gateapi.js or ctx.gate')
+  assert.ok(GATE_IMPORT.test("import type { X } from '../../approvals.js'") && ((GATE_IMPORT.lastIndex = 0), true), 'the pattern catches import type')
+})
+
+test('(a) gateapi exports exactly the pure helpers: adding a power needs an edit here (and owner review)', async () => {
+  assert.deepEqual(Object.keys(await import('../gateapi.js')).sort(), ['EXPIRED_REASON', 'alwaysHuman', 'auditView', 'classify', 'deterministicIntent', 'forceOrReset', 'isNarration', 'looksVerified', 'ownerTexts', 'routineIntent', 'skipFloor', 'targetOf'])
+})
+
+test("(a) built-ins declaring the 'gate' capability (ctx.gate.ask can self-waive a card): this list may only shrink without owner review", () => {
+  assert.deepEqual(BUILTIN.filter((m) => m.capabilities?.includes('gate')).map((m) => m.id).sort(), GATE_PLUGINS)
 })
 
 // (b) Risk metadata (floors, outbound) can only add to the gate outcome.
@@ -126,9 +128,18 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     s.agents.update(id, { name: 'Main' })
     assert.equal(ctx.agents.get(id)?.name, 'Main')
 
-    // approvals: only the built-in allowlist
+    // approvals: kernel-only, even for a plugin that declares 'gate'; ctx.gate needs the capability
     denied(() => s.approvals, 'approvals')
-    for (const pid of APPROVALS_PLUGINS) assert.equal(scopeCtx(ctx, { id: pid } as PluginManifest).approvals, ctx.approvals, `${pid} may read approvals`)
+    const gated = scopeCtx(ctx, { id: 'gater', capabilities: ['gate'] } as unknown as PluginManifest)
+    assert.throws(() => gated.approvals, (e) => e instanceof PluginScopeError && /kernel-only/.test(e.message), 'approvals with gate')
+    denied(() => s.gate, 'gate without the capability')
+    assert.equal(gated.gate, ctx.gate)
+    // settle forwards just (id, resolution): extra args never reach approvals.resolve
+    const real = ctx.approvals.resolve
+    const calls: unknown[][] = []
+    ctx.approvals.resolve = ((...a: unknown[]) => (calls.push(a), false)) as never
+    try { (gated.gate.settle as (...a: unknown[]) => boolean)('x', 'allow-once', 'proof', { a: 1 }, 'hash') } finally { ctx.approvals.resolve = real }
+    assert.deepEqual(calls, [['x', 'allow-once']])
 
     // capabilities: undeclared manifests declare nothing
     const bare = scopeCtx(ctx, { id: 'probe' } as PluginManifest)
@@ -181,7 +192,7 @@ const codeLines = (f: string) => fs.readFileSync(f, 'utf8').split('\n').map((l, 
 const CTX = String.raw`(?:\bctx|\.ctx)`
 const keyRe = (keys: string[]) => new RegExp(`\\b(?:${keys.join('|')})\\b\\s*[:,}]|autonomyPatch`)
 
-test('(e) the import closure of each plugin only touches approvals, bridge and vault it is allowed to', () => {
+test('(e) the import closure of each plugin only touches approvals, gate, bridge and vault it is allowed to', () => {
   const bad: string[] = []
   for (const m of BUILTIN) {
     const dir = path.join(here, m.id)
@@ -190,7 +201,9 @@ test('(e) the import closure of each plugin only touches approvals, bridge and v
       const rel = path.relative(here, f)
       for (const [n, l] of codeLines(f)) {
         const at = `${m.id}: ${rel}:${n}`
-        if (/\.approvals\b/.test(l) && !APPROVALS_PLUGINS.has(m.id)) bad.push(`${at} reads .approvals`)
+        if (/\.approvals\b/.test(l)) bad.push(`${at} reads .approvals (kernel-only)`)
+        if (!rel.startsWith('core/') && /(?<!approvals)\.gate\b/.test(l) && // core's own handlers run with the raw ctx; plugins only import its pure helpers
+           !m.capabilities?.includes('gate')) bad.push(`${at} reads ctx.gate without the gate capability`)
         if (new RegExp(`${CTX}\\.bridge\\b`).test(l) && !m.capabilities?.includes('host_shell')) bad.push(`${at} reads ctx.bridge without host_shell`)
         if (new RegExp(`${CTX}\\.vault\\b(?!\\??\\.scrubAll)(?!\\s*=[^=])`).test(l) && !m.capabilities?.includes('vault:resolve')) bad.push(`${at} reads ctx.vault beyond scrubAll without vault:resolve`)
       }

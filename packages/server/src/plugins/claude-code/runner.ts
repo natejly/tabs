@@ -345,7 +345,7 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
 
 /** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
 function denyWaiting(ctx: Ctx, s: Rec): void {
-  if (s.waiting?.approvalId) ctx.approvals.resolve(s.waiting.approvalId, 'deny')
+  if (s.waiting?.approvalId) ctx.gate.settle(s.waiting.approvalId, 'deny')
   delete s.waiting
 }
 

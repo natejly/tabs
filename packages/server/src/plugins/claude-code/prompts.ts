@@ -1,10 +1,8 @@
 import crypto from 'node:crypto'
 import type { CodeWaiting } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { alwaysHuman, EXPIRED_REASON, ownerTexts } from '../../approvals.js'
-import { classify as autoClassify } from '../../automode.js'
+import { alwaysHuman, classify as autoClassify, deterministicIntent, EXPIRED_REASON, ownerTexts, skipFloor } from '../../gateapi.js'
 import { cap, HttpError, uid } from '../../util.js'
-import { deterministicIntent } from '../../approvals.js'
 import { redactSecrets } from '../../redact.js'
 import type { Target } from '../../tools/types.js'
 import type { WidgetType } from '../types.js'
@@ -12,7 +10,6 @@ import { collectAnswers, parseQuestions, type Questions } from '../core/widgets.
 import { ntfyNotifier } from '../notify/push.js'
 import { autoAllowed, cardDetail, dangerous, detailOf, segments, surfaceFor, targetFor, words } from './perms.js'
 import { QUICK_SURE } from '../../decisions.js'
-import { skipFloor } from '../../feel.js'
 import { getSites } from '../web/gate.js'
 import { brief, classify, judgeAnswers, judgePlan, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
@@ -128,7 +125,7 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
   let off = (): void => {}
   const r = await new Promise<Reply | 'timeout' | 'abort'>((resolve) => {
     waiters.set(e.entryId, resolve)
-    if (unattended) timer = setTimeout(() => resolve('timeout'), ctx.approvals.ttlMs)
+    if (unattended) timer = setTimeout(() => resolve('timeout'), ctx.gate.ttlMs)
     const onAbort = (): void => resolve('abort')
     off = () => signal.removeEventListener('abort', onAbort)
     if (signal.aborted) onAbort()
@@ -168,14 +165,14 @@ export function approveSkipped(ctx: Ctx, agentId: string): void {
     e.skip = true
     audit(ctx, e.rec, e.toolName, 'allow', 'rule', 'skip permissions')
     note(ctx, e.rec, `Skip permissions: approved ${e.toolName}`)
-    ctx.approvals.resolve(id, 'allow-once')
+    ctx.gate.settle(id, 'allow-once')
   }
 }
 
 /** F1: Stop all denies every card waiting on the owner (ask reports HALTED once the gate returns). */
 export function denyPendingHalted(ctx: Ctx): number {
   const ids = [...pending.keys()]
-  for (const id of ids) ctx.approvals.resolve(id, 'deny')
+  for (const id of ids) ctx.gate.settle(id, 'deny')
   return ids.length
 }
 
@@ -245,7 +242,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     } else if (rule.r === 'allow' && !noAuto) return done('rule', rule.why)
     else {
       const agent = ctx.agents.get(rec.agentId)
-      const hit = !hard && agent ? ctx.approvals.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
+      const hit = !hard && agent ? ctx.gate.chatRuleHit(`${agent.id}:${agent.currentSessionId}`, agent.id, `claude_code.${toolName}`, input, surfaceFor(toolName)) : undefined
       if (hit) return done('rule', `Always-approved in this chat: ${hit.label}`)
       if (!hard) {
         const p = await attempt(() => policyEnv.quick(ctx, 'Is this tool call read-only or clearly inside the coding task, local and reversible?', JSON.stringify({ task: rec.title, cwd: rec.cwd, tool: toolName, input: cap(JSON.stringify(input) ?? '', 1500), rule: rule.why }), { agentId: rec.agentId, source: 'cc-approval' }))
@@ -265,7 +262,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let asked = false
   let mine: CodeWaiting | undefined
   let pid = ''
-  const g = await ctx.approvals.gate({
+  const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
     input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? label).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input),
     ...(keys.length ? { remember: 'Always allow for this session' } : {}),

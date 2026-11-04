@@ -4,7 +4,7 @@ import { hostTools } from './tools.js'
 
 const mac: PluginManifest = {
   id: 'mac',
-  capabilities: ['host_shell'],
+  capabilities: ['host_shell', 'gate'],
   childExcluded: true,
   name: 'Your computer',
   icon: 'laptop',

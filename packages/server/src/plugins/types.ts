@@ -8,7 +8,7 @@ import type { Ctx } from '../ctx.js'
 import type { Provision } from '../slots.js'
 import type { SlotId, SettingsSchema, CardSpec } from '@boathouse/protocol'
 import type { Target, ToolDef, TurnState } from '../tools/types.js'
-import type { SkipFloor } from '../feel.js'
+import type { SkipFloor } from '../gateapi.js'
 
 /** One openable thing in the context index. */
 export interface IndexItem {

@@ -1,7 +1,7 @@
 import { log } from '../../log.js';
 import { randomUUID } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
-import type { Review } from '../../approvals.js'
+import type { Review } from '../../gateapi.js'
 import { errMsg } from '../../util.js'
 import { S, str, type Target, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { allowedFor, pick, pickAll, pickConnected } from './accounts.js'

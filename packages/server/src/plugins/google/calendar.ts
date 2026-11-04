@@ -1,5 +1,5 @@
 import type { Ctx } from '../../ctx.js'
-import type { Review } from '../../approvals.js'
+import type { Review } from '../../gateapi.js'
 import { HttpError } from '../../util.js'
 import { accounts, g } from './client.js'
 import { isDateOnly, withZone } from './time.js'

@@ -250,7 +250,7 @@ const onboarding: PluginManifest = {
   icon: 'sparkles',
   version: '1.0.0',
   description: 'First-run setup in the chat',
-  capabilities: ['host_shell'], // collectHealth reads ctx.bridge; no host_* tool surface, so the gate is unchanged
+  capabilities: ['host_shell', 'gate'], // collectHealth reads ctx.bridge; no host_* tool surface, so the gate is unchanged
   tools: [],
   hot: [],
   outbound: [],
