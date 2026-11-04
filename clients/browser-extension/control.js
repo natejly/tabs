@@ -78,8 +78,8 @@ async function connect() {
         return;
       }
       repaired = false;
-      // 4002: another browser holds the connection. No retry here or from the alarm (it reads lastClose); the next explicit trigger
-      // (enable/token/server change, startup, permission change) reconnects. Legacy 4000 'replaced' is an ordinary reconnect.
+      // 4002: another browser holds the connection. No immediate retry here; the alarm retries once lastClose is older than 45 s, and
+      // explicit triggers (enable/token/server change, startup, permission change) reconnect sooner. Legacy 4000 'replaced' is an ordinary reconnect.
       if (e.code === 4002) return;
       later(backoff);
       backoff = Math.min(backoff * 2, 30000);

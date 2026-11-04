@@ -243,7 +243,7 @@ test('type replaces by default and echoes the value, masked for sensitive fields
   assert.equal(p.sb.pageScript('value', {}).value, '[hidden]');
 });
 
-test('4002 stores lastClose, never reconnects (timer or alarm); an explicit enable lifts it; 4000 still reconnects', async () => {
+test('a fresh 4002 stores lastClose and does not reconnect (timer or alarm); an explicit enable lifts it; 4000 still reconnects', async () => {
   const b = boot();
   await tick();
   assert.deepEqual(JSON.parse(JSON.stringify(b.chrome.alarms.created[0])), ['bh-reconnect', { periodInMinutes: 0.5 }]);
@@ -260,6 +260,21 @@ test('4002 stores lastClose, never reconnects (timer or alarm); an explicit enab
   b.socks[1].onclose({ code: 4000, reason: 'replaced' });
   await tick(30);
   assert.notEqual(b.ev('retry'), null);
+});
+
+test('the alarm retries a 4002 only once it is older than 45 s', async () => {
+  const b = boot();
+  await tick();
+  b.socks[0].onclose({ code: 4002, reason: 'Another browser is connected' });
+  await tick(30);
+  b.store.lastClose.at = Date.now() - 30000;
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 1);
+  b.store.lastClose.at = Date.now() - 46000;
+  await b.chrome.alarms.fire({ name: 'bh-reconnect' });
+  await tick(30);
+  assert.equal(b.socks.length, 2);
 });
 
 test('the alarm reconnects when there is no socket, and not while connected', async () => {
