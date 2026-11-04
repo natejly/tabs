@@ -272,6 +272,14 @@ test('tool: a redirect to an untrusted site closes the tab; localhost cannot be 
   // a granted (read-only) navigate that lands on a sibling closes too
   const g = { ...(await prepare({ action: 'navigate', url: 'https://docs.google.com/' })), _allowed: false, _granted: true }
   assert.match(await chromeTool.run(g, tc()), /redirected to mail\.google\.com.*closed/)
+  // card shown, tab_new with no url landing on an untrusted host: fail closed
+  ext.handle = (cmd) => (cmd === 'tab_new' ? { text: 'secret page text', url: 'https://evil.org/', tabId: 9 } : { text: 'ok' })
+  const blank = await prepare({ action: 'tab_new' })
+  assert.equal(blank._allowed, false)
+  const out = await chromeTool.run(blank, tc('approval'))
+  assert.match(out, /redirected to evil\.org.*closed/)
+  assert.doesNotMatch(out, /secret page text/)
+  assert.deepEqual([ext.sent.at(-1)!.cmd, ext.sent.at(-1)!.args.tabId], ['tab_close', 9])
   // click on an allowed host landing on a sibling closes
   ext.handle = (cmd) => (cmd === 'info' ? { url: 'https://docs.google.com/' } : cmd === 'click' ? { text: 'x', url: 'https://mail.google.com/', tabId: 7 } : { text: 'ok' })
   assert.match(await chromeTool.run(await prepare({ action: 'click', ref: '1' }), tc()), /redirected to mail\.google\.com.*closed/)
