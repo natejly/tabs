@@ -179,7 +179,8 @@ export function cardData(ctx: Ctx, st: Progress): Card {
   if (st.step === 'templates') card.templates = SETUP_TEMPLATES.map(({ id, label, description }) => ({ id, label, description }))
   if (st.step === 'tasks') {
     const agent = ctx.agents.list().find((a) => a.isMain) ?? ctx.agents.list()[0]
-    card.tasks = suggestedTasks({ plugins: agent?.plugins ?? [], connected: st.passed })
+    // effective list: folded plugins (web, files, docs) are always on whatever the stored one says
+    card.tasks = suggestedTasks({ plugins: agent ? ctx.plugins.idsFor(agent) : [], connected: st.passed })
   }
   return card
 }

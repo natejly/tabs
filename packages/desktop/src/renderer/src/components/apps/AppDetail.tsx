@@ -2,7 +2,7 @@ import type { AppRow, ToolPolicy } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
 import { useApp } from '../../context'
-import { pillOf } from '../../lib/apps'
+import { defaultBadge, pillOf } from '../../lib/apps'
 import { connectLabels } from '../../plugins/google/accountsLib'
 import { formatRelative } from '../../lib/format'
 import { ErrorBanner, Sec } from '../../pages/common'
@@ -46,7 +46,7 @@ function MemoryMove() {
   )
 }
 
-export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; autoConnect?: boolean; reconnect?: string }) {
+export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnect, onOpen }: { row: AppRow; onBack(): void; onChanged(): void; extra?: ReactNode; onOpen?(id: string): void; autoConnect?: boolean; reconnect?: string }) {
   const { agents, navigate, devMode } = useApp()
   const [err, setErr] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -55,6 +55,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const bots = agents.filter((a) => a.kind === 'bot')
   const p = pillOf(row)
+  const badge = defaultBadge(row)
 
   useEffect(() => { if (row.kind === 'mcp') api.mcpServer(row.id).then(setMcp).catch(() => setMcp(null)) }, [row.id, row.kind, row.state])
   useEffect(() => () => clearTimeout(timer.current), [])
@@ -80,7 +81,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
         <div className="grow">
           <h1 className="page-title">{row.name}</h1>
-          <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
+          <div className="row gap wrap">{p.label && <span className={`badge ${p.tone}`}>{p.label}</span>}{badge && <span className="badge">{badge}</span>}{row.account && <span className="hint">{row.account.label}</span>}</div>
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
@@ -128,13 +129,23 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
 
       {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
 
+      {row.includes?.length ? (
+        <Sec title="Includes">
+          <ul className="list">
+            {row.includes.map((i) => (
+              <li key={i.id}><button type="button" className="btn ghost grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">Needs setup</span>}</button></li>
+            ))}
+          </ul>
+        </Sec>
+      ) : null}
+
       <Sec title="Used by">
-        <ul className="list">
+        {row.alwaysOn ? <p className="hint">{row.partOfCore ? 'Part of Core. On for every Bot.' : 'On for every Bot.'}</p> : <ul className="list">
           {bots.map((a) => (
             <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
-              <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={row.alwaysOn || busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
+              <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
           ))}
-        </ul>
+        </ul>}
       </Sec>
 
       {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> : null })()}

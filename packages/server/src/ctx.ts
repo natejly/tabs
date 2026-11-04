@@ -113,6 +113,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.inbox = new Inbox(ctx)
   wireBudgetAlerts(ctx)
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
+  settings.lockedOn = () => ctx.plugins.list().filter((m) => m.partOfCore).map((m) => m.id)
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
   ctx.gate = makeGate(ctx)

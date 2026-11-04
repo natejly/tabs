@@ -90,9 +90,9 @@ test('context: listed by name · size · version, small files inlined smallest f
   assert.ok(!text.includes('x'.repeat(1000)))
   // its own block after the persona
   assert.match(all[all.length - 1]!.text, /^Files of this Bot/)
-  // off when the plugin is off
+  // Files is part of Core: a narrow stored list still gets the block
   ctx.agents.update(a, { plugins: ['core'] })
-  assert.doesNotMatch(await sys(ctx, a), /Files of this Bot \(id/)
+  assert.match(await sys(ctx, a), /Files of this Bot \(id/)
 }))
 
 test('context inlining respects the total budget', () => withCtx(async ({ ctx, a }) => {

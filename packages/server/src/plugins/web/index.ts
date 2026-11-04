@@ -56,5 +56,6 @@ const web: PluginManifest = {
   outbound: [],
   untrusted: ['web_search', 'web_fetch'],
   defaultEnabled: true,
+  partOfCore: true,
 }
 export default web

@@ -13,8 +13,8 @@ import { SkillDetail } from '../components/apps/SkillDetail'
 import { Icon } from '../components/icons'
 import { useApp } from '../context'
 import { on } from '../lib/bus'
-import { pillOf } from '../lib/apps'
-import { groupPage } from '../lib/plugins'
+import { defaultBadge, pillOf } from '../lib/apps'
+import { groupPage, pluginCards } from '../lib/plugins'
 import { takeOpenApp } from '../lib/tour'
 import { EmptyState, SkeletonList } from '../ui'
 import { visibleSlots } from '../lib/capabilities'
@@ -23,11 +23,11 @@ import { Catalog, Engines, PluginAdmin } from './SettingsPlugins'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
 
-function Card({ icon, title, desc, pill, tone, sub, onClick, footer }: { sub?: string; icon: ReactNode; title: string; desc: string; pill: string; tone: string; onClick(): void; footer?: ReactNode }) {
+function Card({ icon, title, desc, pill, tone, sub, badge, onClick, footer }: { sub?: string; badge?: string | null; icon: ReactNode; title: string; desc: string; pill: string; tone: string; onClick(): void; footer?: ReactNode }) {
   const card = (
     <button type="button" className="card interactive app-card" onClick={onClick}>
       <span className="row gap">{icon}<span className="grow stack app-card-text"><strong className="truncate">{title}</strong><span className="hint app-desc">{desc}</span></span></span>
-      <span className="row gap">{pill && <span className={`badge ${tone}`}>{pill}</span>}{sub && <span className="hint truncate">{sub}</span>}</span>
+      <span className="row gap">{pill && <span className={`badge ${tone}`}>{pill}</span>}{badge && <span className="badge">{badge}</span>}{sub && <span className="hint truncate">{sub}</span>}</span>
     </button>
   )
   return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card // the Connect button is a sibling of the card button, never nested in it
@@ -70,13 +70,16 @@ export function Apps() {
   // cursor and codex are app cards; it keeps the same whole-app switch as when it lived under Plugins
   const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:') || row.id === 'cursor' || row.id === 'codex')
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
-  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} extra={<>{row.id === 'codex' && <CodexStatus />}{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
+  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{row.id === 'codex' && <CodexStatus />}{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
 
   const g = groupPage(rows ?? [], q, devMode)
+  const plugins = pluginCards(rows ?? [], g.plugins, q)
   const appCard = (r: AppRow) => {
-    const p = pillOf(r)
-    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={r.description} pill={p.label} tone={p.tone} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
+    // Core stands in for its folded plugins: it is not ready while any of them needs setup, so their Connect prompts stay visible.
+    const p = r.includes?.some((i) => i.state !== 'ready') && r.state === 'ready' ? { label: 'Needs setup', tone: 'warn' } : pillOf(r)
+    const desc = r.includes?.length ? `Includes ${r.includes.map((i) => i.name).join(', ')}` : r.description
+    return <Card key={r.id} icon={<AppIcon icon={r.icon} name={r.name} homepage={r.homepage} />} title={r.name} desc={desc} pill={p.label} tone={p.tone} badge={defaultBadge(r)} sub={r.account?.label} onClick={() => setOpen({ type: 'app', id: r.id })}
       footer={r.connect && r.state === 'needs_connection' ? <ConnectButton row={r} onChanged={load} onOpenApp={() => setOpen({ type: 'app', id: r.id })} /> : undefined} />
   }
   const mine = skills?.filter((s) => !q || `${s.name} ${s.description}`.toLowerCase().includes(q.toLowerCase().trim())) ?? []
@@ -89,7 +92,7 @@ export function Apps() {
         <div className="stack apps-groups">
           <Group title="Apps">{g.apps.map(appCard)}<AddCard label="Add server" onClick={() => setDialog('mcp')} /></Group>
           {devMode && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
-          <Group title="Plugins">{g.plugins.map(appCard)}</Group>
+          <Group title="Plugins">{plugins.map(appCard)}</Group>
           <Group title="Skills">
             {mine.map((s) => (
               <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={s.name} desc={s.description}
@@ -97,7 +100,7 @@ export function Apps() {
             ))}
             <AddCard label="Add skill" onClick={() => setDialog('skill')} />
           </Group>
-          {q && !g.apps.length && !g.plugins.length && !mine.length && <EmptyState title="No matches" />}
+          {q && !g.apps.length && !plugins.length && !mine.length && <EmptyState title="No matches" />}
           {devMode && (
             <section className="stack gap" aria-label="Get more plugins">
               <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><button className="btn" onClick={() => setDialog('install')}>Install from URL or file…</button></div>

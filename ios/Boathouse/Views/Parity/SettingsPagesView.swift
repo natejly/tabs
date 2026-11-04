@@ -69,6 +69,7 @@ struct PluginsSettingsView: View {
                     Spacer()
                     if r.alwaysOn == true { Text("Always on").font(.caption).foregroundStyle(Theme.text3) }
                     else {
+                        if let d = r.defaultOn { Text(d ? "Default on" : "Off by default").font(.caption).foregroundStyle(Theme.text3) }
                         Toggle(r.name, isOn: Binding(get: { r.enabledGlobally ?? true }, set: { v in set(r, v) })).labelsHidden().disabled(!state.canWrite)
                     }
                 }
