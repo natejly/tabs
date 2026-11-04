@@ -2075,8 +2075,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 @keyframes msg-flash { from { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 2px; } to { background: transparent; outline: 2px solid transparent; outline-offset: 2px; } }
 
 /* per-message time (Chat.tsx); subtle, muted */
-.msg-time { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--fs-0); line-height: var(--lh-1); font-variant-numeric: tabular-nums; }
-.msg-time.user { text-align: right; }
 
 /* Office previews: formula bar, slide cards, docx page */
 .sheet-fxbar { flex: none; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-0); }
