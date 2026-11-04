@@ -88,7 +88,8 @@ Every plugin hook and tool receives a proxy of `Ctx`, not the real one (`plugins
 |---|---|
 | `ctx.settings.put(patch)` | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
 | `ctx.agents.update(id, patch)` | `patch` has `skipPermissions`, `allowTools`, `approvalModes` or `agentBox` |
-| `ctx.approvals` | any access, unless the plugin id is in `APPROVALS_PLUGINS` (a temporary built-in list derived from each plugin's import closure; contract test (e) keeps it in sync) |
+| `ctx.approvals` | any access (kernel-only; only `core` gets it) |
+| `ctx.gate` | the manifest lacks `gate`. `ask` (the approvals gate, which accepts `skip`), `settle` (allow-once or deny only), `isPending`, `chatRuleHit`, `ttlMs`, `runOwnerTool`. Built-ins only, pinned in the contract test |
 | `ctx.bridge` | the manifest lacks `host_shell` |
 | `ctx.vault.<anything but scrubAll>` | the manifest lacks `vault:resolve` (`scrubAll` is redaction only, so it is always allowed) |
 
@@ -146,14 +147,14 @@ Plugins can only add restrictions:
 
 Server tests that enforce this. `.github/workflows/pr.yml` runs the contract and boot tests on every PR, whatever it changes:
 
-- `plugins/contract.test.ts`: (a) plugins may not import `approvals`, `feel`, `toolpipeline`, `automode` beyond a baseline list that can only shrink; (b) floors/outbound never lower a gate outcome, for every built-in tool, and `untrustedFrom` only adds taint; (c) `checkSafety` holds for every built-in, and boot refuses jobs/threads/start without `halt`; (d) `scopeCtx` throws on the section 4 cases.
+- `plugins/contract.test.ts`: (a) plugins may not import `approvals`, `feel`, `toolpipeline`, `automode` (the pure helpers they need live in `gateapi.ts`, whose export names are pinned), and the built-ins declaring `gate` are pinned; (b) floors/outbound never lower a gate outcome, for every built-in tool, and `untrustedFrom` only adds taint; (c) `checkSafety` holds for every built-in, and boot refuses jobs/threads/start without `halt`; (d) `scopeCtx` throws on the section 4 cases.
 - `plugins/boot.test.ts`: boots every built-in with the throwing scope handler, calls the read hooks, runs Stop all and `stop()`, and fails on any `PluginScopeError` or scope message in the log.
 - `plugins/halt.test.ts`, `jobs.test.ts`, `scopewire.test.ts`: Stop all isolation, job runner, scope wiring.
 
 ## 8. New plugin checklist
 
 1. `packages/server/src/plugins/<id>/index.ts` with a default-exported `PluginManifest`; add it to `BUILTIN` (`plugins/builtin.ts`).
-2. Declare `capabilities` for what the ctx must reach (`host_shell` for `host_*` surfaces and `ctx.bridge`, `vault:resolve` for vault reads). Do not touch safety keys from a hook; do not use `ctx.approvals`.
+2. Declare `capabilities` for what the ctx must reach (`host_shell` for `host_*` surfaces and `ctx.bridge`, `vault:resolve` for vault reads). Do not touch safety keys from a hook; `ctx.approvals` is kernel-only. Needing to ask the owner or run a tool as them means `gate` (built-ins only, owner review); pure helpers come from `gateapi.ts`.
 3. Anything with `jobs`, `threads` or `start`: write `halt()` (and `haltAgent` if work is per Bot). Make `start` return its stop function. Use `unref`'d timers and an `AbortController` so Stop all works.
 4. State: `collections` or `schema`; make `migrate` idempotent.
 5. Mark untrusted-result tools in `untrusted` / `risk.untrustedFrom`, send-like tools in `outbound`, and add floors via `risk.floors` if needed. Do not set `skipApproval`.

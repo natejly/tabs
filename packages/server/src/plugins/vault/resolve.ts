@@ -148,7 +148,7 @@ export async function approve(ctx: Ctx, call: Pick<Call, 't' | 'def' | 'turn' | 
   const strength = touchid ? 'touchid' : 'normal'
   let authorizedBy = 'standing'
   if (ask) {
-    const g = await ctx.approvals.gate({
+    const g = await ctx.gate.ask({
       t, surface: 'outbound', toolName: 'vault_use', toolUseId: call.toolUseId, toolEntryId: call.toolEntryId,
       input: { vault: s.name, tool: def.name, ...(host ? { host } : {}), ...(field ? { field } : {}) },
       summary: `${field ? `Fill ${field} from` : 'Use'} "${s.name}"${host ? ` on ${host}` : ` in ${def.name}`}`,
