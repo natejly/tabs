@@ -24,6 +24,8 @@ export interface MoreContribution {
 /** What a desktop plugin adds. Main-process hooks return a function that unregisters them. */
 export interface DesktopPlugin {
   id: string
+  /** Plugin ids that must be enabled for this plugin's screens, settings and More entry to show (it extends them). */
+  requires?: string[]
   screens?: ScreenContribution[]
   settings?: SettingsContribution[]
   more?: MoreContribution
@@ -61,10 +63,11 @@ export function createPluginHost() {
     for (const [id, d] of defs) {
       if (!enabled.has(id)) continue
       on.push(id)
+      main.push({ pluginId: id, ipc: !!d.ipc, shortcuts: !!d.shortcuts, windows: !!d.windows })
+      if (d.requires?.some((r) => !enabled.has(r))) continue
       for (const s of d.screens ?? []) screens.push({ ...s, pluginId: id })
       for (const s of d.settings ?? []) settings.push({ ...s, pluginId: id })
       if (d.more) more.push({ ...d.more, pluginId: id })
-      main.push({ pluginId: id, ipc: !!d.ipc, shortcuts: !!d.shortcuts, windows: !!d.windows })
     }
     return { enabled: on, screens, settings, more, main }
   }

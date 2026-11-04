@@ -153,6 +153,16 @@ test('More menu lists a plugin contribution only while it is enabled', () => {
   assert.equal(moreEntries(rows, 'voi', false, [voice])[0]?.label, 'Voice')
 })
 
+test('a plugin with requires shows its settings only while the required plugin is on', () => {
+  const h = createPluginHost()
+  h.add({ id: 'a', settings: [{ id: 'a', title: 'A', place: 'general' }] })
+  h.add({ id: 'b', requires: ['a'], settings: [{ id: 'b', title: 'B', place: 'general' }] })
+  h.sync(['a', 'b'])
+  assert.deepEqual(h.snapshot().settings.map((x) => x.id), ['a', 'b'])
+  h.sync(['b'])
+  assert.deepEqual(h.snapshot().settings, [])
+})
+
 test('dictation unmounts with voice, so its global shortcut cannot outlive its hidden settings', () => {
   let shortcut = false
   const h = createPluginHost()

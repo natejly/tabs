@@ -1,7 +1,8 @@
-import { PERMISSION_ORDER, type DictationPrefs, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings } from '@boathouse/protocol'
+import { PERMISSION_ORDER, type DictationPrefs, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type VoiceSettings, type CommandPrefs } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
+import { commandPrefs } from './commands'
 import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateVoicePatch, voiceWithDefaults } from './voice'
@@ -85,6 +86,12 @@ export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, acce
   const settings = { ...cur, ...v.patch }
   write({ ...read(), overlay: settings })
   return { ok: true, settings }
+}
+
+export const getCommands = (): CommandPrefs => commandPrefs((read() as { commands?: unknown }).commands)
+
+export function setCommands(next: CommandPrefs): void {
+  write({ ...read(), commands: commandPrefs(next) })
 }
 
 export const getNotch = (): NotchPrefs => notchPrefs((read() as { notch?: unknown }).notch)

@@ -8,7 +8,7 @@ test('Dictate anywhere is off by default, persists through the dictation API, an
   await expect(sw).toBeVisible()
   await expect(sw).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByText('Your voice is transcribed on this Mac', { exact: false })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Open Accessibility settings' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open Accessibility settings for Dictate anywhere' })).toBeVisible()
 
   await sw.click()
   await expect(sw).toHaveAttribute('aria-checked', 'true')
