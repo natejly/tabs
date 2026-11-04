@@ -274,6 +274,25 @@ test('deny-all clears the pending list', async () => {
   }
 })
 
+test('denyAll defaults decidedBy to user, counts only cards it settled, and takes a decider', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    const p = s.gate('host_shell')
+    await waitFor(() => s.ctx.approvals.pending().length === 1)
+    assert.equal(s.ctx.approvals.denyAll('Cleared by the owner'), 1)
+    assert.equal((await p).ok, false)
+    assert.equal((s.approvalEntries()[0]!.body as { decidedBy?: string }).decidedBy, 'user')
+    assert.equal(s.ctx.approvals.denyAll('again'), 0)
+    const p2 = s.gate('host_shell')
+    await waitFor(() => s.ctx.approvals.pending().length === 1)
+    assert.equal(s.ctx.approvals.denyAll('x', 'stop-all'), 1)
+    await p2
+    assert.ok(s.ctx.audit.list({ limit: 50 }).some((e) => e.kind === 'approval_decided' && e.data.decidedBy === 'stop-all'))
+  } finally {
+    s.cleanup()
+  }
+})
+
 test('owner edits: validated by the plugin, become the input that runs, and the model is told', async () => {
   const s = setup(() => ({ verdict: 'ask', reason: '' }))
   try {
