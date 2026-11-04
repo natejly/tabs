@@ -159,9 +159,9 @@ test('h. CPU: idle vs working with the mini Bot off, on, and under reduced motio
     if (scenario !== 'idle') {
       await ourTurn(page)
       expect(await page.locator('.typing-row .ava-mini').count(), scenario).toBe(scenario === 'working-off' ? 0 : 1)
-      if (scenario === 'working-nomini') { // pref stays on, so the big presence Bot is mounted: only the mini is removed
+      if (scenario === 'working-nomini') { // pref stays on, so the sidebar Bot is mounted: only the mini is removed
         await page.addStyleTag({ content: '.ava-mini{display:none}' })
-        await expect(page.locator('.chat .ava-wrap .ava')).toBeVisible()
+        await expect(page.locator('.rail .ava-rail .ava').first()).toBeVisible()
         await expect(page.locator('.typing-row .ava-mini')).toBeHidden()
       }
     }

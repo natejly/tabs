@@ -7,7 +7,7 @@ const lastUserText = (ms: Msg[]): string => {
   return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
 }
 
-type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result before replying, so a turn stays busy. */ holdMs?: number }
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string }
 /** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
   const f = process.env.BOATHOUSE_FAKE_SCRIPT
@@ -44,6 +44,7 @@ export function createFakeClaude(): ClaudeClient {
         const hit = script.find(([, e]) => e.match && said.includes(e.match.toLowerCase()))
         if (hit) {
           const [key, e] = hit
+          if (e.failWith) throw new Error(e.failWith)
           const id = `toolu_fake_${key.replace(/\W/g, '').slice(0, 24)}_${req.messages.length}`
           if (req.streamTools?.includes(e.tool)) {
             const j = JSON.stringify(e.input), step = Math.ceil(j.length / 4)

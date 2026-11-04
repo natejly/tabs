@@ -72,6 +72,19 @@ test('lastTexts: newest owner/assistant text per agent, skipping tool noise, hel
   assert.deepEqual(tx.lastTexts(), { a: 'hello **there**' })
 })
 
+test('lastFailed: an error is the outcome until a reply or owner message lands; noise is skipped; per agent', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  tx.add('a', 's1', { kind: 'user_message', text: 'hi', initiator: 'owner' } as never)
+  const boom = tx.add('a', 's1', { kind: 'error', message: 'boom' })
+  tx.add('a', 's1', { kind: 'notice', text: 'noise after' })
+  tx.add('b', 's2', { kind: 'error', message: 'old' })
+  tx.add('b', 's2', { kind: 'assistant_text', text: 'recovered', streaming: false })
+  tx.add('c', 's3', { kind: 'error', message: 'old' })
+  tx.add('c', 's3', { kind: 'user_message', text: 'again', initiator: 'owner' } as never)
+  tx.add('d', 's4', { kind: 'notice', text: 'only noise' })
+  assert.deepEqual(tx.lastFailed(), { a: { sessionId: 's1', seq: boom.seq } })
+})
+
 test('searchText: BM25 over entries_fts follows adds, text updates and deletes; stems, prefixes, skips streaming and NO_REPLY', () => {
   const tx = new Transcript(openDb(':memory:'), new Hub())
   const m = (text: string) => tx.add('a', 's', { kind: 'user_message', text, initiator: 'user' })

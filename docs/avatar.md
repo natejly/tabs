@@ -1,38 +1,36 @@
-# Presence avatar
+# Animated avatar
 
-A small animated copy of the Bot's own character sits at the top right of its chat. It is display only: no clicks, no API calls, no network. The desktop plugin lives in `packages/desktop/src/renderer/src/plugins/avatar/`; `mood.ts` is the pure state mapping.
+The Bot's own character (the Pebble, drawn in 3D by `Ava`) shows up in the left sidebar and in the chat's status row. It is display only: no clicks, no API calls, no network. The desktop plugin lives in `packages/desktop/src/renderer/src/plugins/avatar/`.
 
-## Moods
+## Sidebar
 
-First match wins. Windows are measured from the entry's time (or from when the Bot was seen going busy to idle).
+Every Bot row (wide) and tile (collapsed), the main Bot included, wears an `Ava` through the `rail-avatar` panel slot (`RailAva`); with the plugin or the setting off, the sidebar falls back to the flat avatar. Crew rows keep their folder of flat member avatars. Mood comes from `chatMood(status, failed)` in `mood.ts`:
 
-| Mood | Trigger | Window |
+| Mood | When | Look |
 | --- | --- | --- |
-| approval | a pending approval, or the Bot is `waiting` | while pending; always first |
-| surprised | newest entry is an owner message sent into a running turn (`steering`); timed from when the flag is first seen live, since the server sets it after triage | 2.5 s |
-| speaking | a voice call with this Bot is speaking, or its reply is streaming | while it lasts |
-| listening | a voice call with this Bot is listening | while it lasts |
-| working | status `working` | while it lasts |
-| thinking | status `thinking`, or the voice call is thinking | while it lasts |
-| error | newest significant entry is an `error` | 5 min |
-| sad | the current turn (after the last owner message) has a denied or expired approval, a failed or cancelled task, or a cancelled or denied tool call, even if the Bot replied after it; an `error` entry wins. A tool that merely errored is not sad | 60 s after the newest one (a denied tool call counts from the decision time, not when the approval card appeared) |
-| celebrating | the Bot just finished, the turn ran a tool successfully or finished a task, had no denial or failure and no errored tool, and the newest entry is a completed reply (stamped with `turn`) or a finished task. A notice last (round limit, no reply) or a reply the owner cut short never celebrates; a halt (`loop_detected`, `denials_stop`) is an `error` entry and reads as error | 6 s |
-| sleeping | nothing in the transcript for 10 min (an empty transcript stays idle) | after 10 min |
-| idle | otherwise | |
+| working | status `thinking` or `working` | the only animated state: a small row and head turn |
+| approval | status `waiting` (the row also shows the "Needs your OK" dot) | still |
+| error | idle and the chat's newest outcome entry is an `error` | still, with a red `!` mark so it never reads by colour alone |
+| idle | otherwise | still 3D pose |
 
-Notices, event lines and thinking never decide a mood. One timer wakes the avatar when a window ends; there is no polling. Crew chats have no Bot, so nothing shows. The avatar is hidden in split tiles and in panes narrower than 1000 px.
+Busy beats error. The outcome is the newest entry that is not noise (`OUTCOME_NOISE` in the protocol: notices, event lines, thinking, digests, plans, routine events, documents, artifacts). The server seeds it (`GET /api/agents/failed`, `Transcript.lastFailed`) so it survives a reload; live `entry` events update it (`failedAfter`). It is keyed by session id, so starting a new chat clears it. The row tooltip and the collapsed tile's `aria-description` say "Needs your OK", "Hit an error" or "Working".
 
-Face parallax (the face drifting against the body) runs only in the short, lively moods: it repaints the whole SVG each frame, which measured about 2% of a core on an idle chat. Idle and sleeping use only the compositor head turn (measured about +0.5% of a core in total, within noise); the sleeping z's are still. 
-
-Every mood has a face and a mark that read without motion (and not by colour alone). With the system reduced-motion setting on, all animation stops and the still pose remains. Photo avatars draw no face; the marks, shading and status ring still apply.
+Moods that need a lively face (listening, speaking, celebrating, surprised, sad, sleeping) no longer drive anything; they remain in the `#rowers` dev gallery.
 
 ## Status row mini
 
-While a Bot works, a ~24 px copy of the same character sits left of the status text (the `chat-status` panel slot, rendered by the chat's status and typing rows; crew rows keep their sender avatar). It shows `working` or `thinking`, is `aria-hidden` (the status line is the live region), and the same preference turns it off. Everything that moves is an HTML layer on the compositor (a small bob and a counter-scaling contact shadow, plus the head turn); the SVG marks are hidden and no SVG element animates, so nothing repaints per frame. Reduced motion stops it like the big one.
+While a Bot works, a ~24 px copy sits left of the status text (the `chat-status` slot, rendered by the chat's status and typing rows; crew rows keep their sender avatar). It shows `working` or `thinking`, is `aria-hidden` (the status line is the live region).
+
+## CPU rules
+
+- Only a working chat animates. Every other sidebar avatar is a still pose, so an idle sidebar costs nothing per frame.
+- Animations are `transform`/`opacity` on HTML layers (`.ava-persp`, `.ava-body`) only; the CSS forces `animation: none` on everything inside the SVG, so nothing repaints. No per-frame JS.
+- Marks and the approval ring are hidden at 38 px, except the error mark.
+- `html.blurred` and offscreen (`.ava[data-off]`) pause animation; the system reduced-motion setting stops it entirely and the still pose remains.
 
 ## Turning it off
 
-Settings > Appearance > Animated avatar. It is stored per device in `localStorage` (`boathouse.avatarPresence`), defaults on, and takes effect immediately. Off mounts nothing.
+Settings > Appearance > Animated avatar. Stored per device in `localStorage` (`boathouse.avatarPresence`), defaults on, takes effect immediately. Off mounts no `Ava`.
 
 Dev gallery: open the app at `#rowers` to see every mood (`data-mood` on each) without a live run.
 
