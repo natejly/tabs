@@ -74,5 +74,6 @@ const agents: PluginManifest = {
   start: watchIdentity,
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
 }
 export default agents

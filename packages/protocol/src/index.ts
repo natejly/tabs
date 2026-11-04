@@ -1808,6 +1808,12 @@ export interface AppRow {
   /** Consumer rows: which provider runs each slot this app uses. provider '' + label 'Not available' = nothing resolves. */
   engines?: { slot: SlotId; provider: string; label: string }[]
   alwaysOn?: boolean
+  /** Folded into Core: always on, listed under the Core card. */
+  partOfCore?: boolean
+  /** On for a newly created Bot (absent on always-on rows). */
+  defaultOn?: boolean
+  /** Core row only: the folded plugins, in registry order. */
+  includes?: { id: string; name: string; description: string; state: AppRow['state'] }[]
   version: string
   /** False = the owner turned it off in Settings > Plugins: no Bot gets it. */
   enabledGlobally: boolean

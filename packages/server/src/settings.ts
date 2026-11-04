@@ -252,6 +252,9 @@ export class SettingsStore {
   }
 
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
+  /** Plugin ids that can never be disabled (wired by ctx); put() strips them from `disabledPlugins`. */
+  lockedOn: () => string[] = () => []
+
   put(patch: unknown): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
     // webPages was removed (page maps are always on); an older client still sending it is accepted and ignored.
@@ -259,6 +262,7 @@ export class SettingsStore {
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
+    if (r.data.disabledPlugins) { const l = this.lockedOn(); r.data.disabledPlugins = r.data.disabledPlugins.filter((i) => !l.includes(i)) }
     const { globalInstructions: old, ...loop } = r.data.loop ?? {}
     const np = loop.profile ?? old
     if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
