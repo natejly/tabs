@@ -1,7 +1,7 @@
 import type { CodeCardData } from '@boathouse/protocol'
 import type { FC } from 'react'
 import { useApp } from '../../context'
-import { stateLabel, usd } from '../../lib/code/text'
+import { stateLabel, usd } from './text'
 import { Questions } from '../core/widgets'
 import { Actions, Card, Chip, Meta, Row, type WidgetProps } from '../../widgets/kit'
 

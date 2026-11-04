@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clickConfirm, fmtBytes, fmtMem, fmtPct, resetCopy } from '../renderer/src/lib/boxes'
+import { clickConfirm, fmtBytes, fmtMem, fmtPct, resetCopy } from '../renderer/src/plugins/computer/boxes'
 
 test('fmtBytes / fmtPct / fmtMem: dash when unknown', () => {
   assert.equal(fmtBytes(undefined), '—')

@@ -4,7 +4,7 @@ import { api, errText, voiceInfo } from '../api'
 import { acceleratorFrom, prettyAccelerator } from '../lib/accelerator'
 import { dictateLabel } from '../lib/dictateHold'
 import { speak, stopSpeaking } from '../lib/speaker'
-import { useVoiceSettings, vd } from '../lib/voiceApi'
+import { useVoiceSettings, vd } from '../plugins/voice/voiceApi'
 import { ModelPicker } from '../components/ModelPicker'
 import { groupQuick, useProviders } from '../components/ModelSelect'
 import { TranscriberFields } from '../components/TranscriberFields'
@@ -42,8 +42,3 @@ export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'mode
     </SettingRow>
   )
 }
-
-
-
-export { ShortcutField } from './ShortcutField'
-export { VoiceAdvanced, VoiceSection } from '../plugins/voice/SettingsVoice'

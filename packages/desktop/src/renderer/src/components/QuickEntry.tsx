@@ -5,7 +5,7 @@ import { showHelp } from '../lib/helpme'
 import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { Avatar } from '../ui'
-import { vd } from '../lib/voiceApi'
+import { vd } from '../plugins/voice/voiceApi'
 
 const LAST = 'quick-last-bot'
 const draft = createDraftStore()

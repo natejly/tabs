@@ -50,7 +50,7 @@ test('web_search asks once per chat, after any approval', () => {
   searchChats.clear()
   const c = (s: string) => ({ ctx: {}, t: { mSessionId: s }, turn: {} }) as never
   assert.equal(webSearchTool.taintGate!({}, c('s1')), true)
-  webSearchTool.approved!({}, { ctx: {} as never, t: { mSessionId: 's1' } as never, always: false })
+  webSearchTool.approved!({}, { ctx: {} as never, t: { mSessionId: 's1' } as never, turn: {} as never, always: false })
   assert.equal(webSearchTool.taintGate!({}, c('s1')), false)
   assert.equal(webSearchTool.taintGate!({}, c('s2')), true)
   searchChats.clear()
