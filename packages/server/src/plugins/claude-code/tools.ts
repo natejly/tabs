@@ -248,7 +248,7 @@ export const codeTools: ToolDef[] = [
       const mode = i.mode === 'qa' ? 'qa' : 'merge'
       const cmd = await qaReview(c.ctx, s)
       if (cmd) { // E20: the command comes from the worktree or the diff touches what it runs; the owner sees it first (Skip on an attended turn waives, inside gate)
-        const g = await c.ctx.approvals.gate({ t: c.t, surface: 'host_shell', toolName: 'claude_code_merge', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { id: s.id, mode, command: cmd }, intent: `Run the QA command ${cmd}`, summary: `Run QA command: ${cmd}`.slice(0, 300), detail: `This command comes from the session's own files, or the session changed package.json, a lockfile or scripts/:\n\n${cmd}`, title: 'Claude Code: run QA command', strict: true, signal: c.signal, source: c.source })
+        const g = await c.ctx.gate.ask({ t: c.t, surface: 'host_shell', toolName: 'claude_code_merge', toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { id: s.id, mode, command: cmd }, intent: `Run the QA command ${cmd}`, summary: `Run QA command: ${cmd}`.slice(0, 300), detail: `This command comes from the session's own files, or the session changed package.json, a lockfile or scripts/:\n\n${cmd}`, title: 'Claude Code: run QA command', strict: true, signal: c.signal, source: c.source })
         if (!g.ok) return `Not queued: the owner did not approve running "${cmd}".`
       }
       const job = enqueue(c.ctx, s.id, mode)

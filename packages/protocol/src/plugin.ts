@@ -3,6 +3,8 @@ export type Capability =
   | 'net' | 'net:google' | 'host_shell' | 'box' | 'fs:files' | 'fs:dataRoot'
   | 'credentials' | 'vault:resolve' | 'db:own' | 'inbox' | 'triggers'
   | 'threads' | 'loop:runTurn' | 'settings:own'
+  /** `ctx.gate` (ask/settle/runOwnerTool). Built-ins only: a package cannot declare capabilities. */
+  | 'gate'
 
 /** Plugin-owned settings, stored under `settings.plugins[id]`. Never safety keys (the server rejects those at boot). `legacy` = the flat top-level Settings key this field used to live in: migration source and dual read/write mirror (so an older app build keeps working). */
 export interface SettingsSchema {

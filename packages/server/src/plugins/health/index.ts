@@ -15,7 +15,7 @@ const health: PluginManifest = {
   icon: 'activity',
   version: '1.0.0',
   description: 'Daily check of connections, and the Dev mode health summary',
-  capabilities: ['host_shell'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
+  capabilities: ['host_shell', 'gate'], // ctx.bridge only; no host_* tool surface, so the gate is unchanged
   tools: [],
   hot: [],
   outbound: [],

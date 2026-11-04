@@ -1,6 +1,7 @@
 import { Agents } from './agents.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
+import { makeGate, type Gate } from './gatectx.js'
 import { Bridge } from './bridge.js'
 import { withGuards, type ClaudeClient } from './claude.js'
 import { loadConfig, type Config } from './config.js'
@@ -44,6 +45,8 @@ export interface Ctx {
   claude: ClaudeClient
   bridge: Bridge
   approvals: Approvals
+  /** Narrow gate slice for plugins declaring the 'gate' capability (gatectx.ts); `approvals` itself is kernel-only. */
+  gate: Gate
   tasks: Tasks
   scheduler: Scheduler
   /** Fires routines for every trigger kind; plugins emit events with `ctx.triggers.forPlugin(id).fire(...)`. */
@@ -112,6 +115,7 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   ctx.agents.defaultPlugins = () => ctx.plugins.defaultIds()
   ctx.agents.lookup ={ plugin: (id) => !!ctx.plugins.get(id), skill: (n) => ctx.skills.has(n) }
   ctx.approvals = new Approvals(ctx)
+  ctx.gate = makeGate(ctx)
   ctx.tasks = new Tasks(ctx)
   ctx.triggers = new Triggers(ctx)
   ctx.scheduler = new Scheduler(ctx)

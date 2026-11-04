@@ -2,7 +2,7 @@ import type { WidgetActionResponse } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
-import { runOwnerTool, targetOf } from '../../toolpipeline.js'
+import { targetOf } from '../../gateapi.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import type { WidgetAction, WidgetEntry, WidgetType } from '../types.js'
@@ -285,7 +285,7 @@ export async function runWidgetAction(ctx: Ctx, id: string, action: string, rawI
     const input = cleanInput(act.input, rawInput)
     const data = wt.parse(w.body.data)
     const t = targetOf(ctx, w)
-    const runTool = (tool: string, inp: Record<string, unknown>, trusted?: Record<string, unknown>) => runOwnerTool(ctx, { t, plugin: m.id, tool, input: inp, trusted })
+    const runTool = (tool: string, inp: Record<string, unknown>, trusted?: Record<string, unknown>) => ctx.gate.runOwnerTool({ t, plugin: m.id, tool, input: inp, trusted })
     let patch: { data?: unknown; state?: WidgetEntry['body']['state']; note?: string }
     if (act.run) patch = await act.run(ctx, { ...w, body: { ...w.body, data } }, input, runTool)
     else if (act.tool) {
