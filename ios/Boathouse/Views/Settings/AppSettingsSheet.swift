@@ -101,6 +101,7 @@ struct AppearanceSection: View {
     @Environment(AppState.self) private var state
     @AppStorage(Appearance.themeKey) private var theme = ThemeSync.auto
     @AppStorage(Appearance.accentKey) private var accent = "default"
+    @AppStorage("avatar.presence") private var presence = false
     @Environment(\.colorScheme) private var scheme
 
     private var shown: ThemeTokens { Appearance.resolved(dark: scheme == .dark) }
@@ -134,6 +135,7 @@ struct AppearanceSection: View {
                     }.buttonStyle(.plain).accessibilityLabel(a.capitalized)
                 }
             }.padding(.vertical, 4)
+            Toggle("Animated avatar", isOn: $presence)
         } header: { Text("Appearance") } footer: { Text("Shared with your Mac.") }
         .onChange(of: theme) { _, _ in Appearance.refresh() }
         .onChange(of: accent) { _, _ in Appearance.refresh() }
