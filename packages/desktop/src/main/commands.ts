@@ -98,7 +98,7 @@ export function commandLine(c: Command): string {
 
 /** What the server audit row holds: the kind and a fixed target. Never the transcript or the search words. */
 export function auditBody(c: Command): { kind: InstantCommandKind; target: string } {
-  if (c.kind === 'open-app') return { kind: c.kind, target: c.bundleId }
+  if (c.kind === 'open-app') return { kind: c.kind, target: 'app' } // app identity stays local: bundle ids are not a finite list the server can allow
   if (c.kind === 'window') return { kind: c.kind, target: c.position }
   if (c.kind === 'media') return { kind: c.kind, target: c.key }
   return { kind: c.kind, target: c.engine }

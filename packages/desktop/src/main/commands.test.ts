@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { DEFAULT_COMMAND_PREFS, INSTANT_COMMAND_KINDS, SEARCH_ENGINES, type AppleSttEvent } from '@boathouse/protocol'
+import { DEFAULT_COMMAND_PREFS, INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, MEDIA_KEYS, SEARCH_ENGINES, WINDOW_POSITIONS, type AppleSttEvent } from '@boathouse/protocol'
 import type { ActApp, ActOp } from './actProc'
 import {
   auditBody, commandLine, commandPrefs, createCommandsHost, createHoldRouter, denied, matchCommand, FINAL_TIMEOUT_MS, MAX_HOLD_MS,
@@ -82,9 +82,19 @@ test('line and audit never include the search words', () => {
   const c = m('search for secret plans') as Command
   assert.ok(!commandLine(c).includes('secret'))
   assert.deepEqual(auditBody(c), { kind: 'search', target: 'duckduckgo' })
-  assert.deepEqual(auditBody(m('open calendar') as Command), { kind: 'open-app', target: 'com.apple.iCal' })
+  assert.deepEqual(auditBody(m('open calendar') as Command), { kind: 'open-app', target: 'app' })
   assert.equal(commandLine(m('open calendar') as Command), 'Opened Calendar')
   assert.equal(commandLine(m('pause') as Command), 'Paused or played music')
+})
+
+test('every audit body the desktop can send is on the server allowlist', () => {
+  const all: Command[] = [
+    m('open calendar') as Command,
+    ...WINDOW_POSITIONS.map((position) => ({ kind: 'window', position }) as Command),
+    ...MEDIA_KEYS.map((key) => ({ kind: 'media', key }) as Command),
+    ...SEARCH_ENGINES.map((e) => ({ kind: 'search', engine: e.id, query: 'q', url: e.url }) as Command),
+  ]
+  for (const c of all) assert.ok(INSTANT_COMMAND_TARGETS[auditBody(c).kind].includes(auditBody(c).target), JSON.stringify(auditBody(c)))
 })
 
 // ---- router ----
