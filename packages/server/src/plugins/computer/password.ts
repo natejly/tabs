@@ -76,6 +76,7 @@ async function inPages(cdp: CdpClient, expr: (origin: { x: number; y: number }) 
   for (const page of (listed.targetInfos ?? []).filter((t) => t.type === 'page')) {
     const sid = await attach(cdp, page.targetId)
     if (!sid) throw new Error('could not attach to a page')
+    await cdp.send('Browser.getWindowForTarget', {}, sid) // originOf swallows a failure and returns (0,0): a wrong element. Ask once uncaught so that fails closed.
     const r = await cdp.send('Runtime.evaluate', { expression: expr(await originOf(cdp, sid)), returnByValue: true }, sid) as { result?: { value?: unknown }; exceptionDetails?: unknown }
     if (r.exceptionDetails || typeof r.result?.value !== 'string') throw new Error('unreadable page answer')
     out.push(r.result.value)

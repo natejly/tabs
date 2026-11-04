@@ -60,7 +60,7 @@ async function open(cdp: CdpClient, url: string): Promise<string> {
 async function stop(b: { cdp: CdpClient; child: ChildProcess; dir: string }): Promise<void> {
   b.cdp.close()
   if (b.child.exitCode === null) { const gone = new Promise((r) => b.child.once('exit', r)); b.child.kill(); await gone }
-  fs.rmSync(b.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  try { fs.rmSync(b.dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) } catch { /* Chrome's helpers can outlive it by a moment; a leftover temp dir must not fail the test */ }
 }
 const evalIn = async (cdp: CdpClient, sid: string, expression: string): Promise<unknown> => ((await cdp.send('Runtime.evaluate', { expression, returnByValue: true }, sid)) as { result: { value: unknown } }).result.value
 
@@ -126,6 +126,9 @@ test('probes fail closed once a live browser is reached, and stay silent when th
   assert.equal(await probeFocus(stub(() => { throw new Error('boom') }), 'enter'), 'send')
   assert.equal(await probeClick(stub((m) => (m === 'Target.getTargets' ? one : m === 'Target.attachToTarget' ? { sessionId: 's' } : m === 'Runtime.evaluate' ? { result: { value: 'not json' } } : {})), click), 'send')
   assert.equal(await probeClick(stub((m) => (m === 'Target.getTargets' ? one : m === 'Target.attachToTarget' ? {} : {})), click), 'send') // cannot attach
+  const live = (m: string) => (m === 'Target.getTargets' ? one : m === 'Target.attachToTarget' ? { sessionId: 's' } : m === 'Runtime.evaluate' ? { result: { value: '' } } : {})
+  assert.equal(await probeClick(stub(live), click), undefined) // control: every call works, nothing visible answers
+  assert.equal(await probeClick(stub((m) => { if (m === 'Browser.getWindowForTarget') throw new Error('no window'); return live(m) }), click), 'send') // origin unknown
   assert.equal(await probeClick(stub((m) => (m === 'Target.getTargets' ? { targetInfos: [{ targetId: 'w', type: 'service_worker' }] } : {})), click), undefined)
   assert.equal(await probeClick(stub(() => { throw new Error('unused') }), { action: 'left_click' }), undefined) // no coordinate
 })
