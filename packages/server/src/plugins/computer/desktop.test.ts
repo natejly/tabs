@@ -19,7 +19,11 @@ import computer from './index.js'
 const mac = process.platform === 'darwin' ? {} : { skip: 'agent_desktop is Mac-only' }
 const TREE = { role: 'window', name: 'Mail', children: [
   { role: 'button', name: 'Send', ref_id: '@s1:e1' }, { role: 'button', name: 'Buy now', ref_id: '@s1:e2' }, { role: 'securetextfield', name: 'Field', ref_id: '@s1:e3' },
-  { role: 'button', name: 'Archive', ref_id: '@s1:e4' }, { role: 'button', name: '', ref_id: '@s1:e5' }, { role: 'textfield', name: 'Subject', ref_id: '@s1:e6' },
+  { role: 'tab', name: 'Archive', ref_id: '@s1:e4' }, { role: 'button', name: '', ref_id: '@s1:e5' }, { role: 'textfield', name: 'Subject', ref_id: '@s1:e6' },
+  { role: 'button', name: 'Done', ref_id: '@s1:e10' }, { role: 'button', name: 'OK', ref_id: '@s1:e11' }, { role: 'AXButton', name: 'Done', ref_id: '@s1:e12' },
+  { role: 'splitbutton', name: 'Done', ref_id: '@s1:e13' }, { role: 'radiobutton', name: 'Done', ref_id: '@s1:e14' }, { role: 'checkbox', name: 'Done', ref_id: '@s1:e15' },
+  { role: 'button', name: 'Sign in', ref_id: '@s1:e16' }, { role: 'button', name: 'Pay now', ref_id: '@s1:e17' }, { role: 'popupbutton', name: 'Done', ref_id: '@s1:e18' },
+  { role: 'menubutton', name: 'Done', ref_id: '@s1:e19' },
 ] }
 const SNAP = JSON.stringify({ ok: true, data: { tree: TREE } })
 
@@ -87,7 +91,13 @@ test('classification: the server computes _sensitive and _element and ignores wh
     assert.equal(await kind({ action: 'type', ref: '@s1:e6', text: 'a\nb' }), 'send')
     assert.equal(await kind({ action: 'click', ref: '@s1:e9' }), 'send') // unknown ref fails closed
     assert.equal(await kind({ action: 'click', ref: '@s1:e5' }), 'send') // unnamed icon button
-    assert.equal(await kind({ action: 'click', ref: '@s1:e4' }), undefined) // plain named button
+    assert.equal(await kind({ action: 'click', ref: '@s1:e4' }), undefined) // plain named non-button (tab)
+    // labels are not trusted: any button role gets a card; pickers and non-buttons do not; login/payment names keep priority
+    for (const r of ['e10', 'e11', 'e12', 'e13']) assert.equal(await kind({ action: 'click', ref: `@s1:${r}` }), 'send', r)
+    for (const r of ['e14', 'e15', 'e18', 'e19']) assert.equal(await kind({ action: 'click', ref: `@s1:${r}` }), undefined, r)
+    assert.equal(await kind({ action: 'click', ref: '@s1:e16' }), 'login')
+    assert.equal(await kind({ action: 'click', ref: '@s1:e17' }), 'payment')
+    assert.equal(await kind({ action: 'key', keys: 'ctrl+Return' }), 'send') // Enter in a form
     assert.equal(await kind({ action: 'type', ref: '@s1:e6', text: 'hello' }), undefined)
     assert.equal(await kind({ action: 'key', keys: 'cmd+l' }), 'send') // any non-navigation combo may send
     assert.equal(await kind({ action: 'key', keys: 'cmd+shift+d' }), 'send')
@@ -213,7 +223,31 @@ test('loop: action send keeps its card under Skip and all-always-allow with Deci
     s.ctx.approvals.resolve(pending(s.ctx, s.main.id)[0]!.approvalId, 'deny')
     await s.ctx.loop.idle(s.main.id)
   } finally { s.cleanup() }
-  // a named plain button after a snapshot, Skip on: no floor, so it runs (the daemon's per-chat Mac card may be raised once; answer it)
+  // a non-button after a snapshot, Skip on: no floor, so it runs (the daemon's per-chat Mac card may be raised once; answer it)
+  const p = setup([AD('s', { action: 'snapshot' }), AD('c', { action: 'click', ref: '@s1:e4' }), [text('done')]])
+  try {
+    p.ctx.agents.update(p.main.id, { skipPermissions: true })
+    p.ctx.approvals.allowMac(p.main.currentSessionId)
+    await go(p)
+    await Promise.race([p.ctx.loop.idle(p.main.id), waitFor(() => false, 4000).catch(() => {})])
+    assert.equal(pending(p.ctx, p.main.id).length, 0, 'no card left hanging')
+    assert.deepEqual(execFrames(p).map((f) => /'click' '@s1:e4'$/.test(f.command)), [false, true])
+  } finally { p.cleanup() }
+})
+
+test('loop: a mislabelled button named Done gets a card under Skip, every mode always-allow and the Mac grant; a tab does not', mac, async () => {
+  const click = AD('c', { action: 'click', ref: '@s1:e10' })
+  const s = setup([AD('s', { action: 'snapshot', app: 'Mail' }), click, [text('done')]])
+  try {
+    s.ctx.agents.update(s.main.id, { skipPermissions: true, approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' } })
+    s.ctx.settings.put({ approvalModes: { host_read: 'always-allow', host_shell: 'always-allow' }, assistant: { decide: true } })
+    s.ctx.approvals.allowMac(s.main.currentSessionId)
+    await go(s)
+    await waitFor(() => pending(s.ctx, s.main.id).length === 1)
+    assert.equal(execFrames(s).some((f) => /'click'/.test(f.command)), false, 'the click ran without a card')
+    s.ctx.approvals.resolve(pending(s.ctx, s.main.id)[0]!.approvalId, 'deny')
+    await s.ctx.loop.idle(s.main.id)
+  } finally { s.cleanup() }
   const p = setup([AD('s', { action: 'snapshot' }), AD('c', { action: 'click', ref: '@s1:e4' }), [text('done')]])
   try {
     p.ctx.agents.update(p.main.id, { skipPermissions: true })
