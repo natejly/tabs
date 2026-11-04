@@ -31,6 +31,9 @@ final class NotchModel: ObservableObject {
   @Published var thread = false
   @Published var draft = ""
   @Published var reply = ""
+  /// A transient line (instant command result). Shows the pill for its duration even when idle.
+  @Published var flash = ""
+  private var flashTimer: Timer?
   @Published var status = ""
   @Published var lines: [String] = []
   var hideFullscreen = true
@@ -46,7 +49,7 @@ final class NotchModel: ObservableObject {
   private var keys: Any?
   private var runChat = false
 
-  var visible: Bool { voiceActive || recording || transcribing || !status.isEmpty || run != nil || (chat && runChat) }
+  var visible: Bool { voiceActive || recording || transcribing || !flash.isEmpty || !status.isEmpty || run != nil || (chat && runChat) }
 
   func start() {
     let n = DynamicNotch(hoverBehavior: DynamicNotchHoverBehavior(rawValue: 0), style: .notch) {
@@ -141,6 +144,19 @@ final class NotchModel: ObservableObject {
       guard let t = plain(obj["text"]) else { return }
       reply = t
       lines.append(t)
+    case "flash":
+      guard let ms = (obj["ms"] as? NSNumber).map({ Double(truncating: $0) }), ms.isFinite, ms >= 0 else { return }
+      let raw = obj["text"] as? String ?? ""
+      flashTimer?.invalidate()
+      flashTimer = nil
+      if raw.isEmpty { flash = "" } else {
+        guard let t = plain(raw) else { return }
+        flash = t
+        flashTimer = Timer.scheduledTimer(withTimeInterval: min(ms, 120_000) / 1000, repeats: false) { [weak self] _ in
+          Task { @MainActor in self?.flash = ""; self?.apply() }
+        }
+      }
+      apply()
     case "status":
       // Empty clears. Same plain-text rules as reply, but 80 chars.
       guard let t = obj["text"] as? String, t.count <= 80, t.unicodeScalars.allSatisfy({ $0.value >= 32 }) else { return }
@@ -308,6 +324,7 @@ private func clock(_ at: Double?) -> String {
 private struct Pill: View {
   @ObservedObject var model: NotchModel
   private var label: String {
+    if !model.flash.isEmpty { return model.flash }
     if !model.status.isEmpty { return model.status }
     if let r = model.run, r.pending > 0 { return r.pending == 1 ? "1 approval waiting" : "\(r.pending) approvals waiting" }
     if model.voiceActive { return "Voice call" }
@@ -339,7 +356,9 @@ private struct Pill: View {
           Circle().fill(.red).frame(width: 6, height: 6)
           Text(clock(model.startedAt)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white)
         }
-        if !model.status.isEmpty {
+        if !model.flash.isEmpty {
+          Text(model.flash).font(.system(size: 11)).lineLimit(1).foregroundStyle(.white)
+        } else if !model.status.isEmpty {
           Circle().fill(.red).frame(width: 6, height: 6)
           Text(model.status).font(.system(size: 11)).lineLimit(1).foregroundStyle(.white)
         }

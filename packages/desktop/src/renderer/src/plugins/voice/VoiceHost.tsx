@@ -96,7 +96,7 @@ export function VoiceHost() {
       if (rec.current || getPttRecording()) void finish(); else void begin(d as string)
     })
     const offCancel = on('dictate-cancel', () => void finish(true))
-    const offPtt = vd().onPtt?.((phase) => { if (phase === 'down') hold.down(); else hold.up() })
+    const offPtt = vd().onPtt?.((phase) => { if (phase === 'down') hold.down(); else if (phase === 'cancel') { hold.key(); hold.up() } else hold.up() })
     const offWake = vd().onWake?.(() => {
       const id = agentId.current
       if (!id || talkOn.current) return

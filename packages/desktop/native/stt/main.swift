@@ -1,6 +1,6 @@
-// boathouse-stt: on-device Apple speech recognition for voice calls and dictation. Audio never leaves this process.
+// boathouse-stt: on-device Apple speech recognition for voice calls, Dictate anywhere and instant voice commands. Audio never leaves this process.
 // Calls: the app's renderer owns the mic (with echo cancellation) and streams 16-bit mono PCM here; the S path never opens the mic.
-// Dictation: the main process sends 'M' and this process opens the mic itself, on device only (no hosted fallback), until C or D.
+// Mic mode (Dictate anywhere, instant commands): the main process sends 'M' and this process opens the mic itself, on device only (no hosted fallback), until C or D.
 // stdin frames: 1 byte kind + 4 byte little-endian length + payload.
 //   'S' start an utterance (payload: sample rate as UTF-8), 'A' PCM16LE audio, 'C' commit (end of turn), 'D' discard,
 //   'M' start a main-owned mic capture (empty payload).
