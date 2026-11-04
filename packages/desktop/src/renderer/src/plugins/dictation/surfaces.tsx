@@ -18,8 +18,8 @@ function DictationSettings() {
       <SettingRow label="Dictate anywhere" desc="Press the shortcut to start, press it again to paste into the app in front.">
         <Switch checked={s.on} label="Dictate anywhere" onChange={(v) => save({ on: v })} />
       </SettingRow>
-      <SettingRow label="Dictation shortcut" desc="Works in any app while this is on.">
-        {(id) => <ShortcutField id={id} ariaLabel="Dictation shortcut" value={s.shortcut} defaultValue={DEFAULT_DICTATION.shortcut} onChange={(shortcut) => save({ shortcut })} />}
+      <SettingRow label="Dictate anywhere shortcut" desc="Works in any app while this is on.">
+        {(id) => <ShortcutField id={id} ariaLabel="Dictate anywhere shortcut" value={s.shortcut} defaultValue={DEFAULT_DICTATION.shortcut} onChange={(shortcut) => save({ shortcut })} />}
       </SettingRow>
       <SettingRow label="Accessibility" desc="Needed to paste into other apps.">
         <button type="button" className="btn sm" onClick={() => void window.desktop.dictation?.openAccessibility()}>Open Accessibility settings</button>
