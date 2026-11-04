@@ -418,9 +418,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} />}
-          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
-          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} />)}
-          {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
+          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
+          {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
