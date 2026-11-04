@@ -1,11 +1,11 @@
+import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { brokerFor, ChromeError, STOPPED } from './broker.js'
 import { guard } from './guard.js'
-import { domainTrusted } from '../../trusted.js'
 import { uid } from '../../util.js'
 import type { TurnState } from '../../tools/types.js'
-import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
+import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
 
 export const ACTIONS = ['navigate', 'read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot', 'tabs_list', 'tab_new', 'tab_close', 'tab_switch', 'handoff'] as const
 const NAVIGATES = new Set(['navigate', 'tab_new', 'click', 'key'])
@@ -101,9 +101,13 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
       return guard(ctx, site, r.text)
     }
     const r = await b.send<{ text: string; jpegBase64?: string; url?: string; tabId?: number }>(action as string, args, o)
-    // A redirect (or a click that navigates) can land on a site nobody approved: close that tab and don't show it.
+    // A redirect (or a click that navigates) can land on a host nobody approved: close that tab and don't show it.
     const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
-    if (landed && (action === 'click' || action === 'key' ? _allowed === true || _granted === true : landed !== siteOf(String(args.url ?? ''))) && !domainTrusted(new URL(r.url!).hostname, getSites(ctx))) {
+    const quiet = _allowed === true || _granted === true // no card was shown
+    const asked = siteOf(String(args.url ?? ''))
+    // Unasked navigates compare exact hosts (docs.google.com must not land on mail.google.com); after a card, same registrable domain is fine (google.com -> www.google.com).
+    const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !!landed && !!asked && registrableDomain(landed) !== registrableDomain(asked)
+    if (landed && moved && !hostAllowed(landed, getSites(ctx))) {
       if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
       return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
     }
@@ -117,7 +121,7 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
 
 const note = (i: Record<string, unknown>): string | undefined => [
   i._sensitive && `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even with Skip permissions or on a trusted site.`,
-  i._allowed === false && canTrust(i._site as string) && `Choose "Always allow" to trust ${String(i._site)} for Chrome, web fetch and search. Remove it in Settings.`,
+  i._allowed === false && canTrust(i._site as string) && `Choose "Always allow" to trust exactly ${String(i._site)} in Chrome (web fetch and search also cover its subdomains). Remove it in Settings.`,
 ].filter(Boolean).join(' ') || undefined
 
 export const chromeTool: ToolDef = {
