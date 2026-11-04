@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppRow } from '@boathouse/protocol'
-import { groupApps, mcpUrlError, outboxLabel, pillOf, runOAuth, suggestionText } from '../renderer/src/lib/apps'
+import { groupPage, moreEntries, pluginCards } from '../renderer/src/lib/plugins'
+import { defaultBadge, groupApps, mcpUrlError, outboxLabel, pillOf, runOAuth, suggestionText } from '../renderer/src/lib/apps'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: ['a'], tools: [], version: '1', enabledGlobally: true, ...o })
 
@@ -63,4 +64,25 @@ test('runOAuth does not finish when sign-in fails', async () => {
     open: async () => { throw new Error('Sign-in timed out') }, finish: async () => { finished = true },
   }), /timed out/)
   assert.equal(finished, false)
+})
+
+test('defaultBadge: exact copy, none for always-on rows or when the server did not say', () => {
+  assert.equal(defaultBadge(row({ defaultOn: true })), 'Default on')
+  assert.equal(defaultBadge(row({ defaultOn: false })), 'Off by default')
+  assert.equal(defaultBadge(row({})), null)
+  assert.equal(defaultBadge(row({ alwaysOn: true, defaultOn: true })), null)
+  assert.equal(defaultBadge(row({ alwaysOn: true, partOfCore: true })), null)
+})
+
+test('pluginCards: folded plugins have no card; a search that matches one shows Core; groupPage and the More menu still carry Memory', () => {
+  const core = row({ id: 'core', name: 'Core', alwaysOn: true, includes: [{ id: 'memory', name: 'Memory', description: 'm', state: 'ready' }, { id: 'web', name: 'Web', description: 'w', state: 'ready' }] })
+  const rows = [core, row({ id: 'memory', name: 'Memory', alwaysOn: true, partOfCore: true }), row({ id: 'web', name: 'Web', alwaysOn: true, partOfCore: true }), row({ id: 'mac', name: 'Your computer', defaultOn: true })]
+  const ids = (l: AppRow[]) => l.map((r) => r.id)
+  const g = groupPage(rows, '').plugins
+  assert.deepEqual(ids(pluginCards(rows, g, '')), ['core', 'mac'])
+  const q = groupPage(rows, 'web').plugins // the folded Web row matches; Core itself does not
+  assert.deepEqual(ids(pluginCards(rows, q, 'web')), ['core'])
+  assert.deepEqual(ids(pluginCards(rows, groupPage(rows, 'zzz').plugins, 'zzz')), [])
+  assert.deepEqual(ids(g), ['core', 'memory', 'web', 'mac']) // groupPage itself is unchanged
+  assert.ok(moreEntries(rows).some((e) => e.id === 'memory')) // the More menu still lists Memory
 })

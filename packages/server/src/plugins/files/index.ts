@@ -31,6 +31,7 @@ const plugin: PluginManifest = {
   hot: ['file_read', 'file_edit'], // attachment_read has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   collections: ['files', 'file_versions', 'attachments'],
   guide: FILES_GUIDE,
   context: (ctx, agent, has) => (has('file_read') ? filesContext(ctx, agent, crewsOf(ctx, agent.id).map((c) => c.id)) : undefined),

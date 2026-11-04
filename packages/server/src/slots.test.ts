@@ -14,7 +14,7 @@ const plug = (id: string, o: Partial<PluginManifest> = {}): PluginManifest => ({
 const prov = (slot: SlotId, id: string, o: Partial<Provision> = {}): Provision => ({ slot, id, label: `L-${id}`, impl: {} as never, ...o })
 const notReady = (hint: string): (() => PluginStatus) => () => ({ state: 'needs_connection', hint })
 const mk = (plugins: PluginManifest[], defaults?: Partial<Record<SlotId, string>>) => makeCtx(new FakeClaude([]), undefined, plugins, defaults)
-const ids = (ctx: ReturnType<typeof mk>['ctx'], enabled: string[]) => ctx.plugins.activeFor(ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', ...enabled] })).map((m) => m.id).filter((i) => i !== 'botintro' && i !== 'ctxtree' && i !== 'ambition' && i !== 'recovery' && i !== 'crew')
+const ids = (ctx: ReturnType<typeof mk>['ctx'], enabled: string[]) => ctx.plugins.activeFor(ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', ...enabled] })).map((m) => m.id).filter((i) => !ctx.plugins.get(i)?.partOfCore && i !== 'optmem' /* memory is always on, so its slot provider is too */ && i !== 'botintro' && i !== 'ctxtree' && i !== 'ambition' && i !== 'recovery' && i !== 'crew')
 
 test('a duplicate (slot, id) across plugins throws naming both; a server slot with platforms throws', () => {
   assert.throws(() => mk([plug('p1', { provides: [prov('search', 'x')] }), plug('p2', { provides: [prov('search', 'x')] })]), /search.*"x".*p1.*p2/)
@@ -52,19 +52,20 @@ test('a consumer with a not-ready default provider is needs_connection with the 
   cleanup()
 })
 
+// a slot no Core plugin consumes: web (part of Core) consumes `search`, so its providers always join
 test('a provider plugin joins only while a consumer of its slot is enabled, and leaves when the slot is switched', () => {
-  const extra = plug('pa', { provides: [prov('search', 'a')] })
-  const other = plug('pb', { provides: [prov('search', 'b')] })
-  const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), extra, other], { search: 'a' })
+  const extra = plug('pa', { provides: [prov('transcriber', 'a')] })
+  const other = plug('pb', { provides: [prov('transcriber', 'b')] })
+  const { ctx, cleanup } = mk([plug('cons', { consumes: ['transcriber'] }), extra, other], { transcriber: 'a' })
   assert.deepEqual(ids(ctx, []), ['core'])
   assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pa'])
-  ctx.settings.put({ capabilities: { search: 'b' } })
+  ctx.settings.put({ capabilities: { transcriber: 'b' } })
   assert.deepEqual(ids(ctx, ['cons']), ['core', 'cons', 'pb'])
   cleanup()
 })
 
 test('two consumers of one slot bring the provider in once', () => {
-  const { ctx, cleanup } = mk([plug('c1', { consumes: ['search'] }), plug('c2', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a')] })], { search: 'a' })
+  const { ctx, cleanup } = mk([plug('c1', { consumes: ['transcriber'] }), plug('c2', { consumes: ['transcriber'] }), plug('pa', { provides: [prov('transcriber', 'a')] })], { transcriber: 'a' })
   assert.deepEqual(ids(ctx, ['c1', 'c2']), ['core', 'c1', 'c2', 'pa'])
   cleanup()
 })

@@ -53,6 +53,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Set false for plugins that are not Bot-facing (voice).
    */
   suggestable?: boolean
+  /** Always on for every Bot and the whole app; shown under the Core card instead of having its own switch. */
+  partOfCore?: boolean
   /** Still shown on the Plugins page (with its on/off switch) although `suggestable: false` keeps it out of the Bot's prompt. */
   listed?: boolean
   /** A runtime plugin that still needs its first connection (an MCP server a package declared): shown on Apps with a Connect button. */

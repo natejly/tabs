@@ -27,8 +27,8 @@ export const COPY: Record<Step, { title: string; body: string }> = {
 /** Same presets as the New Bot dialog. */
 export const SETUP_TEMPLATES: { id: string; label: string; description: string; input: AgentInput }[] = [
   { id: 'coding', label: 'Coding', description: 'Writes and fixes code in a git worktree', input: { name: 'Coding', role: 'Writes and fixes code', roleBy: 'auto', instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.', color: BLADE_COLORS.sky, badge: 'code', plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'cursor', 'codex', 'coding'], skills: ['coding'] } },
-  { id: 'inbox', label: 'Inbox', description: 'Reads mail and drafts replies', input: { name: 'Inbox', role: 'Inbox helper', roleBy: 'auto', instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.', color: BLADE_COLORS.coral, badge: 'mail', plugins: ['memory', 'google', 'files', 'web'] } },
-  { id: 'research', label: 'Research', description: 'Looks things up and writes them down', input: { name: 'Research', role: 'Research', roleBy: 'auto', instructions: 'Looks things up on the web and writes a short summary.', color: BLADE_COLORS.lilac, badge: 'research', plugins: ['memory', 'web', 'retrieval', 'files', 'docs'] } },
+  { id: 'inbox', label: 'Inbox', description: 'Reads mail and drafts replies', input: { name: 'Inbox', role: 'Inbox helper', roleBy: 'auto', instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.', color: BLADE_COLORS.coral, badge: 'mail', plugins: ['memory', 'google', 'files', 'web', 'computer', 'mac', 'code'] } },
+  { id: 'research', label: 'Research', description: 'Looks things up and writes them down', input: { name: 'Research', role: 'Research', roleBy: 'auto', instructions: 'Looks things up on the web and writes a short summary.', color: BLADE_COLORS.lilac, badge: 'research', plugins: ['memory', 'web', 'retrieval', 'files', 'docs', 'computer', 'mac', 'code'] } },
 ]
 
 const EMAIL = ['Summarize unread email', 'Draft a reply I can send', 'Find a thread from this week']
@@ -179,7 +179,8 @@ export function cardData(ctx: Ctx, st: Progress): Card {
   if (st.step === 'templates') card.templates = SETUP_TEMPLATES.map(({ id, label, description }) => ({ id, label, description }))
   if (st.step === 'tasks') {
     const agent = ctx.agents.list().find((a) => a.isMain) ?? ctx.agents.list()[0]
-    card.tasks = suggestedTasks({ plugins: agent?.plugins ?? [], connected: st.passed })
+    // effective list: folded plugins (web, files, docs) are always on whatever the stored one says
+    card.tasks = suggestedTasks({ plugins: agent ? ctx.plugins.idsFor(agent) : [], connected: st.passed })
   }
   return card
 }
