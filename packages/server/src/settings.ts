@@ -66,7 +66,7 @@ const patchSchema = z
     quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
     planFallback: z.boolean(),
     planOnly: z.boolean(),
-    rerank: z.boolean(),
+    rerank: z.boolean(), // flat alias kept on purpose (rollback builds + /api/settings shape; Nate 2026-11-03)
     plugins: z.record(z.string().max(100), z.record(z.string().max(100), z.unknown())), // shape only; put() validates against the registered schemas
     healthDigest: z.object({ enabled: z.boolean(), threshold: z.number().int().min(1).max(100) }).partial().strict(),
     context: contextFields.omit({ toolSearch: true, spillChars: true, compaction: true }).partial().strict(),

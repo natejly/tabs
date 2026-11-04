@@ -14,6 +14,8 @@ export const TOOL_SEARCH_THRESHOLD = 15
 export const TOOL_SEARCH_NAME = 'tool_search_tool_bm25'
 /** API limit on `strict` tools per request. */
 export const MAX_STRICT_TOOLS = 20
+/** API limit on optional (not in `required`) properties, at any depth, summed over all `strict` tools in a request. */
+export const MAX_STRICT_OPTIONAL = 24
 const TERMINAL = new Set<string>(TERMINAL_TOOLS)
 
 /** Tool names a subagent of `agent` may use. `granted` undefined = default (no terminal); `[]` = none. `terminal` expands to shell tools. */
@@ -127,6 +129,16 @@ export function closeObjects(node: unknown, st = { bad: false }): { schema: unkn
   return { schema: go(node), bad: st.bad }
 }
 
+/** Properties not listed in their object's `required`, counted at every depth (properties/items/anyOf), as the API's strict-grammar limit does. */
+export function optionalParams(schema: unknown): number {
+  if (!schema || typeof schema !== 'object') return 0
+  const n = schema as { properties?: Record<string, unknown>; required?: unknown; items?: unknown; anyOf?: unknown }
+  const req = new Set(Array.isArray(n.required) ? n.required : [])
+  const props = n.properties && typeof n.properties === 'object' ? Object.entries(n.properties) : []
+  const anyOf = Array.isArray(n.anyOf) ? n.anyOf : []
+  return props.reduce((t, [k, v]) => t + (req.has(k) ? 0 : 1) + optionalParams(v), 0) + optionalParams(n.items) + anyOf.reduce<number>((t, v) => t + optionalParams(v), 0)
+}
+
 /** A tool whose description depends on the Bot (`describe`) gets it filled in once per snapshot. */
 const described = (ctx: Ctx, agent: Agent, def: ToolDef, session?: string): ToolDef => {
   if (!def.describe) return def
@@ -204,9 +216,15 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   for (const g of cold.values()) g.tools.sort()
   const loadTool = scoped && cold.size ? loadToolsDef([...cold.values()]) : undefined
 
-  // Strict only on the first MAX_STRICT_TOOLS eager client tools (snapshot order); deferred tools never.
+  // Strict on eager client tools in snapshot order (stable prefix first, so suffix tools never flip earlier flags), while both API limits hold: <= MAX_STRICT_TOOLS tools and <= MAX_STRICT_OPTIONAL optional properties summed; a tool over budget is skipped (non-strict, still offered). Deferred tools never.
   const closed = new Map(entries.filter((e) => e.def).map((e) => [e, e.def!.inputSchema ? { schema: e.def!.inputSchema, bad: true } : closeObjects({ type: 'object', properties: e.def!.properties, required: e.def!.required })]))
-  const strictSet = new Set((anth ? eager.filter((e) => e.def && !closed.get(e)!.bad).slice(0, MAX_STRICT_TOOLS) : []))
+  const strictSet = new Set<Entry>()
+  let optLeft = MAX_STRICT_OPTIONAL
+  if (anth) for (const e of eager) {
+    if (!e.def || closed.get(e)!.bad || strictSet.size >= MAX_STRICT_TOOLS) continue
+    const o = optionalParams(closed.get(e)!.schema)
+    if (o <= optLeft) { strictSet.add(e); optLeft -= o }
+  }
   const toParam = (e: Entry): ToolParam =>
     e.param ??
     ({
