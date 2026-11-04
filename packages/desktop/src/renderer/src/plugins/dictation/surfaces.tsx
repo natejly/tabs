@@ -22,7 +22,7 @@ function DictationSettings() {
         {(id) => <ShortcutField id={id} ariaLabel="Dictate anywhere shortcut" value={s.shortcut} defaultValue={DEFAULT_DICTATION.shortcut} onChange={(shortcut) => save({ shortcut })} />}
       </SettingRow>
       <SettingRow label="Accessibility" desc="Needed to paste into other apps.">
-        <button type="button" className="btn sm" onClick={() => void window.desktop.dictation?.openAccessibility()}>Open Accessibility settings</button>
+        <button type="button" className="btn sm" aria-label="Open Accessibility settings for Dictate anywhere" onClick={() => void window.desktop.dictation?.openAccessibility()}>Open Accessibility settings</button>
       </SettingRow>
       <span className="hint">Your voice is transcribed on this Mac. Line breaks are removed so a pasted line never runs by itself: press Return yourself. Password fields are refused. If focus changes, the text is copied instead.</span>
       {err && <div className="error-text" role="alert">{err}</div>}
