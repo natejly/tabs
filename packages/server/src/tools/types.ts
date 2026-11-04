@@ -133,7 +133,7 @@ export interface ToolDef {
   coalesceKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
-  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; always: boolean; /** `always` from the owner principal, not a paired device: only this may write trustedDomains. */ ownerAlways?: boolean }): void
+  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean; /** `always` from the owner principal, not a paired device: only this may write trustedDomains. */ ownerAlways?: boolean }): void
   /** Site the owner's "Always" click should trust. The kernel adds it to trustedDomains (owner-only); the tool never writes the list itself. */
   alwaysSite?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target }): string | undefined
   /** A plugin `outbound` tool is outbound only when this returns true (e.g. an event with attendees). Default: always. */
@@ -162,6 +162,12 @@ export interface ToolDef {
    */
   skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
   /**
+   * Owner-minted waiver scoped to this run (the tool records it in `approved`, keyed by `turn`). Unlike skipApproval it holds in a worker
+   * because the owner clicked that worker's own card. The LOOP enforces the limits: never past taint, a floor, destructive, a danger-list hit,
+   * Ask or a blocked surface, and only on user/task runs (never routines or heartbeats).
+   */
+  taskGrant?(input: Record<string, unknown>): boolean
+  /**
    * After a successful call that ran without a human approving it: the call that reverses it, or undefined when it cannot be.
    * The loop keeps it on the tool_call card for 30 minutes (Undo button, `POST /api/undo/:entryId`). Inputs must be ids/labels, never secrets.
    */
@@ -184,7 +190,7 @@ export interface ToolDef {
    * SECURITY: must never hide what the tool does. An input id that fails to resolve must be shown (e.g. "Not found: <id>"),
    * not silently dropped. Errors/timeouts fall back to a generic card (see present.ts).
    */
-  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent }): Promise<Presentation>
+  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent; /** Approving this card could mint a `taskGrant` that the gate would honour (not Ask, blocked, tainted, floored). */ taskGrantable?: boolean }): Promise<Presentation>
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 
