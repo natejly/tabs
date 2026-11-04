@@ -60,6 +60,7 @@ Each release must therefore carry: `Boathouse-<v>-arm64.dmg`, `Boathouse-<v>-arm
 3. Run the **Release** workflow (`.github/workflows/release.yml`, workflow_dispatch, input `channel`). It checks that the version matches the channel, writes the API key, runs `pnpm package` with the signing secrets, verifies, then creates a draft release (`--prerelease` for beta) and uploads the artifacts with `gh release upload`. `scripts/package.mjs` stays on `--publish never`.
 4. Download the dmg from the draft and run the verification commands below on a clean Mac. Install over the previous build and confirm the app launches, the server comes up, and an update from the previous release is offered.
 5. Publish the draft. A published stable release is what existing stable installs see; a published prerelease is only seen by beta installs.
+6. A build for anyone other than the owner ships without the Claude plan backend (`plugins/claude-plan`) unless Anthropic has approved it in writing.
 
 Without CI, the same thing locally: `CSC_LINK=... CSC_KEY_PASSWORD=... APPLE_API_KEY=/path/AuthKey.p8 APPLE_API_KEY_ID=... APPLE_API_ISSUER=... pnpm package`, then `gh release create` and `gh release upload` as in the workflow.
 

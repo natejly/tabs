@@ -4,7 +4,9 @@ import os from 'node:os'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
-export interface CliDeps { shell: () => string | undefined; bundled: () => string | undefined; home: string; ok: (p: string) => boolean }
+export interface CliDeps { shell: () => string | undefined; bundled: () => string | undefined; home: string; ok: (p: string) => boolean
+  /** Try the owner's installed CLI before the SDK's bundled binary (the one whose login `claude auth status` reports). */
+  preferInstalled?: boolean }
 // The SDK's native binary lives in an optional platform package: beside the SDK itself (pnpm dev) or beside the server bundle (packaged app).
 function bundledBinary(): string | undefined {
   const sub = `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude${process.platform === 'win32' ? '.exe' : ''}`
@@ -30,9 +32,13 @@ export function resolveClaudeCli(override?: string, deps: Partial<CliDeps> = {})
     if (!path.isAbsolute(o) || !d.ok(o)) throw new Error(`Claude Code CLI not found at ${o}. Fix the CLI path in Settings → Claude Code, or clear it.`)
     return o
   }
+  const installed = (): string | undefined => {
+    if (cached && d.ok(cached)) return cached
+    const found = [d.shell(), path.join(d.home, '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', path.join(d.home, '.claude/local/claude')].find((p) => p && path.isAbsolute(p) && d.ok(p))
+    return (cached = found)
+  }
+  if (d.preferInstalled) { const i = installed(); if (i) return i }
   const b = d.bundled()
   if (b && d.ok(b)) return b
-  if (cached && d.ok(cached)) return cached
-  const found = [d.shell(), path.join(d.home, '.local/bin/claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude', path.join(d.home, '.claude/local/claude')].find((p) => p && path.isAbsolute(p) && d.ok(p))
-  return (cached = found)
+  return installed()
 }
