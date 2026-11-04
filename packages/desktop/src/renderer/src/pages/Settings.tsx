@@ -672,7 +672,7 @@ function TrustedDomains({ save }: { save: Save }) {
   const add = () => { if (draft.trim()) { void save({ trustedDomains: [...list, draft.trim()] }); setDraft('') } }
   return (
     <>
-      <p className="hint desc">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content.</p>
+      <p className="hint desc">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content. Chrome matches each entry's exact host; web fetch and search also cover its subdomains.</p>
       {list.map((d) => (
         <div key={d} className="row gap">
           <span className="grow">{d}</span>
