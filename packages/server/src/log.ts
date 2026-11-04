@@ -18,6 +18,9 @@ export function initLog(dataRoot: string, o?: { maxBytes?: number }): void {
   maxBytes = o?.maxBytes ?? DEFAULT_MAX
 }
 
+/** The data root the log writes under ('' for `:memory:`/unset); other debug artifacts live beside the logs. */
+export const logRoot = (): string => root
+
 function level(): Level {
   const v = process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase()
   return v === 'debug' || v === 'info' || v === 'warn' || v === 'error' ? v : 'info'
