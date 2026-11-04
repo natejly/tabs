@@ -2,6 +2,7 @@
 // Scripted stand-in for the `claude` binary, for tests. Speaks the stream-json protocol the Claude plan backend relies on and calls its MCP
 // endpoint over HTTP like the real CLI. FAKECLI_SCRIPT = path to a JSON script, FAKECLI_OUT = path of a JSONL log the test reads.
 // Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
+// review: { out?, raw?, extra?, exit?, hang?, ignoreTerm? }; hang = stay alive after stdin ends and never answer (logs review-hang), ignoreTerm = also ignore SIGTERM.
 // Step: { blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
 import fs from 'node:fs'
 import http from 'node:http'
@@ -30,6 +31,8 @@ if (args.includes('--output-format') && arg('--output-format') === 'json') {
   process.stdin.on('end', () => {
     log({ ev: 'review', prompt, hasMcp: args.includes('--mcp-config') })
     const r = script.review ?? {}
+    if (r.ignoreTerm) process.on('SIGTERM', () => {})
+    if (r.hang || r.ignoreTerm) { log({ ev: 'review-hang' }); setInterval(() => {}, 1000); return }
     process.stdout.write(JSON.stringify(r.raw ?? { type: 'result', is_error: false, result: '', structured_output: r.out ?? { verdict: 'allow' }, usage: { input_tokens: 11, output_tokens: 7, cache_read_input_tokens: 3, cache_creation_input_tokens: 2 }, ...r.extra }))
     process.exit(r.exit ?? 0)
   })
