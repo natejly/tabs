@@ -161,7 +161,7 @@ test('Always on a chromectl card: only the owner click reaches the site write (d
       await fetch(`${base}/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'always', actionHash: a.actionHash }) })
       const g = await p
       assert.ok(g.ok && g.always)
-      chromeTool.approved!(input, { ctx, t, always: !!(g.ok && g.always), ownerAlways: !!(g.ok && g.ownerAlways) }) // what the loop passes
+      chromeTool.approved!(input, { ctx, t, turn: { source: 'user' } as never, always: !!(g.ok && g.always), ownerAlways: !!(g.ok && g.ownerAlways) }) // what the loop passes; no _host, so no task grant
     }
     assert.deepEqual(ctx.settings.get().trustedDomains, ['chrome-b.example'])
   } finally { server.close(); cleanup() }
