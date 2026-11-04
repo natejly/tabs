@@ -163,11 +163,11 @@ test('tool: not connected, allowlist on approval, skipApproval only when allowed
   // approving once runs the action but does not trust the site; "Always allow <site>" does
   assert.equal(chromeTool.rememberLabel!(i1), 'Always allow example.com')
   assert.match(await chromeTool.run(i1, tc('approval')), /Done/)
-  chromeTool.approved!(i1, { ctx, t: tc().t, always: false })
+  chromeTool.approved!(i1, { ctx, t: tc().t, turn: tc().turn, always: false })
   assert.deepEqual(getSites(ctx), [])
-  chromeTool.approved!(i1, { ctx, t: tc().t, always: true }) // a paired device's Always: no ownerAlways, trusts nothing
+  chromeTool.approved!(i1, { ctx, t: tc().t, turn: tc().turn, always: true }) // a paired device's Always: no ownerAlways, trusts nothing
   assert.deepEqual(getSites(ctx), [])
-  chromeTool.approved!(i1, { ctx, t: tc().t, always: true, ownerAlways: true })
+  chromeTool.approved!(i1, { ctx, t: tc().t, turn: tc().turn, always: true, ownerAlways: true })
   assert.deepEqual(getSites(ctx), ['example.com'])
   assert.equal(chromeTool.rememberLabel!({ ...i1, _sensitive: 'payment' }), undefined) // a sensitive action never offers it
   // standing authorization does not allow a site
