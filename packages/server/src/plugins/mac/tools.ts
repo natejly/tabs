@@ -82,7 +82,8 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_read_pdf',
-    description: "Read a PDF on the OWNER's computer (one they have or attached): its text by page, or pages as images for figures and scans. Needs their approval, like host_read_file. For a PDF already in your Files use file_read or attachment_read. To make a PDF from a Markdown or HTML file in your Files, use export_pdf.",
+    keepImages: true,
+    description: "Read a PDF on the OWNER's computer (one they have or attached): its text by page, or pages as images for figures and scans (the latest 12 page images stay visible for the whole turn, so read each once). Needs their approval, like host_read_file. For a PDF already in your Files use file_read or attachment_read. To make a PDF from a Markdown or HTML file in your Files, use export_pdf.",
     properties: {
       path: S('Path of the PDF on the owner computer'),
       pages: S('Pages to read, 1-based: "3" or "1-5" (default: from page 1 until the output limit)'),
