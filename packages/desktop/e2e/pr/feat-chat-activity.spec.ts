@@ -39,10 +39,12 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
   await ask(page, 'chat activity hold')
   const mini = page.locator('.typing-row .ava-mini')
   await expect(mini).toBeVisible({ timeout: 20_000 })
+  // our turn's row, not a first-open setup turn's that may end under us
+  await expect.poll(() => row(page).innerText(), { timeout: 20_000 }).toContain('Reading your calendar')
 
   await test.step('a. mini Bot is the Ava character, ~24px, hidden from AT', async () => {
     // poll: a Bot's first-open setup turn can show the row before ours (layout still settling)
-    await expect.poll(async () => { const b = (await mini.boundingBox())!; return b.width > 20 && b.width < 30 && b.height > 20 && b.height < 30 }).toBe(true)
+    await expect.poll(async () => { const b = await mini.boundingBox(); return !!b && b.width > 20 && b.width < 30 && b.height > 20 && b.height < 30 }).toBe(true)
     await expect(mini.locator('.ava svg')).toHaveCount(1)
     await expect(mini.locator('img, [class*="app-icon"]')).toHaveCount(0)
     await expect(mini).toHaveAttribute('aria-hidden', 'true')
@@ -55,8 +57,8 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
     expect(info.img).toContain('linear-gradient')
     expect(info.fill).toBe('rgba(0, 0, 0, 0)')
     const pos = async () => line.evaluate((el) => getComputedStyle(el).backgroundPositionX)
-    const a = await pos(); await page.waitForTimeout(400); const c = await pos()
-    expect(c, 'background-position changes between samples').not.toBe(a)
+    const a = await pos()
+    await expect.poll(pos, { message: 'background-position moves', timeout: 3000, intervals: [150] }).not.toBe(a) // polled: a relabel remounts the line at its start position
     const w = await line.evaluate((el) => ({ own: el.getBoundingClientRect().width, parent: el.parentElement!.getBoundingClientRect().width }))
     expect(w.own, 'the line hugs its text').toBeLessThan(260)
   })
