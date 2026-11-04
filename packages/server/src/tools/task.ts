@@ -74,7 +74,7 @@ async function startTask(c: ToolCtx, i: TaskInput): Promise<string> {
     if (late) throw new Error(`ask_bot failed because ${late}`)
   }
   if (asked) ctx.agents.touch(persona.id)
-  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId })
+  const { task, signal } = ctx.tasks.start(t.tAgentId, 'subagent', asked ? `Asked ${persona.name}` : i.description, workerId, { sessionId: t.tSessionId, homeAgentId: t.agent.id })
   if (!workerId) eventLine(ctx, t.tAgentId, t.tSessionId || t.agent.currentSessionId, `Started subagent ${quoted(task.title)}`, { kind: 'subagent', id: task.worker ?? task.id })
   if (i.background) scheduleCheckin(ctx, t.agent.id, task.id, asked ? `Asked ${persona.name}` : i.description)
   if (c.toolEntryId) ctx.tx.update(c.toolEntryId, { taskId: task.worker ?? task.id })
