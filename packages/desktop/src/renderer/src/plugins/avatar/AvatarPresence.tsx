@@ -39,3 +39,9 @@ function Live({ agentId, entries }: { agentId: string; entries: Entry[] }) {
   if (!agent) return null
   return <div className="ava-wrap"><Ava agent={agent} mood={mood} talk={voice === 'speaking' && mood === 'speaking'} /></div>
 }
+
+/** The small Bot in the chat's status row (slot chat-status). Display only; the status line beside it is what screen readers get. */
+export function MiniAva({ agentId }: { agentId: string }) {
+  const agent = useApp().agents.find((a) => a.id === agentId)
+  return useAvatarPref() && agent ? <span className="ava-mini" aria-hidden="true"><Ava agent={agent} mood={agent.status === 'working' ? 'working' : 'thinking'} /></span> : null
+}

@@ -43,7 +43,7 @@ test('chat: the avatar sits clear of the toggle and composer, and the Settings s
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
   const open = async () => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter') }
   await open()
-  const ava = page.locator('.chat .ava')
+  const ava = page.locator('.chat .ava-wrap .ava')
   await expect(ava).toBeVisible()
   await expect(ava).toHaveAttribute('role', 'img')
   const a = (await ava.boundingBox())!, t = (await page.locator('.chat-float').boundingBox())!, c = (await page.locator('.composer').boundingBox())!
@@ -85,10 +85,10 @@ test('hidden when the chat is narrower than 1000px', async ({ page, env }) => {
   await resize(env, 1280, 800)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
   await open(page, 'Bot 02')
-  await expect(page.locator('.chat .ava')).toBeVisible()
+  await expect(page.locator('.chat .ava-wrap .ava')).toBeVisible()
   await resize(env, 900, 700)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(900)
-  await expect(page.locator('.chat .ava')).toBeHidden()
+  await expect(page.locator('.chat .ava-wrap .ava')).toBeHidden()
 })
 
 // A real split tile needs a native drag replay; the tile rule is keyed on the header a tile adds, so the test adds that element to the chat.
@@ -96,9 +96,9 @@ test('hidden in a split tile (the chat gains a .chat-head)', async ({ page, env 
   await resize(env, 1280, 800)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
   await open(page, 'Bot 02')
-  await expect(page.locator('.chat .ava')).toBeVisible()
+  await expect(page.locator('.chat .ava-wrap .ava')).toBeVisible()
   await page.evaluate(() => { const h = document.createElement('header'); h.className = 'chat-head'; document.querySelector('.chat')!.prepend(h) })
-  await expect(page.locator('.chat .ava')).toBeHidden()
+  await expect(page.locator('.chat .ava-wrap .ava')).toBeHidden()
 })
 
 test('live: a pending approval shows the approval mood, the switch never touches the card, and the mood leaves approval after Deny', async ({ page, env }) => {
@@ -112,7 +112,7 @@ test('live: a pending approval shows the approval mood, the switch never touches
     await box.fill('please do the avatar dangerous push'); await box.press('Enter')
     const card = page.locator('.approval.pending')
     await expect(card).toBeVisible({ timeout: 20_000 })
-    const ava = page.locator('.chat .ava')
+    const ava = page.locator('.chat .ava-wrap .ava')
     await expect(ava).toHaveAttribute('data-mood', 'approval')
     await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/)
 
