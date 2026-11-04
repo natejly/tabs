@@ -6,7 +6,7 @@ import { errMsg, uid } from '../../util.js'
 import { verifyCaptureToken } from '../capture/index.js'
 import { extensionPaired } from '../capture/index.js'
 import { allowedOrigins } from './pair.js'
-import { getSites } from './policy.js'
+import { clearGrants, getSites } from './policy.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** What the broker needs from a socket: a `ws` WebSocket, or a fake in tests. */
@@ -95,7 +95,7 @@ export class Broker {
   }
 
   private onMessage(ws: Sock, m: any): void {
-    if (m.type === 'state') { this.stopped = !!m.stopped; return }
+    if (m.type === 'state') { this.stopped = !!m.stopped; if (this.stopped) clearGrants(); return } // the extension's own Stop ends task grants too
     // The extension popup only reads the allowlist; the owner PUT route is the sole writer.
     if (m.type === 'sites:set') { ws.send(JSON.stringify({ id: m.id, ok: false, error: 'Change allowed sites in the Boathouse app (Apps > Your Chrome)' })); return }
     if (m.type === 'sites:get') {
