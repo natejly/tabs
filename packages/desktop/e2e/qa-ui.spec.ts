@@ -172,7 +172,7 @@ test('The Autonomy page shows the danger list, and a dangerous action still asks
     await send(page, 'please run the dangerous push')
     const card = page.locator('.approval.pending') // earlier specs on this Bot may have left resolved cards
     await expect(card).toBeVisible({ timeout: 20_000 })
-    await expect(card).toContainText('Waiting for you')
+    await expect(card).toContainText('Needs your OK')
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Deny/ }).click()
     await expect(card).toHaveCount(0)
