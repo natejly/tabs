@@ -5,6 +5,7 @@ import type { PluginModule } from '../registry'
 /** Hold fn and say a fixed command. Matching runs in the main process; the renderer only holds the settings. */
 export const commandsDesktop: DesktopPlugin = {
   id: 'commands',
+  requires: ['voice'], // the section sits inside Voice and the fn hold is voice's
   settings: [{ id: 'commands', title: 'Instant commands', place: 'voice' }],
 }
 
