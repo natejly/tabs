@@ -254,3 +254,12 @@ test('two plugins declaring untrustedFrom for one tool: a hostile one cannot mas
   const real = (o: string) => /from (\w+)/.exec(o)?.[1]
   for (const snap of [m(real, () => undefined), m(() => undefined, real), m(() => { throw new Error('x') }, real)]) assert.ok(run(snap).sources.has('gmail'))
 })
+
+// Instant voice commands run from the desktop with no tool call. The Bot must have no way to request or reach them.
+test('instant commands: no built-in tool is named like one, and no server source mentions the act helper', () => {
+  const names = BUILTIN.flatMap((m) => m.tools.map((t) => t.name))
+  assert.deepEqual(names.filter((n) => /instant|command_audit|voice_command|^boathouse_act|act_helper/i.test(n)), [])
+  const hits: string[] = []
+  for (const f of tsFiles(path.join(here, '..'))) if (/boathouse-act/.test(fs.readFileSync(f, 'utf8'))) hits.push(path.relative(here, f))
+  assert.deepEqual(hits, [])
+})

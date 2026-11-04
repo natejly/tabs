@@ -26,6 +26,8 @@ test('protocol v1 round-trips and drops bad messages', () => {
     { v: 1, op: 'settings', hideFullscreen: false, fallback: true, display: '12' },
     { v: 1, op: 'quit' },
     { v: 1, op: 'reply', text: 'On it.' },
+    { v: 1, op: 'flash', text: 'Opened Calendar', ms: 3000 },
+    { v: 1, op: 'flash', text: '', ms: 0 },
   ]
   for (const m of samples) {
     const line = encodeTo(m)
@@ -47,6 +49,13 @@ test('protocol v1 round-trips and drops bad messages', () => {
   assert.equal(decodeTo('{"v":1,"op":"state"}'), null)
   assert.equal(decodeTo('{"v":1,"op":"state","voice":{"active":true,"muted":false,"level":[2]},"meeting":{"recording":false,"transcribing":false,"startedAt":null}}'), null)
   assert.equal(decodeTo('{"v":1,"op":"reply","text":""}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"flash","text":"hi"}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"flash","text":"hi","ms":-1}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"flash","text":"hi","ms":"3"}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"flash","text":"a\\nb","ms":5}'), null)
+  assert.equal(decodeTo('{"v":1,"op":"flash","text":7,"ms":5}'), null)
+  assert.deepEqual(decodeTo('{"v":1,"op":"flash","text":"hi","ms":9999999}'), { v: 1, op: 'flash', text: 'hi', ms: 120_000 })
+  assert.equal(encodeTo({ v: 1, op: 'flash', text: 'x', ms: Number.NaN }), null)
   assert.equal(decodeFrom('not json'), null)
   assert.equal(decodeFrom('{"v":1,"op":"ready","sharing":"readOnly","windows":[7]}'), null)
   assert.equal(decodeFrom('{"v":1,"op":"submit","text":"hi\\nthere"}'), null)
