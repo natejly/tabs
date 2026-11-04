@@ -251,10 +251,10 @@ export class SettingsStore {
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
-  /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   /** Plugin ids that can never be disabled (wired by ctx); put() strips them from `disabledPlugins`. */
   lockedOn: () => string[] = () => []
 
+  /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
   put(patch: unknown): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
     // webPages was removed (page maps are always on); an older client still sending it is accepted and ignored.

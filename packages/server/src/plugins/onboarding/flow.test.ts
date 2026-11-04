@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { createApp } from '../../http.js'
 import onboarding from './index.js'
-import { modelLabel, nextOf, parseCard, sensibleModel, stepResult, suggestedTasks } from './flow.js'
+import { modelLabel, nextOf, parseCard, sensibleModel, SETUP_TEMPLATES, stepResult, suggestedTasks } from './flow.js'
 
 test('steps advance in order and stop at the end', () => {
   assert.equal(nextOf('gmail'), 'calendar')
@@ -74,5 +74,13 @@ test('POST /api/onboarding/template twice reuses the Bot', async () => {
     const a = (await r.json()) as { id: string }, b = (await (await post()).json()) as { id: string }
     assert.equal(a.id, b.id)
     assert.equal(ctx.agents.list().filter((x) => x.name === 'Research').length, 1)
+    // coding needs the coding skill, which this ctx lacks, so check its preset directly
+    for (const t of SETUP_TEMPLATES) for (const p of ['computer', 'mac', 'code']) assert.ok(t.input.plugins?.includes(p), `${t.id} preset has ${p}`)
+    for (const id of ['inbox', 'research']) {
+      const r2 = await app.request('/api/onboarding/template', { method: 'POST', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify({ id }) })
+      assert.ok(r2.status === 200 || r2.status === 201, await r2.clone().text())
+      const bot = ctx.agents.get(((await r2.json()) as { id: string }).id)!
+      for (const p of ['computer', 'mac', 'code']) assert.ok(bot.plugins?.includes(p), `${id} has ${p}`)
+    }
   } finally { cleanup() }
 })

@@ -35,7 +35,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       instructions: 'Keeps the inbox tidy: summarize unread email and draft replies.',
       color: BLADE_COLORS.coral,
       badge: 'mail',
-      plugins: ['memory', 'google', 'files', 'web'],
+      plugins: ['memory', 'google', 'files', 'web', 'computer', 'mac', 'code'],
     },
   },
   {
@@ -49,7 +49,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       instructions: 'Looks things up on the web and writes a short summary.',
       color: BLADE_COLORS.lilac,
       badge: 'research',
-      plugins: ['memory', 'web', 'retrieval', 'files', 'docs'],
+      plugins: ['memory', 'web', 'retrieval', 'files', 'docs', 'computer', 'mac', 'code'],
     },
   },
 ]
