@@ -1,4 +1,4 @@
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -468,7 +468,7 @@ function LiveToolPanel({ entries, live }: { entries: Entry[]; live: Live[] }) {
   const t = [...tools].reverse().find((x) => x.status === 'running') ?? tools.at(-1)
   const stream = [...live].reverse().find((l) => !l.done)
   const described = t ? describeTool(t) : null
-  const title = described?.label ?? stream?.name ?? 'working…'
+  const title = described?.label ?? (stream ? toolLabel(stream.name, {}) : 'working…')
   const preview = described?.preview
   const tail = (t?.outputTail ?? t?.output ?? stream?.input ?? '').split('\n').slice(-12).join('\n')
   return (

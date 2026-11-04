@@ -46,11 +46,94 @@ const str = (input, ...keys) => {
             return o[k];
     return '';
 };
-/** Compact past-tense label for one tool call, e.g. "Ran `ls -la`". Unknown tools read as words, never as the raw id. */
-export function toolLabel(name, input) {
+/** Strip anything secret-looking from text shown or sent to a cheap model. */
+const SECRET_TEXT = [
+    [/\{\{vault:[^}]*\}\}/g, '[secret]'],
+    [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [hidden]'],
+    [/\b(?:sk|pk|rk|ghp|gho|ghs|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{12,}/g, '[hidden]'],
+    [/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '[hidden]'], // long opaque strings
+];
+export const scrubSecrets = (s) => SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to), s);
+const host = (u) => {
+    try {
+        const x = new URL(u);
+        return /^https?:$/.test(x.protocol) && x.hostname ? x.hostname.replace(/^www\./, '') : undefined;
+    }
+    catch {
+        return undefined;
+    }
+};
+/** Plain-language step per tool family, first match wins: [name, doing (live line), done (transcript line)]. Owner terms, never ids or args. */
+const STEPS = [
+    [/^(calendar|gcal|cal)_.*(create|update|delete|rsvp|respond|insert|patch|move|add|remove)/, 'Updating your calendar', 'Updated your calendar'],
+    [/^(calendar|gcal|cal)_/, 'Reading your calendar', 'Read your calendar'],
+    [/^(gmail|mail|email)_.*send$|^(send_email|queue_mail|reply_to)$/, 'Sending an email', 'Sent an email'],
+    [/^messages_send$|^slack_post_message$/, 'Sending a message', 'Sent a message'],
+    [/^gmail_draft$/, 'Writing an email', 'Wrote an email'],
+    [/^gmail_modify$/, 'Updating your email', 'Updated your email'],
+    [/^(gmail|mail|email)_|^read_inbox$/, 'Reading your email', 'Read your email'],
+    [/^messages_/, 'Reading your messages', 'Read your messages'],
+    [/^(docs_(create|append)|sheets_(write|create)|write_document)$/, 'Writing a document', 'Wrote a document'],
+    [/^(docs|sheets|drive|document)_|^search_docs$/, 'Reading your documents', 'Read your documents'],
+    [/^tasks_.*(create|update|complete)/, 'Updating your tasks', 'Updated your tasks'],
+    [/^tasks_/, 'Reading your tasks', 'Read your tasks'],
+    [/^contacts_/, 'Looking up a contact', 'Looked up a contact'],
+    [/^meeting_/, 'Reading your meetings', 'Read your meetings'],
+    [/^canvas_(create|edit|style)/, 'Updating a canvas', 'Updated a canvas'],
+    [/^canvas_/, 'Reading a canvas', 'Read a canvas'],
+    [/^deck_/, 'Building a deck', 'Built a deck'],
+    [/^ui_(read|list|components)/, 'Looking at the interface', 'Looked at the interface'],
+    [/^ui_/, 'Updating the interface', 'Updated the interface'],
+    [/^export_pdf$/, 'Exporting a PDF', 'Exported a PDF'],
+    [/^share_page$/, 'Sharing a page', 'Shared a page'],
+    [/^(file_(create)|write|write_file|(box|host)_write_file)$/i, 'Writing a file', 'Wrote a file'],
+    [/^(file_(edit|move|delete)|edit|multiedit|edit_file|notebookedit)$/i, 'Editing a file', 'Edited a file'],
+    [/^(file_(search|list)|grep|glob|search|(box|host)_list_directory)$/i, 'Finding files', 'Found files'],
+    [/^(read|read_file|file_read|(box|host)_read_file|host_read_pdf|output_read|attachment_read|document_read)$/i, 'Reading a file', 'Read a file'],
+    [/^box_view_image$/, 'Looking at an image', 'Looked at an image'],
+    [/^memory_(note|nap|forget)$/, 'Updating memory', 'Updated memory'],
+    [/^memory_|^ctx_|^ctxtree_/, 'Checking memory', 'Checked memory'],
+    [/^conversation_(search|read)$/, 'Searching past conversations', 'Searched past conversations'],
+    [/^vault_/, 'Making a secure request', 'Made a secure request'],
+    [/^message_bot$/, 'Messaging another Bot', 'Messaged another Bot'],
+    [/^(ask_bot|spawn_subagent|run_in_background)$|^task$/i, 'Asking a helper', 'Asked a helper'],
+    [/^ask_owner$/, 'Asking you a question', 'Asked you a question'],
+    [/^claude_code[._](status|logs|wait)$/, 'Checking on Claude Code', 'Checked on Claude Code'],
+    [/^claude_code[._](start|resume)$/, 'Starting Claude Code', 'Started Claude Code'],
+    [/^claude_code[._]?(Bash)$/, 'Running a command', 'Ran a command'],
+    [/^claude_code/, 'Working with Claude Code', 'Worked with Claude Code'],
+    [/^codex_run$/, 'Working with Codex', 'Worked with Codex'],
+    [/^cursor_run$/, 'Working with a coding agent', 'Worked with a coding agent'],
+    [/^voice_/, 'Talking with you', 'Talked with you'],
+    [/^(bash|shell)$|_shell$|_session_/i, 'Running a command', 'Ran a command'],
+    [/^(computer|agent_desktop)$/, 'Using the computer', 'Used the computer'],
+    [/^(browser_|chrome$|browse$)/, 'Using the browser', 'Used the browser'],
+    [/^(web_search|websearch)$/i, 'Searching the web', 'Searched the web'],
+    [/^(web_fetch|webfetch)$/i, 'Reading a page', 'Read a page'],
+    [/^routine_/, 'Setting up a routine', 'Set up a routine'],
+    [/^schedule_reminder$/, 'Setting a reminder', 'Set a reminder'],
+    [/^(todo_|submit_plan$|ambition_plan$|outcome_|todowrite$)/i, 'Planning', 'Planned'],
+    [/^(skill_|propose_bot_profile$|profile_replace$)/, 'Updating a Bot setting', 'Updated a Bot setting'],
+    [/^read_app_settings$/, 'Checking settings', 'Checked settings'],
+    [/^tool_search_tool_bm25$/, 'Looking for a tool', 'Looked for a tool'],
+];
+/** Plain step for a tool, from its name and SAFE args only (a web_fetch host). Never query text, message bodies, recipients, titles, commands or typed text. null = unknown tool. */
+export function stepPhrase(name, input) {
+    if (/^(web_fetch|webfetch)$/i.test(name)) {
+        const h = host(str(input, 'url'));
+        if (h)
+            return { doing: `Reading ${h}`, done: `Read ${h}` };
+    }
+    const r = STEPS.find(([re]) => re.test(name));
+    return r ? { doing: r[1], done: r[2] } : null;
+}
+/** An id as words: "some_new_tool" -> "Some new tool"; "claude_code.x" -> "Claude Code x". */
+const worded = (name) => { const w = name.replace(/^claude_code\./, 'Claude Code ').replace(/[_.]+/g, ' ').trim(); return w ? w[0].toUpperCase() + w.slice(1) : name; };
+const known = (name, input) => {
+    const q = (...k) => trunc(scrubSecrets(str(input, ...k)));
     switch (name) {
         case 'box_shell':
-        case 'host_shell': return `Ran \`${trunc(str(input, 'command'))}\``;
+        case 'host_shell': return `Ran \`${q('command')}\``;
         case 'box_read_file':
         case 'host_read_file':
         case 'host_read_pdf': return `Read ${str(input, 'path')}`.trim();
@@ -63,8 +146,8 @@ export function toolLabel(name, input) {
         case 'host_session_send': return `Typed into terminal session ${str(input, 'name')}`;
         case 'host_session_read': return `Read terminal session ${str(input, 'name')}`;
         case 'host_session_stop': return `Stopped terminal session ${str(input, 'name')}`;
-        case 'web_search': return `Searched the web for ${trunc(str(input, 'query'))}`.trim();
-        case 'web_fetch': return `Fetched ${trunc(str(input, 'url'), 80)}`.trim();
+        case 'web_search': return `Searched the web for ${q('query')}`.trim();
+        case 'web_fetch': return `Fetched ${trunc(scrubSecrets(str(input, 'url').replace(/[?#].*$/, '')), 80)}`.trim(); // query and fragment carry tokens
         case 'memory_note': return 'Saved a memory';
         case 'memory_recall': return 'Searched memories';
         case 'memory_nap': return 'Compressed memories';
@@ -86,11 +169,11 @@ export function toolLabel(name, input) {
         case 'routine_delete': return 'Deleted a routine';
         case 'routine_list': return 'Listed routines';
         case 'routine_report': return 'Reported to you';
-        default: {
-            const w = name.replace(/^claude_code\./, 'Claude Code ').replace(/[_.]+/g, ' ').trim();
-            return w ? w[0].toUpperCase() + w.slice(1) : name;
-        }
     }
+};
+/** Compact past-tense label for one tool call, e.g. "Ran `ls -la`". Unmapped tools read as words, never as the raw id. */
+export function toolLabel(name, input) {
+    return known(name, input) ?? stepPhrase(name, input)?.done ?? worded(name);
 }
 /** Gate-class titles (server SURFACE_TITLES); a title equal to one of these is the generic default and may be made specific. */
 const GENERIC = new Set([
@@ -135,7 +218,7 @@ export function chatScopeHint(a) {
 }
 /** Hover text for "Always allow (all chats)": the grant is per Bot, every chat. */
 export function grantHint(a, bot) {
-    const what = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName][1] : a.toolName ? toolLabel(a.toolName, {}).toLowerCase() : 'this';
+    const what = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName][1] : a.toolName ? (known(a.toolName, {}) ?? worded(a.toolName)).toLowerCase() : 'this';
     return `Stops asking before ${what}, in every chat with ${bot || 'this Bot'}`;
 }
 export const APPROVAL_ALWAYS_LABEL = 'Always allow (all chats)';

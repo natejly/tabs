@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { killPid, pidAlive } from '../../jobs.js'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { CodeConfig, CodeNeedsConfirm, Initiator } from '@boathouse/protocol'
+import { stepPhrase, type CodeConfig, type CodeNeedsConfirm, type Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
@@ -202,7 +202,7 @@ export function stepOf(cwd: string, name: string, i: Record<string, unknown>): s
   if (name === 'Read') return p ? `Reading ${relTo(cwd, p)}` : 'Reading'
   if (name === 'Grep' || name === 'Glob') return 'Searching'
   if (name === 'Agent' || name === 'Task') return 'Delegating'
-  return name
+  return stepPhrase(name)?.doing ?? name // a raw tool id never reaches the owner's status line
 }
 const addFile = (s: Rec, p: string): void => {
   const r = relTo(s.cwd, p)

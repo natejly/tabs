@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, stripInjected, toolLabel } from './index.js'
+import { SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, scrubSecrets, stepPhrase, stripInjected, toolLabel } from './index.js'
 
 test('approvalTitle: every gated tool gets a specific title with the Bot name, no raw ids', () => {
   for (const [tool, surface] of Object.entries(TOOL_SURFACES)) {
@@ -37,4 +37,34 @@ test('stripInjected leaves tags in code and mid-line prose alone', () => {
 test('toolLabel: human labels, unknown ids are worded', () => {
   assert.equal(toolLabel('box_write_file', { path: 'qa.txt' }), 'Wrote qa.txt')
   assert.equal(toolLabel('some_new_tool', {}), 'Some new tool')
+})
+
+test('stepPhrase: plain phrases per family, null for unknown', () => {
+  assert.deepEqual(stepPhrase('gcal_list_events'), { doing: 'Reading your calendar', done: 'Read your calendar' })
+  assert.equal(stepPhrase('calendar_freebusy')?.doing, 'Reading your calendar')
+  assert.deepEqual(stepPhrase('calendar_create'), { doing: 'Updating your calendar', done: 'Updated your calendar' })
+  assert.equal(stepPhrase('gmail_send')?.doing, 'Sending an email')
+  assert.equal(stepPhrase('gmail_read')?.doing, 'Reading your email')
+  assert.equal(stepPhrase('vault_http')?.doing, 'Making a secure request')
+  assert.equal(stepPhrase('claude_code_start')?.doing, 'Starting Claude Code')
+  assert.equal(stepPhrase('web_fetch', { url: 'https://www.example.com/a?token=zzz' })?.doing, 'Reading example.com')
+  assert.equal(stepPhrase('some_new_tool'), null)
+  assert.equal(toolLabel('calendar_list', {}), 'Read your calendar')
+  assert.equal(toolLabel('some_new_tool', {}), 'Some new tool')
+})
+
+test('privacy: no argument text reaches a plain step or a label', () => {
+  const input = { query: 'divorce lawyer', body: 'Dear Sam, my password is hunter2', to: 'sam@x.com', title: 'Secret plan', command: 'curl -H "Authorization: Bearer abc.def-ghi123" https://x.io/?k=sk-abcdefghijklmnop1234', url: 'https://x.io/p?token=sk-abcdefghijklmnop1234#frag' }
+  for (const n of ['gmail_send', 'calendar_create', 'web_search', 'web_fetch', 'host_shell', 'box_shell', 'vault_http', 'tasks_create']) {
+    const step = JSON.stringify(stepPhrase(n, input)), label = toolLabel(n, input)
+    for (const bad of ['divorce', 'hunter2', 'sam@x.com', 'Secret plan', 'abc.def-ghi123', 'sk-abcdefghijklmnop1234', 'token=', 'frag']) assert.ok(!step.includes(bad), `${n}: ${bad} in ${step}`)
+    for (const bad of ['abc.def-ghi123', 'sk-abcdefghijklmnop1234', 'token=', 'frag']) assert.ok(!label.includes(bad), `${n}: ${bad} in ${label}`) // known labels may echo a query/command, scrubbed
+  }
+  assert.equal(toolLabel('web_fetch', { url: 'https://x.io/p?token=1#f' }), 'Fetched https://x.io/p')
+  assert.equal(toolLabel('host_shell', { command: 'uname -a' }), 'Ran `uname -a`')
+  assert.equal(scrubSecrets('Bearer abc123'), 'Bearer [hidden]')
+})
+
+test('grantHint keeps its wording for mapped tools (not the past-tense step)', () => {
+  assert.equal(grantHint({ toolName: 'calendar_list' }, 'Wren'), 'Stops asking before calendar list, in every chat with Wren')
 })
