@@ -106,6 +106,8 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Acts on the owner's Mac though its surface is computed per call: the kernel refuses it in a box-only chat, like a static host_* tool. */
+  ownerMac?: boolean
   /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
