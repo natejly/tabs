@@ -129,14 +129,16 @@ t('files: relative to the cwd, deduped, paths outside the cwd stay absolute, not
 })
 
 t('step labels', [[]], async () => {
-  assert.equal(stepOf('/w', 'Bash', { command: 'x'.repeat(100) }), `Running ${'x'.repeat(60)}`)
+  assert.equal(stepOf('/w', 'Bash', { command: 'ab '.repeat(40) }), `Running ${'ab '.repeat(40).slice(0, 60)}`)
   assert.equal(stepOf('/w', 'Edit', { file_path: '/w/src/a.ts' }), 'Editing src/a.ts')
   assert.equal(stepOf('/w', 'Write', { file_path: 'b.ts' }), 'Editing b.ts')
   assert.equal(stepOf('/w', 'Read', { file_path: '/w/c.ts' }), 'Reading c.ts')
   assert.equal(stepOf('/w', 'Grep', {}), 'Searching')
   assert.equal(stepOf('/w', 'Glob', {}), 'Searching')
   assert.equal(stepOf('/w', 'Task', {}), 'Delegating')
-  assert.equal(stepOf('/w', 'WebFetch', {}), 'WebFetch')
+  assert.equal(stepOf('/w', 'WebFetch', {}), 'Reading a page')
+  assert.equal(stepOf('/w', 'mcp__x__y', {}), 'Working') // unmapped never shows the raw id
+  assert.equal(stepOf('/w', 'Bash', { command: 'curl -H "Authorization: Bearer abcdef123456" x' }), 'Running curl -H "Authorization: Bearer [hidden]" x')
 })
 
 t('cumulative cost and per-model usage deltas are recorded once', [[
