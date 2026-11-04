@@ -1,5 +1,5 @@
 import type { Entry } from '@boathouse/protocol'
-import { useEffect, useReducer, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { useApp } from '../../context'
 import { botNeedsYou } from '../../lib/inbox'
 import { usePanel } from '../../lib/talk/panel'
@@ -19,10 +19,16 @@ function Live({ agentId, entries }: { agentId: string; entries: Entry[] }) {
   const status = agent?.status ?? 'idle'
   const prev = useRef(status)
   const [finishedAt, setFinishedAt] = useState<number>()
-  useEffect(() => { if (prev.current !== 'idle' && status === 'idle') setFinishedAt(Date.now()); prev.current = status }, [status])
+  // Layout effect: state lands before paint, so no idle frame between the busy -> idle flip and the party.
+  useLayoutEffect(() => { if (prev.current !== 'idle' && status === 'idle') setFinishedAt(Date.now()); prev.current = status }, [status])
+  // The server sets `steering` after triage, so time the surprise from when we first see it.
+  const lastE = entries.at(-1)
+  const steerId = lastE?.body.kind === 'user_message' && lastE.body.steering ? lastE.entryId : undefined
+  const [steeredAt, setSteeredAt] = useState<number>()
+  useLayoutEffect(() => { if (steerId) setSteeredAt(Date.now()) }, [steerId])
   const voice = p.active && p.agentId === agentId ? p.phase : null
   const needsApproval = !!agent && (botNeedsYou(agent, inbox) || entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
-  const { mood, until } = avatarMood({ status, needsApproval, voice, entries, finishedAt, now: Date.now() })
+  const { mood, until } = avatarMood({ status, needsApproval, voice, entries, finishedAt, steeredAt, now: Date.now() })
   const [, tick] = useReducer((n: number) => n + 1, 0)
   // The one timer: wake when a time window ends (no polling).
   useEffect(() => {

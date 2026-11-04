@@ -9,14 +9,14 @@ First match wins. Windows are measured from the entry's time (or from when the B
 | Mood | Trigger | Window |
 | --- | --- | --- |
 | approval | a pending approval, or the Bot is `waiting` | while pending; always first |
-| surprised | newest entry is an owner message sent into a running turn (`steering`) | 2.5 s |
+| surprised | newest entry is an owner message sent into a running turn (`steering`); timed from when the flag is first seen live, since the server sets it after triage | 2.5 s |
 | speaking | a voice call with this Bot is speaking, or its reply is streaming | while it lasts |
 | listening | a voice call with this Bot is listening | while it lasts |
 | working | status `working` | while it lasts |
 | thinking | status `thinking`, or the voice call is thinking | while it lasts |
 | error | newest significant entry is an `error` | 5 min |
-| sad | newest significant entry is a denied or expired approval, a failed or cancelled task, or a cancelled or denied tool call | 60 s |
-| celebrating | the Bot just finished, the turn ran a tool or finished a task, and the newest entry is a completed reply (stamped with `turn`) or a finished task. A notice last (round limit, no reply) or a reply the owner cut short never celebrates; a halt (`loop_detected`, `denials_stop`) is an `error` entry and reads as error | 6 s |
+| sad | the current turn (after the last owner message) has a denied or expired approval, a failed or cancelled task, or a cancelled or denied tool call, even if the Bot replied after it; an `error` entry wins. A tool that merely errored is not sad | 60 s after the newest one (a denied tool call counts from the decision time, not when the approval card appeared) |
+| celebrating | the Bot just finished, the turn ran a tool successfully or finished a task, had no denial or failure and no errored tool, and the newest entry is a completed reply (stamped with `turn`) or a finished task. A notice last (round limit, no reply) or a reply the owner cut short never celebrates; a halt (`loop_detected`, `denials_stop`) is an `error` entry and reads as error | 6 s |
 | sleeping | nothing in the transcript for 10 min (an empty transcript stays idle) | after 10 min |
 | idle | otherwise | |
 
