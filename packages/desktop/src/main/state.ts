@@ -14,6 +14,6 @@ export const state = {
 }
 
 const listeners = new Set<() => void>()
-export const onStateChange = (fn: () => void): void => void listeners.add(fn)
+export const onStateChange = (fn: () => void): (() => void) => { listeners.add(fn); return () => void listeners.delete(fn) }
 export const emitState = (): void => listeners.forEach((fn) => fn())
 export const agentName = (id: string): string => state.agents.get(id)?.name ?? 'Bot'
