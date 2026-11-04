@@ -1,0 +1,80 @@
+/* Presence avatar: display only. Everything is scoped under .ava (not the Pebble icon class); motion is transform/opacity keyframes. */
+.ava-wrap { position: absolute; inset: 0; z-index: 4; pointer-events: none; container: ava / size; }
+.ava-wrap .ava { position: absolute; top: 52px; right: 20px; }
+/* Only where the 760px column leaves a margin for it; split tiles (they have a header) and narrow panes hide it. */
+@container ava (max-width: 999px) { .ava-wrap .ava { display: none; } }
+@container ava (max-height: 439px) { .ava-wrap .ava { display: none; } }
+.chat:has(.chat-head) .ava-wrap { display: none; }
+
+.ava { position: relative; width: 84px; height: 84px; flex: none; pointer-events: none; color: var(--text); --ry: 7deg; --rx: 2deg; --t: 7s; }
+.ava svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ava-persp { position: absolute; inset: 0; perspective: 260px; }
+.ava-body { position: absolute; inset: 0; transform-origin: 50% 75%; transform: rotateX(var(--rx)); animation: ava-turn var(--t) ease-in-out infinite; }
+.ava-shadow { position: absolute; left: 20%; right: 20%; bottom: 9px; height: 9px; border-radius: 50%; background: radial-gradient(closest-side, rgb(0 0 0 / .34), transparent); }
+/* Face parallax repaints the whole SVG every frame (~2% of a core measured), so only the short, lively moods get it; idle, sleeping and the long waits stay on the compositor-only head turn. */
+.ava:is([data-mood="listening"], [data-mood="speaking"], [data-mood="celebrating"], [data-mood="surprised"], [data-mood="error"]) :is(.fc, .look) { animation: ava-par var(--t) ease-in-out infinite; }
+.ava:is([data-mood="idle"], [data-mood="listening"], [data-mood="speaking"], [data-mood="approval"], [data-mood="sad"]) .eyes { transform-box: fill-box; transform-origin: center; animation: pb-blink var(--bp, 4.6s) var(--bd, 0s) infinite; }
+.ava[data-off] * { animation-play-state: paused !important; }
+
+/* Per mood: head-turn amplitude and period, a resting tilt, and what the whole Bot does. */
+.ava[data-mood="listening"] { --ry: 4deg; --rx: 3deg; --t: 4s; }
+.ava[data-mood="listening"] .ava-body { rotate: -5deg; }
+.ava[data-mood="thinking"] { --ry: 9deg; --rx: 0deg; --t: 4s; }
+.ava[data-mood="thinking"] .ava-body { rotate: 5deg; }
+.ava[data-mood="thinking"] .ava-persp { animation: ava-bob 2.4s ease-in-out infinite; }
+.ava[data-mood="speaking"] { --ry: 3deg; --rx: 5deg; --t: .7s; }
+.ava[data-mood="working"] { --ry: 5deg; --rx: 3deg; --t: 2.4s; }
+.ava[data-mood="working"] .ava-persp { animation: ava-row 1.2s ease-in-out infinite; }
+.ava[data-mood="error"] { --ry: 0deg; --rx: 0deg; }
+.ava[data-mood="error"] .ava-persp { animation: ava-shk .5s ease-in-out 3; }
+.ava[data-mood="celebrating"] { --ry: 10deg; --t: 1.2s; }
+.ava[data-mood="celebrating"] .ava-persp { animation: ava-hop .6s ease-out infinite; }
+.ava[data-mood="celebrating"] .ava-shadow, .ava[data-mood="approval"] .ava-shadow { animation: ava-shadow-hop .6s ease-out infinite; }
+.ava[data-mood="surprised"] { --ry: 0deg; --rx: 0deg; }
+.ava[data-mood="surprised"] .ava-persp { transform: translateY(-3px); animation: ava-jump .5s ease-out 1 forwards; }
+.ava[data-mood="sad"] { --ry: 2deg; --rx: 10deg; --t: 6s; }
+.ava[data-mood="sad"] .ava-body { rotate: -3deg; }
+.ava[data-mood="sad"] .ava-persp { transform: translateY(2px); }
+.ava[data-mood="sleeping"] { --ry: 1deg; --rx: 8deg; --t: 6s; }
+.ava[data-mood="sleeping"] .ava-body { rotate: 7deg; }
+.ava[data-mood="sleeping"] .ava-persp { animation: ava-breathe 4s ease-in-out infinite; }
+.ava[data-mood="approval"] { --ry: 6deg; --t: 3s; }
+.ava[data-mood="approval"] .ava-persp { animation: ava-hop-soft 1.8s ease-in-out infinite; }
+.ava[data-mood="approval"] .ava-shadow { animation-duration: 1.8s; }
+
+/* Speaking: the mouth alternates smile/open; with voice audio it follows the playback level instead. Rest pose is open. */
+.ava .mo-a { opacity: 0; } .ava .mo-b { opacity: 1; transform-box: fill-box; transform-origin: center; }
+.ava[data-mood="speaking"] .mo-a { animation: ava-mo-a .5s steps(1) infinite; }
+.ava[data-mood="speaking"] .mo-b { animation: ava-mo-b .5s steps(1) infinite; }
+.ava[data-lvl] .mo-a { animation: none; opacity: 0; }
+.ava[data-lvl] .mo-b { animation: none; opacity: 1; transform: scaleY(calc(.5 + var(--lvl, 0) * 1.2)); }
+
+/* Marks. Base state is fully visible; keyframes may fade them, so the still pose never hides one. */
+.ava .mk, .ava .ring { transform-box: fill-box; transform-origin: center; }
+.ava .snd, .ava .burst { animation: ava-pulse 1.2s ease-in-out infinite; }
+.ava .dots circle { animation: ava-dot 1.2s calc(var(--i) * .25s) ease-in-out infinite; }
+.ava .conf { transform-box: fill-box; transform-origin: center; animation: ava-conf 1.4s calc(var(--i) * -.2s) linear infinite; }
+.ava .flag { transform-origin: 50% 100%; animation: ava-wave 1.2s ease-in-out infinite; }
+.ava .ring { opacity: .7; animation: ava-ring 1.8s ease-out infinite; }
+.ava .tear { transform-box: fill-box; animation: ava-tear 2.4s ease-in infinite; }
+
+@keyframes ava-turn { 0%, 100% { transform: rotateY(calc(var(--ry) * -1)) rotateX(0deg); } 50% { transform: rotateY(var(--ry)) rotateX(var(--rx)); } }
+@keyframes ava-par { 0%, 100% { translate: -1.6px 0; } 50% { translate: 1.6px 0; } }
+@keyframes ava-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes ava-row { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes ava-shk { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@keyframes ava-hop { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-9px); } }
+@keyframes ava-hop-soft { 0%, 60%, 100% { transform: translateY(0); } 72% { transform: translateY(-6px); } 84% { transform: translateY(0); } }
+@keyframes ava-shadow-hop { 0%, 100% { transform: scale(1); opacity: 1; } 45% { transform: scale(.75); opacity: .6; } }
+@keyframes ava-jump { 0% { transform: translateY(0); } 35% { transform: translateY(-9px); } 100% { transform: translateY(-3px); } }
+@keyframes ava-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+@keyframes ava-mo-a { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes ava-mo-b { 0% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes ava-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes ava-dot { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
+@keyframes ava-conf { 0% { transform: translateY(-3px) rotate(0); opacity: 1; } 100% { transform: translateY(14px) rotate(200deg); opacity: 0; } }
+@keyframes ava-wave { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes ava-ring { 0% { transform: scale(.96); opacity: .9; } 100% { transform: scale(1.22); opacity: 0; } }
+@keyframes ava-tear { 0% { transform: translateY(0); opacity: 1; } 80%, 100% { transform: translateY(6px); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) { .ava, .ava * { animation: none !important; transition: none !important; } }
