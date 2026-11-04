@@ -15,9 +15,9 @@ import { outboundOf, type PluginManifest } from './types.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
-// (a) Kernel gate modules plugins may not import. The one allowed door is ../gateapi.js (pure helpers; its export list is pinned below).
+// (a) Kernel gate modules plugins may not import. The one allowed door is ../gateapi.js (pure helpers; its export list is pinned below). gatectx is banned too: makeGate would sidestep the capability.
 const GATE_PLUGINS: string[] = ['agents', 'chromectl', 'claude-code', 'codex', 'coding', 'crew', 'health', 'mac', 'onboarding', 'recovery', 'vault']
-const GATE_IMPORT = /(?:from|import\s*\(?)\s*'(?:\.\.\/)+(approvals|feel|toolpipeline|automode)(?:\.js)?'/g
+const GATE_IMPORT = /(?:from|import\s*\(?)\s*'(?:\.\.\/)+(approvals|feel|toolpipeline|automode|gatectx)(?:\.js)?'/g
 
 function tsFiles(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tsFiles(path.join(dir, e.name)) : e.name.endsWith('.ts') && !/\.test\.ts$/.test(e.name) ? [path.join(dir, e.name)] : []))
