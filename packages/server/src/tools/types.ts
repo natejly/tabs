@@ -106,6 +106,8 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Acts on the owner's Mac though its surface is computed per call: the kernel refuses it in a box-only chat, like a static host_* tool. */
+  ownerMac?: boolean
   /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
@@ -133,7 +135,7 @@ export interface ToolDef {
   coalesceKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
-  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean }): void
+  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean; /** `always` from the owner principal, not a paired device: only this may write trustedDomains. */ ownerAlways?: boolean }): void
   /** Site the owner's "Always" click should trust. The kernel adds it to trustedDomains (owner-only); the tool never writes the list itself. */
   alwaysSite?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target }): string | undefined
   /** A plugin `outbound` tool is outbound only when this returns true (e.g. an event with attendees). Default: always. */

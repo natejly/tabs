@@ -109,7 +109,7 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
         model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
-      }, AbortSignal.timeout(REVIEW_TIMEOUT_MS), viaPlan ? PLAN_POLICY : undefined))))
+      }, AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]), viaPlan ? PLAN_POLICY : undefined))))
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')
       if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')

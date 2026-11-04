@@ -1589,7 +1589,7 @@ export class Loop {
     }
     if (!def) return finish('error', `Unknown tool "${u.name}". It is not enabled for you; use one of your listed tools, or ask the owner to enable it.`, true)
 
-    if (isMacHostTool(def, snap.owner.get(u.name)) && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
+    if ((isMacHostTool(def, snap.owner.get(u.name)) || def.ownerMac) && ctx.approvals.boxOnly(t.mSessionId)) return finish('error', "The owner asked for your own computer this turn, so host_* tools are off. Use box_shell, box_read_file, box_write_file or box_list_directory instead.", true)
 
     // Before prepare and the gate: a malformed call never reaches either, so nothing can run on an input the model did not mean.
     if (INVALID_ARGS in input) { ctx.trace.event({ type: 'invalid_input', tool: u.name, turnId: guard.turnId }); return finish('error', 'Your arguments were not valid JSON (cut off or malformed); resend the call.', true) }
@@ -1673,8 +1673,8 @@ export class Loop {
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
-            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, turn, always: !!g.always }) } catch { /* remembering never fails the call */ }
-            if (g.authorizedBy === 'approval' && g.always && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
+            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, turn, always: !!g.always, ownerAlways: !!g.ownerAlways }) } catch { /* remembering never fails the call */ }
+            if (g.authorizedBy === 'approval' && g.ownerAlways && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
           // E9: the daemon's own gate is on 'ask' and only takes a human approval, so Skip's 'standing' would be refused. Raise the per-chat Mac card once instead.

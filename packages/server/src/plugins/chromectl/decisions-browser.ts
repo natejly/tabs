@@ -196,7 +196,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
         signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),
       })
       if (!g.ok) { finish('denied', g.reason); throw new Error('denied by owner') }
-      if (g.always && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)
+      if (g.ownerAlways && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)
     }
     const out = done(await run())
     finish('done', out.text)

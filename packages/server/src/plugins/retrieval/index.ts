@@ -75,7 +75,8 @@ function state(ctx: Ctx): State {
     work: (n) => store(ctx, chosen(ctx)).embedPending(n),
     queued: () => store(ctx, chosen(ctx)).stats().queued,
     // Not ready (no llama-server, no key): leave docs queued, searchable by keyword, instead of burning their retries.
-    power: () => { const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0) },
+    // Stop all: the loop exits between batches (a batch in flight finishes); nothing here reads queue.state() for display.
+    power: () => { if (ctx.settings.get().halted) return 'paused'; const id = chosen(ctx); return id === 'keyword' ? 'full' : statusOf(ctx, id).state !== 'ready' ? 'paused' : watch.policy(0) },
   })
   s = { watch, queue, stores: new Map(), lastEmbed: 0 }
   states.set(ctx, s)
@@ -133,6 +134,7 @@ const memDoc = (l: Line): RagDoc => ({ id: `memory:${l.id}`, owner: l.scope === 
 
 /** Index every file and memory line; drop documents whose source is gone. Meetings push their own. */
 export async function sweep(ctx: Ctx): Promise<void> {
+  if (ctx.settings.get().halted) return // Stop all: no hashing or queueing until Resume
   const e = engine(ctx)
   const live = new Set<string>()
   for (const m of files(ctx).meta()) {
@@ -154,7 +156,7 @@ export async function sweep(ctx: Ctx): Promise<void> {
 const SWEEP_DELAY_MS = 3000
 const retrieval: PluginManifest = {
   id: 'retrieval',
-  halt: () => 0, // start() runs indexing (hash/embed), not agent actions; nothing here acts on the owner's behalf after Stop all
+  halt: () => 0, // indexing honours settings.halted itself (queue power policy + sweep); nothing to abort or count here
   name: 'Document search',
   icon: 'search',
   version: '1.0.0',
@@ -208,10 +210,12 @@ const retrieval: PluginManifest = {
     })
     const run = () => { if (dead) return; sweep(ctx).then(() => { if (!dead) s.queue.kick() }).catch((e) => log.error('retrieval', `[retrieval] sweep failed: ${errMsg(e)}`)) }
     setTimeout(run, SWEEP_DELAY_MS).unref() // off the boot path: the first sweep hashes every file synchronously
-    const hourly = setInterval(run, 3_600_000)
+    const hourly = setInterval(run, 3_600_000) // ponytail: a sweep skipped while halted is retried only on the next hourly tick (up to 1h after Resume); queued docs resume at once via the settings event below
+    let wasHalted = ctx.settings.get().halted
+    const offSettings = ctx.hub.subscribe((channel, payload) => { if (channel !== 'settings') return; const h = !!(payload as { halted?: boolean }).halted; if (wasHalted && !h && !dead) s.queue.kick(); wasHalted = h })
     const idle = setInterval(() => { if (!dead && s.lastEmbed && Date.now() - s.lastEmbed > IDLE_STOP_MS && embedServer.state() !== 'off') { embedServer.stop(); s.lastEmbed = 0 } }, 60_000)
     hourly.unref(); idle.unref()
-    return () => { dead = true; unsub(); clearInterval(hourly); clearInterval(idle); s.queue.stop(); embedServer.stop(); s.watch.stop() }
+    return () => { dead = true; unsub(); offSettings(); clearInterval(hourly); clearInterval(idle); s.queue.stop(); embedServer.stop(); s.watch.stop() }
   },
 }
 export default retrieval

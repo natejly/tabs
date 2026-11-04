@@ -118,7 +118,7 @@ export function createFireworks(o: { key(): string | undefined; fetch?: typeof f
         model: splitModel(req.model).id,
         messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
         response_format: { type: 'json_schema', json_schema: { name: 'review', schema: req.schema } },
-      })
+      }, req.signal)
       const j = (await res.json()) as any
       const cached = j.usage?.prompt_tokens_details?.cached_tokens ?? 0
       req.onUsage?.({ input: (j.usage?.prompt_tokens ?? 0) - cached, output: j.usage?.completion_tokens ?? 0, cacheRead: cached, cacheWrite: 0, serverTools: 0 })

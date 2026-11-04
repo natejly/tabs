@@ -1,6 +1,7 @@
 import { arch, release } from 'node:os'
 import type { Hono } from 'hono'
 import type { BoxRuntimeInfo, SetupBoxStatus } from '@boathouse/protocol'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { rawCtx } from '../../rawctx.js'
 import { createImageBuilder } from './image.js'
@@ -37,7 +38,7 @@ export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void>
   return (running ??= (async () => {
     let rs = await runtimes(true)
     const pick = autoProvider(rs, ctx.settings.get().capabilities.sandbox)
-    if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }) // kernel write kept as before 6A; device-reachable, owner gate is an open question (PR 6A)
+    if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }) // kernel write; only reached from the owner-only /api/setup/box routes (and boot)
     const id = ctx.slots.chosen('sandbox')
     const r = rs.find((x) => x.id === id)
     if (!r?.installed) return
@@ -67,7 +68,7 @@ export function installRuntime(ctx: Ctx): void {
 
 export function setupRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/setup/box', async (c) => c.json(await boxSetupStatus(ctx)))
-  app.post('/api/setup/box/start', async (c) => { void runSetup(ctx); return c.json(await boxSetupStatus(ctx)) })
-  app.post('/api/setup/box/install', async (c) => { installRuntime(ctx); return c.json(await boxSetupStatus(ctx)) })
-  app.post('/api/setup/box/image', async (c) => { void runSetup(ctx, { rebuild: true }); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/start', async (c) => { const no = denyNonOwner(c); if (no) return no; void runSetup(ctx); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/install', async (c) => { const no = denyNonOwner(c); if (no) return no; installRuntime(ctx); return c.json(await boxSetupStatus(ctx)) })
+  app.post('/api/setup/box/image', async (c) => { const no = denyNonOwner(c); if (no) return no; void runSetup(ctx, { rebuild: true }); return c.json(await boxSetupStatus(ctx)) })
 }
