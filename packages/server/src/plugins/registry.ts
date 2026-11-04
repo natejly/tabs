@@ -225,6 +225,7 @@ export class Plugins {
       if (s.state === 'ready') continue
       const msg = (s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review').replace(/[.\s]+$/, '')
       const prov = s.provider ? ` (${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider})` : ''
+      if (SLOTS[slot].side === 'agent' && s.state === 'needs_connection' && !s.provider) return s // nothing paired: the slot's own hint says what to do; no provider to choose
       return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in Settings > Plugins.` }
     }
     return st

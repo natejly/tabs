@@ -60,6 +60,12 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Boathouse app on this Mac.' })
   else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Boathouse on the Mac.' })
   out.push(...tampered(ctx))
+  // Resume leaves Stop-all pauses in place on purpose (E29); this only reminds, it never resumes. While halted the owner knows.
+  const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt')
+  if (stopped.length) {
+    const names = stopped.slice(0, 3).map((r) => r.name).join(', ') + (stopped.length > 3 ? ', ...' : '')
+    out.push({ id: 'halt-paused-routines', title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in Settings > Routines.` })
+  }
   return out
 }
 
@@ -91,7 +97,7 @@ export function publishHealth(ctx: Ctx, findings: Finding[]): void {
   if (!findings.length) { ctx.inbox.retract(ITEM); return }
   const main = ctx.agents.list().find((a) => a.isMain)
   if (!main) return
-  const title = findings.length === 1 ? findings[0]!.title : `${findings.length} connections need a look`
+  const title = findings.length === 1 ? findings[0]!.title : `${findings.length} things need a look`
   const summary = findings.map((f) => `${f.title}. ${f.summary}`).join(' ')
   ctx.inbox.publish({ id: ITEM, pluginId: 'health', agentId: main.id, kind: 'info', title, summary, actionable: false, href: `chat/${main.id}` })
 }
