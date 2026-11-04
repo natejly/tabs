@@ -23,6 +23,7 @@ const ids = z.array(z.string().max(64)).max(500)
 
 const plugin: PluginManifest = {
   id: 'crew',
+  capabilities: ['gate'],
   halt: () => 0, // threads.interruptAll (called by the kernel on Stop all) already stops every floor; crew has no other in-flight work
   name: 'Crews',
   icon: 'folder',

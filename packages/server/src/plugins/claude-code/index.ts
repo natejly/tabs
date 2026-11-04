@@ -35,13 +35,14 @@ const sid = (w: { body: { data: unknown } }): string => (w.body.data as CodeCard
 const answer = (resolution: 'allow-once' | 'deny', note: string): WidgetAction['run'] => async (ctx, w) => {
   const rec = liveRec(ctx, sid(w)) ?? sessions(ctx).get(sid(w))
   if (!rec?.waiting?.approvalId) throw new HttpError(409, 'Nothing is waiting for approval')
-  ctx.approvals.resolve(rec.waiting.approvalId, resolution)
+  ctx.gate.settle(rec.waiting.approvalId, resolution)
   return { note }
 }
 const act = (f: (...a: Parameters<NonNullable<WidgetAction['run']>>) => Promise<unknown>, note: string): WidgetAction['run'] => async (...a) => (await f(...a), { note })
 
 const plugin: PluginManifest = {
   id: 'claude-code',
+  capabilities: ['gate'],
   name: 'Claude Code',
   icon: 'code',
   version: '1.0.0',

@@ -1,4 +1,4 @@
-import type { Review } from '../../approvals.js'
+import type { Review } from '../../gateapi.js'
 import type { Ctx } from '../../ctx.js'
 import type { Target } from '../../tools/types.js'
 import { HttpError } from '../../util.js'

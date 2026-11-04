@@ -9,20 +9,13 @@ import type { PluginManifest } from './types.js'
  * Per-ctx state is keyed via `CtxWeakMap`/`CtxWeakSet` (rawctx.ts), so a proxy shares it with the kernel's raw ctx. Members are read live on every get
  * (createCtx assigns some after boot); only the derived bound fn / guard is cached, keyed by the raw value's identity, so `s.store === s.store`.
  *
- * A manifest without `capabilities` declares none. Safety-key, approvals and capability rules apply to every plugin but `core`.
+ * A manifest without `capabilities` declares none. Safety-key, approvals and capability rules apply to every plugin but `core`. `ctx.approvals` is kernel-only; plugins reach the gate through `ctx.gate` (gatectx.ts), which needs the 'gate' capability.
  */
 export type Warn = (plugin: string, key: string, msg: string) => void
 
 export class PluginScopeError extends Error {
   constructor(readonly plugin: string, readonly key: string, msg: string) { super(msg); this.name = 'PluginScopeError' }
 }
-
-/**
- * Built-ins allowed to read `ctx.approvals`. Derived from the plugin import closure (contract.test.ts (e)): the direct users are claude-code,
- * agents (exchange gate), chromectl (decisions-browser gate) and vault; the rest import those modules and run them with their own scoped ctx.
- * A TEMPORARY built-in list: moving off `ctx.approvals` needs a feature refactor, tracked as an open question. `core` is the kernel (raw ctx).
- */
-export const APPROVALS_PLUGINS: ReadonlySet<string> = new Set(['claude-code', 'agents', 'chromectl', 'vault', 'mac', 'onboarding', 'crew', 'codex', 'coding', 'health', 'recovery'])
 
 export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities', 'agentBox']
 export const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes', 'agentBox']
@@ -95,7 +88,8 @@ export function scopeCtx(ctx: Ctx, m: PluginManifest, warn: Warn = defaultWarn):
     get(_, k) {
       if (k === RAW_CTX) return real
       if (typeof k === 'symbol') return Reflect.get(real, k, real)
-      if (k === 'approvals' && !APPROVALS_PLUGINS.has(m.id)) w('approvals', 'ctx.approvals is kernel-only')
+      if (k === 'approvals') w('approvals', 'ctx.approvals is kernel-only')
+      if (k === 'gate' && !m.capabilities?.includes('gate')) w('cap.gate', 'ctx.gate needs the gate capability, which the manifest does not declare')
       if (k === 'bridge' && !m.capabilities?.includes('host_shell')) w('cap.bridge', 'ctx.bridge needs the host_shell capability, which the manifest does not declare')
       return member(k)
     },

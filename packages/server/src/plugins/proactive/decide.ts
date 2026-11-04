@@ -1,4 +1,4 @@
-import { isNarration, routineIntent } from '../../feel.js'
+import { isNarration, routineIntent } from '../../gateapi.js'
 
 const FILLER = /^(still (working|running|going)( on it)?|no change|nothing new|nothing to report|nothing happened|no news|no update|in progress|working on it|all good|status quo|same as before)[.!]?$/i
 const QUIET = /\b(no change|nothing new|still working|no update)\b/i
