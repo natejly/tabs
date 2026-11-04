@@ -50,7 +50,9 @@ test('act helper: closed op set, Cmd+V only, newlines stripped', () => {
   assert.ok(!/\b36\b|kVK_Return|kVK_ANSI_KeypadEnter|keyDown: *true\)\s*\/\/ *return/i.test(src))
   assert.ok(src.includes('.maskCommand') && !/maskShift|maskAlternate|maskControl/.test(src))
   assert.ok(src.includes('0x2028') && src.includes('0x2029') && src.includes('.control'))
-  assert.deepEqual([...src.matchAll(/case "(\w+)":/g)].map((m) => m[1]), ['capture', 'copy', 'paste'])
+  // Dictate anywhere ops, the instant-command read ops, and the window-position cases; open/window/media are the validated group below.
+  assert.deepEqual([...src.matchAll(/case "(\w+)":/g)].map((m) => m[1]), ['left', 'right', 'top', 'bottom', 'center', 'maximize', 'capture', 'copy', 'paste', 'trusted', 'apps'])
+  assert.ok(src.includes('case "open", "window", "media":'))
   assert.ok(src.includes('IsSecureEventInputEnabled') && src.includes('kAXSecureTextFieldSubrole') && src.includes('org.nspasteboard.TransientType'))
 })
 

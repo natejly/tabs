@@ -10,6 +10,7 @@ import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { createSpeaker, type ExecFileFn } from './voice'
 import { startVoiceInput } from './voiceInput'
 import { createAppleSttHost } from './appleStt'
+import type { HoldRoute } from './commands'
 
 const MIC_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 const INPUT_PANE = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent'
@@ -20,12 +21,13 @@ export function voiceMainPlugin(d: {
   handle: IpcHandle
   getWindow: () => BrowserWindow | null
   quick: { setShortcut(accel: string): { ok: boolean; error?: string } }
+  holdRoute?: HoldRoute
 }): DesktopPlugin {
   let input: ReturnType<typeof startVoiceInput> | null = null
   return {
     ...voiceDesktop,
     shortcuts: () => {
-      input = startVoiceInput({ getWindow: d.getWindow, shortcut: globalShortcut })
+      input = startVoiceInput({ getWindow: d.getWindow, shortcut: globalShortcut, holdRoute: d.holdRoute })
       return () => { input?.stop(); input = null }
     },
     ipc: () => {

@@ -48,6 +48,13 @@ function wire(prefs: NotchPrefs): ToHelper {
   return { v: 1, op: 'settings', hideFullscreen: prefs.hideFullscreen, fallback: prefs.fallback, display: prefs.display }
 }
 
+/** Shows a transient line in the pill. False when the helper is not running, so the caller can fall back. */
+export function notchFlash(text: string, ms: number): boolean {
+  if (!shown?.running()) return false
+  shown.send({ v: 1, op: 'flash', text, ms })
+  return true
+}
+
 /** Notch main-process hooks. Enable spawns the helper when the pill is on; disable quits it. */
 export function notchMainPlugin(d: {
   handle: (channel: string, fn: (...a: unknown[]) => unknown) => void

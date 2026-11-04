@@ -15,6 +15,7 @@ export function parseSttLine(line: string): AppleSttEvent | null {
   let m: { t?: unknown; text?: unknown; message?: unknown }
   try { m = JSON.parse(line) } catch { return null }
   if (m.t === 'ready') return { t: 'ready' }
+  if (m.t === 'done') return { t: 'done' }
   if ((m.t === 'partial' || m.t === 'final') && typeof m.text === 'string') return { t: m.t, text: m.text }
   if (m.t === 'error') return { t: 'error', message: typeof m.message === 'string' ? m.message : 'speech failed' }
   return null
