@@ -53,8 +53,10 @@ export interface OnboardingStatus {
   detected?: OnboardingDetected
   templates?: { id: string; label: string; description: string }[]
 }
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']
+/** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
+export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
@@ -1216,7 +1218,7 @@ export interface UsageRow {
 /** One line of a usage breakdown. `key` is a day, model id, payer, agent id, feature or chat id ('' = none). */
 export interface UsageBreakdownRow { key: string; calls: number; inputTokens: number; outputTokens: number; usd: number; priced: boolean; /** Payer rows only: why the API key paid (see PayReason). */ reason?: PayReason }
 export type UsageGroup = 'day' | 'model' | 'payer' | 'bot' | 'feature' | 'chat'
-/** Payer keys: chatgpt_plan, claude_code, local, or '<provider>_key'. */
+/** Payer keys: chatgpt_plan, claude_plan, claude_code, local, or '<provider>_key'. */
 export interface UsageResponse {
   /** Per-call ledger totals, grouped. Absent on old servers. */
   breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
@@ -1427,7 +1429,7 @@ export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
 /** Call transcription. `live` streams to gpt-live-transcribe; `apple` is on-device SFSpeechRecognizer. Either falls back to the other when down. */
 export type Transcriber = 'live' | 'apple'
 /** Events from the on-device Apple recognizer helper (macOS). */
-export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'error'; message: string } | { t: 'exit' }
+export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'done' } | { t: 'error'; message: string } | { t: 'exit' }
 /** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
 export type ListenMode = 'always' | 'ptt'
 export interface VoiceSettings {
@@ -1473,10 +1475,13 @@ export interface VoiceOverlayState {
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
-/** What the notch pill is showing. Idle (`voice.active` and meeting both false) hides it. */
+/** A working Bot and the approval queue. Tool name and step only, never arguments: the pill is on screen in public. */
+export interface NotchRun { agentName: string | null; tool: string | null; step: number; startedAt: number | null; pendingApprovals: number; approvalId: string | null }
+/** What the notch pill is showing. Idle (no voice, no meeting, no `run`) hides it. */
 export interface NotchState {
   voice: { active: boolean; muted: boolean; level: number[] }
   meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
+  run?: NotchRun | null
 }
 /** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
 export interface NotchPrefs {
@@ -1486,6 +1491,9 @@ export interface NotchPrefs {
   /** Display id from the desktop, or '' for automatic. */
   display: string
 }
+/** Dictate anywhere (desktop, macOS). Off by default; the shortcut is registered only while on. */
+export interface DictationPrefs { on: boolean; shortcut: string }
+export const DEFAULT_DICTATION: DictationPrefs = { on: false, shortcut: 'Control+Option+D' }
 export interface NotchDisplay { id: string; label: string }
 
 /** Instant voice commands (desktop). A closed list: it grows only by code review and is deliberately not a setting. */
@@ -1675,6 +1683,12 @@ export interface DesktopApi {
     openAccessibility(): Promise<void>
     /** A live call hears the speech already, so a hold during one never runs a command. Can only block. */
     callActive(active: boolean): Promise<void>
+  }
+  /** Dictate anywhere. Insertion happens in the main process; no text or insert call crosses to the renderer. */
+  dictation?: {
+    getSettings(): Promise<DictationPrefs>
+    setSettings(patch: Partial<DictationPrefs>): Promise<{ ok: true; settings: DictationPrefs } | { ok: false; error: string; settings: DictationPrefs }>
+    openAccessibility(): Promise<void>
   }
   /** Menu-bar pill. Does not replace the floating voice widget. */
   notch?: {

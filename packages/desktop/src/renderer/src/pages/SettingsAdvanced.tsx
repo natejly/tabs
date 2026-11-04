@@ -4,6 +4,7 @@ import { api, errText, getConnection } from '../api'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
 import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
+import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { SettingRow } from './settingRow'
@@ -34,7 +35,8 @@ export function ModelsPage({ save }: { save: Save }) {
       <div className="stack gap">
         <p className="hint">API keys are stored encrypted and are not shown again.</p>
         <ChatGptPlan />
-        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+        <PluginSettings place="models" />
+        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
         {devMode && <LocalBackends reload={reload} />}
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}

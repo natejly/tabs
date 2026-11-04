@@ -53,7 +53,9 @@ test('exit fails pending requests; spawn failure resolves ok:false', async () =>
 test('invalid ops are refused without writing to stdin', async () => {
   const f = fake()
   const bad = [{ op: 'shell', command: 'id' }, { op: 'media', key: 'launch' }, { op: 'window', position: 'sideways' }, { op: 'open', bundleId: '/Applications/X.app' },
-    { op: 'open', bundleId: 'a b' }, { op: 'open', bundleId: '-a' }, { op: 'media', key: 'mute', extra: 1 }, { op: 'apps', x: 1 }, null, 'apps']
+    { op: 'open', bundleId: 'a b' }, { op: 'open', bundleId: '-a' }, { op: 'media', key: 'mute', extra: 1 }, { op: 'apps', x: 1 }, null, 'apps',
+    // the shared helper also serves Dictate anywhere; this client must never reach those ops
+    { op: 'capture' }, { op: 'paste', text: 'x' }, { op: 'copy', text: 'x' }, { op: 'paste' }, { op: 'open', bundleId: 'com.apple.iCal', text: 'x' }]
   for (const o of bad) assert.deepEqual(await f.client.request(o as never), { ok: false, error: 'refused' })
   assert.deepEqual(f.written, [])
   assert.equal(validOp({ op: 'open', bundleId: 'com.apple.iCal' }), true)

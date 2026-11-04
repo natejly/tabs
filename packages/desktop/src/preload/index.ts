@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
-import type { AppleSttEvent, CommandPrefs, DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
+import type { AppleSttEvent, CommandPrefs, DesktopApi, DictationPrefs, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -78,6 +78,11 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
+  dictation: {
+    getSettings: () => ipcRenderer.invoke('dictation:getSettings'),
+    setSettings: (patch: Partial<DictationPrefs>) => ipcRenderer.invoke('dictation:setSettings', patch),
+    openAccessibility: () => ipcRenderer.invoke('dictation:openAccessibility'),
+  },
   notch: {
     getSettings: () => ipcRenderer.invoke('notch:getSettings'),
     setSettings: (patch: Partial<NotchPrefs>) => ipcRenderer.invoke('notch:setSettings', patch),

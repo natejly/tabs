@@ -190,21 +190,40 @@ export const IMAGE_STUB = '[image removed: it was too large or unreadable for th
 
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
 export const SCREENSHOT_STUB = '[screenshot omitted]'
+export const PAGE_STUB = '[page image omitted: read it again if you still need it]'
+export const PAGE_KEEP = 12
 /**
  * Images a tool handed the model (`ToolCtx.attach`) are big and go stale at once: keep only the latest `keep`, turn the older
- * ones into a short text. Pure; messages with nothing to change are returned as they are. User-attached images are never touched.
+ * ones into a short text. Images of a document tool (`isDocTool`, `ToolDef.keepImages`) are read across rounds: those from the
+ * current turn keep the latest `PAGE_KEEP` instead, and earlier turns fall back to `keep`. Pure; messages with nothing to change
+ * are returned as they are. User-attached images are never touched.
  */
-export function pruneImages(msgs: Msg[], keep = 2): Msg[] {
+export function pruneImages(msgs: Msg[], keep = 2, isDocTool?: (toolName: string) => boolean): Msg[] {
   const isImg = (b: unknown) => (b as { type?: string })?.type === 'image'
-  const results = (m: Msg) => (m.role === 'user' && Array.isArray(m.content) ? m.content.filter((b) => b.type === 'tool_result') : [])
-  let n = msgs.reduce((a, m) => a + results(m).reduce((x, r) => x + (Array.isArray(r.content) ? r.content.filter(isImg).length : 0), 0), 0)
-  if (n <= keep) return msgs
-  let drop = n - keep
-  return msgs.map((m) => {
-    if (drop <= 0 || !results(m).some((r) => Array.isArray(r.content) && r.content.some(isImg))) return m
-    const content = (m.content as Exclude<Msg['content'], string>).map((b) =>
+  const names = new Map<string, string>()
+  for (const m of msgs) if (m.role === 'assistant' && Array.isArray(m.content)) for (const b of m.content) if (b.type === 'tool_use') names.set(b.id, b.name)
+  let turn = 0 // the newest user message with anything but tool results starts the current turn
+  msgs.forEach((m, i) => { if (m.role === 'user' && (typeof m.content === 'string' || m.content.some((b) => b.type !== 'tool_result'))) turn = i })
+  const slots: { m: number; b: number; x: number; doc: boolean; cur: boolean }[] = []
+  msgs.forEach((m, mi) => {
+    if (m.role !== 'user' || !Array.isArray(m.content)) return
+    m.content.forEach((b, bi) => {
+      if (b.type !== 'tool_result' || !Array.isArray(b.content)) return
+      const doc = !!isDocTool?.(names.get(b.tool_use_id) ?? '')
+      b.content.forEach((x, xi) => { if (isImg(x)) slots.push({ m: mi, b: bi, x: xi, doc, cur: doc && mi >= turn }) })
+    })
+  })
+  const drop = new Set<string>()
+  const mark = (list: typeof slots, n: number) => list.slice(0, Math.max(0, list.length - n)).forEach((s) => drop.add(`${s.m}.${s.b}.${s.x}`))
+  mark(slots.filter((s) => s.cur), PAGE_KEEP)
+  mark(slots.filter((s) => !s.cur), keep)
+  if (!drop.size) return msgs
+  const doc = new Map(slots.map((s) => [`${s.m}.${s.b}.${s.x}`, s.doc]))
+  return msgs.map((m, mi) => {
+    if (!slots.some((s) => s.m === mi && drop.has(`${mi}.${s.b}.${s.x}`))) return m
+    const content = (m.content as Exclude<Msg['content'], string>).map((b, bi) =>
       b.type === 'tool_result' && Array.isArray(b.content)
-        ? { ...b, content: b.content.map((x) => (isImg(x) && drop > 0 ? (drop--, { type: 'text' as const, text: SCREENSHOT_STUB }) : x)) }
+        ? { ...b, content: b.content.map((x, xi) => { const k = `${mi}.${bi}.${xi}`; return drop.has(k) ? { type: 'text' as const, text: doc.get(k) ? PAGE_STUB : SCREENSHOT_STUB } : x }) }
         : b,
     )
     return { ...m, content } as Msg
@@ -277,11 +296,11 @@ export class Messages {
     return changed
   }
   /** `pruneImages` on the stored history, so at most `keep` tool images persist. */
-  pruneToolImages(sessionId: string, keep = 2): void {
+  pruneToolImages(sessionId: string, keep = 2, isDocTool?: (toolName: string) => boolean): void {
     const rows = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]
     if (!rows.some((r) => r.data.includes('"image"'))) return
     const before = rows.map((r) => JSON.parse(r.data) as Msg)
-    const after = pruneImages(before, keep)
+    const after = pruneImages(before, keep, isDocTool)
     const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
     after.forEach((m, i) => { if (m !== before[i]) upd.run(JSON.stringify(m), rows[i].id) })
   }

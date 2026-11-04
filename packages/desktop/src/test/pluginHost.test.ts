@@ -162,3 +162,18 @@ test('a plugin with requires shows its settings only while the required plugin i
   h.sync(['b'])
   assert.deepEqual(h.snapshot().settings, [])
 })
+
+test('dictation unmounts with voice, so its global shortcut cannot outlive its hidden settings', () => {
+  let shortcut = false
+  const h = createPluginHost()
+  h.add({ id: 'voice' })
+  h.add({ id: 'dictation', settings: [{ id: 'dictation', title: 'Dictate anywhere', place: 'voice' }], shortcuts: () => { shortcut = true; return () => { shortcut = false } } })
+  h.sync(enabledDesktopIds(h.ids(), []))
+  assert.equal(shortcut, true)
+  h.sync(enabledDesktopIds(h.ids(), ['voice']))
+  assert.equal(shortcut, false)
+  assert.deepEqual(h.snapshot().settings, [])
+  h.sync(enabledDesktopIds(h.ids(), []))
+  assert.equal(shortcut, true)
+  assert.deepEqual(enabledDesktopIds(['voice', 'dictation'], ['dictation']), ['voice'])
+})

@@ -47,7 +47,8 @@ export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
 export const OPENAI_CHEAP = 'openai:gpt-6-luna'
 export const FIREWORKS_FAST = 'fireworks:accounts/fireworks/routers/glm-5p3-fast'
 
-/** The small model of each provider. Never another provider's: that would reset the Bot's session. */
+/** The small model of each provider. Never another provider's: that would reset the Bot's session.
+ *  No `claude-cli` entry on purpose: triage, the steer ack and fast voice turns then skip it, which saves the owner's plan usage. */
 export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: FIREWORKS_FAST }
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
 const TIERS: Record<ProviderId, { medium: string; low: string }> = {
@@ -55,7 +56,10 @@ const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
   fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_FAST },
   local: { medium: 'local:default', low: 'local:default' },
+  'claude-cli': { medium: 'claude-cli:claude-sonnet-5-5', low: 'claude-cli:claude-haiku-5-5' },
 }
+/** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
+export const warmable = (p: ProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
 export const tierModel = (provider: ProviderId, tier: 'medium' | 'low'): string => TIERS[provider][tier]
 const openAiModel = (id: string) => OPENAI_MODELS.find((m) => m.id === id)
 const money = (n: number) => `$${n}`

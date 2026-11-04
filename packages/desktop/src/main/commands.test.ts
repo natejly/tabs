@@ -122,8 +122,11 @@ function rig(over: Partial<RouterDeps> = {}) {
   const releases: string[] = []
   const rel = (tag = '') => (p: 'up' | 'cancel') => { releases.push(tag + p); log.push(`release:${p}`) }
   const fire = (ms: number) => { for (const [k, t] of [...timers]) if (t.ms === ms) { timers.delete(k); t.fn() } }
-  const say = (t: string) => r.onStt({ t: 'final', text: t } as AppleSttEvent)
-  return { r, log, releases, rel, fire, shown, say, timers, setText: (t: string) => { text = t }, text: () => text }
+  // The helper sends one final per segment, then done; only done decides.
+  const seg = (t: string) => r.onStt({ t: 'final', text: t } as AppleSttEvent)
+  const done = () => r.onStt({ t: 'done' })
+  const say = (t: string) => { seg(t); done() }
+  return { r, log, releases, rel, fire, shown, say, seg, done, timers, setText: (t: string) => { text = t }, text: () => text }
 }
 
 test('router: non-match releases up exactly once', () => {
@@ -158,6 +161,41 @@ test('router: timeout releases up, a late final does nothing', async () => {
   assert.deepEqual(x.releases, ['up'])
   assert.ok(x.log.includes('discard'))
   assert.ok(!x.log.some((l) => l.startsWith('run')))
+})
+
+test('router: a deny phrase spoken before a pause blocks the command spoken after it', async () => {
+  const x = rig()
+  x.r.down(); x.seg('delete everything'); x.r.up(x.rel()); x.seg('open calendar'); x.done()
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(x.releases, ['up'])
+  assert.ok(!x.log.some((l) => l.startsWith('run') || l.startsWith('audit')))
+})
+
+test('router: segments are judged as one utterance', async () => {
+  const x = rig()
+  x.r.down(); x.seg('open'); x.r.up(x.rel()); x.seg('calendar'); x.done()
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(x.releases, ['cancel'])
+  assert.deepEqual(x.log.filter((l) => l.startsWith('run')), ['run:open-app'])
+  const y = rig()
+  y.r.down(); y.seg('open calendar'); y.seg('and delete the files'); y.r.up(y.rel()); y.done()
+  assert.deepEqual(y.releases, ['up'])
+  assert.ok(!y.log.some((l) => l.startsWith('run')))
+})
+
+test('router: a final without done never runs; the timeout releases up. An empty done releases up', async () => {
+  const x = rig()
+  x.r.down(); x.r.up(x.rel()); x.seg('open calendar')
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(x.releases, [])
+  assert.ok(!x.log.some((l) => l.startsWith('run')))
+  x.fire(FINAL_TIMEOUT_MS)
+  assert.deepEqual(x.releases, ['up'])
+  x.done()
+  assert.deepEqual(x.releases, ['up'])
+  const y = rig()
+  y.r.down(); y.r.up(y.rel()); y.done()
+  assert.deepEqual(y.releases, ['up'])
 })
 
 test('router: error and exit release up', () => {
@@ -284,7 +322,7 @@ test('host: a hold runs the matched command through act, and callActive blocks',
   x.host.route.down(); await tick()
   const rel: string[] = []
   x.host.route.up((p) => rel.push(p))
-  x.host.onStt({ t: 'final', text: 'move window left' }); await tick()
+  x.host.onStt({ t: 'final', text: 'move window left' }); x.host.onStt({ t: 'done' }); await tick()
   assert.deepEqual(rel, ['cancel'])
   assert.deepEqual(x.ops.filter((o) => o.op === 'window'), [{ op: 'window', position: 'left' }])
   assert.deepEqual(x.audits, [{ kind: 'window', target: 'left' }])
@@ -293,18 +331,18 @@ test('host: a hold runs the matched command through act, and callActive blocks',
   x.host.route.down(); x.host.route.up((p) => rel2.push(p))
   assert.deepEqual(rel2, ['up'])
   x.host.handlers['commands:callActive']!(false)
-  x.host.route.down(); x.host.handlers['commands:callActive']!(1); x.host.route.up((p) => rel2.push(p)); x.host.onStt({ t: 'final', text: 'mute' }); await tick()
+  x.host.route.down(); x.host.handlers['commands:callActive']!(1); x.host.route.up((p) => rel2.push(p)); x.host.onStt({ t: 'final', text: 'mute' }); x.host.onStt({ t: 'done' }); await tick()
   assert.equal(rel2.at(-1), 'up')
 })
 
 test('host: search opens only the engine url; an app outside the list is refused', async () => {
   const x = hostRig()
   x.host.sync(); await tick()
-  x.host.route.down(); await tick(); x.host.route.up(() => {}); x.host.onStt({ t: 'final', text: 'search for owls' }); await tick()
+  x.host.route.down(); await tick(); x.host.route.up(() => {}); x.host.onStt({ t: 'final', text: 'search for owls' }); x.host.onStt({ t: 'done' }); await tick()
   assert.deepEqual(x.opened, [`${SEARCH_ENGINES[0].url}owls`])
   const y = hostRig({ on: true, search: 'off' })
   y.host.sync(); await tick()
-  y.host.route.down(); await tick(); y.host.route.up(() => {}); y.host.onStt({ t: 'final', text: 'search for owls' }); await tick()
+  y.host.route.down(); await tick(); y.host.route.up(() => {}); y.host.onStt({ t: 'final', text: 'search for owls' }); y.host.onStt({ t: 'done' }); await tick()
   assert.deepEqual(y.opened, [])
 })
 
