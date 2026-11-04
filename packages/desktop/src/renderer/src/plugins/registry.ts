@@ -30,9 +30,10 @@ import notch from './notch'
 import dictation from './dictation'
 import chromeimport from './chromeimport'
 import coding from './coding'
+import avatar from './avatar'
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
-  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [google, memory, voice, meetings, notch, dictation, chromeimport, coding] }
+  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [google, memory, voice, meetings, notch, dictation, chromeimport, coding, avatar] }
 }
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())

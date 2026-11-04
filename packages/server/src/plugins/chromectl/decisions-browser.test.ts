@@ -67,7 +67,7 @@ test('read_page lines parse into BrowserReadV1', () => {
 
 test('navigate, read, click on a trusted site runs end to end without asking', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const { fetch, reqs } = scripted([[fc('navigate', { url: 'https://shop.example.com/', tab_id: null }, 'c1'), fc('read_page', T({ filter: 'all' }), 'c2')], [fc('click', T({ target: '1' }), 'c3')], [fc('get_page_text', T(), 'c4')], [say('The widget costs $5.')]])
   const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 'How much is a widget?', fetch, source: 'user' })
   assert.deepEqual([r.text, r.steps, r.error], ['The widget costs $5.', 4, undefined])
@@ -106,7 +106,7 @@ test('approval: an unallowed site and a sensitive control force the card; a deni
   assert.equal(s.web.log.length, 0)
 
   // trusted site, but "Buy now" is a payment control: still forced
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const b = scripted([[fc('click', T({ target: '2' }), 'c1')], [say('done')]])
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: b.fetch, source: 'user' })
   assert.equal(s.gates.at(-1).force, true)
@@ -124,12 +124,12 @@ test('approval: an unallowed site and a sensitive control force the card; a deni
   ;(s.ctx.approvals as any).gate = async (p: any) => (s.gates.push(p), { ok: true, authorizedBy: 'approval', always: true, ownerAlways: true })
   s.web.url = 'https://shop.example.com/'
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([[fc('click', T({ target: '1' }), 'c1')], [say('ok')]]).fetch, source: 'user' })
-  assert.deepEqual(getSites(s.ctx), ['example.com'])
+  assert.deepEqual(getSites(s.ctx), ['shop.example.com'])
 })
 
 test('Bot Skip permissions: the gate gets skip=true, and a payment control is a payment input', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   s.ctx.agents.update(s.t.agent.id, { skipPermissions: true })
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([[fc('click', T({ target: '2' }), 'c1')], [say('done')]]).fetch, source: 'user' })
   assert.equal(s.gates.at(-1).skip, true)
@@ -181,7 +181,7 @@ test('no OpenAI key: a clear error and no request', async () => {
 
 test('after one failed call in a step the rest are skipped', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const f = scripted([[fc('click', T({ target: '99' }), 'c1'), fc('read_page', T({ filter: 'all' }), 'c2'), fc('list_tabs', {}, 'c3')], [say('recovered')]])
   const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: f.fetch, source: 'user' })
   assert.equal(r.text, 'recovered')
@@ -217,7 +217,7 @@ test('wait_for polls the page text; bad arguments are errors, not crashes', asyn
 
 test('the step limit ends the loop, and the last request cannot call tools', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const f = scripted(Array.from({ length: MAX_STEPS }, (_, i) => [fc('list_tabs', {}, `c${i}`)]))
   const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: f.fetch, source: 'user' })
   assert.equal(r.steps, MAX_STEPS)
@@ -268,7 +268,7 @@ test('an implicit-default Bot still gets an approval gate on a non-allowed site'
 
 test('runBrowse keeps only the last 2 page observations in full; earlier ones become a stub', async () => {
   const s = await setup()
-  setSites(s.ctx, ['example.com'])
+  setSites(s.ctx, ['shop.example.com'])
   const rp = (id: string) => fc('read_page', T({ filter: 'all' }), id)
   const { fetch, reqs } = scripted([[rp('c1')], [rp('c2')], [rp('c3')], [rp('c4')], [say('done')]])
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch, source: 'user' })

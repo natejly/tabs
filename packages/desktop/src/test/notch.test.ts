@@ -3,6 +3,8 @@ import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 import type { ChildProcess } from 'node:child_process'
 import { captureExclusions, createSck } from '../main/sck'
+import { readFileSync } from 'node:fs'
+import { notchRun, trackStatus, trackTool, type RunTrack } from '../main/runs'
 import { createNotchProc, notchWindowIds } from '../main/notchProc'
 import { createPluginHost, panelsIn } from '../renderer/src/lib/pluginHost'
 import { notchDesktop } from '../renderer/src/plugins/notch'
@@ -70,11 +72,11 @@ test('ready sharing none is the capture exclusion list', () => {
 
 test('pill mapping: idle hidden, voice waveform, meeting timer, both', () => {
   const idle: NotchState = { voice: { active: false, muted: false, level: [] }, meeting: { recording: false, transcribing: false, startedAt: null } }
-  assert.deepEqual(pillOf(idle), { show: false, voice: false, meeting: false })
-  assert.deepEqual(pillOf({ ...idle, voice: { active: true, muted: false, level: [0.2] } }), { show: true, voice: true, meeting: false })
-  assert.deepEqual(pillOf({ ...idle, meeting: { recording: true, transcribing: true, startedAt: 5 } }), { show: true, voice: false, meeting: true })
-  assert.deepEqual(pillOf({ ...idle, meeting: { recording: false, transcribing: true, startedAt: 5 } }), { show: true, voice: false, meeting: true })
-  assert.deepEqual(pillOf({ voice: { active: true, muted: true, level: [] }, meeting: { recording: true, transcribing: false, startedAt: 5 } }), { show: true, voice: true, meeting: true })
+  assert.deepEqual(pillOf(idle), { show: false, voice: false, meeting: false, run: false })
+  assert.deepEqual(pillOf({ ...idle, voice: { active: true, muted: false, level: [0.2] } }), { show: true, voice: true, meeting: false, run: false })
+  assert.deepEqual(pillOf({ ...idle, meeting: { recording: true, transcribing: true, startedAt: 5 } }), { show: true, voice: false, meeting: true, run: false })
+  assert.deepEqual(pillOf({ ...idle, meeting: { recording: false, transcribing: true, startedAt: 5 } }), { show: true, voice: false, meeting: true, run: false })
+  assert.deepEqual(pillOf({ voice: { active: true, muted: true, level: [] }, meeting: { recording: true, transcribing: false, startedAt: 5 } }), { show: true, voice: true, meeting: true, run: false })
   assert.deepEqual(bars([2, -1, 0.25]), [1, 0, 0.25, 0, 0])
   assert.equal(oneLine('  hello\nthere  '), 'hello there')
   assert.equal(oneLine(''), '')
@@ -190,4 +192,77 @@ test('status before the helper starts replays only the latest, and not after a r
   assert.equal(sent.length, 1)
   assert.ok(sent[0]!.includes('Finishing'))
   assert.equal(proc.running(), true)
+})
+
+const RUN = { agentName: 'Ada', tool: 'web_search', step: 2, startedAt: 1_700_000_000_000, pendingApprovals: 1, approvalId: 'appr:1' }
+const withRun = (run: unknown) => JSON.stringify({ ...JSON.parse(encodeTo(state())!), run })
+
+test('notch run state and open id round-trip; bad runs drop the whole message', () => {
+  for (const m of [{ ...state(), run: RUN }, { ...state(), run: null }, { ...state(), run: { ...RUN, agentName: null, tool: null, pendingApprovals: 0, approvalId: null, startedAt: null } }] as ToHelper[]) assert.deepEqual(decodeTo(encodeTo(m)!), m)
+  assert.ok(!('run' in decodeTo(encodeTo(state())!)!))
+  assert.deepEqual(decodeFrom(encodeFrom({ v: 1, op: 'open', id: 'inbox:a-1' })!), { v: 1, op: 'open', id: 'inbox:a-1' })
+  assert.deepEqual(decodeFrom('{"v":1,"op":"open"}'), { v: 1, op: 'open' })
+  for (const bad of [
+    { ...RUN, agentName: 'a\u0007b' }, { ...RUN, tool: 'two words' }, { ...RUN, tool: 'a/b' }, { ...RUN, step: -1 }, { ...RUN, step: 1.5 },
+    { ...RUN, pendingApprovals: '1' }, { ...RUN, pendingApprovals: 0, approvalId: 'x' }, { ...RUN, approvalId: 'a/b' }, 'run', [],
+  ]) assert.equal(decodeTo(withRun(bad)), null, JSON.stringify(bad))
+  for (const id of ['a/b', 'a\nb', '', 5]) assert.equal(decodeFrom(JSON.stringify({ v: 1, op: 'open', id })), null)
+  for (const op of ['approve', 'deny']) assert.equal(decodeFrom(`{"v":1,"op":"${op}","id":"x"}`), null)
+  const m = decodeTo(withRun({ ...RUN, input: { q: 'SECRET' }, extra: 1 })) as Extract<ToHelper, { op: 'state' }>
+  assert.deepEqual(m.run, RUN)
+})
+
+test('run tracking: steps, idle, late tools', () => {
+  const runs = new Map<string, RunTrack>()
+  trackStatus(runs, 'a', 'thinking', 100)
+  assert.equal(trackTool(runs, 'a', 't1', 'bash', 110), true)
+  assert.equal(trackTool(runs, 'a', 't1', 'other', 120), false) // running -> done update
+  assert.deepEqual([runs.get('a')!.step, runs.get('a')!.tool], [1, 'bash'])
+  trackStatus(runs, 'a', 'working', 130)
+  assert.equal(runs.get('a')!.startedAt, 100)
+  assert.equal(trackTool(runs, 'a', 't2', 'read', 140), true)
+  assert.deepEqual([runs.get('a')!.step, runs.get('a')!.tool], [2, 'read'])
+  trackStatus(runs, 'a', 'idle', 150)
+  assert.equal(runs.size, 0)
+  assert.equal(trackTool(runs, 'a', 't3', 'bash', 160), false)
+  assert.equal(runs.size, 0)
+})
+
+test('notchRun picks one Bot, gates on live and halted, and never carries arguments', () => {
+  const agents = new Map([['a', { name: 'Ada', status: 'working' as const }], ['b', { name: 'Bo', status: 'working' as const }]])
+  const runs = new Map<string, RunTrack>()
+  const w = { live: true, halted: false, agents, runs, approvals: new Set<string>() }
+  assert.equal(notchRun(w), null)
+  trackStatus(runs, 'a', 'working', 100); trackStatus(runs, 'b', 'working', 200)
+  trackTool(runs, 'a', 't', 'bash', 1)
+  assert.equal(notchRun(w)!.agentName, 'Bo')
+  assert.equal(notchRun({ ...w, live: false }), null)
+  assert.equal(notchRun({ ...w, halted: true }), null)
+  const pend = notchRun({ ...w, runs: new Map(), approvals: new Set(['x:1', 'y']) })
+  assert.deepEqual(pend, { agentName: null, tool: null, step: 0, startedAt: null, pendingApprovals: 2, approvalId: 'x:1' })
+  runs.get('b')!.tool = 'bad name/!'
+  agents.set('b', { name: ' Bo\nthe\u0007  Bot ', status: 'working' })
+  const r = notchRun(w)!
+  assert.equal(r.tool, null)
+  assert.equal(r.agentName, 'Bo the Bot')
+  agents.set('b', { name: 'a'.repeat(59) + '😀😀', status: 'working' })
+  const cp = notchRun(w)!.agentName!
+  assert.ok(cp.endsWith('😀') && !cp.endsWith('😀😀') && Array.from(cp).length === 60)
+  assert.ok(!JSON.stringify(cp).includes('\\ud'))
+  agents.set('b', { name: ' Bo\nthe\u0007  Bot ', status: 'working' })
+  // same path as events.ts: a tool entry whose input holds a secret
+  const e = { body: { kind: 'tool_call', toolUseId: 'u', name: 'bash', input: { cmd: 'SECRET-ARG' }, output: 'SECRET-ARG' } } as any
+  trackTool(runs, 'a', e.body.toolUseId, e.body.name, 2)
+  runs.get('a')!.startedAt = 500
+  const out = notchRun(w)!
+  assert.equal(out.tool, 'bash')
+  assert.ok(!JSON.stringify(out).includes('SECRET-ARG'))
+  assert.ok(encodeTo({ ...state(), run: out } as ToHelper))
+})
+
+test('the notch never answers an approval card', () => {
+  for (const f of ['native/notch/Sources/boathouse-notch/main.swift', 'src/main/notchPlugin.ts']) {
+    const src = readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')
+    for (const bad of [/"approve"/, /"deny"/, /\/resolve/, /actionHash/]) assert.doesNotMatch(src, bad, `${f} ${bad}`)
+  }
 })
