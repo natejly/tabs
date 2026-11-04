@@ -19,6 +19,7 @@ const canvas: PluginManifest = {
   ] },
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   collections: ['canvases', 'canvas_versions', 'canvas_state'],
   guide: CANVAS_GUIDE,
   library: (ctx, q) => canvases(ctx).list(q.agentId).map((c) => ({

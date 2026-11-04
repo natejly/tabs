@@ -272,6 +272,8 @@ public struct AppRow: Codable, Equatable, Sendable, Identifiable {
     public var usedBy: [String]?
     public var version: String?
     public var alwaysOn: Bool?
+    /// On for a newly created Bot; absent on always-on rows.
+    public var defaultOn: Bool?
     public var enabledGlobally: Bool?
     public var app: Bool?
     /// Present on installed packages (`GET /api/plugins/manage`); only its presence matters.
