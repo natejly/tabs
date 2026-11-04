@@ -121,7 +121,7 @@ test('title follows the tool, names the chat\'s Bot; no raw tool ids; Always lab
   assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
   assert.ok(h.includes('Always allow (all chats)') && h.includes('Allow in this chat') && h.includes('Remembers writing files for this chat only'))
   assert.ok(!h.includes('box_write_file'))
-  assert.ok(h.includes('Waiting for you'))
+  assert.ok(h.includes('Needs your OK'))
 })
 
 test('expiry: attended cards show the clock only in the last 5 minutes and read Expired once past expiresAt', () => {

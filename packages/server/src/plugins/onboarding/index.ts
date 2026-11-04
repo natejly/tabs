@@ -210,12 +210,13 @@ const widgets: Record<string, WidgetType> = {
         },
       },
       confirm: {
+        ownerOnly: true,
         async run(ctx, w) {
           const st = load(ctx)
           guard(st)
           if (st.step !== 'defaults') throw new Error('Not on the defaults step')
           const cur = ctx.settings.get()
-          rawCtx(ctx).settings.put({ model: sensibleModel(ctx), ...autonomyPatch('high'), budget: { ...cur.budget, ntfy: true } }) // kernel write kept as before 6A; device-reachable, owner gate is an open question (PR 6A)
+          rawCtx(ctx).settings.put({ model: sensibleModel(ctx), ...autonomyPatch('high'), budget: { ...cur.budget, ntfy: true } }) // kernel write; confirm is ownerOnly (widget hook), a device cannot trigger it
           return advance(ctx, st, w.entryId)
         },
       },

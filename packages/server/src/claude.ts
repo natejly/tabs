@@ -60,6 +60,8 @@ export interface ReviewRequest {
   sessionId?: string
   /** Usage ledger source (default 'reviewer'). */
   source?: string
+  /** Aborts the call (Stop all); combined with the review timeout. */
+  signal?: AbortSignal
   /** Set by the budget wrapper; the real client reports the call's token usage through it. */
   onUsage?: (t: Tokens) => void
   /** Set by the provider client: which connection paid, and a chat notice if it switched. */
@@ -252,7 +254,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
       system: req.system,
       messages: [{ role: 'user', content: req.user }],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: req.schema } },
-    }, { signal: AbortSignal.timeout(REVIEW_TIMEOUT_MS) })
+    }, { signal: AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]) })
     req.onUsage?.(tokensOf(r as unknown as BetaMessage))
     const text = r.content.find((b) => b.type === 'text')
     if (!text || text.type !== 'text') throw new Error('Reviewer returned no text')
@@ -416,6 +418,7 @@ const OUT_OF_QUOTA = /usage.?limit|plan.?limit|quota|credit balance|insufficient
  */
 export function retryDelay(e: unknown, attempt: number): number | null {
   if (attempt > MAX_RETRIES) return null
+  if (e instanceof TtftTimeout && attempt > 1) return null // each attempt is a silent cap-long wait; one retry, not 5x3min
   const x = e as any
   if (OUT_OF_QUOTA.test(`${x?.code ?? ''} ${bodyType(e) ?? ''} ${x?.message ?? ''}`)) return null
   const step = guardTiming.retryMs
