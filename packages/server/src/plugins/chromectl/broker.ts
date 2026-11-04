@@ -8,6 +8,7 @@ import { extensionPaired } from '../capture/index.js'
 import { allowedOrigins } from './pair.js'
 import { clearGrants, getSites } from './policy.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { log } from '../../log.js'
 
 /** What the broker needs from a socket: a `ws` WebSocket, or a fake in tests. */
 export interface Sock {
@@ -70,6 +71,7 @@ export class Broker {
         this.sock = ws
         this.seen = true
         this.stopped = false
+        log.info('chromectl', 'chrome extension connected')
         if (ws.ping) {
           beat = setInterval(() => {
             ws.ping!()
@@ -83,7 +85,8 @@ export class Broker {
       }
       this.onMessage(ws, m)
     })
-    ws.on('close', () => {
+    ws.on('close', (code?: number) => {
+      log.info('chromectl', 'chrome extension closed', { code, active: this.sock === ws }) // numeric code only: the reason is client-controlled
       clearTimeout(hello)
       stopBeat()
       this.failPending(ws)

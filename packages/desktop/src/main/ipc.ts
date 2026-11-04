@@ -64,6 +64,7 @@ export interface IpcDeps { quick: QuickEntry; popouts: PopOuts; overlay: () => O
 
 /** `ready` resolves when the server is up (rejects if it could not be started). */
 export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promise<void>, deps: IpcDeps): { handle: IpcHandle } {
+  try { extensionFolder() } catch (e) { console.error('[desktop] extension folder:', e) } // refresh the stable copy Chrome points at; never block startup
   const handle = (channel: string, fn: (...args: any[]) => unknown) =>
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const win = getWindow()

@@ -78,8 +78,8 @@ async function connect() {
         return;
       }
       repaired = false;
-      // 4002: another browser holds the connection. No retry here or from the alarm (it reads lastClose); the next explicit trigger
-      // (enable/token/server change, startup, permission change) reconnects. Legacy 4000 'replaced' is an ordinary reconnect.
+      // 4002: another browser holds the connection. No immediate retry here; the alarm retries once lastClose is older than 45 s, and
+      // explicit triggers (enable/token/server change, startup, permission change) reconnect sooner. Legacy 4000 'replaced' is an ordinary reconnect.
       if (e.code === 4002) return;
       later(backoff);
       backoff = Math.min(backoff * 2, 30000);
@@ -640,7 +640,9 @@ chrome.storage.onChanged.addListener(async (c) => {
 chrome.alarms?.onAlarm.addListener(async (al) => {
   if (al.name !== 'bh-reconnect' || ws || connecting) return;
   const { lastClose } = await store('lastClose');
-  if (lastClose?.code !== 4002) connect();
+  // 4002 is usually our own dead socket that the server reaps within ~30 s (ping 20 s + pong 10 s), e.g. after a service-worker restart.
+  // Retry once it is old enough; a genuine second browser is just refused again.
+  if (lastClose?.code !== 4002 || Date.now() - (lastClose.at || 0) > 45000) connect();
 });
 chrome.tabs.onUpdated.addListener(async (id, info) => { if (info.status === 'complete' && ws && !stopped && (await groupTabs()).some((t) => t.id === id)) mark(id, true); });
 chrome.tabs.onCreated.addListener(adopt);

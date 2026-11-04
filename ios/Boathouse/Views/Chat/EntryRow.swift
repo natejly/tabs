@@ -22,29 +22,14 @@ struct EntryRow: View, Equatable {
             && a.quote == b.quote && a.tag == b.tag && a.stop == b.stop
     }
 
-    /// Small muted per-message time; today shows the clock only, earlier days add the date.
-    @ViewBuilder private func timeLabel(_ edge: Alignment) -> some View {
-        if entry.createdAt > 0 {
-            let d = Date(timeIntervalSince1970: entry.createdAt / 1000)
-            Text(Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : d.formatted(date: .abbreviated, time: .shortened))
-                .font(.caption2).foregroundStyle(Theme.text3).frame(maxWidth: .infinity, alignment: edge)
-        }
-    }
-
     var body: some View {
         switch entry.body {
         case .userMessage(let m):
-            VStack(spacing: 2) {
-                UserBubble(entry: entry, m: m, quote: quote, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
-                if m.initiator == "user", m.from == nil { timeLabel(.trailing) }
-            }
+            UserBubble(entry: entry, m: m, quote: quote, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !NoReply.strip(m.text).isEmpty {
-                VStack(spacing: 2) {
-                    AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), stop: stop, reply: $reply, scrollTo: scrollTo)
-                    timeLabel(.leading)
-                }
+                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), stop: stop, reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId).id(a.approvalId) // fresh @State per approval: a reused card must not keep busy from the last one
         case .routineReport(let r):
