@@ -1673,8 +1673,8 @@ export class Loop {
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial
             authorizedBy = g.authorizedBy
             if (macChat && !gd.force && g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId)
-            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, turn, always: !!g.always }) } catch { /* remembering never fails the call */ }
-            if (g.authorizedBy === 'approval' && g.always && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
+            if (g.authorizedBy === 'approval') try { def.approved?.(g.input ?? input, { ctx, t, turn, always: !!g.always, ownerAlways: !!g.ownerAlways }) } catch { /* remembering never fails the call */ }
+            if (g.authorizedBy === 'approval' && g.ownerAlways && def.alwaysSite) try { const site = def.alwaysSite(g.input ?? input, { ctx, t }); if (site) addTrustedSite(rawCtx(ctx), site) } catch { /* remembering never fails the call */ }
             if (g.input) { edited = describeEdits(input, g.input).keys; input = g.input; editNote = g.note; ctx.tx.update(entryId, { input: redactValue(input) }) } // the owner edited: run what they approved
           }
           // E9: the daemon's own gate is on 'ask' and only takes a human approval, so Skip's 'standing' would be refused. Raise the per-chat Mac card once instead.

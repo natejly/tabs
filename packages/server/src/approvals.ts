@@ -222,6 +222,8 @@ interface Waiter {
   hashOf: (input: Record<string, unknown>) => string
   /** Set by resolve('always') on a remember card. */
   always?: boolean
+  /** The always click came from the owner's own device (fail closed: unknown = not owner); only that may write trustedDomains. */
+  alwaysByOwner?: boolean
   strength?: ApprovalStrength
   nonce?: string
   verify?: (nonce: string, proof: string) => boolean
@@ -250,7 +252,7 @@ export function describeEdits(before: Record<string, unknown>, after: Record<str
 }
 
 /** `steered`: the owner replied in chat instead; not a denial (nothing counts against the Bot). */
-export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner clicked the card's remember button. */ always?: true; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true }
+export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner clicked the card's remember button. */ always?: true; /** `always` and the click came from the owner principal, not a paired device: gates trustedDomains writes. */ ownerAlways?: true; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true }
 
 /**
  * Inbox rows get Approve/Deny buttons only for these low-risk surfaces. Never host_* (the owner's Mac) or outbound (data leaving),
@@ -479,15 +481,15 @@ export class Approvals {
     }
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
-    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown>; always?: boolean }>((resolve) => {
+    const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped'; why?: string; edited?: Record<string, unknown>; always?: boolean; alwaysByOwner?: boolean }>((resolve) => {
       const timer = setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl)
       if (!unattended && !touchid) timer.unref?.() // an owner-turn card must not keep the process alive
       const settle = (r: 'approved' | 'denied' | 'expired' | 'skipped', why?: string, edited?: Record<string, unknown>) => {
         clearTimeout(timer)
         p.signal.removeEventListener('abort', onAbort)
-        const always = this.waiters.get(approvalId)?.always
+        const w = this.waiters.get(approvalId)
         this.waiters.delete(approvalId)
-        resolve({ r, why, edited, always })
+        resolve({ r, why, edited, always: w?.always, alwaysByOwner: w?.alwaysByOwner })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
       this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
@@ -511,7 +513,7 @@ export class Approvals {
         return { ok: false, reason: CHANGED_REASON }
       }
       ctx.tx.update(p.toolEntryId, { status: 'running' })
-      const always = verdict.always ? { always: true as const } : {}
+      const always = verdict.always ? { always: true as const, ...(verdict.alwaysByOwner ? { ownerAlways: true as const } : {}) } : {}
       if (verdict.edited) return { ok: true, authorizedBy: 'approval', input: verdict.edited, note: describeEdits(p.input, verdict.edited).note, ...always }
       return { ok: true, authorizedBy: 'approval', ...always }
     }
@@ -521,10 +523,10 @@ export class Approvals {
   }
 
   /** Owner clicked Approve / Deny / Always allow. False if nothing is pending under that id. */
-  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: undefined, expect?: string): boolean
+  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: undefined, expect?: string, by?: 'owner' | 'device'): boolean
   /** With edits: async, because the edited input is re-checked (the tool's own validation and `prepare`) before anything settles. */
-  resolve(approvalId: string, resolution: ApprovalResolution, proof: string | undefined, edits: Record<string, unknown> | undefined, expect?: string): boolean | Promise<boolean>
-  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: Record<string, unknown>, expect?: string): boolean | Promise<boolean> {
+  resolve(approvalId: string, resolution: ApprovalResolution, proof: string | undefined, edits: Record<string, unknown> | undefined, expect?: string, by?: 'owner' | 'device'): boolean | Promise<boolean>
+  resolve(approvalId: string, resolution: ApprovalResolution, proof?: string, edits?: Record<string, unknown>, expect?: string, by?: 'owner' | 'device'): boolean | Promise<boolean> {
     const w = this.waiters.get(approvalId)
     if (!w) return false
     // The clock is the real guard: setTimeout stalls while a Mac sleeps.
@@ -545,7 +547,10 @@ export class Approvals {
         if (resolution !== 'deny' && !(w.nonce && proof && w.verify?.(w.nonce, proof))) throw new HttpError(403, 'Touch ID is needed to approve this')
       }
       if (resolution === 'always') {
-        if (w.remember) w.always = true
+        if (w.remember) {
+          w.always = true; w.alwaysByOwner = by === 'owner' // a paired device's Always still approves this call (Claude Code session allow) but never trusts a site
+          if (!w.alwaysByOwner) this.ctx.audit.log('approval_always_not_owner', w.botId, { approvalId, toolName: w.toolName })
+        }
         else if (w.grant) { this.ctx.agents.grantTool(w.botId, w.toolName); this.ctx.audit.log('approval_grant', w.botId, { approvalId, toolName: w.toolName }); this.sweep(approvalId, (o) => !!o.grant && o.botId === w.botId && o.toolName === w.toolName) }
         else throw new HttpError(400, 'This request cannot be always-allowed')
       }

@@ -661,3 +661,11 @@ t('F1: not halted, haltSessions is never implied: a waiting card stays waiting',
   x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'allow-once')
   assert.equal((await p).behavior, 'allow')
 })
+
+t('a paired device keeps Always allow for this session (by "device" adds rec.allow)', async (x) => {
+  const p = x.ask('Bash', { command: 'pnpm test' })
+  await waitFor(() => !!x.rec.waiting)
+  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'always', undefined, undefined, undefined, 'device')
+  assert.equal((await p).behavior, 'allow')
+  assert.deepEqual(x.rec.allow, ['Bash:pnpm test'])
+})
