@@ -62,6 +62,9 @@ const SEEN_KEY = 'plugins.installedSeen'
 /** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
+/** Whether the Apps page says a new Bot gets this by default. Packages say no: a fresh install starts switched off for the whole app, even though defaultIds() lists them. */
+export const defaultOn = (m: PluginManifest): boolean => !!m.alwaysOn || !!m.defaultEnabled || (installable(m) && !m.id.startsWith('pkg:'))
+
 export const kindOf = (m: PluginManifest): AppKind => (m.connection ? (m.connection.provider === 'mcp' ? 'mcp' : 'account') : 'builtin')
 
 export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> => ({
@@ -78,7 +81,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
   ...(m.requires ? { requires: m.requires } : {}),
   ...(m.provides?.length ? { provides: m.provides.map(({ slot, id, label }) => ({ slot, id, label })) } : {}),
   ...(m.consumes?.length ? { consumes: m.consumes } : {}),
-  ...(m.id === CORE_PLUGIN || m.alwaysOn ? { alwaysOn: true } : {}),
+  ...(m.id === CORE_PLUGIN || m.alwaysOn || m.partOfCore ? { alwaysOn: true } : {}),
   ...(m.source ? { source: m.source } : {}),
   ...(m.settings ? { settings: m.settings } : {}),
 })
@@ -199,7 +202,8 @@ export class Plugins {
 
   /** Settings > Plugins: the owner turned this plugin off for the whole app. */
   isOff(id: string): boolean {
-    return id !== CORE_PLUGIN && this.ctx.settings.get().disabledPlugins.includes(id)
+    if (id === CORE_PLUGIN || this.map.get(id)?.partOfCore) return false // a stale disabledPlugins entry must not turn off a folded plugin
+    return this.ctx.settings.get().disabledPlugins.includes(id)
   }
 
   /** A skill that a plugin manages (source `pkg:<id>`) is usable only while that plugin is ready. */
@@ -253,7 +257,7 @@ export class Plugins {
   /** Plugin ids a Bot has turned on (`core` always; unmigrated Bots get the pre-v3 set). Unknown ids are kept so a reconnecting MCP server comes back enabled. */
   idsFor(agent: Agent): string[] {
     const ids = agent.plugins ?? LEGACY_PLUGINS
-    const on = this.list().filter((m) => m.alwaysOn && m.id !== CORE_PLUGIN).map((m) => m.id) // hidden always-on plugins (`alwaysOn`)
+    const on = this.list().filter((m) => (m.alwaysOn || m.partOfCore) && m.id !== CORE_PLUGIN).map((m) => m.id) // always-on plugins; partOfCore is a read-time union, so stored lists stay as they were
     return [CORE_PLUGIN, ...on, ...ids.filter((i) => i !== CORE_PLUGIN && !on.includes(i))]
   }
 

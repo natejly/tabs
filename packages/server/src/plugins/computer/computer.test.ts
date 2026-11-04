@@ -204,7 +204,7 @@ test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive
     assert.equal(s.cards.at(-1)!.data.zipped, true)
   } finally { s.cleanup() }
 })
-test('deliver: 500 MB per call cap, outside paths and a missing Files plugin refused', async () => {
+test('deliver: 500 MB per call cap and outside paths refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
   const s = setup()
   try {
     const big = Buffer.alloc(COPY_CALL_MAX / 3 + 1)
@@ -217,9 +217,10 @@ test('deliver: 500 MB per call cap, outside paths and a missing Files plugin ref
     await assert.rejects(s.run({ paths: ['a.bin', 'b.bin', 'c.bin'], zip: true }), /Over 500 MB/)
     await assert.rejects(s.run({ paths: ['/etc/passwd'] }), /outside the box home/)
     await assert.rejects(s.run({ paths: [] }), /1-50 paths/)
-    s.ctx.agents.update(s.main.id, { plugins: s.ctx.plugins.idsFor(s.main).filter((p) => p !== 'files') })
+    // Files is part of Core, so a narrow stored list still delivers
+    s.ctx.agents.update(s.main.id, { plugins: ['core', 'computer'] })
     s.t.agent = s.ctx.agents.get(s.main.id)!
-    await assert.rejects(s.run({ paths: ['a.bin'] }), /Files plugin/)
+    assert.match(await s.run({ paths: ['a.bin'] }), /Delivered to the owner: a\.bin/)
   } finally { s.cleanup() }
 })
 test('deliver: files from a tainted turn keep the source; only an owner click can carry one forward, never the model', async () => {
