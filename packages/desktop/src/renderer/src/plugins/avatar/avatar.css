@@ -77,4 +77,15 @@
 @keyframes ava-ring { 0% { transform: scale(.96); opacity: .9; } 100% { transform: scale(1.22); opacity: 0; } }
 @keyframes ava-tear { 0% { transform: translateY(0); opacity: 1; } 80%, 100% { transform: translateY(6px); opacity: 0; } }
 
+/* Status-row mini (slot chat-status): ~24px, HTML layers only. Marks animate SVG opacity (repaints) and are illegible here, so they are hidden and no SVG element may animate. */
+.ava-mini { position: relative; flex: none; width: 24px; height: 24px; }
+.ava-mini .ava { width: 24px; height: 24px; }
+.ava-mini .mk { display: none; }
+.ava-mini svg, .ava-mini svg * { animation: none !important; }
+.ava-mini .ava-persp { perspective: 80px; }
+.ava-mini .ava[data-mood] .ava-persp { animation: ava-mini-bob 2.4s ease-in-out infinite; }
+.ava-mini .ava-shadow { left: 18%; right: 18%; bottom: 0; height: 3px; animation: ava-mini-shadow 2.4s ease-in-out infinite; }
+@keyframes ava-mini-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@keyframes ava-mini-shadow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.8); opacity: .6; } }
+
 @media (prefers-reduced-motion: reduce) { .ava, .ava * { animation: none !important; transition: none !important; } }

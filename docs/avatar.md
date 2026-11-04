@@ -26,6 +26,10 @@ Face parallax (the face drifting against the body) runs only in the short, livel
 
 Every mood has a face and a mark that read without motion (and not by colour alone). With the system reduced-motion setting on, all animation stops and the still pose remains. Photo avatars draw no face; the marks, shading and status ring still apply.
 
+## Status row mini
+
+While a Bot works, a ~24 px copy of the same character sits left of the status text (the `chat-status` panel slot, rendered by the chat's status and typing rows; crew rows keep their sender avatar). It shows `working` or `thinking`, is `aria-hidden` (the status line is the live region), and the same preference turns it off. Everything that moves is an HTML layer on the compositor (a small bob and a counter-scaling contact shadow, plus the head turn); the SVG marks are hidden and no SVG element animates, so nothing repaints per frame. Reduced motion stops it like the big one.
+
 ## Turning it off
 
 Settings > Appearance > Animated avatar. It is stored per device in `localStorage` (`boathouse.avatarPresence`), defaults on, and takes effect immediately. Off mounts nothing.
