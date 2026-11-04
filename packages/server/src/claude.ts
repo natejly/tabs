@@ -134,7 +134,7 @@ export class BudgetError extends Error {}
 export class HaltedError extends Error {}
 
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
-const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
+export const stallMs = (): number => Number(process.env.BOATHOUSE_STREAM_STALL_MS) || 90_000
 const REVIEW_TIMEOUT_MS = 120_000
 /** Retry policy timing for `withGuards`. Fields so tests and the loop eval can shrink them; production never touches them. `retryMs` is the first backoff step (500ms·2^n, cap 16 steps), `scale` shrinks a provider's Retry-After. */
 export const guardTiming = { retryMs: 500, scale: 1 }

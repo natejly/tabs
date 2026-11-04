@@ -18,7 +18,7 @@ import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
 import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
-import { FAST, providerOf } from './providers/models.js'
+import { FAST, providerOf, warmable } from './providers/models.js'
 import { pruneImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
@@ -834,7 +834,7 @@ export class Loop {
     const agent = ctx.agents.get(agentId)
     if (!agent) throw new HttpError(404, 'No such agent')
     const now = Date.now()
-    if (agent.kind !== 'bot' || !ctx.claude.prewarm || providerOf(ctx.settings.modelFor(agent)) !== 'anthropic' || this.runs.has(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
+    if (agent.kind !== 'bot' || !ctx.claude.prewarm || !warmable(providerOf(ctx.settings.modelFor(agent))) || this.runs.has(agentId) || now - (this.warmed.get(agentId) ?? 0) < PREWARM_MS) return { warmed: false }
     this.warmed.set(agentId, now)
     const settings = ctx.settings.get()
     try {
