@@ -53,8 +53,10 @@ export interface OnboardingStatus {
   detected?: OnboardingDetected
   templates?: { id: string; label: string; description: string }[]
 }
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local']
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']
+/** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
+export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
 export type BillingSource = 'subscription' | 'api_key' | 'local'
 /** Why a ChatGPT-plan-eligible call went to the API key instead. */
 export type PayReason = 'image' | 'not_on_plan' | 'plan_limit' | 'plan_signed_out' | 'no_plan'
@@ -1216,7 +1218,7 @@ export interface UsageRow {
 /** One line of a usage breakdown. `key` is a day, model id, payer, agent id, feature or chat id ('' = none). */
 export interface UsageBreakdownRow { key: string; calls: number; inputTokens: number; outputTokens: number; usd: number; priced: boolean; /** Payer rows only: why the API key paid (see PayReason). */ reason?: PayReason }
 export type UsageGroup = 'day' | 'model' | 'payer' | 'bot' | 'feature' | 'chat'
-/** Payer keys: chatgpt_plan, claude_code, local, or '<provider>_key'. */
+/** Payer keys: chatgpt_plan, claude_plan, claude_code, local, or '<provider>_key'. */
 export interface UsageResponse {
   /** Per-call ledger totals, grouped. Absent on old servers. */
   breakdown?: Record<UsageGroup, UsageBreakdownRow[]>
