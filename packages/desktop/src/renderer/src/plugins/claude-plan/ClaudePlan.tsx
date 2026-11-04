@@ -1,7 +1,6 @@
 import type { ClaudePlanStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { api, errText } from '../../api'
-import { useApp } from '../../context'
+import { api, ApiError, errText } from '../../api'
 import { SettingRow } from '../../pages/settingRow'
 import { Switch } from '../../ui'
 
@@ -18,18 +17,18 @@ const FIX: Partial<Record<ClaudePlanStatus['state'], string>> = {
 }
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-/** Your own Claude CLI sign-in as a model backend. Boathouse never signs you in or reads your login; it only asks the CLI who is signed in. Dev mode only. */
+/** Your own Claude CLI sign-in as a model backend. Boathouse never signs you in or reads your login; it only asks the CLI who is signed in. */
 export function ClaudePlan() {
-  const { devMode } = useApp()
   const [st, setSt] = useState<ClaudePlanStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [hidden, setHidden] = useState(false) // the routes are owner-only: anyone else sees nothing, not an error
   const run = useCallback(async (fn: () => Promise<ClaudePlanStatus>) => {
     setBusy(true); setNote(null)
-    try { setSt(await fn()) } catch (e) { setNote(errText(e)) } finally { setBusy(false) }
+    try { setSt(await fn()) } catch (e) { if (e instanceof ApiError && e.status === 403) setHidden(true); else setNote(errText(e)) } finally { setBusy(false) }
   }, [])
-  useEffect(() => { if (devMode) void run(api.claudePlan) }, [devMode, run])
-  if (!devMode) return null
+  useEffect(() => { void run(api.claudePlan) }, [run])
+  if (hidden) return null
   const ok = st?.state === 'signed_in'
   const badge = st ? BADGE[st.state] : { text: 'Checking', cls: 'badge' }
   const line = [st?.plan ? `${cap(st.plan)} plan` : '', st?.version ? `CLI ${st.version}` : ''].filter(Boolean).join(' · ')
