@@ -169,6 +169,8 @@ interface Session {
   fp?: string
   idle: boolean
   busy: boolean
+  /** The running turn carries an abort signal: its caller owns and counts it. */
+  owned?: boolean
   dead: boolean
   failed: boolean
   outcome?: Outcome
@@ -568,6 +570,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     }
     const live = s!
     live.busy = true
+    live.owned = !!req.signal
     live.h = h
     live.streamTools = req.streamTools
     live.reqModel = model
@@ -687,7 +690,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     stopAll() {
       let n = 0
       for (const s of new Set([...sessions.values(), ...pool.values()])) {
-        if (!s.dead) n++
+        if (!s.dead && !(s.owned && (s.busy || outstanding(s).length))) n++ // a run's turn is counted once, by the run
         if (s.waiter) settle(s, { error: abortError() }) // kill() alone would leave a turn with no abort signal waiting forever
         drop(s)
       }
