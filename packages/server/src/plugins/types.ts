@@ -269,6 +269,8 @@ export interface WidgetAction {
   run?(ctx: Ctx, w: WidgetEntry, input: Record<string, unknown>, runTool: (tool: string, input: Record<string, unknown>, trusted?: Record<string, unknown>) => Promise<string>): Promise<{ data?: unknown; state?: WidgetState; note?: string }>
   /** After a successful `tool`: the new state and note. */
   done?: { state: WidgetState; note: string }
+  /** Home device only: a paired device's click gets 403, and so does a caller with no principal (inbox). */
+  ownerOnly?: boolean
   /** Destructive or external: the card asks for a second click. The server does not require it; the UI does. */
   confirm?: boolean
 }
