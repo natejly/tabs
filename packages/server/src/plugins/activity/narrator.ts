@@ -7,26 +7,14 @@ const MAX_LINE = 100 // chars: a long URL-ish word must not fill the chat
 const MAX_CHARS = 6000 // ~1.5k tokens of summarizer input
 const MAX_TOOLS = 5
 
-/** Deterministic phrase from a tool name only. Never the command, path, or file contents. First match wins. */
+/** Broad suffix patterns the shared table (protocol stepPhrase) does not cover; the table wins. Never the command, path, or file contents. */
 const LABELS: [RegExp, string][] = [
-  [/^(bash|shell)$|_shell$|_session_/, 'Running a command'],
-  [/^computer$/, 'Using the computer'],
-  [/^web_search$/, 'Searching the web'],
-  [/^web_fetch$/, 'Reading a page'],
-  [/^gmail_(search|read|attachment)$|^messages_(threads|read|search)$/, 'Reading email'],
-  [/^gmail_(send|draft|modify)$|^messages_send$/, 'Writing an email'],
-  [/^memory_|^conversation_search$|^ctx_search$|^ctxtree_search$/, 'Checking memory'],
-  [/^(grep|glob|search|file_search|drive_search)$|_(grep|glob)$|_list_directory$|^file_list$/, 'Finding files'],
-  [/^(docs|sheets|drive)_read$/, 'Reading a document'],
-  [/^read$|read_file$|^file_read$|^output_read$|^attachment_read$|^document_read$|^canvas_read$/, 'Reading a file'],
-  [/^edit$|^(file_edit|file_move|file_delete)$|_edit$/, 'Editing a file'],
-  [/^write$|write_file$|^file_create$|^write_document$|^(docs_create|docs_append|sheets_write|sheets_create|canvas_create)$/, 'Writing a file'],
-  [/^(ask_bot|spawn_subagent|task|run_in_background)$/, 'Asking a helper'],
-  [/^routine_/, 'Setting up a routine'],
-  [/^vault_/, 'Making a secure request'],
-  [/^todo_/, 'Planning'],
+  [/_(grep|glob)$|_list_directory$/, 'Finding files'],
+  [/read_file$/, 'Reading a file'],
+  [/_edit$/, 'Editing a file'],
+  [/write_file$/, 'Writing a file'],
 ]
-export const fallbackLabel = (tool?: string): string => (tool && (LABELS.find(([re]) => re.test(tool))?.[1] ?? stepPhrase(tool)?.doing)) || 'Thinking'
+export const fallbackLabel = (tool?: string): string => (tool && (stepPhrase(tool)?.doing ?? LABELS.find(([re]) => re.test(tool))?.[1])) || 'Thinking'
 
 /** One line, cut at a word boundary <= max, no trailing ellipsis or punctuation. */
 export function clip(s: string, max = 60): string {

@@ -18,9 +18,9 @@ test('fallback labels are short phrases from the tool name, never its input', ()
     grep: 'Finding files', glob: 'Finding files', file_search: 'Finding files', file_list: 'Finding files', box_list_directory: 'Finding files',
     web_search: 'Searching the web', web_fetch: 'Reading a page', computer: 'Using the computer',
     ask_bot: 'Asking a helper', spawn_subagent: 'Asking a helper', task: 'Asking a helper',
-    memory_recall: 'Checking memory', conversation_search: 'Checking memory',
-    gmail_search: 'Reading email', gmail_read: 'Reading email', gmail_send: 'Writing an email',
-    calendar_events: 'Reading your calendar', calendar_create: 'Updating your calendar', gcal_list_events: 'Reading your calendar', contacts_find: 'Looking up a contact', docs_read: 'Reading a document',
+    memory_recall: 'Checking memory', conversation_search: 'Searching past conversations',
+    gmail_search: 'Reading your email', gmail_read: 'Reading your email', gmail_send: 'Sending an email', gmail_modify: 'Updating your email', x_read_file: 'Reading a file',
+    calendar_events: 'Reading your calendar', calendar_create: 'Updating your calendar', gcal_list_events: 'Reading your calendar', contacts_find: 'Looking up a contact', docs_read: 'Reading your documents',
   }
   for (const [tool, label] of Object.entries(want)) {
     assert.equal(fallbackLabel(tool), label, tool)
