@@ -1502,6 +1502,13 @@ export const SEARCH_ENGINES = [
   { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
 ] as const
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+/** The only targets an audit row may carry, per kind, so the server stores nothing free-form. `open-app` is one fixed token: app names are not a finite list. */
+export const INSTANT_COMMAND_TARGETS: Record<InstantCommandKind, readonly string[]> = {
+  'open-app': ['app'],
+  window: WINDOW_POSITIONS,
+  media: MEDIA_KEYS,
+  search: SEARCH_ENGINES.map((e) => e.id),
+}
 /** `search: 'off'` lets a search phrase fall through: nothing leaves the Mac until the owner picks an engine. */
 export interface CommandPrefs { on: boolean; search: SearchEngineId | 'off' }
 export const DEFAULT_COMMAND_PREFS: CommandPrefs = { on: false, search: 'off' }

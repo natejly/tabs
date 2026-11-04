@@ -2,7 +2,7 @@ import { bodyLimit } from 'hono/body-limit'
 import type { MiddlewareHandler } from 'hono'
 import type { PluginManifest } from '../types.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { INSTANT_COMMAND_KINDS, VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
+import { INSTANT_COMMAND_KINDS, INSTANT_COMMAND_TARGETS, VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import { log } from '../../log.js'
 import { SlotError, type Transcriber } from '../../slots.js'
@@ -180,7 +180,8 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const no = denyNonOwner(c); if (no) return no
         const b = (await c.req.json().catch(() => ({}))) as { kind?: unknown; target?: unknown }
         if (typeof b.kind !== 'string' || !(INSTANT_COMMAND_KINDS as readonly string[]).includes(b.kind)) return c.json({ error: 'bad_kind', message: 'Unknown command kind.' }, 400)
-        if (typeof b.target !== 'string' || !b.target || b.target.length > 200 || /[\u0000-\u001f\u007f]/.test(b.target)) return c.json({ error: 'bad_target', message: 'Bad target.' }, 400)
+        // Own-property list lookup plus includes: __proto__ and constructor are never a kind's target.
+        if (typeof b.target !== 'string' || !INSTANT_COMMAND_TARGETS[b.kind as keyof typeof INSTANT_COMMAND_TARGETS].includes(b.target)) return c.json({ error: 'bad_target', message: 'Bad target.' }, 400)
         ctx.audit.log('instant_command', undefined, { kind: b.kind, target: b.target })
         return c.json({ ok: true })
       })
