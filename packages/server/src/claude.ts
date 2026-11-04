@@ -126,7 +126,7 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
 export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env'
 /** Owner-fixable setup problem (missing key): describeApiError shows the real text with code `config`. */
 /** A 400 that blames strict tool use. A bare `tools.N` (some other tool schema problem) must not switch strict off for every tool. */
-export const STRICT_REJECTED = /strict|additionalproperties/
+export const STRICT_REJECTED = /strict|additionalproperties|optional parameters|grammar compilation/
 export class ConfigError extends Error {}
 /** Spend cap reached: describeApiError shows the real text with code `budget`. */
 export class BudgetError extends Error {}
@@ -418,6 +418,7 @@ const OUT_OF_QUOTA = /usage.?limit|plan.?limit|quota|credit balance|insufficient
  */
 export function retryDelay(e: unknown, attempt: number): number | null {
   if (attempt > MAX_RETRIES) return null
+  if (e instanceof TtftTimeout && attempt > 1) return null // each attempt is a silent cap-long wait; one retry, not 5x3min
   const x = e as any
   if (OUT_OF_QUOTA.test(`${x?.code ?? ''} ${bodyType(e) ?? ''} ${x?.message ?? ''}`)) return null
   const step = guardTiming.retryMs

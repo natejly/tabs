@@ -130,6 +130,23 @@ test('retrieval.rerank reads: default false, plugins-only works, flat written by
   cleanup()
 })
 
+// Real manifest: fails if retrieval drops `legacy: 'rerank'` or the flat alias stops resolving (kept on purpose, Nate 2026-11-03).
+import retrievalPlugin from './plugins/retrieval/index.js'
+test('retrieval real manifest: legacy rerank declared, flat get().rerank and plugin setting stay in sync both ways', () => {
+  assert.equal(retrievalPlugin.settings?.fields.find((f) => f.key === 'rerank')?.legacy, 'rerank')
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const s = new SettingsStore(ctx.db)
+  s.registerPluginSchemas([retrievalPlugin])
+  assert.equal(s.get().rerank, false)
+  s.put({ rerank: true })
+  assert.equal(s.pluginSetting('retrieval', 'rerank'), true)
+  assert.equal(s.get().rerank, true)
+  s.put({ plugins: { retrieval: { rerank: false } } })
+  assert.equal(s.get().rerank, false)
+  assert.equal(s.pluginSetting('retrieval', 'rerank'), false)
+  cleanup()
+})
+
 // Phase 3A: canvas dashboardStyle / dashboardStylePrompt and docs docDiffs (real manifests).
 import canvasPlugin from './plugins/canvas/index.js'
 import docsPlugin from './plugins/docs/index.js'

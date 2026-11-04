@@ -106,6 +106,8 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Acts on the owner's Mac though its surface is computed per call: the kernel refuses it in a box-only chat, like a static host_* tool. */
+  ownerMac?: boolean
   /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
@@ -133,7 +135,7 @@ export interface ToolDef {
   coalesceKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
-  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; always: boolean }): void
+  approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean }): void
   /** Site the owner's "Always" click should trust. The kernel adds it to trustedDomains (owner-only); the tool never writes the list itself. */
   alwaysSite?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target }): string | undefined
   /** A plugin `outbound` tool is outbound only when this returns true (e.g. an event with attendees). Default: always. */
@@ -162,6 +164,12 @@ export interface ToolDef {
    */
   skipApproval?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; tainted: boolean; turn: TurnState }): boolean
   /**
+   * Owner-minted waiver scoped to this run (the tool records it in `approved`, keyed by `turn`). Unlike skipApproval it holds in a worker
+   * because the owner clicked that worker's own card. The LOOP enforces the limits: never past taint, a floor, destructive, a danger-list hit,
+   * Ask or a blocked surface, and only on user/task runs (never routines or heartbeats).
+   */
+  taskGrant?(input: Record<string, unknown>): boolean
+  /**
    * After a successful call that ran without a human approving it: the call that reverses it, or undefined when it cannot be.
    * The loop keeps it on the tool_call card for 30 minutes (Undo button, `POST /api/undo/:entryId`). Inputs must be ids/labels, never secrets.
    */
@@ -184,7 +192,7 @@ export interface ToolDef {
    * SECURITY: must never hide what the tool does. An input id that fails to resolve must be shown (e.g. "Not found: <id>"),
    * not silently dropped. Errors/timeouts fall back to a generic card (see present.ts).
    */
-  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent }): Promise<Presentation>
+  present?(ctx: Ctx, input: Record<string, unknown>, o: { agent: Agent; /** Approving this card could mint a `taskGrant` that the gate would honour (not Ask, blocked, tainted, floored). */ taskGrantable?: boolean }): Promise<Presentation>
   run(input: Record<string, unknown>, c: ToolCtx): Promise<string>
 }
 
