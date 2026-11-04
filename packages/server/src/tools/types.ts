@@ -118,6 +118,8 @@ export interface ToolDef {
   plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */
   endsTurn?: boolean
+  /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */
+  keepImages?: boolean
   /** Waits on the owner by design (a hand-off): exempt from the loop's per-call deadline. */
   noDeadline?: true
   /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
