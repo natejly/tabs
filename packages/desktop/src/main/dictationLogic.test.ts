@@ -15,6 +15,7 @@ function rig(over: { capture?: ActReply | null; did?: ActReply | null; halted?: 
   const timers: { at: number; fn: () => void; live: boolean }[] = []
   let now = 0
   let micOn: (e: MicEvent) => void = () => {}
+  const mics: ((e: MicEvent) => void)[] = []
   let sttExit: () => void = () => {}
   let actExit: () => void = () => {}
   const r = {
@@ -32,6 +33,7 @@ function rig(over: { capture?: ActReply | null; did?: ActReply | null; halted?: 
     spawnStt: async (on, onExit) => {
       r.spawned.stt++
       micOn = on
+      mics.push(on)
       sttExit = onExit
       return { send: (k) => { sent.push(k) }, close: () => { closed.stt++ } }
     },
@@ -40,7 +42,7 @@ function rig(over: { capture?: ActReply | null; did?: ActReply | null; halted?: 
     after: (ms, fn) => { const t = { at: now + ms, fn, live: true }; timers.push(t); return () => { t.live = false } },
   })
   const advance = (ms: number) => { now += ms; for (const t of timers.filter((x) => x.live && x.at <= now)) { t.live = false; t.fn() } }
-  return { ctl, shown, calls, sent, closed, r, advance, mic: (e: MicEvent) => micOn(e), sttExit: () => sttExit(), actExit: () => actExit(), last: () => shown[shown.length - 1] }
+  return { mics, ctl, shown, calls, sent, closed, r, advance, mic: (e: MicEvent) => micOn(e), sttExit: () => sttExit(), actExit: () => actExit(), last: () => shown[shown.length - 1] }
 }
 const start = async (t: ReturnType<typeof rig>) => { t.ctl.press(); await flush(); t.mic({ t: 'listening' }) }
 
@@ -255,4 +257,21 @@ test('a press while finishing is ignored', async () => {
   t.ctl.press()
   assert.deepEqual(t.sent, ['M', 'C'])
   assert.equal(t.ctl.state(), 'finishing')
+})
+
+test('late events from a cancelled dictation never touch the next one', async () => {
+  const t = rig()
+  await start(t)
+  t.ctl.cancel()
+  await start(t)
+  const [a, b] = t.mics
+  assert.equal(t.mics.length, 2)
+  a!({ t: 'final', text: 'stale' }); a!({ t: 'done' }); a!({ t: 'error', message: 'speech' })
+  assert.equal(t.ctl.state(), 'listening')
+  assert.equal(t.last(), 'Listening')
+  t.ctl.press()
+  b!({ t: 'final', text: 'fresh' }); b!({ t: 'done' })
+  await flush()
+  const paste = t.calls.filter((c) => c.op === 'paste')
+  assert.deepEqual(paste, [{ op: 'paste', text: 'fresh' }])
 })
