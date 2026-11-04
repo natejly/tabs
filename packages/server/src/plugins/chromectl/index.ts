@@ -6,7 +6,7 @@ import { extensionPaired } from '../capture/index.js'
 import { brokerFor, chromeUpgrades } from './broker.js'
 import { mcpRoute } from './mcp.js'
 import { pairRoutes } from './pair.js'
-import { getSites, setSites, sitesSchema } from './policy.js'
+import { clearGrants, getSites, setSites, sitesSchema } from './policy.js'
 import { browseTool } from './decisions-browser.js'
 import { chromeTool } from './tool.js'
 
@@ -19,6 +19,7 @@ const chromectl: PluginManifest = {
   untrusted: ['chrome', 'browse'],
   guide: "The chrome tool acts in the owner's own signed-in Chrome. Pick it only when the task needs their logins or open pages; otherwise use the computer tool.",
   upgrades: chromeUpgrades,
+  halt: () => { clearGrants() }, // Stop all ends every task grant
   // Once: existing Bots have an explicit plugin list, so defaultEnabled never reaches them. A later per-Bot disable sticks.
   migrate: (ctx) => {
     if (kvGet(ctx.db, 'chromectl.given')) return
