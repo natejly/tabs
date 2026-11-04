@@ -1429,7 +1429,7 @@ export type VoiceEngineChoice = 'auto' | 'local' | 'openai'
 /** Call transcription. `live` streams to gpt-live-transcribe; `apple` is on-device SFSpeechRecognizer. Either falls back to the other when down. */
 export type Transcriber = 'live' | 'apple'
 /** Events from the on-device Apple recognizer helper (macOS). */
-export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'error'; message: string } | { t: 'exit' }
+export type AppleSttEvent = { t: 'ready' } | { t: 'partial'; text: string } | { t: 'final'; text: string } | { t: 'done' } | { t: 'error'; message: string } | { t: 'exit' }
 /** How the mic listens. `always` stays open (wake word can start it). `ptt` listens while fn or the mic is held. */
 export type ListenMode = 'always' | 'ptt'
 export interface VoiceSettings {
@@ -1495,6 +1495,38 @@ export interface NotchPrefs {
 export interface DictationPrefs { on: boolean; shortcut: string }
 export const DEFAULT_DICTATION: DictationPrefs = { on: false, shortcut: 'Control+Option+D' }
 export interface NotchDisplay { id: string; label: string }
+
+/** Instant voice commands (desktop). A closed list: it grows only by code review and is deliberately not a setting. */
+export const INSTANT_COMMAND_KINDS = ['open-app', 'window', 'media', 'search'] as const
+export type InstantCommandKind = (typeof INSTANT_COMMAND_KINDS)[number]
+export const WINDOW_POSITIONS = ['left', 'right', 'top', 'bottom', 'center', 'maximize', 'next-display'] as const
+export type WindowPosition = (typeof WINDOW_POSITIONS)[number]
+export const MEDIA_KEYS = ['play-pause', 'next', 'previous', 'volume-up', 'volume-down', 'mute'] as const
+export type MediaKey = (typeof MEDIA_KEYS)[number]
+export const SEARCH_ENGINES = [
+  { id: 'duckduckgo', label: 'DuckDuckGo', host: 'duckduckgo.com', url: 'https://duckduckgo.com/?q=' },
+  { id: 'google', label: 'Google', host: 'www.google.com', url: 'https://www.google.com/search?q=' },
+  { id: 'bing', label: 'Bing', host: 'www.bing.com', url: 'https://www.bing.com/search?q=' },
+  { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
+] as const
+export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+/** The only targets an audit row may carry, per kind, so the server stores nothing free-form. `open-app` is one fixed token: app names are not a finite list. */
+export const INSTANT_COMMAND_TARGETS: Record<InstantCommandKind, readonly string[]> = {
+  'open-app': ['app'],
+  window: WINDOW_POSITIONS,
+  media: MEDIA_KEYS,
+  search: SEARCH_ENGINES.map((e) => e.id),
+}
+/** `search: 'off'` lets a search phrase fall through: nothing leaves the Mac until the owner picks an engine. */
+export interface CommandPrefs { on: boolean; search: SearchEngineId | 'off' }
+export const DEFAULT_COMMAND_PREFS: CommandPrefs = { on: false, search: 'off' }
+/** Backstop only: a transcript with any of these whole words is never matched. The closed grammar is the real limit. */
+export const INSTANT_COMMAND_DENY_WORDS: readonly string[] = [
+  'send', 'sends', 'sending', 'sent', 'forward', 'reply', 'tweet', 'post', 'publish', 'share', 'submit', 'email', 'text', 'message',
+  'pay', 'pays', 'paid', 'paying', 'payment', 'buy', 'buys', 'bought', 'buying', 'purchase', 'purchased', 'order', 'ordering', 'checkout', 'venmo', 'zelle', 'wire', 'transfer',
+  'delete', 'deletes', 'deleted', 'deleting', 'remove', 'erase', 'trash', 'wipe', 'destroy', 'purge', 'rm', 'uninstall',
+  'quit', 'close', 'kill', 'run', 'execute', 'type', 'shutdown',
+]
 export type NotchCommand =
   | { op: 'mute' }
   | { op: 'end' }
@@ -1636,12 +1668,21 @@ export interface DesktopApi {
     listVoices(): Promise<{ name: string; lang: string }[]>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void>; resize(height: number): Promise<void> }
     /** fn key, or the fallback shortcut when fn cannot be captured. */
-    onPtt?(cb: (phase: 'down' | 'up') => void): () => void
+    onPtt?(cb: (phase: 'down' | 'up' | 'cancel') => void): () => void
     pttMode?(): Promise<'fn' | 'shortcut'>
     /** Opens the Input Monitoring privacy pane. */
     openInputSettings?(): Promise<void>
     onWake?(cb: () => void): () => void
     onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
+  }
+  /** Instant commands. Settings and status only: no channel here runs a command or reaches the act helper. */
+  commands?: {
+    getSettings(): Promise<CommandPrefs>
+    setSettings(patch: Partial<CommandPrefs>): Promise<CommandPrefs>
+    status(): Promise<{ accessibility: boolean | null }>
+    openAccessibility(): Promise<void>
+    /** A live call hears the speech already, so a hold during one never runs a command. Can only block. */
+    callActive(active: boolean): Promise<void>
   }
   /** Dictate anywhere. Insertion happens in the main process; no text or insert call crosses to the renderer. */
   dictation?: {

@@ -19,6 +19,7 @@ import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHos
 import { notchMainPlugin } from './notchPlugin'
 import { dictationMainPlugin } from './dictationPlugin'
 import { voiceMainPlugin } from './voicePlugin'
+import { commandsMainPlugin } from './commandsPlugin'
 import { runScreenshots } from './screenshot'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
@@ -196,13 +197,16 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     ready.catch((e) => console.error('[desktop] server:', e))
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick }))
+    const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
+    desktopPlugins.add(commands)
+    desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick, holdRoute: commands.route }))
     desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
     desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('voice', true)
     desktopPlugins.setEnabled('notch', true)
+    desktopPlugins.setEnabled('commands', true)
     desktopPlugins.setEnabled('dictation', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())

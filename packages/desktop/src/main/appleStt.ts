@@ -55,7 +55,7 @@ export function createAppleSttHost(send: (e: AppleSttEvent) => void) {
       c.on('exit', () => { if (child === c) child = null; send({ t: 'exit' }) })
       return true
     },
-    send(kind: 'S' | 'A' | 'C' | 'D', payload?: Uint8Array) { const s = child?.stdin; if (s && s.writable) s.write(sttFrame(kind, payload)) },
+    send(kind: 'S' | 'A' | 'C' | 'D' | 'M', payload?: Uint8Array) { const s = child?.stdin; if (s && s.writable) s.write(sttFrame(kind, payload)) },
     close,
   }
 }
