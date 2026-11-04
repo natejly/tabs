@@ -6,6 +6,8 @@ import { createApp } from './http.js'
 import { ensureToken } from './config.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import type { PluginManifest } from './plugins/types.js'
+import { runWidgetAction } from './plugins/core/widgets.js'
+import { goodFolder } from './fixtures/pkg/zip.js'
 
 const devicePlugin: PluginManifest = {
   id: 'testdev', name: 'Test device', icon: 'terminal', version: '1.0.0', description: 'device tokens', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
@@ -105,4 +107,84 @@ test('F2: a device cannot change halted/autoReview/disabledPlugins/toolPolicy (P
     assert.notEqual(await hit(own, 'PUT', '/api/plugins/chromectl/enabled', { enabled: true }), 403)
     assert.equal(await hit(own, 'PUT', '/api/chromectl/sites', { sites: ['ok.com'] }), 200)
   } finally { server.close(); cleanup() }
+})
+
+test('tighten: a device is refused app disconnect, package remove and box setup; the owner is not; nothing changes', async () => {
+  let disc = 0
+  const acme: PluginManifest = { id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: [], outbound: [], defaultEnabled: false, connection: { provider: 'google' }, tools: [], disconnect: async () => void disc++ }
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin, acme])
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const hit = (tok: string, method: string, p: string, body?: unknown) => fetch(base + p, { method, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  const own = ensureToken(root)
+  try {
+    const st = await (await hit(own, 'POST', '/api/pkgs/stage', { files: goodFolder(), name: 'good' })).json() as { token: string; preview: { sha256: string } }
+    const inst = await hit(own, 'POST', `/api/pkgs/stage/${st.token}/install`, { sha256: st.preview.sha256 })
+    assert.equal(inst.status, 201)
+    const id = ((await inst.json()) as { id: string }).id.replace(/^pkg:/, '') // AppRow id is the plugin id; the route takes the package id
+    const pkgs = () => (hit(own, 'GET', `/api/pkgs/${encodeURIComponent(id)}`).then((r) => r.status))
+    const box0 = JSON.stringify((await (await hit('dev-token', 'GET', '/api/setup/box')).json() as { install: unknown }).install) // GET stays open
+    assert.equal((await hit('dev-token', 'GET', '/api/setup/box')).status, 200)
+
+    assert.equal((await hit('dev-token', 'POST', '/api/apps/acme/disconnect')).status, 403)
+    assert.equal(disc, 0)
+    assert.equal((await hit('dev-token', 'DELETE', `/api/pkgs/${encodeURIComponent(id)}`)).status, 403)
+    assert.equal(await pkgs(), 200) // still installed
+    for (const a of ['start', 'install', 'image']) assert.equal((await hit('dev-token', 'POST', `/api/setup/box/${a}`)).status, 403, a)
+    assert.equal(JSON.stringify(((await (await hit('dev-token', 'GET', '/api/setup/box')).json()) as { install: unknown }).install), box0) // no install started
+
+    // owner passes the gate. Box routes are not driven: they would detect/start/install real runtimes.
+    assert.equal((await hit(own, 'POST', '/api/apps/acme/disconnect')).status, 200)
+    assert.equal(disc, 1)
+    assert.equal((await hit(own, 'DELETE', `/api/pkgs/${encodeURIComponent(id)}`)).status, 200)
+    assert.equal(await pkgs(), 404)
+  } finally { server.close(); cleanup() }
+})
+
+test('tighten: onboarding confirm is owner-only through the generic ownerOnly widget hook', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const hit = (tok: string, p: string, body: unknown = {}) => fetch(base + p, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const own = ensureToken(root)
+  const act = (tok: string, id: string, action: string) => hit(tok, `/api/widgets/${id}/action`, { action })
+  try {
+    const { entryId } = (await (await hit(own, '/api/onboarding/start', {})).json()) as { entryId: string }
+    for (let i = 0; i < 5; i++) assert.equal((await act(own, entryId, 'skip')).status, 200) // gmail..claude, model, now on defaults
+    const step = () => (ctx.tx.get(entryId)!.body as { data: { step: string } }).data.step
+    assert.equal(step(), 'defaults')
+    ctx.settings.put({ autonomyOverride: true, autonomy: 'careful' })
+    const before = JSON.stringify(ctx.settings.get())
+    const d = await act('dev-token', entryId, 'confirm')
+    assert.equal(d.status, 403)
+    assert.equal(JSON.stringify(ctx.settings.get()), before) // autonomy and the rest unchanged
+    assert.equal(step(), 'defaults')
+    assert.equal((ctx.tx.get(entryId)!.body as { note?: string }).note, undefined) // refusal leaves no note on the card
+    assert.equal((await act(own, entryId, 'confirm')).status, 200)
+    assert.equal(step(), 'templates')
+    assert.equal(ctx.settings.get().autonomy, 'high')
+    assert.equal((await act('dev-token', entryId, 'skip')).status, 200) // other onboarding actions stay open to a device (reported)
+  } finally { server.close(); cleanup() }
+})
+
+test('tighten: a widget action marked ownerOnly is refused with no principal (inbox path) and for a device, allowed for the owner', async () => {
+  let ran = 0
+  const own: PluginManifest = {
+    id: 'ownw', name: 'Own', icon: 'x', version: '1.0.0', description: 'w', tools: [], hot: [], outbound: [], defaultEnabled: true,
+    widgets: { 'ownw.card': { parse: (d) => d, actions: { go: { ownerOnly: true, run: async () => (ran++, { state: 'done', note: 'ok' }) } } } },
+  }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [own])
+  try {
+    const main = ctx.agents.ensureMain()
+    const w = ctx.tx.add(main.id, main.currentSessionId, { kind: 'widget', pluginId: 'ownw', type: 'ownw.card', data: {}, fallback: 'fb', state: 'active' })
+    await assert.rejects(runWidgetAction(ctx, w.entryId, 'go'), (e: { status?: number }) => e.status === 403)
+    await assert.rejects(runWidgetAction(ctx, w.entryId, 'go', undefined, { kind: 'device', deviceId: 'phone' }), (e: { status?: number }) => e.status === 403)
+    assert.equal(ran, 0)
+    const after = ctx.tx.get(w.entryId)!.body as { state: string; note?: string }
+    assert.deepEqual([after.state, after.note], ['active', undefined])
+    await runWidgetAction(ctx, w.entryId, 'go', undefined, { kind: 'owner' })
+    assert.equal(ran, 1)
+  } finally { cleanup() }
 })
