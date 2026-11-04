@@ -180,7 +180,7 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const no = denyNonOwner(c); if (no) return no
         const b = (await c.req.json().catch(() => ({}))) as { kind?: unknown; target?: unknown }
         if (typeof b.kind !== 'string' || !(INSTANT_COMMAND_KINDS as readonly string[]).includes(b.kind)) return c.json({ error: 'bad_kind', message: 'Unknown command kind.' }, 400)
-        // Own-property list lookup plus includes: __proto__ and constructor are never a kind's target.
+        // Exact match per kind, checked after the kind itself, so nothing free-form reaches the audit row.
         if (typeof b.target !== 'string' || !INSTANT_COMMAND_TARGETS[b.kind as keyof typeof INSTANT_COMMAND_TARGETS].includes(b.target)) return c.json({ error: 'bad_target', message: 'Bad target.' }, 400)
         ctx.audit.log('instant_command', undefined, { kind: b.kind, target: b.target })
         return c.json({ ok: true })
