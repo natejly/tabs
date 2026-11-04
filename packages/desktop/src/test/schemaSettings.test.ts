@@ -50,3 +50,11 @@ test('schemaPatch round-trips through the server merge', () => {
     assert.equal(fieldValue(settings as never, 'p', { ...f, legacy: undefined } as F), vals[f.key], f.key)
   }
 })
+
+test('the proactive calendarOverlap toggle renders on by default and saves under plugins.proactive', () => {
+  const fields: F[] = [{ key: 'calendarOverlap', kind: 'toggle', label: 'Flag overlapping calendar events', default: true }]
+  const h = renderToStaticMarkup(createElement(SchemaForm, { id: 'proactive', fields, settings: {} as never, devMode: false, save: async () => {} }))
+  assert.match(h, /Flag overlapping calendar events/)
+  assert.match(h, /aria-checked="true"/)
+  assert.deepEqual(schemaPatch('proactive', 'calendarOverlap', false), { plugins: { proactive: { calendarOverlap: false } } })
+})

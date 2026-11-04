@@ -8,7 +8,7 @@ import { inActiveHours } from '../../heartbeat.js'
 import { clean } from '../../inbox.js'
 import { errMsg } from '../../util.js'
 import { pickReadable } from '../google/accounts.js'
-import { calendars, rangeEvents, visible } from '../google/calendar.js'
+import { calendars, rangeEvents, visible, type GEv } from '../google/calendar.js'
 import { g } from '../google/client.js'
 import { withZone } from '../google/time.js'
 import { classify, isBulk, type Candidate, type Signal } from './rules.js'
@@ -31,6 +31,14 @@ export const nudges = (ctx: Ctx) => ctx.store<Nudge>('nudges')
 const cfgStore = (ctx: Ctx) => ctx.store<Config & { id: string }>('proactive_config')
 export const getConfig = (ctx: Ctx): Config => { const { id: _, ...c } = cfgStore(ctx).get('main') ?? { id: 'main', ...DEFAULTS }; return c }
 export const setConfig = (ctx: Ctx, c: Config): void => void cfgStore(ctx).put({ id: 'main', ...c })
+
+export const calSignal = (e: GEv, start: number, end: number): Signal => {
+  const title = e.summary ?? '(no title)'
+  return {
+    source: 'calendar', key: `cal:${e.id ?? `${title}|${start}`}`, title, text: [title, e.location, e.description?.slice(0, 200)].filter(Boolean).join('. '), at: start, start, end,
+    declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}), ...(e.recurringEventId ? { series: e.recurringEventId } : {}),
+  }
+}
 
 /** Everything that reaches Google; tests replace these. A failing source is logged and skipped. Reads only. */
 export const sources = {
@@ -67,10 +75,7 @@ export const sources = {
         const start = Date.parse(s), end = Date.parse(f)
         const title = e.summary ?? '(no title)'
         if (Number.isNaN(start) || Number.isNaN(end)) continue
-        out.set(`${title}|${start}`, {
-          source: 'calendar', key: `cal:${e.id ?? `${title}|${start}`}`, title, text: [title, e.location, e.description?.slice(0, 200)].filter(Boolean).join('. '), at: start, start, end,
-          declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}),
-        })
+        out.set(`${title}|${start}`, calSignal(e, start, end))
       }
     }
     return [...out.values()]
@@ -90,6 +95,16 @@ export const sources = {
     }
     return out
   },
+}
+
+export const overlapOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting('proactive', 'calendarOverlap') !== false
+
+/** Open conflict cards that no longer apply: the rule is off, or a pre-series per-occurrence row. Deleted, not handled, so nothing stays suppressed; the owner's dismissed/muted records survive. */
+export function retireConflicts(ctx: Ctx): void {
+  const off = !overlapOn(ctx), store = nudges(ctx)
+  for (const n of store.list()) {
+    if (n.status === 'open' && n.kind === 'conflict' && (off || (n.seriesFp == null && /_\d{8}T\d{6}Z/.test(n.id)))) { store.del(n.id); ctx.inbox.retract(n.id) }
+  }
 }
 
 const mainOf = (ctx: Ctx): Agent | undefined => ctx.agents.list().find((a) => a.isMain)
@@ -140,8 +155,20 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       }
     }
     const store = nudges(ctx)
+    retireConflicts(ctx)
+    const cands = classify(signals, now, ctx.settings.timezone()).filter((c) => c.kind !== 'conflict' || overlapOn(ctx))
+    for (const c of cands) { // an open series card follows its next occurrence; no retract, so read state stays
+      const rec = c.seriesFp != null ? store.get(`nudge:${c.key}`) : undefined
+      if (rec?.status !== 'open' || rec.deadline === c.deadline) continue
+      const next = { ...rec, title: c.title, why: c.why, at: c.at, deadline: c.deadline, updatedAt: now }
+      store.put(next)
+      ctx.inbox.publish(rowOf(ctx, next))
+    }
     for (const rec of store.list()) {
-      if (rec.status === 'open' && expired(rec, now)) { store.put({ ...rec, status: 'handled', updatedAt: now }); ctx.inbox.retract(rec.id) }
+      if (rec.status !== 'open' || !expired(rec, now)) continue
+      if (rec.seriesFp != null) store.del(rec.id) // 'handled' would silence the series forever (stable fp); it can come back
+      else store.put({ ...rec, status: 'handled', updatedAt: now })
+      ctx.inbox.retract(rec.id)
     }
     const recOf = (c: Candidate, status: Nudge['status']): Nudge => {
       const { key, ...rest } = c
@@ -149,7 +176,7 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       return { ...rest, id: `nudge:${key}`, agentId: main.id, fp: fingerprint(c), status, near: near(c.deadline, now), firstSeenAt: prev?.firstSeenAt ?? now, surfacedAt: now, updatedAt: now }
     }
     const fresh: Candidate[] = []
-    for (const c of classify(signals, now, ctx.settings.timezone())) {
+    for (const c of cands) {
       if (shouldSurface(store.get(`nudge:${c.key}`), c, now) !== 'surface') continue
       if (await gate(ctx, c)) fresh.push(c)
       else store.put(recOf(c, 'handled')) // the model said no: not again until it changes
