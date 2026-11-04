@@ -371,7 +371,7 @@ async function realBroker(beat = { pingMs: 20_000, pongMs: 10_000 }) {
     w.on('close', (code) => { (w as any).code = code })
     w.on('open', () => { w.send(JSON.stringify({ type: 'hello', token })); setTimeout(() => res(w), 50) })
   })
-  return { b, open, ctx }
+  return { b, open, ctx, token }
 }
 
 test('real ws: a second connection is refused (4002) and the first keeps its pending command', async () => {
@@ -582,4 +582,21 @@ test('exact host: hostAllowed and classify never widen; stored list is only read
   // web_fetch/search matching is untouched
   assert.equal(domainTrusted('mail.google.com', ['google.com']), true)
   assert.equal(trustedUrl('https://docs.google.com/x', ['google.com']), true)
+})
+
+test('real ws: connect and close lines are logged with the numeric code, never the token', async () => {
+  const { open, token } = await realBroker()
+  const lines: string[] = []
+  const orig = process.stderr.write
+  process.stderr.write = ((c: string | Uint8Array) => (lines.push(String(c)), true)) as typeof process.stderr.write
+  try {
+    await open()
+    const c = await open()
+    assert.equal((c as any).code, 4002)
+    await new Promise((r) => setTimeout(r, 50))
+  } finally { process.stderr.write = orig }
+  const out = lines.join('')
+  assert.match(out, /chrome extension connected/)
+  assert.match(out, /chrome extension closed.*"code":4002.*"active":false/)
+  assert.equal(out.includes(token), false)
 })
