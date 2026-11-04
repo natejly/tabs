@@ -68,3 +68,30 @@ test('privacy: no argument text reaches a plain step or a label', () => {
 test('grantHint keeps its wording for mapped tools (not the past-tense step)', () => {
   assert.equal(grantHint({ toolName: 'calendar_list' }, 'Wren'), 'Stops asking before calendar list, in every chat with Wren')
 })
+
+test('scrubSecrets: long paths survive, opaque keys do not', () => {
+  const aws = 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY'
+  assert.equal(scrubSecrets(`key ${aws}`), 'key [hidden]')
+  assert.equal(scrubSecrets('ls /Users/natejly/Desktop/personal-agent/packages/desktop/src/renderer'), 'ls /Users/natejly/Desktop/personal-agent/packages/desktop/src/renderer')
+  assert.equal(scrubSecrets('cd packages/desktop/src/renderer/src/components'), 'cd packages/desktop/src/renderer/src/components')
+  assert.equal(scrubSecrets(`id ${'a1B2'.repeat(10)}`), 'id [hidden]')
+  assert.equal(scrubSecrets(`x /${'a1B2'.repeat(10)}`), 'x /[hidden]')
+})
+
+test('scrubSecrets: key=value, flags and url credentials', () => {
+  for (const [i, o] of [
+    ['password=hunter2', 'password=[hidden]'], ['passwd: hunter2', 'passwd: [hidden]'], ['TOKEN=abc', 'TOKEN=[hidden]'], ['secret=abc', 'secret=[hidden]'],
+    ['api_key=abc', 'api_key=[hidden]'], ['api-key: abc', 'api-key: [hidden]'], ['auth=abc', 'auth=[hidden]'], ['x_token=abc&y=1', 'x_token=[hidden]&y=1'],
+    ['run --password hunter2 now', 'run --password [hidden] now'], ['--token abc', '--token [hidden]'], ['--api-key abc', '--api-key [hidden]'], ['--secret abc', '--secret [hidden]'],
+    ['curl https://user:pw@example.com/x', 'curl https://[hidden]@example.com/x'],
+    ['token refresh needed', 'token refresh needed'], ['the secret sauce', 'the secret sauce'],
+  ] as const) assert.equal(scrubSecrets(i), o, i)
+})
+
+test('stepPhrase: corrected families', () => {
+  const d = (n: string) => stepPhrase(n)?.done
+  assert.equal(d('file_delete'), 'Deleted a file'); assert.equal(d('file_move'), 'Moved a file')
+  assert.equal(d('routine_list'), 'Checked your routines'); assert.equal(d('routine_delete'), 'Removed a routine'); assert.equal(d('routine_report'), 'Reported back')
+  assert.equal(d('claude_code_stop'), 'Stopped Claude Code'); assert.equal(d('claude_code_merge'), "Merged Claude Code's changes")
+  assert.equal(d('conversation_read'), 'Read a past conversation'); assert.equal(d('reply_to'), 'Replied to a message'); assert.equal(d('request_handoff'), 'Asked you to take over')
+})

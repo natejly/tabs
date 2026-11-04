@@ -47,9 +47,14 @@ const SECRET_TEXT: [RegExp, string][] = [
   [/\{\{vault:[^}]*\}\}/g, '[secret]'],
   [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [hidden]'],
   [/\b(?:sk|pk|rk|ghp|gho|ghs|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{12,}/g, '[hidden]'],
-  [/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '[hidden]'], // long opaque strings
+  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1[hidden]@'], // url credentials
+  [/\b([\w-]*(?:password|passwd|token|secret|api[_-]?key|auth)\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&"',;]+)/gi, '$1[hidden]'],
+  [/(--(?:password|passwd|token|api-?key|secret)\s+)(?!-)("[^"]*"|'[^']*'|\S+)/gi, '$1[hidden]'], // flag form; the space form is never prose
 ]
-export const scrubSecrets = (s: string): string => SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to), s)
+// Long opaque strings are hidden, but a path is not one: kept when every segment is short and it is rooted (after "/") or all lowercase.
+const opaque = (m: string, at: number, all: string): string =>
+  m.includes('/') && m.split('/').every((p) => p.length < 32) && (all[at - 1] === '/' || /^[a-z/_-]+$/.test(m)) ? m : '[hidden]'
+export const scrubSecrets = (s: string): string => SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to as string), s).replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, opaque)
 
 const host = (u: string): string | undefined => {
   try { const x = new URL(u); return /^https?:$/.test(x.protocol) && x.hostname ? x.hostname.replace(/^www\./, '') : undefined } catch { return undefined }
@@ -59,7 +64,7 @@ const host = (u: string): string | undefined => {
 const STEPS: [RegExp, string, string][] = [
   [/^(calendar|gcal|cal)_.*(create|update|delete|rsvp|respond|insert|patch|move|add|remove)/, 'Updating your calendar', 'Updated your calendar'],
   [/^(calendar|gcal|cal)_/, 'Reading your calendar', 'Read your calendar'],
-  [/^(gmail|mail|email)_.*send$|^(send_email|queue_mail|reply_to)$/, 'Sending an email', 'Sent an email'],
+  [/^(gmail|mail|email)_.*send$|^(send_email|queue_mail)$/, 'Sending an email', 'Sent an email'],
   [/^messages_send$|^slack_post_message$/, 'Sending a message', 'Sent a message'],
   [/^gmail_draft$/, 'Writing an email', 'Wrote an email'],
   [/^gmail_modify$/, 'Updating your email', 'Updated your email'],
@@ -78,19 +83,24 @@ const STEPS: [RegExp, string, string][] = [
   [/^ui_/, 'Updating the interface', 'Updated the interface'],
   [/^export_pdf$/, 'Exporting a PDF', 'Exported a PDF'],
   [/^share_page$/, 'Sharing a page', 'Shared a page'],
+  [/^file_delete$/, 'Deleting a file', 'Deleted a file'],
+  [/^file_move$/, 'Moving a file', 'Moved a file'],
   [/^(file_(create)|write|write_file|(box|host)_write_file)$/i, 'Writing a file', 'Wrote a file'],
-  [/^(file_(edit|move|delete)|edit|multiedit|edit_file|notebookedit)$/i, 'Editing a file', 'Edited a file'],
+  [/^(file_edit|edit|multiedit|edit_file|notebookedit)$/i, 'Editing a file', 'Edited a file'],
   [/^(file_(search|list)|grep|glob|search|(box|host)_list_directory)$/i, 'Finding files', 'Found files'],
   [/^(read|read_file|file_read|(box|host)_read_file|host_read_pdf|output_read|attachment_read|document_read)$/i, 'Reading a file', 'Read a file'],
   [/^box_view_image$/, 'Looking at an image', 'Looked at an image'],
   [/^memory_(note|nap|forget)$/, 'Updating memory', 'Updated memory'],
   [/^memory_|^ctx_|^ctxtree_/, 'Checking memory', 'Checked memory'],
-  [/^conversation_(search|read)$/, 'Searching past conversations', 'Searched past conversations'],
+  [/^conversation_search$/, 'Searching past conversations', 'Searched past conversations'],
+  [/^conversation_read$/, 'Reading a past conversation', 'Read a past conversation'],
   [/^vault_/, 'Making a secure request', 'Made a secure request'],
   [/^message_bot$/, 'Messaging another Bot', 'Messaged another Bot'],
   [/^(ask_bot|spawn_subagent|run_in_background)$|^task$/i, 'Asking a helper', 'Asked a helper'],
   [/^ask_owner$/, 'Asking you a question', 'Asked you a question'],
   [/^claude_code[._](status|logs|wait)$/, 'Checking on Claude Code', 'Checked on Claude Code'],
+  [/^claude_code[._](stop|interrupt)$/, 'Stopping Claude Code', 'Stopped Claude Code'],
+  [/^claude_code[._]merge$/, "Merging Claude Code's changes", "Merged Claude Code's changes"],
   [/^claude_code[._](start|resume)$/, 'Starting Claude Code', 'Started Claude Code'],
   [/^claude_code[._]?(Bash)$/, 'Running a command', 'Ran a command'],
   [/^claude_code/, 'Working with Claude Code', 'Worked with Claude Code'],
@@ -102,7 +112,15 @@ const STEPS: [RegExp, string, string][] = [
   [/^(browser_|chrome$|browse$)/, 'Using the browser', 'Used the browser'],
   [/^(web_search|websearch)$/i, 'Searching the web', 'Searched the web'],
   [/^(web_fetch|webfetch)$/i, 'Reading a page', 'Read a page'],
+  [/^routine_list$/, 'Checking your routines', 'Checked your routines'],
+  [/^routine_delete$/, 'Removing a routine', 'Removed a routine'],
+  [/^routine_report$/, 'Reporting back', 'Reported back'],
+  [/^routine_restore$/, 'Restoring a routine', 'Restored a routine'],
   [/^routine_/, 'Setting up a routine', 'Set up a routine'],
+  [/^reply_to$/, 'Replying to a message', 'Replied to a message'],
+  [/^react$/, 'Reacting to a message', 'Reacted to a message'],
+  [/^request_handoff$/, 'Asking you to take over', 'Asked you to take over'],
+  [/^(log_capability_gap|improvement_ideas)$/, 'Noting an improvement idea', 'Noted an improvement idea'],
   [/^schedule_reminder$/, 'Setting a reminder', 'Set a reminder'],
   [/^(todo_|submit_plan$|ambition_plan$|outcome_|todowrite$)/i, 'Planning', 'Planned'],
   [/^(skill_|propose_bot_profile$|profile_replace$)/, 'Updating a Bot setting', 'Updated a Bot setting'],
