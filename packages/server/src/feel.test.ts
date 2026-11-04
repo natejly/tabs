@@ -250,6 +250,23 @@ test('errorNudge: a tool error is not called a permission denial', async () => {
   assert.match(errorNudge('routine_list', 'Unknown tool', 0, 'high', []), /error, not a permission denial/)
 })
 
+test('errorNudge: bad input says fix the call, other errors keep the alternatives', async () => {
+  const { errorNudge } = await import('./feel.js')
+  const u = ['your own computer (box_*)']
+  for (const r of ['"q" must be a string', 'Invalid input for file_search: missing required \'q\'', 'Op 1: "old" not found; it must match exactly once.', 'Op 1: unknown op "undefined"', 'File is at version 3 (you sent 2). Call file_read for the current text, then retry.']) {
+    const n = errorNudge('file_search', r, 0, 'high', u)
+    assert.match(n, /Fix the input and call file_search again/, r)
+    assert.doesNotMatch(n, /Try an alternative/, r)
+    assert.match(n, /Do not end the turn on this\. This is an error, not a permission denial/)
+  }
+  const net = errorNudge('web_fetch', 'The box cannot start.', 0, 'high', u)
+  assert.match(net, /Try an alternative/)
+  assert.doesNotMatch(net, /Fix the input/)
+  for (const r of ['The box cannot start.', 'File is at version 3 (you sent 2).']) for (const f of [0, 4]) assert.doesNotMatch(errorNudge('x', r, f, 'high', u), /\.\./)
+  assert.match(errorNudge('x', '"q" must be a string', 4, 'high', u), /Too many failures/) // same count as any other error
+  assert.doesNotMatch(errorNudge('x', '"q" must be a string', 3, 'high', u), /Too many failures/)
+})
+
 test('promisesAction: announces work it would do now', () => {
   for (const t of ["I'll create the file now.", "Let me run the tests.", 'Found the bug. Next I\'ll patch it.', "Now I'm going to write the report.", "I will send the draft to the folder.", "Here are the steps I'll take:", "I\u2019ll check the logs.", "Wrote a.txt.\nNow I\u2019ll write b.txt.", "Let me check the budget."]) assert.equal(promisesAction(t), true, t)
 })
