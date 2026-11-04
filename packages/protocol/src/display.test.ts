@@ -72,7 +72,7 @@ test('grantHint keeps its wording for mapped tools (not the past-tense step)', (
 test('scrubSecrets: long paths survive, opaque keys do not', () => {
   const aws = 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY'
   assert.equal(scrubSecrets(`key ${aws}`), 'key [hidden]')
-  assert.equal(scrubSecrets('ls /Users/natejly/Desktop/personal-agent/packages/desktop/src/renderer'), 'ls /Users/natejly/Desktop/personal-agent/packages/desktop/src/renderer')
+  assert.equal(scrubSecrets('ls /Users/someone/Desktop/projects-folder/packages/desktop/src/renderer'), 'ls /Users/someone/Desktop/projects-folder/packages/desktop/src/renderer')
   assert.equal(scrubSecrets('cd packages/desktop/src/renderer/src/components'), 'cd packages/desktop/src/renderer/src/components')
   assert.equal(scrubSecrets(`id ${'a1B2'.repeat(10)}`), 'id [hidden]')
   assert.equal(scrubSecrets(`x /${'a1B2'.repeat(10)}`), 'x /[hidden]')
