@@ -68,6 +68,28 @@ final class AvatarMoodTests: XCTestCase {
         XCTAssertEqual(mood([tool(30, status: "denied")]), .sad)
         XCTAssertEqual(mood([tool(30, status: "denied"), e(.document(DocumentBody(documentId: "d", title: "t")), ago: 5), e(.plan(PlanBody(todos: [])), ago: 4)]), .sad)
     }
+    func testDenyThenReplyIsSadNotCelebrating() {
+        let deny = e(.approval(ApprovalBody(approvalId: "p", toolUseId: "t", surface: "files", title: "", summary: "", detail: "", status: .denied)), ago: 8)
+        XCTAssertEqual(mood([user(20), tool(10, status: "denied"), deny, text(2)], finished: 1), .sad)
+        XCTAssertNotEqual(mood([user(20), tool(10), deny, text(2)], finished: 1), .celebrating)
+        // An earlier turn's denial does not touch a new turn.
+        XCTAssertEqual(mood([deny, user(20), tool(10), text(2)], finished: 1), .celebrating)
+    }
+    func testSadRunsFromDecisionTime() {
+        let deny = e(.approval(ApprovalBody(approvalId: "p", toolUseId: "t", surface: "files", title: "", summary: "", detail: "", status: .denied)), ago: 300)
+        func run(_ endedAgo: Double) -> AvatarMood {
+            mood([user(360), e(.toolCall(ToolCallBody(toolUseId: "t", name: "n", status: "denied", endedAt: (now.timeIntervalSince1970 - endedAgo) * 1000)), ago: 300), deny, text(0.1)], finished: 0.1)
+        }
+        XCTAssertEqual(run(1), .sad)
+        XCTAssertEqual(AvatarMood.of(status: .idle, entries: [user(360), e(.toolCall(ToolCallBody(toolUseId: "t", name: "n", status: "denied", endedAt: (now.timeIntervalSince1970 - 1) * 1000)), ago: 300), deny, text(0.1)], now: now).until, now.addingTimeInterval(59))
+        XCTAssertNotEqual(run(61), .sad)
+        XCTAssertNotEqual(run(61), .celebrating)
+    }
+    func testFailedToolBlocksPartyButIsNotSad() {
+        XCTAssertEqual(mood([user(20), tool(10, status: "error"), text(2)], finished: 1), .idle)
+        XCTAssertEqual(mood([user(20), tool(12), tool(10, status: "error"), text(2)], finished: 1), .idle)
+        XCTAssertEqual(mood([user(20), tool(12, status: "running"), text(2)], finished: 1), .idle)
+    }
     func testUntilWakesAtWindowEnds() {
         func until(_ es: [Entry]) -> Date? { AvatarMood.of(status: .idle, entries: es, now: now).until }
         XCTAssertEqual(until([text(10)]), now.addingTimeInterval(590))
