@@ -64,4 +64,24 @@ test.describe('no per-message timestamps', () => {
     await expect(log.locator('time')).toHaveCount(0)
     expect(await log.innerText()).not.toMatch(CLOCK)
   })
+
+  test('routine tag', async ({ page, env }) => {
+    const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
+    const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
+    const entries = [{ seq: 1, updatedSeq: 1, entryId: 'rr', agentId: env.throwaway, sessionId, createdAt: Date.now(), body: { kind: 'routine_report', routineId: 'r1', name: 'Reminder', text: 'Stretch' } }]
+    await page.addInitScript(({ id, entries }) => {
+      const orig = window.fetch.bind(window)
+      window.fetch = async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        if (url.includes(`/api/agents/${id}/transcript`)) return new Response(JSON.stringify({ entries }), { status: 200, headers: { 'content-type': 'application/json' } })
+        return orig(input, init)
+      }
+    }, { id: env.throwaway, entries })
+    await page.reload()
+    await page.locator('.rail').waitFor()
+    await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+    const tag = page.locator('.msg-tag')
+    await expect(tag).toHaveText('⏰ Reminder')
+    await expect(tag).toHaveAttribute('title', /\d{1,2}:\d{2}/)
+  })
 })
