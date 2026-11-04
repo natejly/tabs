@@ -5,7 +5,10 @@ import { promisify } from 'node:util'
 import { app, ipcMain, screen, type BrowserWindow } from 'electron'
 import { notchDesktop } from '../renderer/src/plugins/notch'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
-import { displayChoices, type NotchCommand, type NotchPrefs, type NotchState, type ToHelper } from '../renderer/src/lib/notch'
+import { clickTarget } from './logic'
+import { notchRun } from './runs'
+import { onStateChange, state } from './state'
+import { displayChoices, encodeTo, type NotchCommand, type NotchPrefs, type NotchState, type ToHelper } from '../renderer/src/lib/notch'
 import { getNotch, setNotch } from './local-settings'
 import { createNotchProc, type NotchProc } from './notchProc'
 import { createBinaryResolver } from './sck'
@@ -33,15 +36,22 @@ const makeBins = () => createBinaryResolver({
   buildError: 'Could not build the notch helper.',
 })
 
+let shown: NotchProc | null = null
+/** Shows a status line in the pill. False when the helper is not running, so the caller can fall back to a notification. */
+export function notchStatus(text: string): boolean {
+  if (!shown?.running()) return false
+  shown.send({ v: 1, op: 'status', text })
+  return true
+}
+
 function wire(prefs: NotchPrefs): ToHelper {
   return { v: 1, op: 'settings', hideFullscreen: prefs.hideFullscreen, fallback: prefs.fallback, display: prefs.display }
 }
 
-let current: NotchProc | null = null
 /** Shows a transient line in the pill. False when the helper is not running, so the caller can fall back. */
 export function notchFlash(text: string, ms: number): boolean {
-  if (!current?.running()) return false
-  current.send({ v: 1, op: 'flash', text, ms })
+  if (!shown?.running()) return false
+  shown.send({ v: 1, op: 'flash', text, ms })
   return true
 }
 
@@ -49,9 +59,12 @@ export function notchFlash(text: string, ms: number): boolean {
 export function notchMainPlugin(d: {
   handle: (channel: string, fn: (...a: unknown[]) => unknown) => void
   getWindow: () => BrowserWindow | null
+  navigate: (view: string) => void
 }): DesktopPlugin {
   let proc: NotchProc | null = null
   let bins: ReturnType<typeof makeBins> | null = null
+  let local: Pick<NotchState, 'voice' | 'meeting'> = { voice: { active: false, muted: false, level: [] }, meeting: { recording: false, transcribing: false, startedAt: null } }
+  const push = () => proc?.send({ v: 1, op: 'state', ...local, run: notchRun(state) })
   const send = (ch: string, payload: unknown) => { const w = d.getWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, payload) }
   const ensure = () => {
     if (proc) return proc
@@ -59,10 +72,13 @@ export function notchMainPlugin(d: {
     const p = createNotchProc({
       spawn: (bin) => spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] }),
       binary: () => bins!.resolve(),
-      onCmd: (m) => { if (m.op !== 'ready') send('notch:cmd', m as NotchCommand) },
+      onCmd: (m) => {
+        if (m.op === 'open' && m.id) return d.navigate(state.approvals.has(m.id) ? clickTarget({ agentId: '', approvalId: m.id }) : 'inbox')
+        if (m.op !== 'ready') send('notch:cmd', m as NotchCommand)
+      },
     })
     proc = p
-    current = p
+    shown = p
     return p
   }
   return {
@@ -72,7 +88,9 @@ export function notchMainPlugin(d: {
       if (getNotch().on) {
         void p.start().then(() => p.send(wire(getNotch()))).catch((e) => console.error('[desktop] notch:', e instanceof Error ? e.message : e))
       }
-      return () => { const cur = p; if (proc === cur) { proc = null; current = null }; void cur.stop() }
+      const off = onStateChange(push)
+      push()
+      return () => { off(); const cur = p; if (proc === cur) proc = null; if (shown === cur) shown = null; void cur.stop() }
     },
     ipc: () => {
       const h = d.handle
@@ -92,7 +110,10 @@ export function notchMainPlugin(d: {
       h('notch:state', (s) => {
         const body = s as NotchState
         if (!body || typeof body !== 'object') return
-        live()?.send({ v: 1, op: 'state', voice: body.voice, meeting: body.meeting })
+        const { voice, meeting } = body
+        if (!encodeTo({ v: 1, op: 'state', voice, meeting })) return
+        local = { voice, meeting }
+        push()
       })
       h('notch:reply', (text) => { if (typeof text === 'string') live()?.send({ v: 1, op: 'reply', text }) })
       return () => { for (const c of CHANNELS) ipcMain.removeHandler(c) }

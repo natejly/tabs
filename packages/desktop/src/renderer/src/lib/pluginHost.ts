@@ -132,11 +132,14 @@ export const desktopPlugins = createPluginHost()
 export const CODING_SERVER_IDS = ['coding', 'claude-code', 'cursor', 'codex', 'code'] as const
 
 
-/** Desktop plugin ids to mount. Coding is on only while every coding server plugin is on. */
+/**
+ * Desktop plugin ids to mount. Coding is on only while every coding server plugin is on.
+ * Dictation extends voice: unmounting it with voice also drops its global shortcut, whose settings would be hidden.
+ */
 export function enabledDesktopIds(registered: readonly string[], disabled: readonly string[]): string[] {
   const off = new Set(disabled)
   const codingOn = CODING_SERVER_IDS.every((id) => !off.has(id))
-  return registered.filter((id) => (id === 'coding' ? codingOn : !off.has(id)))
+  return registered.filter((id) => (id === 'coding' ? codingOn : !off.has(id) && (id !== 'dictation' || !off.has('voice'))))
 }
 
 

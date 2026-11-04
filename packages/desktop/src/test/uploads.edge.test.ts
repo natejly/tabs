@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
 import { checkUpload, displayName, fmtSize, kindOfName, viewerFor, ACCEPT } from '../renderer/src/lib/uploads'
 import { visibleRows } from '../renderer/src/lib/sheet'
 import { containsMath, mermaidClosed, prepMath } from '../renderer/src/lib/md'
@@ -96,4 +102,27 @@ test('mermaidClosed: tilde fences, indented closers, a lone opener', () => {
   const ind = 'x\n```mermaid\ngraph TD\n   ```'
   assert.equal(mermaidClosed(ind, ind.length), true)
   assert.equal(mermaidClosed('', 0), false)
+})
+
+const D = '\\text{\\textdollar}'
+test('prepMath: \\$ inside inline math cannot close the formula', () => {
+  assert.equal(prepMath('\\(p=\\$12\\)'), `$p=${D}12$`)
+  assert.equal(prepMath('\\(\\$260\\)'), `$${D}260$`)
+  assert.equal(prepMath('$x=\\$5$'), `$x=${D}5$`)
+  assert.equal(prepMath('\\[\\boxed{\\$380}\\]'), '$$\n\\boxed{\\$380}\n$$')
+  assert.equal(prepMath('`\\$5`'), '`\\$5`')
+  assert.equal(prepMath('costs \\$380'), 'costs \\$380')
+})
+
+test('inline math with \\$ renders as three formulas with no katex-error and spaces kept', () => {
+  const src = 'sets the price at cost, \\(p=\\$12\\), resulting in a retail price of \\(\\$260\\) and sales of 120 units. The maximum fee is \\(\\$28{,}800\\).'
+  const h = renderToStaticMarkup(createElement(ReactMarkdown, {
+    remarkPlugins: [remarkGfm, remarkMath],
+    rehypePlugins: [[rehypeKatex, { trust: false, strict: 'ignore', throwOnError: false }]],
+    children: prepMath(src),
+  }))
+  assert.ok(!h.includes('katex-error'), h)
+  assert.ok(h.includes('<annotation encoding="application/x-tex">\\text{\\textdollar}260</annotation>') && /\$<\/span>/.test(h), 'dollar glyph rendered')
+  assert.equal(h.split('class="katex"').length - 1, 3)
+  for (const w of [', resulting in a retail price of ', ' and sales of 120 units. The maximum fee is ']) assert.ok(h.includes(w), w)
 })

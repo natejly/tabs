@@ -136,6 +136,8 @@ export function createHoldRouter(d: RouterDeps) {
   let maxTimer: unknown
   let showTimer: unknown
   let waiting: { release: Release; timer: unknown } | null = null
+  // The helper emits one final per speech segment, then 'done'. Only the whole utterance is judged, so a pause cannot hide a deny word.
+  let parts: string[] = []
 
   const stopTimers = () => { d.clearTimer(maxTimer); d.clearTimer(showTimer); maxTimer = showTimer = undefined }
   const unlisten = () => { if (listening) { listening = false; d.clearShow() } }
@@ -152,6 +154,7 @@ export function createHoldRouter(d: RouterDeps) {
   return {
     down() {
       if (waiting) { d.stt.discard(); settle('up') }
+      parts = []
       stopTimers()
       unlisten()
       if (!d.enabled() || d.blocked()) { armed = false; return }
@@ -175,11 +178,12 @@ export function createHoldRouter(d: RouterDeps) {
         if (waiting) { d.stt.discard(); settle('up') } else if (armed) disarm()
         return
       }
-      if (e.t !== 'final' || !waiting) return
+      if (e.t === 'final') { if (armed || waiting) parts.push(e.text); return }
+      if (e.t !== 'done' || !waiting) return
       const w = waiting
       waiting = null
       d.clearTimer(w.timer)
-      const c = d.blocked() ? null : matchCommand(e.text, d.apps(), d.search())
+      const c = d.blocked() ? null : matchCommand(parts.filter(Boolean).join(' '), d.apps(), d.search())
       if (!c) { w.release('up'); return }
       w.release('cancel') // the renderer drops its recording before anything runs
       void exec(c)

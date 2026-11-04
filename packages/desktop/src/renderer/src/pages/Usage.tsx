@@ -15,7 +15,7 @@ const GROUPS: { value: UsageGroup; label: string }[] = [
   { value: 'day', label: 'Day' }, { value: 'model', label: 'Model' }, { value: 'payer', label: 'Who paid' },
   { value: 'bot', label: 'Bot' }, { value: 'feature', label: 'Feature' }, { value: 'chat', label: 'Chat' },
 ]
-const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local' }
+const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', claude_plan: 'Claude plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local' }
 const REASONS: Record<string, string> = { image: 'Image in message', not_on_plan: 'Model not on plan', plan_limit: 'Plan limit reached', plan_signed_out: 'Plan signed out', no_plan: 'No plan signed in' }
 
 function Details({ data }: { data: UsageResponse }) {
@@ -240,7 +240,7 @@ function BudgetEditor({ spend }: { spend: ReturnType<typeof budgetRows> }) {
         {devMode && <>
           <span className="hint">Per provider, USD per day (0 = off)</span>
           <div className="budget-grid cols-4">
-            {PROVIDER_IDS.filter((id) => id !== 'local').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v })), row('provider', id)))}
+            {PROVIDER_IDS.filter((id) => id !== 'local' && id !== 'claude-cli').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v })), row('provider', id)))}
           </div>
           <span className="hint">Per feature, USD per day (0 = off)</span>
           <div className="budget-grid cols-4">

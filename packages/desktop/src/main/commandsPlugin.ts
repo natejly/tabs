@@ -4,14 +4,13 @@ import { SEARCH_ENGINES } from '@boathouse/protocol'
 import { commandsDesktop } from '../renderer/src/plugins/commands'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { createActClient, type ActChild } from './actProc'
-import { createAppleSttHost } from './appleStt'
+import { bundleBins, createAppleSttHost } from './appleStt'
 import { createCommandsHost, type CommandsHost, type HoldRoute } from './commands'
 import { isOpenableExternally } from './external'
 import type { IpcHandle } from './ipc'
 import { getCommands, setCommands } from './local-settings'
 import { notchFlash } from './notchPlugin'
 import { serverToken, serverUrl } from './server'
-import { helper } from './voiceInput'
 import { onStateChange, state } from './state'
 
 const CHANNELS = ['commands:getSettings', 'commands:setSettings', 'commands:status', 'commands:openAccessibility', 'commands:callActive']
@@ -24,13 +23,13 @@ export function commandsMainPlugin(d: { handle: IpcHandle; getWindow: () => Brow
   let screenLocked = false
   let suspended = false
   let live = false
-  let bins: ReturnType<typeof helper> | null = null
+  let bins: ReturnType<typeof bundleBins> | null = null
 
   const make = (): CommandsHost => {
     const act = createActClient({
       spawn: async (): Promise<ActChild> => {
         if (process.platform !== 'darwin' || process.env.BOATHOUSE_E2E === '1') throw new Error('unavailable')
-        bins ??= helper('boathouse-act', 'act', 'Instant commands need the act helper, and swiftc was not found.')
+        bins ??= bundleBins('act', 'Instant commands need the act helper, and swiftc was not found.', 'Could not build the boathouse-act helper.')
         const child = spawn(await bins.resolve(), [], { stdio: ['pipe', 'pipe', 'ignore'] })
         child.stdin?.on('error', () => {})
         return {

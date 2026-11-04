@@ -9,6 +9,7 @@ test('sttFrame: kind, little-endian length, payload', () => {
 })
 test('parseSttLine', () => {
   assert.deepEqual(parseSttLine('{"t":"partial","text":"hi"}'), { t: 'partial', text: 'hi' })
+  assert.deepEqual(parseSttLine('{"t":"done"}'), { t: 'done' })
   assert.deepEqual(parseSttLine('{"t":"error"}'), { t: 'error', message: 'speech failed' })
   assert.equal(parseSttLine('nope'), null)
 })

@@ -17,6 +17,7 @@ import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
 import { notchMainPlugin } from './notchPlugin'
+import { dictationMainPlugin } from './dictationPlugin'
 import { voiceMainPlugin } from './voicePlugin'
 import { commandsMainPlugin } from './commandsPlugin'
 import { runScreenshots } from './screenshot'
@@ -199,12 +200,14 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const commands = commandsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow })
     desktopPlugins.add(commands)
     desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick, holdRoute: commands.route }))
-    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
+    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
+    desktopPlugins.add(dictationMainPlugin({ handle: ipc.handle }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('voice', true)
     desktopPlugins.setEnabled('notch', true)
     desktopPlugins.setEnabled('commands', true)
+    desktopPlugins.setEnabled('dictation', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
     const win = open()
