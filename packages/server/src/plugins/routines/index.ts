@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { actorOf } from '../../scheduler.js'
-import { routineIntent } from '../../feel.js'
+import { routineIntent } from '../../gateapi.js'
 import { routineTools } from '../../tools/routines.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'

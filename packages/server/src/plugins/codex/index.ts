@@ -111,7 +111,7 @@ const stopRuns = (ctx: Ctx, agentId: string): number => {
 
 const plugin: PluginManifest = {
   id: 'codex',
-  capabilities: ['host_shell'],
+  capabilities: ['host_shell', 'gate'],
   name: 'Codex',
   icon: 'code',
   version: '1.0.0',
