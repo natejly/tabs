@@ -15,7 +15,7 @@ test('Stop all survives throwing halt / threads.interruptAll hooks', async () =>
   log.error = ((_c: string, m: string) => { errs.push(m) }) as typeof log.error
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [
     plug('h-throw', { halt: () => { throw new Error('halt boom') } }),
-    plug('t-throw', { threads: { owns: () => false, send: async () => ({ dispatched: true, mode: 'started' }) as never, interrupt: () => false, interruptAll: () => { throw new Error('thread boom') } } }),
+    plug('t-throw', { halt: () => 0, threads: { owns: () => false, send: async () => ({ dispatched: true, mode: 'started' }) as never, interrupt: () => false, interruptAll: () => { throw new Error('thread boom') } } }),
     plug('h-async', { halt: async () => { throw new Error('async boom') } }),
     plug('h-ok', { halt: () => { okHalt++; return 2 } }),
   ])

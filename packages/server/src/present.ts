@@ -15,7 +15,8 @@ export function sanitizeText(s: unknown, max: number, keepNewlines = false): str
   return t.length > max ? t.slice(0, Math.max(0, max - 1)) + '…' : t
 }
 
-const NEWLINE_LABELS = /^(command|script|code|body|text|change)$/i
+/** Fields that keep their full text (up to 2000): code-like bodies, and a scope statement the owner must read whole before approving. */
+const NEWLINE_LABELS = /^(command|script|code|body|text|change|if approved)$/i
 const clean = (s: string | undefined, max: number, nl = false) => (s === undefined ? undefined : sanitizeText(s, max, nl))
 const safeHref = (h: string | undefined) => (h && /^https?:\/\//i.test(h.trim()) ? sanitizeText(h.trim(), 500) : undefined)
 
@@ -93,12 +94,12 @@ export async function buildPresentation(
   ctx: Ctx,
   def: ToolDef,
   input: Record<string, unknown>,
-  o: { agent: Agent; tainted: boolean; outbound: boolean; timeoutMs?: number; title?: string },
+  o: { agent: Agent; tainted: boolean; outbound: boolean; timeoutMs?: number; title?: string; taskGrantable?: boolean },
 ): Promise<Presentation> {
   let p: Presentation
   try {
     if (!def.present) throw new Error('none')
-    p = await lookupTimeout(def.present(ctx, input, { agent: o.agent }), o.timeoutMs ?? 3000)
+    p = await lookupTimeout(def.present(ctx, input, { agent: o.agent, taskGrantable: o.taskGrantable }), o.timeoutMs ?? 3000)
   } catch {
     p = fallbackPresentation(def.name, input, o.title ?? safeSummary(def, input))
     if (def.present) p.summary = 'Details could not be looked up; showing the raw request.'
