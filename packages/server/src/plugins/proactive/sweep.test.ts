@@ -262,6 +262,21 @@ test('an open series card with no occurrence left expires by deletion, and a lat
   })
 })
 
+test('a multi-day series occurrence that started 2+ days ago and is still running keeps its card: no expiry, no re-post', async () => {
+  await run(async ({ ctx, cal }) => {
+    const long = (at: number) => pair(at).map((s) => ({ ...s, end: at + 10 * DAY }))
+    cal(long(NOW + HOUR))
+    await runSweep(ctx, NOW)
+    const before = JSON.stringify(ctx.inbox.get(ID))
+    ctx.inbox.markRead(ID, true)
+    assert.equal(await runSweep(ctx, NOW + 3 * DAY), 0)
+    assert.equal(await runSweep(ctx, NOW + 3 * DAY + HOUR), 0)
+    assert.equal(rows(ctx).length, 1)
+    assert.equal(ctx.inbox.get(ID)!.read, true)
+    assert.equal(JSON.stringify({ ...ctx.inbox.get(ID), read: false }), before.replace(/"read":true/, '"read":false'))
+  })
+})
+
 test('a dismissed one-off pair still returns when a start moves or when it comes within a day', async () => {
   await run(async ({ ctx, cal }) => {
     cal(oneOffs(NOW + 3 * DAY))

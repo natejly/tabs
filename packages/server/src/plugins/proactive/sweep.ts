@@ -164,8 +164,9 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       store.put(next)
       ctx.inbox.publish(rowOf(ctx, next))
     }
+    const live = new Set(cands.map((c) => `nudge:${c.key}`)) // a running multi-day series occurrence keeps its card
     for (const rec of store.list()) {
-      if (rec.status !== 'open' || !expired(rec, now)) continue
+      if (rec.status !== 'open' || !expired(rec, now) || (rec.seriesFp != null && live.has(rec.id))) continue
       if (rec.seriesFp != null) store.del(rec.id) // 'handled' would silence the series forever (stable fp); it can come back
       else store.put({ ...rec, status: 'handled', updatedAt: now })
       ctx.inbox.retract(rec.id)
