@@ -23,23 +23,23 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
   const rows = page.locator('.rail-rows .rail-row[data-id]:not(.rail-row-crew)') // crew rows wear a folder of member avatars, so they hold several .pb
   expect(await rows.count()).toBeGreaterThan(3)
   const n = await rows.count()
-  for (let i = 0; i < n; i++) await expect(rows.nth(i).locator('.pb, .bhm')).toHaveCount(1)
+  for (let i = 0; i < n; i++) await expect(rows.nth(i).locator('.pb, .bhm, .ava-rail')).toHaveCount(1)
   await expect(page.locator('.rail-initial')).toHaveCount(0)
 
   const b01 = row('Bot 01')
   await b01.scrollIntoViewIfNeeded()
-  const icon = await boxOf(b01.locator('.pb'))
+  const icon = await boxOf(b01.locator('.ava-rail'))
   const name = await boxOf(b01.locator('b'))
   expect(icon.x + icon.width).toBeLessThanOrEqual(name.x + 1)
   const home = row('Boathouse')
   await home.scrollIntoViewIfNeeded()
-  await expect(home.locator('.bhm')).toBeVisible()
+  await expect(home.locator('.bhm, .ava-rail')).toBeVisible()
 
   await b01.click()
   await call(env, 'PATCH', `/api/agents/${id('Bot 05')}`, { markedUnread: true })
   const b05 = row('Bot 05')
   await expect(b05.getByRole('img', { name: 'Unread messages' })).toBeVisible()
-  expect(onIcon(await boxOf(b05.getByRole('img', { name: 'Unread messages' })), await boxOf(b05.locator('.pb')))).toBe(true)
+  expect(onIcon(await boxOf(b05.getByRole('img', { name: 'Unread messages' })), await boxOf(b05.locator('.ava-rail')))).toBe(true)
 
   const before = readFileSync(env.fakeScript, 'utf8')
   writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), danger: { match: 'run the dangerous push', tool: 'box_shell', input: { command: 'git push --force origin main' } } }, null, 2))
@@ -54,8 +54,8 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
     const b02 = row('Bot 02')
     const dot = b02.getByRole('img', { name: 'Needs your OK' })
     await expect(dot).toBeVisible()
-    await expect(b02.locator('.pb')).toBeVisible()
-    expect(onIcon(await boxOf(dot), await boxOf(b02.locator('.pb')))).toBe(true)
+    await expect(b02.locator('.ava-rail')).toBeVisible()
+    expect(onIcon(await boxOf(dot), await boxOf(b02.locator('.ava-rail')))).toBe(true)
     await b02.click()
     await card.getByRole('button', { name: /^Deny/ }).click()
   } finally {
