@@ -577,6 +577,8 @@ export interface Task {
   exitCode?: number | null
   where?: 'host' | 'box'
   boxAgentId?: string
+  /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
+  homeAgentId?: string
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   logBytes?: number
@@ -1471,10 +1473,13 @@ export interface VoiceOverlayState {
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
-/** What the notch pill is showing. Idle (`voice.active` and meeting both false) hides it. */
+/** A working Bot and the approval queue. Tool name and step only, never arguments: the pill is on screen in public. */
+export interface NotchRun { agentName: string | null; tool: string | null; step: number; startedAt: number | null; pendingApprovals: number; approvalId: string | null }
+/** What the notch pill is showing. Idle (no voice, no meeting, no `run`) hides it. */
 export interface NotchState {
   voice: { active: boolean; muted: boolean; level: number[] }
   meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
+  run?: NotchRun | null
 }
 /** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
 export interface NotchPrefs {

@@ -1,4 +1,4 @@
-import type { NotchPrefs, NotchState } from '@boathouse/protocol'
+import type { NotchPrefs, NotchRun, NotchState } from '@boathouse/protocol'
 
 /** Notch helper protocol v1. One JSON object per line. Both sides drop anything that fails these checks. */
 
@@ -8,7 +8,7 @@ const MAX_LEVELS = 8
 const MAX_WINDOWS = 32
 const MAX_STATUS = 80
 
-export type { NotchPrefs, NotchState }
+export type { NotchPrefs, NotchRun, NotchState }
 
 /** Persisted pill settings. `on` stops the helper without removing the voice widget. */
 export const DEFAULT_NOTCH: NotchPrefs = { on: true, hideFullscreen: true, fallback: false, display: '' }
@@ -16,7 +16,7 @@ export const DEFAULT_NOTCH: NotchPrefs = { on: true, hideFullscreen: true, fallb
 export interface NotchDisplay { id: string; label: string }
 
 export type ToHelper =
-  | { v: 1; op: 'state'; voice: NotchState['voice']; meeting: NotchState['meeting'] }
+  | { v: 1; op: 'state'; voice: NotchState['voice']; meeting: NotchState['meeting']; run?: NotchRun | null }
   | { v: 1; op: 'settings'; hideFullscreen: boolean; fallback: boolean; display: string }
   | { v: 1; op: 'quit' }
   | { v: 1; op: 'reply'; text: string }
@@ -30,7 +30,7 @@ export type FromHelper =
   | { v: 1; op: 'stop' }
   | { v: 1; op: 'openQuickChat' }
   | { v: 1; op: 'submit'; text: string }
-  | { v: 1; op: 'open' }
+  | { v: 1; op: 'open'; id?: string }
 
 export type NotchCommand = Exclude<FromHelper, { op: 'ready' }>
 
@@ -54,6 +54,22 @@ function startedAt(v: unknown): number | null | undefined {
   if (v === null) return null
   if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1e15) return undefined
   return v
+}
+
+const TOOL = /^[\w.:-]{1,64}$/
+const CARD = /^[\w:-]{1,128}$/
+const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6
+
+/** undefined = invalid. Rebuilt field by field so unknown fields never pass through. */
+function runOf(v: unknown): NotchRun | undefined {
+  if (!isObj(v)) return undefined
+  const { agentName, tool, step, pendingApprovals, approvalId } = v
+  const at = startedAt(v.startedAt)
+  if (agentName !== null && !text(agentName)) return undefined
+  if (tool !== null && !(typeof tool === 'string' && TOOL.test(tool))) return undefined
+  if (!count(step) || !count(pendingApprovals) || at === undefined) return undefined
+  if (approvalId !== null && !(typeof approvalId === 'string' && CARD.test(approvalId) && pendingApprovals > 0)) return undefined
+  return { agentName, tool, step, startedAt: at, pendingApprovals, approvalId }
 }
 
 function windows(v: unknown): number[] | null {
@@ -90,12 +106,17 @@ export function decodeTo(line: string): ToHelper | null {
   const level = levels(v.voice.level)
   const at = startedAt(v.meeting.startedAt)
   if (!bool(v.voice.active) || !bool(v.voice.muted) || !level || !bool(v.meeting.recording) || !bool(v.meeting.transcribing) || at === undefined) return null
-  return { v: 1, op: 'state', voice: { active: v.voice.active, muted: v.voice.muted, level }, meeting: { recording: v.meeting.recording, transcribing: v.meeting.transcribing, startedAt: at } }
+  const out: ToHelper = { v: 1, op: 'state', voice: { active: v.voice.active, muted: v.voice.muted, level }, meeting: { recording: v.meeting.recording, transcribing: v.meeting.transcribing, startedAt: at } }
+  if (v.run === undefined) return out
+  if (v.run === null) return { ...out, run: null }
+  const run = runOf(v.run)
+  return run ? { ...out, run } : null
 }
 
 export function decodeFrom(line: string): FromHelper | null {
   const v = parse(line)
   if (!v) return null
+  if (v.op === 'open' && v.id !== undefined) return typeof v.id === 'string' && CARD.test(v.id) ? { v: 1, op: 'open', id: v.id } : null
   if (v.op === 'mute' || v.op === 'end' || v.op === 'stop' || v.op === 'openQuickChat' || v.op === 'open') return { v: 1, op: v.op }
   if (v.op === 'submit') return text(v.text) ? { v: 1, op: 'submit', text: v.text } : null
   if (v.op !== 'ready' || v.sharing !== 'none') return null
@@ -140,13 +161,14 @@ export function bars(level: readonly number[]): number[] {
   return out
 }
 
-export interface Pill { show: boolean; voice: boolean; meeting: boolean }
+export interface Pill { show: boolean; voice: boolean; meeting: boolean; run: boolean }
 
-/** Idle hides the pill. A call shows the waveform; a meeting shows the recording dot and timer. */
+/** Idle hides the pill. A call shows the waveform; a meeting shows the recording dot and timer; a run shows the Bot or the approval count. */
 export function pillOf(s: NotchState): Pill {
   const voice = s.voice.active
   const meeting = s.meeting.recording || s.meeting.transcribing
-  return { show: voice || meeting, voice, meeting }
+  const run = !!s.run
+  return { show: voice || meeting || run, voice, meeting, run }
 }
 
 export interface DisplayIn { id: number; internal?: boolean; bounds: { width: number; height: number } }
