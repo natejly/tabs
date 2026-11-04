@@ -181,7 +181,7 @@ export const hostTools: ToolDef[] = [
       const pid = parsePid(out)
       const home = typeof i.deviceId === 'string' && c.ctx.bridge.machines.get(i.deviceId)?.home === true
       c.ctx.tasks.start(c.t.tAgentId, 'cli', `Terminal ${target}: ${command.slice(0, 80)}`, undefined, {
-        handle: `tmux:${target}`, sessionId: c.t.tSessionId, pid, logPath: home ? log : undefined, cwd, where: 'host',
+        handle: `tmux:${target}`, sessionId: c.t.tSessionId, homeAgentId: c.t.agent.id, pid, logPath: home ? log : undefined, cwd, where: 'host',
         // ponytail: only the home machine's pid is polled. A remote Mac's pid is a different machine, so kill(0) here would be the wrong process.
         watchPid: !!(home && pid),
       })

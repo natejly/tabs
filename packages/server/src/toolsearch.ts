@@ -72,8 +72,10 @@ export function rank(docs: Doc[], query: string, limit = SEARCH_RESULTS): Doc[] 
   return docs.map((d, i) => ({ d, s: score(toks[i]!) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, limit).map((x) => x.d)
 }
 
-/** The `tool_search` function tool over the not-yet-loaded `lazy` tools. */
-export function searchDef(lazy: Doc[]): ToolDef {
+const NAMEISH = /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/
+
+/** The `tool_search` function tool over the not-yet-loaded `lazy` tools. `offered` = names of non-lazy tools this run already has; they are only reported, never loaded. */
+export function searchDef(lazy: Doc[], offered: string[] = []): ToolDef {
   return {
     name: LOCAL_SEARCH_NAME,
     readOnly: true,
@@ -82,7 +84,19 @@ export function searchDef(lazy: Doc[]): ToolDef {
     required: ['query'],
     summary: (i) => `Search tools: ${String(i.query ?? '')}`,
     async run(i, c) {
-      const hits = rank(lazy, str(i.query, 'query'))
+      const q = str(i.query, 'query')
+      const toks = q.split(/\s+/).filter(Boolean).map((t) => t.replace(/^\+/, ''))
+      const exact = toks.map((t) => lazy.find((d) => d.name === t)).filter((d): d is Doc => !!d)
+      let hits = exact
+      if (toks.length && toks.every((t) => NAMEISH.test(t))) {
+        // Exact-name query: never fuzzy-search, or a miss loads unrelated tools that then stay in the prompt.
+        const rest = [...new Set(toks)].filter((t) => !exact.some((d) => d.name === t))
+        const lines = rest.map((t) => offered.includes(t) ? `${t} is already available; call it directly.` : `No tool named ${t} is available here. Do not search for it again. If you are a worker, finish with your result: your final message goes back to whoever started you.`)
+        if (!exact.length) return lines.join('\n')
+        markLoaded(c.ctx, c.t.mSessionId, exact.map((h) => h.name))
+        return `Loaded ${exact.length} tool${exact.length === 1 ? '' : 's'}; call them now:\n${exact.map((h) => `- ${h.name}: ${h.description}`).join('\n')}${lines.length ? '\n' + lines.join('\n') : ''}`
+      }
+      hits = [...exact, ...rank(lazy, q).filter((h) => !exact.includes(h))]
       if (!hits.length) return 'No tools matched. Try other words.'
       markLoaded(c.ctx, c.t.mSessionId, hits.map((h) => h.name))
       return `Loaded ${hits.length} tool${hits.length === 1 ? '' : 's'}; call them now:\n${hits.map((h) => `- ${h.name}: ${h.description}`).join('\n')}`
