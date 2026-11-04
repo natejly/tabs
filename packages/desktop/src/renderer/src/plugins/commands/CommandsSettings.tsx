@@ -44,7 +44,7 @@ export function CommandsSettings() {
       <SettingRow label="Commands" desc={FIXED} />
       <SettingRow label="Where speech goes" desc="Commands are transcribed on this Mac." />
       <SettingRow label="Accessibility" desc={ax === true ? 'Allowed. Window moves and music keys work.' : 'Moving windows and music keys need Accessibility for the Boathouse helper.'}>
-        <button type="button" className="btn sm" onClick={() => void window.desktop.commands?.openAccessibility()}>Open Accessibility settings</button>
+        <button type="button" className="btn sm" aria-label="Open Accessibility settings for Instant commands" onClick={() => void window.desktop.commands?.openAccessibility()}>Open Accessibility settings</button>
       </SettingRow>
     </>
   )
