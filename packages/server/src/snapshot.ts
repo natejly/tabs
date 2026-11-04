@@ -206,7 +206,7 @@ export function buildSnapshot(ctx: Ctx, agent: Agent, o: SnapshotOpts = {}): Sna
   const stable = entries.filter((e) => !isDeferred(e) && !suffix.includes(e.name))
   const extraEntries = suffix.flatMap((n) => entries.filter((e) => e.name === n))
   const eager = [...stable, ...extraEntries]
-  const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description }))) : undefined
+  const searchTool = local && lazy.length ? searchDef(lazy.map((e) => ({ name: e.name, description: e.def!.description })), eager.filter((e) => e.def).map((e) => e.name)) : undefined
   const cold = new Map<string, { id: string; name: string; tools: string[] }>()
   for (const e of latent) {
     const g = cold.get(e.plugin) ?? { id: e.plugin, name: e.pluginName, tools: [] }
