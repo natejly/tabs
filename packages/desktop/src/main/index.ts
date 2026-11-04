@@ -196,7 +196,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     desktopPlugins.add(voiceMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, quick }))
-    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow }))
+    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
     desktopPlugins.setEnabled('voice', true)
