@@ -239,4 +239,5 @@ test('strict fallback regex: a bare tools.N 400 does not disable strict', () => 
   assert.ok(!STRICT_REJECTED.test('tools.3.custom.input_schema: invalid'))
   assert.ok(STRICT_REJECTED.test('strict tool use is not supported'))
   assert.ok(STRICT_REJECTED.test('tools.0: additionalproperties must be false'))
+  assert.ok(STRICT_REJECTED.test('Schemas contains too many optional parameters (45), which would make grammar compilation inefficient. Reduce the number of optional parameters in your tool schemas (limit: 24).'.toLowerCase()))
 })
