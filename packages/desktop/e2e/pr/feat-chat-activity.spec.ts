@@ -32,6 +32,8 @@ async function ask(page: Page, text: string, name = bot()) {
   await box.fill(text); await box.press('Enter')
 }
 const row = (page: Page) => page.locator('.typing-row')
+// Our turn's row, not a first-open setup turn's that may end under us.
+const ourTurn = (page: Page) => expect.poll(() => row(page).innerText(), { timeout: 20_000 }).toContain('Reading your calendar')
 const shot = async (page: Page, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await row(page).screenshot({ path: `${SHOTS}/${name}-row.png` }); await page.screenshot({ path: `${SHOTS}/${name}-window.png` }) } }
 const prefOff = (page: Page) => page.evaluate(() => localStorage.setItem('boathouse.avatarPresence', '0'))
 
@@ -39,8 +41,7 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
   await ask(page, 'chat activity hold')
   const mini = page.locator('.typing-row .ava-mini')
   await expect(mini).toBeVisible({ timeout: 20_000 })
-  // our turn's row, not a first-open setup turn's that may end under us
-  await expect.poll(() => row(page).innerText(), { timeout: 20_000 }).toContain('Reading your calendar')
+  await ourTurn(page)
 
   await test.step('a. mini Bot is the Ava character, ~24px, hidden from AT', async () => {
     // poll: a Bot's first-open setup turn can show the row before ours (layout still settling)
@@ -98,6 +99,7 @@ test('e. reduced motion: nothing runs in the row, text is plain, the pose stays'
   await ask(page, 'chat activity hold')
   const mini = page.locator('.typing-row .ava-mini')
   await expect(mini).toBeVisible({ timeout: 20_000 })
+  await ourTurn(page)
   await page.waitForTimeout(500)
   const running = await row(page).evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').map((a) => (a as CSSAnimation).animationName))
   expect(running).toEqual([])
@@ -117,13 +119,14 @@ test('f. Settings > Appearance > Animated avatar off: no mini Bot, the text stay
   await toggle()
   const name = bot()
   await ask(page, 'chat activity hold', name)
-  await expect(page.locator('.typing-row .activity-line')).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator('.typing-row .activity-line')).toContainText(/\S/)
+  await ourTurn(page)
+  await expect(page.locator('.typing-row .activity-line')).toContainText('Reading your calendar')
   await expect(page.locator('.ava-mini')).toHaveCount(0)
   await expect(row(page)).toHaveCount(0, { timeout: 30_000 })
   await toggle()
   await ask(page, 'chat activity hold', bot())
   await expect(page.locator('.typing-row .ava-mini')).toBeVisible({ timeout: 20_000 })
+  await ourTurn(page)
 })
 
 test('g. the child-work status link keeps its shimmer (it once lost the gradient to a background shorthand)', async ({ page }) => {
@@ -154,7 +157,7 @@ test('h. CPU: idle vs working with the mini Bot off, on, and under reduced motio
     await page.reload(); await page.locator('.rail').waitFor()
     if (scenario === 'idle') await openBot(page, bot()); else await ask(page, 'chat activity long')
     if (scenario !== 'idle') {
-      await expect(page.locator('.typing-row .activity-line')).toBeVisible({ timeout: 20_000 })
+      await ourTurn(page)
       expect(await page.locator('.typing-row .ava-mini').count(), scenario).toBe(scenario === 'working-off' ? 0 : 1)
       if (scenario === 'working-nomini') { // pref stays on, so the big presence Bot is mounted: only the mini is removed
         await page.addStyleTag({ content: '.ava-mini{display:none}' })
