@@ -12,7 +12,9 @@ import { Broker, brokerFor, ChromeError, chromeUpgrades, NOT_CONNECTED, NOT_CONN
 import { FakeExt } from './fake-ext.js'
 import { EXTENSION_IDS } from './pair.js'
 import { guard } from './guard.js'
-import { classify, decide, getSites, setSites } from './policy.js'
+import { domainTrusted } from '../../trusted.js'
+import { trustedUrl } from '../web/gate.js'
+import { canTrust, classify, decide, getSites, hostAllowed, setSites } from './policy.js'
 import { chromeTool, handoffTiming } from './tool.js'
 
 const H = { authorization: 'Bearer tok' }
@@ -39,10 +41,10 @@ async function mk() {
 test('policy: classify and decide', () => {
   const sites = ['github.com']
   const on = (url: string) => ({ url, sites })
-  assert.deepEqual(classify('click', { ...on('https://gist.github.com/x'), target: { text: 'Star' } }), { site: 'github.com', allowed: true })
+  assert.deepEqual(classify('click', { ...on('https://gist.github.com/x'), target: { text: 'Star' } }), { site: 'gist.github.com', allowed: false }) // exact host: github.com does not cover gist.github.com in Chrome
   assert.equal(classify('click', on('https://evil.example.net/')).allowed, false)
   assert.equal(classify('click', { sites }).allowed, false) // unknown page fails closed
-  assert.equal(classify('navigate', on('https://news.ycombinator.com')).site, 'ycombinator.com')
+  assert.equal(classify('navigate', on('https://news.ycombinator.com')).site, 'news.ycombinator.com')
   assert.equal(classify('navigate', on('https://github.com/a')).allowed, true)
   assert.equal(classify('tab_close', { sites }).allowed, true)
   for (const [text, kind] of [['Buy now', 'payment'], ['Place order', 'payment'], ['Subscribe', 'payment'], ['Donate', 'payment'], ['Publish', 'send'], ['Post', 'send'], ['Send', 'send'], ['Sign in', 'login'], ['Star', undefined]] as const) {
@@ -152,7 +154,7 @@ test('tool: not connected, allowlist on approval, skipApproval only when allowed
 
   // new site: acting asks, and the verdict cannot be supplied by the model
   const i1 = await prepare({ action: 'click', ref: '2', _allowed: true, _sensitive: undefined })
-  assert.equal(i1._site, 'example.com')
+  assert.equal(i1._site, 'shop.example.com')
   assert.equal(i1._allowed, false)
   assert.equal(chromeTool.destructive!(i1), true)
   assert.equal(chromeTool.skipApproval!(i1, { ctx, t: tc().t, tainted: false, turn: tc().turn }), false)
@@ -161,19 +163,19 @@ test('tool: not connected, allowlist on approval, skipApproval only when allowed
   const rd = await prepare({ action: 'read_page' })
   assert.equal((chromeTool.surface as any)(rd), undefined)
   // approving once runs the action but does not trust the site; "Always allow <site>" does
-  assert.equal(chromeTool.rememberLabel!(i1), 'Always allow example.com')
+  assert.equal(chromeTool.rememberLabel!(i1), 'Always allow shop.example.com')
   assert.match(await chromeTool.run(i1, tc('approval')), /Done/)
   chromeTool.approved!(i1, { ctx, t: tc().t, turn: tc().turn, always: false })
   assert.deepEqual(getSites(ctx), [])
   chromeTool.approved!(i1, { ctx, t: tc().t, turn: tc().turn, always: true }) // a paired device's Always: no ownerAlways, trusts nothing
   assert.deepEqual(getSites(ctx), [])
   chromeTool.approved!(i1, { ctx, t: tc().t, turn: tc().turn, always: true, ownerAlways: true })
-  assert.deepEqual(getSites(ctx), ['example.com'])
+  assert.deepEqual(getSites(ctx), ['shop.example.com'])
   assert.equal(chromeTool.rememberLabel!({ ...i1, _sensitive: 'payment' }), undefined) // a sensitive action never offers it
   // standing authorization does not allow a site
   const i2 = await prepare({ action: 'navigate', url: 'https://other.com/' })
   await chromeTool.run(i2, tc('standing'))
-  assert.deepEqual(getSites(ctx), ['example.com'])
+  assert.deepEqual(getSites(ctx), ['shop.example.com'])
 
   setSites(ctx, ['shop.example.com'])
   page = { url: 'https://shop.example.com/cart', target: { text: 'Star' } }
@@ -191,7 +193,7 @@ test('tool: not connected, allowlist on approval, skipApproval only when allowed
 
   // navigate uses the destination; non-http is refused
   const nav = await prepare({ action: 'navigate', url: 'https://shop.example.com/x' })
-  assert.deepEqual([nav._site, nav._allowed], ['example.com', true]) // shop.example.com is covered by the example.com entry
+  assert.deepEqual([nav._site, nav._allowed], ['shop.example.com', true])
   for (const url of ['javascript:alert(1)', 'file:///etc/passwd', 'chrome://settings']) await assert.rejects(prepare({ action: 'navigate', url }), /http/)
 
   // screenshot attaches the jpeg; find asks the extension to filter; page text is guarded
@@ -232,7 +234,7 @@ test('mcp: tools/list has chrome; an ask goes to the extension and a deny is an 
   assert.equal(denied.isError, true)
   assert.match(denied.content[0].text, /The owner declined/)
   const confirm = ext.sent.find((m) => m.cmd === 'confirm')!
-  assert.equal(confirm.args.site, 'example.com')
+  assert.equal(confirm.args.site, 'new.example.com')
   assert.equal(confirm.args.offerAllowSite, false)
   assert.equal(ext.sent.some((m) => m.cmd === 'click'), false)
   // reading does not ask
@@ -256,8 +258,32 @@ test('tool: a redirect to an untrusted site closes the tab; localhost cannot be 
   assert.match(await chromeTool.run(nav, tc()), /redirected to evil\.org.*closed/)
   assert.deepEqual(ext.sent.at(-1)!.cmd, 'tab_close')
   assert.equal(ext.sent.at(-1)!.args.tabId, 7)
-  landed = 'https://www.good.com/home' // same site: fine
+  landed = 'https://www.good.com/home' // no card was shown and the host moved: closed, even on the same registrable domain
+  assert.match(await chromeTool.run(nav, tc()), /redirected to www\.good\.com.*closed/)
+  landed = 'https://good.com/home' // same exact host: fine
   assert.match(await chromeTool.run(nav, tc()), /good\.com/)
+  // owner-approved (card shown) google.com -> www.google.com stays open; docs.google.com unasked -> mail.google.com closes
+  setSites(ctx, ['docs.google.com'])
+  landed = 'https://www.google.com/'
+  assert.match(await chromeTool.run(await prepare({ action: 'navigate', url: 'https://google.com/' }), tc('approval')), /www\.google\.com/)
+  landed = 'https://mail.google.com/'
+  assert.match(await chromeTool.run(await prepare({ action: 'navigate', url: 'https://docs.google.com/' }), tc()), /redirected to mail\.google\.com.*closed/)
+  assert.equal(ext.sent.at(-1)!.cmd, 'tab_close')
+  // a granted (read-only) navigate that lands on a sibling closes too
+  const g = { ...(await prepare({ action: 'navigate', url: 'https://docs.google.com/' })), _allowed: false, _granted: true }
+  assert.match(await chromeTool.run(g, tc()), /redirected to mail\.google\.com.*closed/)
+  // card shown, tab_new with no url landing on an untrusted host: fail closed
+  ext.handle = (cmd) => (cmd === 'tab_new' ? { text: 'secret page text', url: 'https://evil.org/', tabId: 9 } : { text: 'ok' })
+  const blank = await prepare({ action: 'tab_new' })
+  assert.equal(blank._allowed, false)
+  const out = await chromeTool.run(blank, tc('approval'))
+  assert.match(out, /redirected to evil\.org.*closed/)
+  assert.doesNotMatch(out, /secret page text/)
+  assert.deepEqual([ext.sent.at(-1)!.cmd, ext.sent.at(-1)!.args.tabId], ['tab_close', 9])
+  // click on an allowed host landing on a sibling closes
+  ext.handle = (cmd) => (cmd === 'info' ? { url: 'https://docs.google.com/' } : cmd === 'click' ? { text: 'x', url: 'https://mail.google.com/', tabId: 7 } : { text: 'ok' })
+  assert.match(await chromeTool.run(await prepare({ action: 'click', ref: '1' }), tc()), /redirected to mail\.google\.com.*closed/)
+  ext.handle = (cmd) => (cmd === 'navigate' ? { text: 'Tab 7: "x" ' + landed, url: landed, tabId: 7 } : cmd === 'info' ? { url: landed } : { text: 'ok' })
   // an approved-once untrusted site may land on itself
   landed = 'https://other.net/a'
   assert.match(await chromeTool.run(await prepare({ action: 'navigate', url: 'https://other.net/' }), tc('approval')), /other\.net/)
@@ -516,4 +542,44 @@ test('tool: coalesceKey is per site, undefined without one', () => {
   assert.equal(chromeTool.coalesceKey!({ action: 'click', _site: 'google.com' }), 'chrome/google.com')
   assert.equal(chromeTool.coalesceKey!({ action: 'scroll', _site: 'google.com' }), 'chrome/google.com')
   assert.equal(chromeTool.coalesceKey!({ action: 'tabs_list' }), undefined)
+})
+
+test('exact host: hostAllowed and classify never widen; stored list is only read; web_fetch matching is unchanged', async () => {
+  const eq = (host: string, sites: string[]) => hostAllowed(host, sites)
+  assert.deepEqual(['docs.google.com', 'DOCS.google.com.', 'mail.google.com', 'google.com', 'x.docs.google.com'].map((h) => eq(h, ['docs.google.com'])), [true, true, false, false, false])
+  assert.deepEqual(['google.com', 'mail.google.com', 'docs.google.com', 'www.google.com'].map((h) => eq(h, ['google.com'])), [true, false, false, false])
+  assert.deepEqual(['google.com.evil.net', 'notgoogle.com'].map((h) => eq(h, ['google.com'])), [false, false])
+  const sites = ['google.com']
+  assert.equal(classify('click', { url: 'https://GOOGLE.com.:8443/x', sites }).allowed, true) // case, trailing dot, port
+  assert.deepEqual(classify('click', { url: 'https://a.b.docs.google.com/', sites }), { site: 'a.b.docs.google.com', allowed: false })
+  assert.equal(canTrust('a.b.docs.google.com'), true)
+  for (const s of ['localhost', '127.0.0.1', 'co.uk']) assert.equal(canTrust(s), false)
+  const { ctx, connect, prepare, tc } = await mk()
+  setSites(ctx, ['google.com'])
+  const ext = connect()
+  let page = { url: 'https://docs.google.com/d/1', target: { text: 'Edit' } as any }
+  ext.handle = (cmd) => (cmd === 'info' ? page : { text: 'Done.' })
+  const docs = await prepare({ action: 'click', ref: '1' })
+  assert.deepEqual([docs._site, docs._allowed], ['docs.google.com', false]) // the broad entry no longer covers it in Chrome
+  assert.deepEqual(ctx.settings.get().trustedDomains, ['google.com']) // narrowing is in the reader only
+  assert.equal(chromeTool.rememberLabel!(docs), 'Always allow docs.google.com')
+  assert.equal(chromeTool.rememberLabel!({ ...docs, _sensitive: 'send' }), undefined)
+  for (const _site of ['127.0.0.1', 'localhost']) assert.equal(chromeTool.rememberLabel!({ _allowed: false, _site }), undefined)
+  // Always on mail.google.com adds exactly that host; the next call there runs unasked, docs still asks; a device's Always adds nothing
+  page = { url: 'https://mail.google.com/m', target: { text: 'Star' } }
+  const mail = await prepare({ action: 'click', ref: '1' })
+  chromeTool.approved!(mail, { ctx, t: tc().t, turn: tc().turn, always: true })
+  assert.deepEqual(getSites(ctx), ['google.com'])
+  chromeTool.approved!(mail, { ctx, t: tc().t, turn: tc().turn, always: true, ownerAlways: true })
+  assert.deepEqual(getSites(ctx), ['google.com', 'mail.google.com'])
+  assert.equal((await prepare({ action: 'click', ref: '1' }))._allowed, true)
+  page = { url: 'https://docs.google.com/d/1', target: { text: 'Edit' } }
+  assert.equal((await prepare({ action: 'click', ref: '1' }))._allowed, false)
+  // sensitive still asks on an exact-allowed host
+  page = { url: 'https://mail.google.com/m', target: { text: 'Send' } }
+  const send = await prepare({ action: 'click', ref: '1' })
+  assert.equal(chromeTool.skipApproval!(send, { ctx, t: tc().t, tainted: false, turn: tc().turn }), false)
+  // web_fetch/search matching is untouched
+  assert.equal(domainTrusted('mail.google.com', ['google.com']), true)
+  assert.equal(trustedUrl('https://docs.google.com/x', ['google.com']), true)
 })
