@@ -13,7 +13,8 @@ export function prepMath(text: string): string {
     return seg.split(/(\$\$[\s\S]+?\$\$)/).map((part, j) => {
       if (j % 2) return part
       const kept: string[] = []
-      const stash = part.replace(INLINE, (m) => `\u0000${kept.push(m) - 1}\u0000`)
+      // micromark closes inline math at the first $ and ignores backslash escapes, so \$ inside kept math becomes a dollar glyph with no literal $
+      const stash = part.replace(INLINE, (m) => `\u0000${kept.push(m.replace(/\\\$/g, '\\text{\\textdollar}')) - 1}\u0000`)
       return stash.replace(/(?<!\\)\$/g, () => '\\$').replace(/\u0000(\d+)\u0000/g, (_, n: string) => kept[Number(n)]!)
     }).join('')
   }).join('')
