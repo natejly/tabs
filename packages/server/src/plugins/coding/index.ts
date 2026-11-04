@@ -27,6 +27,7 @@ export function sweep(ctx: Ctx, level: number): void {
 
 const coding: PluginManifest = {
   id: 'coding',
+  capabilities: ['gate'],
   name: 'Coding',
   icon: 'code',
   version: '1.0.0',

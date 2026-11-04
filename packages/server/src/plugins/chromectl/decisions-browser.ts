@@ -4,7 +4,7 @@ import { redactSecrets, redactValue } from '../../redact.js'
 import { OPENAI_DEFAULT, splitModel } from '../../providers/models.js'
 import { resolveKey } from '../../providers/keys.js'
 import { ProviderError, postJson } from '../../providers/wire.js'
-import { auditView } from '../../toolpipeline.js'
+import { auditView } from '../../gateapi.js'
 import { S, str, type Target, type ToolDef } from '../../tools/types.js'
 import { cap, errMsg } from '../../util.js'
 import { act, prepareChrome, chromeTool } from './tool.js'
@@ -190,7 +190,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   try {
     if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: `browser_${m}`, input: logged })
     else {
-      const g = await ctx.approvals.gate({
+      const g = await ctx.gate.ask({
         t, surface: 'browser', toolName: `browser_${m}`, toolUseId: callId, toolEntryId: card?.entryId ?? '', input: prep, auditInput: auditView(['text'], prep), auditRedact: ['text'],
         summary: chromeTool.summary(prep), detail: chromeTool.detail!(prep), presentation: await chromeTool.present!(ctx, prep, { agent }),
         signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),

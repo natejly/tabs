@@ -1,5 +1,5 @@
 import type { Ctx } from '../../ctx.js'
-import { targetOf } from '../../toolpipeline.js'
+import { targetOf } from '../../gateapi.js'
 import { HttpError } from '../../util.js'
 import type { WidgetType } from '../types.js'
 import { calendars, hex, pick, rangeEvents, visible, type GEv } from './calendar.js'
