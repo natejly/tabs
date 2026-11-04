@@ -163,7 +163,7 @@ export const chromeTool: ToolDef = {
   coalesceKey: (i) => (typeof i._site === 'string' && i._site ? `chrome/${i._site}` : undefined), // per site, any action kind: a Docs edit interleaves clicks, keys and scrolls
   rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
   approved: (i, c) => {
-    if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site)
+    if (c.ownerAlways && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site)
     if (!i._sensitive && (c.turn.source === 'user' || c.turn.source === 'task') && typeof i._host === 'string' && i._host) grantSite(c.turn, i._host) // a real human click only: the loop calls this on authorizedBy 'approval'
   },
   async run(input, c) {
