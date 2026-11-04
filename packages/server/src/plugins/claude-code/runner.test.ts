@@ -136,7 +136,8 @@ t('step labels', [[]], async () => {
   assert.equal(stepOf('/w', 'Grep', {}), 'Searching')
   assert.equal(stepOf('/w', 'Glob', {}), 'Searching')
   assert.equal(stepOf('/w', 'Task', {}), 'Delegating')
-  assert.equal(stepOf('/w', 'WebFetch', {}), 'WebFetch')
+  assert.equal(stepOf('/w', 'WebFetch', {}), 'Reading a page')
+  assert.equal(stepOf('/w', 'mcp__x__y', {}), 'mcp__x__y') // unmapped stays
 })
 
 t('cumulative cost and per-model usage deltas are recorded once', [[
