@@ -3,7 +3,7 @@ import type { Crew } from '@boathouse/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { CANCEL_ALL } from './cancelall.js'
+import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
 import { botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, pruneExchanges, setMuted } from './exchange.js'
@@ -12,6 +12,7 @@ const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.inst
 
 const agents: PluginManifest = {
   id: 'agents',
+  halt: () => 0, // start() only reacts to agent changes (local identity fields); exchange replies and gates already check settings.halted
   childExcluded: true,
   name: 'Subagents',
   icon: 'users',
@@ -64,11 +65,10 @@ const agents: PluginManifest = {
       return c.json({ exchange: x, lines })
     })
   },
-  // "cancel all" must not queue behind the running worker (chains) nor wait on the model: stop the Bot's workers before its turn, then tell it.
-  async notes(ctx, agent, m) {
-    if (!m.owner || !CANCEL_ALL.test(m.text)) return undefined
-    const ids = stopAllWorkers(ctx, agent.id)
-    return ids.length ? { text: `<notice>The owner asked to cancel everything. Boathouse already stopped ${ids.length} running worker(s) (${ids.join(', ')}) and dropped their queued follow-ups; do not restart them. Confirm briefly.</notice>` } : undefined
+  // "cancel all" must not queue behind the running worker nor wait on the model (a mid-turn send is steered or queued past `notes`): sendPrompt runs this synchronously, so the stop happens in code.
+  turnRoute(ctx, { agent, req }) {
+    if (!cancelAllTyped(req)) return undefined
+    return cancelNotice(stopAllWorkers(ctx, agent.id))
   },
   start: watchIdentity,
   outbound: [],

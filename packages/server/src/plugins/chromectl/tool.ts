@@ -4,7 +4,8 @@ import { brokerFor, ChromeError, STOPPED } from './broker.js'
 import { guard } from './guard.js'
 import { domainTrusted } from '../../trusted.js'
 import { uid } from '../../util.js'
-import { addSite, canTrust, classify, getSites, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
+import type { TurnState } from '../../tools/types.js'
+import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
 
 export const ACTIONS = ['navigate', 'read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot', 'tabs_list', 'tab_new', 'tab_close', 'tab_switch', 'handoff'] as const
 const NAVIGATES = new Set(['navigate', 'tab_new', 'click', 'key'])
@@ -28,7 +29,7 @@ export const label = (i: Record<string, unknown>): string => {
 }
 
 /** Names the site, whether it is allowed and what is sensitive, from what the extension reports about the target tab. Throws a tool error when Chrome can't be reached. */
-export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, signal?: AbortSignal, turn?: TurnState): Promise<Record<string, unknown>> {
   const action = input.action as string
   if (!ACTIONS.includes(action as never)) throw new Error(`Unknown action "${action}"`)
   const b = brokerFor(ctx)
@@ -47,8 +48,11 @@ export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, si
     } catch (e) { throw e instanceof ChromeError ? new Error(e.message) : e }
   }
   const c = classify(action, { url, target, keys: typeof input.keys === 'string' ? input.keys : undefined, sites: getSites(ctx) })
+  const host = url ? grantHost(url) : undefined
+  // The MCP path passes no turn, so it is never granted. Sensitive never is.
+  const granted = !!turn && !!host && !c.sensitive && hasGrant(turn, host) && grantCovers(action, { url, keys: typeof input.keys === 'string' ? input.keys : undefined, target })
   // Always overwritten: the model must not be able to supply its own verdict.
-  return { ...input, _site: c.site, _allowed: c.allowed, _sensitive: c.sensitive }
+  return { ...input, _site: c.site, _allowed: c.allowed, _sensitive: c.sensitive, _host: host, _granted: granted }
 }
 
 export const handoffTiming = { pollMs: 2000 }
@@ -86,7 +90,7 @@ async function handoff(ctx: Ctx, args: Record<string, unknown>, o: { signal?: Ab
 
 /** Runs one prepared action in Chrome and returns text for the model (page text is guarded). */
 export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?: AbortSignal; attach?: (jpegBase64: string) => void; agentId?: string }): Promise<string> {
-  const { action, _site, _allowed, _sensitive, ...args } = input
+  const { action, _site, _allowed, _sensitive, _granted, _host, ...args } = input
   const site = typeof _site === 'string' ? _site : ''
   try {
     const b = brokerFor(ctx)
@@ -99,7 +103,7 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
     const r = await b.send<{ text: string; jpegBase64?: string; url?: string; tabId?: number }>(action as string, args, o)
     // A redirect (or a click that navigates) can land on a site nobody approved: close that tab and don't show it.
     const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
-    if (landed && (action === 'click' || action === 'key' ? _allowed === true : landed !== siteOf(String(args.url ?? ''))) && !domainTrusted(new URL(r.url!).hostname, getSites(ctx))) {
+    if (landed && (action === 'click' || action === 'key' ? _allowed === true || _granted === true : landed !== siteOf(String(args.url ?? ''))) && !domainTrusted(new URL(r.url!).hostname, getSites(ctx))) {
       if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
       return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
     }
@@ -141,21 +145,27 @@ export const chromeTool: ToolDef = {
   },
   required: ['action'],
   surface: (i) => (READ_ONLY.has(i.action as string) ? undefined : 'browser'),
-  prepare: (input, c) => prepareChrome(c.ctx, input, c.signal),
+  prepare: (input, c) => prepareChrome(c.ctx, input, c.signal, c.turn),
   // The site allowlist is the gate: allowed, non-sensitive actions run without asking; everything else asks.
-  destructive: (i) => !!i._sensitive || i._allowed === false,
+  destructive: (i) => !!i._sensitive || (i._allowed === false && i._granted !== true),
+  taskGrant: (i) => i._granted === true,
   skipApproval: (i) => i._allowed === true && !i._sensitive,
   auditRedact: ['text'],
   summary: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   detail: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
-  present: async (_ctx, i) => ({
+  present: async (_ctx, i, o) => ({
     title: 'Use your Chrome?',
-    fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : [])],
+    fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : []),
+      // Only when approving really mints a usable grant (not Ask, blocked, tainted, sensitive): never promise what the gate won't honour.
+      ...(o.taskGrantable && !i._sensitive && typeof i._host === 'string' && i._host ? [{ label: 'If approved', value: `For this task only, this Bot can also scroll, read, open pages and press navigation keys on ${i._host} without asking. Clicks, sends, submits, purchases and typing into forms still ask every time. This ends when the task ends or you press Stop all.` }] : [])],
     warning: note(i),
   }),
   coalesceKey: (i) => (typeof i._site === 'string' && i._site ? `chrome/${i._site}` : undefined), // per site, any action kind: a Docs edit interleaves clicks, keys and scrolls
   rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
-  approved: (i, c) => { if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site) },
+  approved: (i, c) => {
+    if (c.always && typeof i._site === 'string' && i._site) addSite(c.ctx, i._site)
+    if (!i._sensitive && (c.turn.source === 'user' || c.turn.source === 'task') && typeof i._host === 'string' && i._host) grantSite(c.turn, i._host) // a real human click only: the loop calls this on authorizedBy 'approval'
+  },
   async run(input, c) {
     return act(c.ctx, input, { signal: c.signal, attach: (dataBase64) => c.attach?.([{ mediaType: 'image/jpeg', dataBase64 }]), agentId: c.t.tAgentId })
   },

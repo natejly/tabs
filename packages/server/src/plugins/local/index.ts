@@ -162,6 +162,7 @@ function statusFor(ctx: Ctx, id: RuntimeId) {
 
 const local: PluginManifest = {
   id: 'local',
+  halt: () => 0, // start() only installs the low-tier fallback hook; no in-flight work
   name: 'Local models',
   icon: 'terminal',
   version: '1.0.0',

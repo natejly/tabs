@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, conflicts, dayBounds, dayEvents, freeSegments, hhmm, instantOf, layout, localOf, moveBy, resizeEnd, snap, toLocal, wall, windowFor, type GEvent } from '../renderer/src/widgets/google/calgrid'
+import { addDays, conflicts, dayBounds, dayEvents, freeSegments, hhmm, instantOf, layout, localOf, moveBy, resizeEnd, snap, toLocal, wall, windowFor, type GEvent } from '../renderer/src/plugins/google/calgrid'
 
 const NY = 'America/New_York'
 const ev = (id: string, start: string, end: string, o: Partial<GEvent> = {}): GEvent => ({ id, title: id, start, end, allDay: false, ...o })

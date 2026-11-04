@@ -197,6 +197,7 @@ async function act(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void
 
 const proactive: PluginManifest = {
   id: 'proactive',
+  halt: () => 0, // start() reacts to task/routine events and sweeps; sweep()/runSweep() already return early while settings.halted
   name: 'Proactive',
   icon: 'bell',
   version: '1.0.0',
