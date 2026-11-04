@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClaude, describeApiError, errorDetails, STRICT_REJECTED, guardTiming, isTransient, retryDelay, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
+import { createFireworks } from './providers/fireworks.js'
 import { createOpenAI } from './providers/openai.js'
 import { ProviderError, StreamStall, TtftTimeout, failure } from './providers/wire.js'
 import { HttpError } from './util.js'
@@ -198,7 +199,7 @@ test('TTFT cap: keepalives alone do not count as a first token', async () => {
   const e = (r as PromiseRejectedResult).reason
   assert.ok(e instanceof TtftTimeout && e instanceof StreamStall && /no first token after/.test(e.message))
   assert.ok(isTransient(e))
-  assert.match(describeApiError(new TtftTimeout(300_000)).message, /didn't start answering within 5 minutes/)
+  assert.match(describeApiError(new TtftTimeout(180_000)).message, /didn't start answering within 3 minutes/)
   assert.equal(lines.length, 1)
   assert.equal(lines[0].fields.outcome, 'ttft_timeout')
   assert.equal(lines[0].fields.ttftMs, undefined)
@@ -239,4 +240,39 @@ test('strict fallback regex: a bare tools.N 400 does not disable strict', () => 
   assert.ok(!STRICT_REJECTED.test('tools.3.custom.input_schema: invalid'))
   assert.ok(STRICT_REJECTED.test('strict tool use is not supported'))
   assert.ok(STRICT_REJECTED.test('tools.0: additionalproperties must be false'))
+  assert.ok(STRICT_REJECTED.test('Schemas contains too many optional parameters (45), which would make grammar compilation inefficient. Reduce the number of optional parameters in your tool schemas (limit: 24).'.toLowerCase()))
+})
+
+test('review: the caller signal aborts the Anthropic call; withGuards forwards it', async () => {
+  const real = globalThis.fetch
+  let seen: AbortSignal | undefined
+  globalThis.fetch = ((_u: unknown, init: any) => new Promise((_, no) => { seen = init.signal; init.signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))) })) as typeof fetch
+  try {
+    const c = createClaude('sk-test')
+    const ac = new AbortController()
+    const p = withGuards(c, guards()).review({ model: 'claude-haiku-5-5', system: 's', user: 'u', schema: {}, signal: ac.signal })
+    await new Promise((r) => setTimeout(r, 20))
+    assert.ok(seen && !seen.aborted)
+    ac.abort()
+    await assert.rejects(p)
+    assert.equal(seen!.aborted, true)
+    const pre = new AbortController(); pre.abort()
+    await assert.rejects(withGuards(c, guards()).review({ model: 'claude-haiku-5-5', system: 's', user: 'u', schema: {}, signal: pre.signal })) // already aborted: never completes
+  } finally { globalThis.fetch = real }
+})
+
+test('review: the caller signal aborts OpenAI and Fireworks calls', async () => {
+  for (const make of [
+    (f: typeof fetch) => createOpenAI({ key: () => 'k', fetch: f }),
+    (f: typeof fetch) => createFireworks({ key: () => 'k', fetch: f }),
+  ]) {
+    let seen: AbortSignal | undefined
+    const f = ((_u: unknown, init: any) => new Promise((_, no) => { seen = init.signal; init.signal.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))) })) as typeof fetch
+    const ac = new AbortController()
+    const p = make(f).review({ model: 'openai:gpt-5-mini', system: 's', user: 'u', schema: {}, signal: ac.signal })
+    await new Promise((r) => setTimeout(r, 10))
+    ac.abort()
+    await assert.rejects(p)
+    assert.equal(seen!.aborted, true)
+  }
 })
