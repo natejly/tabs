@@ -37,16 +37,15 @@ import { ProactiveBadge } from './ProactiveBadge'
 import { ToolCard } from './ToolCard'
 import { WidgetCard } from './WidgetCard'
 import { entryRows } from '../../plugins/rows'
+import { msgTime } from '../../lib/msgTime'
 
 const SYSTEM_LINE = { routine: 'Routine fired', heartbeat: 'Heartbeat check-in', task: 'Task update' } as const
 
 const LONG = 12
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-
-/** Small subtle label above a routine message: "⏰ Reminder · 1:57 AM". */
+/** Small subtle label above a routine message ("⏰ Reminder"); the time is its tooltip. */
 function MsgTag({ tag, at }: { tag: string; at: number }) {
-  return <div className="msg-tag">{tag} · {clock(at)}</div>
+  return <div className="msg-tag" title={msgTime(at)}>{tag}</div>
 }
 
 /** Dev mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
