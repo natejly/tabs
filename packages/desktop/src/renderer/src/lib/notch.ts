@@ -6,6 +6,7 @@ export const NOTCH_PROTOCOL = 1
 const MAX_TEXT = 400
 const MAX_LEVELS = 8
 const MAX_WINDOWS = 32
+const MAX_FLASH_MS = 120_000
 
 export type { NotchPrefs, NotchState }
 
@@ -19,6 +20,8 @@ export type ToHelper =
   | { v: 1; op: 'settings'; hideFullscreen: boolean; fallback: boolean; display: string }
   | { v: 1; op: 'quit' }
   | { v: 1; op: 'reply'; text: string }
+  /** A transient pill line. Empty text clears it. */
+  | { v: 1; op: 'flash'; text: string; ms: number }
 
 export type FromHelper =
   | { v: 1; op: 'ready'; sharing: 'none'; windows: number[] }
@@ -76,6 +79,10 @@ export function decodeTo(line: string): ToHelper | null {
   const v = parse(line)
   if (!v) return null
   if (v.op === 'quit') return { v: 1, op: 'quit' }
+  if (v.op === 'flash') {
+    if (typeof v.ms !== 'number' || !Number.isFinite(v.ms) || v.ms < 0 || !(v.text === '' || text(v.text))) return null
+    return { v: 1, op: 'flash', text: v.text as string, ms: Math.min(v.ms, MAX_FLASH_MS) }
+  }
   if (v.op === 'reply') return text(v.text) ? { v: 1, op: 'reply', text: v.text } : null
   if (v.op === 'settings') {
     if (!bool(v.hideFullscreen) || !bool(v.fallback) || !displayId(v.display)) return null

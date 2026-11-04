@@ -20,6 +20,7 @@ const compile = (name, bin) => {
 compile('sck', 'boathouse-sck')
 compile('ptt', 'boathouse-ptt')
 compile('render', 'boathouse-render')
+compile('act', 'boathouse-act')
 const wakeMac = join(dest, 'boathouse-wake.app/Contents/MacOS')
 mkdirSync(wakeMac, { recursive: true })
 execFileSync('swiftc', ['-O', '-swift-version', '5', join(root, 'native/wake/main.swift'), '-o', join(wakeMac, 'boathouse-wake')], { stdio: 'inherit' })

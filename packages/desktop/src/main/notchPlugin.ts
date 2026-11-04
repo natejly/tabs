@@ -37,6 +37,14 @@ function wire(prefs: NotchPrefs): ToHelper {
   return { v: 1, op: 'settings', hideFullscreen: prefs.hideFullscreen, fallback: prefs.fallback, display: prefs.display }
 }
 
+let current: NotchProc | null = null
+/** Shows a transient line in the pill. False when the helper is not running, so the caller can fall back. */
+export function notchFlash(text: string, ms: number): boolean {
+  if (!current?.running()) return false
+  current.send({ v: 1, op: 'flash', text, ms })
+  return true
+}
+
 /** Notch main-process hooks. Enable spawns the helper when the pill is on; disable quits it. */
 export function notchMainPlugin(d: {
   handle: (channel: string, fn: (...a: unknown[]) => unknown) => void
@@ -54,6 +62,7 @@ export function notchMainPlugin(d: {
       onCmd: (m) => { if (m.op !== 'ready') send('notch:cmd', m as NotchCommand) },
     })
     proc = p
+    current = p
     return p
   }
   return {
@@ -63,7 +72,7 @@ export function notchMainPlugin(d: {
       if (getNotch().on) {
         void p.start().then(() => p.send(wire(getNotch()))).catch((e) => console.error('[desktop] notch:', e instanceof Error ? e.message : e))
       }
-      return () => { const cur = p; if (proc === cur) proc = null; void cur.stop() }
+      return () => { const cur = p; if (proc === cur) { proc = null; current = null }; void cur.stop() }
     },
     ipc: () => {
       const h = d.handle

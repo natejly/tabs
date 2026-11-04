@@ -2,7 +2,8 @@ import { bodyLimit } from 'hono/body-limit'
 import type { MiddlewareHandler } from 'hono'
 import type { PluginManifest } from '../types.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
+import { INSTANT_COMMAND_KINDS, VOICE_MODEL_MODES, type VoiceModelMode } from '@boathouse/protocol'
+import { denyNonOwner } from '../../auth.js'
 import { log } from '../../log.js'
 import { SlotError, type Transcriber } from '../../slots.js'
 import { VoiceError } from './errors.js'
@@ -171,6 +172,17 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
         const text = typeof b.text === 'string' ? b.text.slice(0, 500) : ''
         const end = await shouldEndCall(text, (q, input) => triage(ctx, q, input, { source: 'voice-end' }))
         return c.json({ end })
+      })
+
+      // The desktop records an instant command it already ran (kind and a fixed target). This only records: it can act on nothing.
+      app.use('/api/voice/command-audit', bodyLimit({ maxSize: 1024, onError: (c) => c.json({ error: 'too_large', message: 'Too large.' }, 413) }))
+      app.post('/api/voice/command-audit', async (c) => {
+        const no = denyNonOwner(c); if (no) return no
+        const b = (await c.req.json().catch(() => ({}))) as { kind?: unknown; target?: unknown }
+        if (typeof b.kind !== 'string' || !(INSTANT_COMMAND_KINDS as readonly string[]).includes(b.kind)) return c.json({ error: 'bad_kind', message: 'Unknown command kind.' }, 400)
+        if (typeof b.target !== 'string' || !b.target || b.target.length > 200 || /[\u0000-\u001f\u007f]/.test(b.target)) return c.json({ error: 'bad_target', message: 'Bad target.' }, 400)
+        ctx.audit.log('instant_command', undefined, { kind: b.kind, target: b.target })
+        return c.json({ ok: true })
       })
 
       app.get('/api/voice/local', (c) => c.json(localStatus(ctx)))

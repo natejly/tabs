@@ -28,6 +28,9 @@ final class NotchModel: ObservableObject {
   @Published var thread = false
   @Published var draft = ""
   @Published var reply = ""
+  /// A transient line (instant command result). Shows the pill for its duration even when idle.
+  @Published var flash = ""
+  private var flashTimer: Timer?
   @Published var lines: [String] = []
   var hideFullscreen = true
   var fallback = false
@@ -41,7 +44,7 @@ final class NotchModel: ObservableObject {
   private var timer: Timer?
   private var keys: Any?
 
-  var visible: Bool { voiceActive || recording || transcribing }
+  var visible: Bool { voiceActive || recording || transcribing || !flash.isEmpty }
 
   func start() {
     let n = DynamicNotch(hoverBehavior: DynamicNotchHoverBehavior(rawValue: 0), style: .notch) {
@@ -130,6 +133,19 @@ final class NotchModel: ObservableObject {
       guard let t = plain(obj["text"]) else { return }
       reply = t
       lines.append(t)
+    case "flash":
+      guard let ms = (obj["ms"] as? NSNumber).map({ Double(truncating: $0) }), ms.isFinite, ms >= 0 else { return }
+      let raw = obj["text"] as? String ?? ""
+      flashTimer?.invalidate()
+      flashTimer = nil
+      if raw.isEmpty { flash = "" } else {
+        guard let t = plain(raw) else { return }
+        flash = t
+        flashTimer = Timer.scheduledTimer(withTimeInterval: min(ms, 120_000) / 1000, repeats: false) { [weak self] _ in
+          Task { @MainActor in self?.flash = ""; self?.apply() }
+        }
+      }
+      apply()
     case "settings":
       guard let hide = obj["hideFullscreen"] as? Bool, let fall = obj["fallback"] as? Bool, let id = obj["display"] as? String, id.count <= 16, id.allSatisfy(\.isNumber) else { return }
       hideFullscreen = hide
@@ -271,12 +287,15 @@ private struct Pill: View {
           Circle().fill(.red).frame(width: 6, height: 6)
           Text(clock(model.startedAt)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white)
         }
+        if !model.flash.isEmpty {
+          Text(model.flash).font(.system(size: 11)).lineLimit(1).foregroundStyle(.white)
+        }
       }
       .padding(.horizontal, 6)
       .onHover { model.setHover($0) }
       .onTapGesture { model.openChat() }
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(model.voiceActive ? "Voice call" : "Meeting")
+      .accessibilityLabel(model.flash.isEmpty ? (model.voiceActive ? "Voice call" : "Meeting") : model.flash)
     }
   }
 }
