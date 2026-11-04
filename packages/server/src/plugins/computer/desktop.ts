@@ -16,6 +16,8 @@ const COMBO = /^[A-Za-z0-9][A-Za-z0-9+_-]{0,39}$/
 const SEND = /\b(send|post|reply|reply all|publish|submit|share|tweet|forward|invite|confirm|approve)\b/i
 const PAY = /\b(pay|buy|purchase|checkout|place order|subscribe|donate)\b/i
 const LOGIN = /secure|password|passcode|sign ?in|log ?in/i
+const BUTTONISH = /button/i
+const PICKS = /radio|popup|menu/i // only choose or open something
 const GONE = 'Native Mac control is off. The owner can turn it on in Settings.'
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
@@ -65,7 +67,7 @@ export function argvFor(i: Record<string, unknown>): string[] {
 }
 
 /** Marks what the owner must see a card for, and the element in plain words. Label heuristic only. */
-// ponytail: a mislabelled button slips past; it only ever adds cards, never removes one. Upgrade path: a per-app denylist.
+// ponytail: agent-desktop 1.1 shows no default-button or form info, so every button-role click gets a card whatever its label. Ceiling: a custom clickable with a non-button role and an innocent name still slips by.
 export function classify(agentId: string, i: Record<string, unknown>): { _sensitive?: 'send' | 'payment' | 'login'; _element?: string } {
   const a = i.action
   const el = typeof i.ref === 'string' ? seen.get(agentId)?.get(i.ref) : undefined
@@ -80,6 +82,7 @@ export function classify(agentId: string, i: Record<string, unknown>): { _sensit
     if (a === 'click' && SEND.test(el.name)) return out('send')
     if (a === 'click' && PAY.test(el.name)) return out('payment')
     if (LOGIN.test(el.role) || LOGIN.test(el.name)) return out('login')
+    if (a === 'click' && BUTTONISH.test(el.role) && !PICKS.test(el.role)) return out('send') // labels are not trusted: any Done/OK can be the default button
   }
   return out()
 }

@@ -11,7 +11,7 @@ import { promiseOf, followUp, digestBody } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import { transition, type Act } from './state.js'
-import { getConfig, HOURS, nudges, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
+import { getConfig, HOURS, nudges, overlapOn, recordOwnerMessage, retireConflicts, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
 
 export interface Watch {
   id: string
@@ -209,9 +209,10 @@ const proactive: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   collections: ['watches', 'nudges', 'proactive_config'],
+  settings: { fields: [{ key: 'calendarOverlap', kind: 'toggle', label: 'Flag overlapping calendar events', desc: 'Leave a note in the Inbox when two events on your calendar overlap. Recurring events get one note for the whole series.', default: true }] },
   inbox: {
     act,
-    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open').map((n) => rowOf(ctx, n)),
+    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open' && (n.kind !== 'conflict' || overlapOn(ctx))).map((n) => rowOf(ctx, n)),
   },
   routes: (app, ctx) => {
     app.get('/api/proactive/config', (c) => c.json(getConfig(ctx)))
@@ -230,6 +231,7 @@ const proactive: PluginManifest = {
     const off = ctx.hub.subscribe((ch, p) => {
       if (ch === 'task') onTask(ctx, p as Task)
       else if (ch === 'routine') onRoutine(ctx, p as Routine)
+      else if (ch === 'settings' && !overlapOn(ctx)) retireConflicts(ctx) // clears cards at once, even with check-ins off
     })
     if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return off
     const timer = setInterval(() => {
