@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import os from 'node:os'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { Msg, ReviewRequest } from '../../claude.js'
@@ -592,5 +593,61 @@ test('tools: a changed tool set between turns spawns a new process and seeds; an
     await step([tool('a'), tool('b')] as never[], 'fourth')
     assert.equal(r.of('start').length, 2, 'new tool: respawned')
     assert.match(stdin().at(-1)!, /prior_conversation/, 'and seeded with the history')
+  } finally { r.cleanup() }
+})
+
+// Stop all ------------------------------------------------------------------------------------------------------------------------
+
+const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+/** The probe is the OS: signal 0 throws ESRCH once the process is gone. */
+const dies = async (pid: number, ms = 5000): Promise<void> => { await waitFor(() => !alive(pid), ms) }
+const rq = (o: Partial<ReviewRequest> = {}): ReviewRequest => ({ model: 'claude-cli:claude-haiku-5-5', system: 'judge', user: '{}', schema: { type: 'object' }, ...o })
+const pids = (r: ReturnType<typeof rig>): number[] => r.of('start').map((e) => e.pid)
+const bootDirs = (): number => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('boathouse-cp-')).length
+
+test('stopAll counts every live child (turn, review, pooled), kills them, and rejects waiters that have no abort signal', async () => {
+  const r = rig({ review: { hang: true }, turns: [[{ blocks: [], hang: true }]] })
+  try {
+    r.state.prewarm = true
+    await r.client.prewarm!(req({ system: [{ type: 'text', text: 'Another Bot.', cache_control: { type: 'ephemeral' } }] }))
+    const turn = r.client.stream(req(), handlers().h) // no signal: only stopAll can end it
+    const review = r.client.review(rq())
+    const outcomes = Promise.allSettled([turn, review])
+    await waitFor(() => r.of('start').length === 3 && r.of('review-hang').length === 1 && r.of('stdin').length === 1)
+    const ps = pids(r)
+    assert.equal(r.client.stopAll(), 3)
+    await Promise.all(ps.map((p) => dies(p)))
+    const [t, v] = await outcomes
+    assert.equal(t.status === 'rejected' && t.reason.name, 'AbortError')
+    assert.equal(v.status === 'rejected' && v.reason.name, 'AbortError')
+    assert.equal(r.client.stopAll(), 0)
+  } finally { r.cleanup() }
+})
+
+test('stopAll: a review that ignores SIGTERM is killed by the SIGKILL escalation', async () => {
+  const r = rig({ review: { ignoreTerm: true } })
+  try {
+    const review = r.client.review(rq()).catch((e) => e)
+    await waitFor(() => r.of('review-hang').length === 1)
+    const [pid] = pids(r)
+    assert.equal(r.client.stopAll(), 1)
+    await dies(pid!, 8000)
+    assert.equal(((await review) as Error).name, 'AbortError')
+  } finally { r.cleanup() }
+})
+
+test('stopAll right after stream() starts: the half-started session is counted and nothing survives', async () => {
+  const dirs = bootDirs()
+  const r = rig({ turns: [[{ blocks: [], hang: true }]] })
+  try {
+    const p = r.client.stream(req(), handlers().h)
+    const out = p.then(() => undefined, (e: Error) => e)
+    await new Promise((d) => setImmediate(d))
+    const n = r.client.stopAll()
+    assert.equal(n, 1)
+    assert.equal(((await out) as Error).name, 'AbortError')
+    await new Promise((d) => setTimeout(d, 300)) // a late spawn would show up here
+    for (const pid of pids(r)) await dies(pid)
+    await waitFor(() => bootDirs() <= dirs)
   } finally { r.cleanup() }
 })

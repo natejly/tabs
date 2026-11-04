@@ -8,7 +8,7 @@ import { cachedStatus, claudeStatus, defaultBin, noteAuth, planConfig, setPlanCo
 
 /** The model backend that drives the owner's own `claude` CLI on their plan. No tools, no UI of its own: Settings → Models reads the routes. */
 let client: ReturnType<typeof createCliClient> | undefined
-const stop = (): void => client?.stopAll()
+const stop = (): number => client?.stopAll() ?? 0
 
 const claudePlan: PluginManifest = {
   id: 'claude-plan',
@@ -22,7 +22,7 @@ const claudePlan: PluginManifest = {
   hidden: true,
   suggestable: false,
   defaultEnabled: false,
-  halt: () => { stop(); return 0 },
+  halt: () => stop(),
   start: (ctx) => {
     client = createCliClient({ enabled: () => planConfig(ctx).enabled, prewarmOn: () => planConfig(ctx).prewarm, bin: defaultBin, onAuth: noteAuth })
     setCliClient(client)

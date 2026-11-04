@@ -197,11 +197,13 @@ function limitText(i: any): string {
   return `Claude plan limit reached${when ? `; it resets around ${when}` : ''}. Nothing else was charged.`
 }
 
-export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): void } {
+export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): number } {
   const sessions = new Map<string, Session>()
   const pool = new Map<string, Session>()
   const poolT = new Map<string, ReturnType<typeof setTimeout>>()
   const locks = new Map<string, Promise<unknown>>()
+  /** Live review children, so Stop all can reach them (they have no Session). */
+  const reviews = new Set<AbortController>()
   /** A stop the owner must see that landed after its message was already returned (a rate limit right behind message_stop): the chat's next call gets it. */
   const sticky = new Map<string, Error>()
 
@@ -616,9 +618,15 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): void
     req.paid = { billing: 'subscription' }
     const env = cliEnv()
     const w = work(req.system)
-    const signal = AbortSignal.any([AbortSignal.timeout(REVIEW_MS), ...(req.signal ? [req.signal] : [])])
+    const stopper = new AbortController()
+    const signal = AbortSignal.any([AbortSignal.timeout(REVIEW_MS), stopper.signal, ...(req.signal ? [req.signal] : [])])
     try {
       const proc = spawn(deps.bin(), reviewArgs({ sysFile: w.sys, model: req.model.replace(/^claude-cli:/, ''), schema: JSON.stringify(req.schema) }), { cwd: w.cwd, env: env as NodeJS.ProcessEnv, stdio: ['pipe', 'pipe', 'pipe'], signal })
+      reviews.add(stopper)
+      // spawn's signal sends SIGTERM once; a child that ignores it must still die
+      let k: ReturnType<typeof setTimeout> | undefined
+      signal.addEventListener('abort', () => { k = setTimeout(() => { try { proc.kill('SIGKILL') } catch { /* already gone */ } }, 3000); k.unref() }, { once: true })
+      proc.once('close', () => clearTimeout(k))
       let out = ''
       let err = ''
       proc.stdout!.on('data', (d: Buffer) => { if (out.length < 4_000_000) out += d.toString() })
@@ -642,6 +650,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): void
       req.onUsage?.(t)
       return j.structured_output ?? JSON.parse(String(j.result))
     } finally {
+      reviews.delete(stopper)
       fs.rmSync(w.dir, { recursive: true, force: true })
     }
   }
@@ -676,7 +685,14 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): void
     review,
     prewarm,
     stopAll() {
-      for (const s of [...sessions.values(), ...pool.values()]) drop(s)
+      let n = 0
+      for (const s of new Set([...sessions.values(), ...pool.values()])) {
+        if (!s.dead) n++
+        if (s.waiter) settle(s, { error: abortError() }) // kill() alone would leave a turn with no abort signal waiting forever
+        drop(s)
+      }
+      for (const a of reviews) { a.abort(); n++ }
+      return n
     },
   }
 }
