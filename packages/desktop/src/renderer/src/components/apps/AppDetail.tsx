@@ -133,7 +133,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         <Sec title="Includes">
           <ul className="list">
             {row.includes.map((i) => (
-              <li key={i.id}><button type="button" className="btn ghost grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">Needs setup</span>}</button></li>
+              <li key={i.id} className="interactive"><button type="button" className="app-card grow row gap" onClick={() => onOpen?.(i.id)}><span className="grow stack"><strong>{i.name}</strong><span className="hint app-desc">{i.description}</span></span>{i.state !== 'ready' && <span className="badge warn">Needs setup</span>}</button></li>
             ))}
           </ul>
         </Sec>

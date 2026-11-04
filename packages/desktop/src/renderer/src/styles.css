@@ -1221,6 +1221,8 @@ html:not([data-dev]) .desc { display: none !important; }
 .apps-groups { gap: var(--s-8); margin-top: var(--s-6); }
 .app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-3); }
 .app-card { text-align: left; color: var(--text); font: inherit; border: 0; }
+.list > li > .app-card { background: none; padding: 0; cursor: pointer; }
+.list > li > .app-card .app-desc { display: block; } /* no 2-line clamp: show the full description */
 .app-card-text { min-width: 0; }
 .app-cell { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .app-cell > .app-card { flex: 1; }
