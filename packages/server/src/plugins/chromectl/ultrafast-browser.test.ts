@@ -510,3 +510,16 @@ test('text helper: a 400 unrelated to service_tier/reasoning does not retry', as
   assert.ok(h.every((b) => b.service_tier === 'priority' && b.reasoning)) // a retry would be a body without them
   assert.equal(s.web.typed['1'], undefined)
 })
+
+test('timeouts: Decisions requests get 4000 ms, the text helper 15000 ms', async (t) => {
+  const orig = AbortSignal.timeout.bind(AbortSignal)
+  const ms: number[] = []
+  t.mock.method(AbortSignal, 'timeout', (n: number) => (ms.push(n), orig(n)))
+  const s = await setup()
+  setSites(s.ctx, ['shop.example.com'])
+  const a = api(seq(D('TYPE_TEXT', 1), D('DONE')), () => TXT('widgets'))
+  await run(s, a)
+  assert.equal(a.calls.decisions.length, 2)
+  assert.equal(helperReqs(a).length, 1)
+  assert.deepEqual(ms, [4000, 15000, 4000]) // decide, write text, decide
+})
