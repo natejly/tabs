@@ -72,3 +72,21 @@ test('BOATHOUSE_FAKE_SCRIPT holdMs: the reply after the tool result waits, and s
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('BOATHOUSE_FAKE_SCRIPT failWith: the matched call fails and the loop records an error entry', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-fail-'))
+  const file = path.join(dir, 'script.json')
+  fs.writeFileSync(file, JSON.stringify({ f: { match: 'break me', tool: 'calendar_list', input: {}, failWith: 'Scripted failure' } }))
+  process.env.BOATHOUSE_FAKE_SCRIPT = file
+  const { ctx, cleanup } = makeCtx(createFakeClaude())
+  try {
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'Break me' })
+    await ctx.loop.idle(main.id)
+    assert.equal(ctx.tx.lastFailed()[main.id]?.sessionId, main.currentSessionId)
+  } finally {
+    delete process.env.BOATHOUSE_FAKE_SCRIPT
+    cleanup()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

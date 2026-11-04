@@ -454,7 +454,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       <section className={crew ? 'chat crew-view' : 'chat'} aria-label={crew ? `Crew ${crew.name}` : `Chat with ${name}`} style={crew ? ({ '--sec': `var(--sec-${crew.color})` } as React.CSSProperties) : undefined}>
         {header}
         {view ?? body}
-        {agent && <PluginPanels slot="chat" agentId={agent.id} entries={entries.filter((e) => e.sessionId === sessionId)} />}
+        {agent && <PluginPanels slot="chat" agentId={agent.id} />}
       </section>
       {((sideOpen && shownSide) || paneOpen || !!backTab) && (agent || crew) && <Suspense fallback={<PageFallback />}><RightPane agent={crew ? undefined : agent ?? undefined} crew={crew} request={backTab ? { tab: backTab as PaneTab, focus: currentPane()?.focus, n: paneReq?.n ?? 0 } : paneReq} plan={plan} onClose={() => right({ t: 'closePane' })}
         viewer={{ state: panel, dispatch, showing: sideOpen && !!shownSide, live: <LiveToolPanel entries={entries} live={live} />, onShow: () => right({ t: 'showSide' }), onPane: (tab) => { if (rview === 'side') right({ t: 'openPane', req: { tab } }) } }} /></Suspense>}

@@ -8,6 +8,8 @@ const chrome = (page: import('@playwright/test').Page, sel: string) =>
 
 test('sidebar agent icons and link favicons use the icon radius', async ({ page }) => {
   test.setTimeout(60_000)
+  await page.evaluate(() => localStorage.setItem('boathouse.avatarPresence', '0')) // the flat avatars; the 3D rail avatars have their own spec
+  await page.reload()
   await expect(page.locator('.rail .pb > svg').first()).toBeVisible()
   expect(await chrome(page, '.rail .pb > svg')).toEqual({ radius: '4px', shadow: 'none', border: '0px' })
   expect(await chrome(page, '.rail .bhm > svg')).toEqual({ radius: '4px', shadow: 'none', border: '0px' })

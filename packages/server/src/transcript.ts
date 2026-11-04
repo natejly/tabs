@@ -1,4 +1,4 @@
-import { isNoReply, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
+import { isNoReply, OUTCOME_NOISE, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
 import type { DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
@@ -110,6 +110,13 @@ export class Transcript {
     // bare column + MAX(seq): SQLite takes t from the max row, one pass
     const rows = this.db.prepare(`SELECT agent_id AS id, substr(json_extract(data,'$.body.text'),1,400) AS t, MAX(seq) FROM entries WHERE ${w} GROUP BY agent_id`).all() as { id: string; t: string }[]
     return Object.fromEntries(rows.map((r) => [r.id, r.t]))
+  }
+
+  /** Bots whose chat ends on an error: agent id -> session id and seq of the newest outcome entry (noise kinds skipped), listed only when that entry is an `error`. */
+  lastFailed(): Record<string, { sessionId: string; seq: number }> {
+    const noise = [...OUTCOME_NOISE].map((k) => `'${k}'`).join(',')
+    const rows = this.db.prepare(`SELECT agent_id AS id, session_id AS s, kind, MAX(seq) AS seq FROM entries WHERE kind NOT IN (${noise}) GROUP BY agent_id`).all() as { id: string; s: string; kind: string; seq: number }[]
+    return Object.fromEntries(rows.filter((r) => r.kind === 'error').map((r) => [r.id, { sessionId: r.s, seq: r.seq }]))
   }
 
   /** The tool_call entry for a Claude tool_use id (restart recovery). */

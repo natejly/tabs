@@ -1,11 +1,4 @@
-/* Presence avatar: display only. Everything is scoped under .ava (not the Pebble icon class); motion is transform/opacity keyframes. */
-.ava-wrap { position: absolute; inset: 0; z-index: 4; pointer-events: none; container: ava / size; }
-.ava-wrap .ava { position: absolute; top: 52px; right: 20px; }
-/* Only where the 760px column leaves a margin for it; split tiles (they have a header) and narrow panes hide it. */
-@container ava (max-width: 999px) { .ava-wrap .ava { display: none; } }
-@container ava (max-height: 439px) { .ava-wrap .ava { display: none; } }
-.chat:has(.chat-head) .ava-wrap { display: none; }
-
+/* Bot avatar: display only. Everything is scoped under .ava (not the Pebble icon class); motion is transform/opacity keyframes. */
 .ava { position: relative; width: 84px; height: 84px; flex: none; pointer-events: none; color: var(--text); --ry: 7deg; --rx: 2deg; --t: 7s; }
 .ava svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .ava-persp { position: absolute; inset: 0; perspective: 260px; }
@@ -42,12 +35,10 @@
 .ava[data-mood="approval"] .ava-persp { animation: ava-hop-soft 1.8s ease-in-out infinite; }
 .ava[data-mood="approval"] .ava-shadow { animation-duration: 1.8s; }
 
-/* Speaking: the mouth alternates smile/open; with voice audio it follows the playback level instead. Rest pose is open. */
+/* Speaking: the mouth alternates smile/open. Rest pose is open. */
 .ava .mo-a { opacity: 0; } .ava .mo-b { opacity: 1; transform-box: fill-box; transform-origin: center; }
 .ava[data-mood="speaking"] .mo-a { animation: ava-mo-a .5s steps(1) infinite; }
 .ava[data-mood="speaking"] .mo-b { animation: ava-mo-b .5s steps(1) infinite; }
-.ava[data-lvl] .mo-a { animation: none; opacity: 0; }
-.ava[data-lvl] .mo-b { animation: none; opacity: 1; transform: scaleY(calc(.5 + var(--lvl, 0) * 1.2)); }
 
 /* Marks. Base state is fully visible; keyframes may fade them, so the still pose never hides one. */
 .ava .mk, .ava .ring { transform-box: fill-box; transform-origin: center; }
@@ -87,5 +78,20 @@
 .ava-mini .ava-shadow { left: 18%; right: 18%; bottom: 0; height: 3px; animation: ava-mini-shadow 2.4s ease-in-out infinite; }
 @keyframes ava-mini-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
 @keyframes ava-mini-shadow { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.8); opacity: .6; } }
+
+/* Sidebar (slot rail-avatar): 38px, a still 3D pose per chat; only a working chat moves. Transform on the HTML layers only, so it stays on the compositor; the SVG never animates. */
+.ava-rail { position: relative; display: block; flex: none; width: 38px; height: 38px; }
+.ava-rail .ava { width: 38px; height: 38px; }
+.ava-rail .ava-persp { perspective: 120px; }
+.ava-rail .ava-body { transform: rotateY(-14deg) rotateX(4deg); }
+.ava-rail svg, .ava-rail svg * { animation: none !important; }
+.ava-rail .ava[data-mood] :is(.ava-persp, .ava-body, .ava-shadow) { animation: none; }
+.ava-rail .ava[data-mood="working"] .ava-persp { animation: ava-row 1.2s ease-in-out infinite; }
+.ava-rail .ava[data-mood="working"] .ava-body { animation: ava-turn var(--t) ease-in-out infinite; }
+.ava-rail .ava-shadow { left: 18%; right: 18%; bottom: 2px; height: 4px; }
+/* Marks and the approval ring are illegible at this size and would be frozen mid-frame; the error mark stays so error never reads by colour alone. */
+.ava-rail .mk:not(.err), .ava-rail .ring { display: none; }
+.ava-rail .mk.err path { stroke-width: 7; }
+.ava-rail .mk.err circle { r: 4.5px; }
 
 @media (prefers-reduced-motion: reduce) { .ava, .ava * { animation: none !important; transition: none !important; } }

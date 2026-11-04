@@ -2,7 +2,6 @@ import { cleanAvatar, type Agent, type AgentStatus } from '@boathouse/protocol'
 import { memo, useEffect, useId, useRef } from 'react'
 import { PebbleShape, SHAPES } from '../../components/Pebble'
 import { blinkTiming } from '../../lib/avatarAnim'
-import { useTalkLevel } from '../../lib/avatarMotion'
 import { watchOffscreen } from '../../lib/avatarVisibility'
 import { moodLabel, moodStatus, type AvatarMood } from './mood'
 import './avatar.css'
@@ -26,12 +25,11 @@ function Marks({ mood }: { mood: AvatarMood }) {
 }
 
 /** Display-only Bot: the Pebble character with a per-mood face, volume shading, a contact shadow and head turns (CSS only). */
-export const Ava = memo(function Ava({ agent, mood, talk }: { agent: Who; mood: AvatarMood; /** voice audio is playing: the mouth follows its level */ talk?: boolean }) {
+export const Ava = memo(function Ava({ agent, mood }: { agent: Who; mood: AvatarMood }) {
   const k = `av${useId()}`
   const el = useRef<HTMLDivElement>(null)
   const blink = useRef(blinkTiming())
   useEffect(() => watchOffscreen(el.current), [])
-  useTalkLevel(el, !!talk)
   const sp = SHAPES[(cleanAvatar(agent.avatar) ?? cleanAvatar({})!).shape]
   const status: AgentStatus = moodStatus(mood)
   return (
