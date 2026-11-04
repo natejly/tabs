@@ -42,7 +42,7 @@ rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, for
 const pdfjs = createRequire(createRequire(resolve(root, 'packages/server/package.json')).resolve('unpdf'))
 cpSync(resolve(pdfjs.resolve('pdfjs-dist/package.json'), '../legacy/build/pdf.worker.mjs'), `${stage}/server/pdf.worker.mjs`)
 cpSync(resolve(root, 'docs/guide'), `${stage}/docs/guide`, { recursive: true })
-cpSync(resolve(root, 'clients/browser-extension'), `${stage}/browser-extension`, { recursive: true }) // Apps > Your Chrome copies it to ~/Boathouse-extension
+cpSync(resolve(root, 'clients/browser-extension'), `${stage}/browser-extension`, { recursive: true }) // the app copies it to ~/Boathouse-extension on every launch
 cpSync(resolve(root, 'docs/skills'), `${stage}/docs/skills`, { recursive: true })
 for (const f of DECK_FILES) cpSync(resolve(root, 'packages/server/src/deck', f), `${stage}/deck/${f}`, { recursive: true, filter: keepFile }) // pinned toolchain locks + vendored render/check scripts for the deck plugin
 cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box-display`, { recursive: true, filter: keepFile }) // the Bot computer image is built in-app from this

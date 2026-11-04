@@ -1,4 +1,4 @@
-import { REVIEWER_MODEL, type ActivitySettings } from '@boathouse/protocol'
+import { REVIEWER_MODEL, scrubSecrets, stepPhrase, type ActivitySettings } from '@boathouse/protocol'
 import { OPENAI_CHEAP, providerOf } from '../../providers/models.js'
 
 export const MAX_WORDS = 12
@@ -7,27 +7,14 @@ const MAX_LINE = 100 // chars: a long URL-ish word must not fill the chat
 const MAX_CHARS = 6000 // ~1.5k tokens of summarizer input
 const MAX_TOOLS = 5
 
-/** Deterministic phrase from a tool name only. Never the command, path, or file contents. First match wins. */
+/** Broad suffix patterns the shared table (protocol stepPhrase) does not cover; the table wins. Never the command, path, or file contents. */
 const LABELS: [RegExp, string][] = [
-  [/^(bash|shell)$|_shell$|_session_/, 'Running a command'],
-  [/^computer$/, 'Using the computer'],
-  [/^web_search$/, 'Searching the web'],
-  [/^web_fetch$/, 'Reading a page'],
-  [/^gmail_(search|read|attachment)$|^messages_(threads|read|search)$/, 'Reading email'],
-  [/^gmail_(send|draft|modify)$|^messages_send$/, 'Writing an email'],
-  [/^calendar_/, 'Checking the calendar'],
-  [/^memory_|^conversation_search$|^ctx_search$|^ctxtree_search$/, 'Checking memory'],
-  [/^(grep|glob|search|file_search|drive_search)$|_(grep|glob)$|_list_directory$|^file_list$/, 'Finding files'],
-  [/^(docs|sheets|drive)_read$/, 'Reading a document'],
-  [/^read$|read_file$|^file_read$|^output_read$|^attachment_read$|^document_read$|^canvas_read$/, 'Reading a file'],
-  [/^edit$|^(file_edit|file_move|file_delete)$|_edit$/, 'Editing a file'],
-  [/^write$|write_file$|^file_create$|^write_document$|^(docs_create|docs_append|sheets_write|sheets_create|canvas_create)$/, 'Writing a file'],
-  [/^(ask_bot|spawn_subagent|task|run_in_background)$/, 'Asking a helper'],
-  [/^routine_/, 'Setting up a routine'],
-  [/^vault_/, 'Making a secure request'],
-  [/^todo_/, 'Planning'],
+  [/_(grep|glob)$|_list_directory$/, 'Finding files'],
+  [/read_file$/, 'Reading a file'],
+  [/_edit$/, 'Editing a file'],
+  [/write_file$/, 'Writing a file'],
 ]
-export const fallbackLabel = (tool?: string): string => (tool && LABELS.find(([re]) => re.test(tool))?.[1]) || 'Thinking'
+export const fallbackLabel = (tool?: string): string => (tool && (stepPhrase(tool)?.doing ?? LABELS.find(([re]) => re.test(tool))?.[1])) || 'Thinking'
 
 /** One line, cut at a word boundary <= max, no trailing ellipsis or punctuation. */
 export function clip(s: string, max = 60): string {
@@ -96,16 +83,7 @@ export function describe(name: string, input: unknown): string {
 }
 
 const SENSITIVE_KEY = /pass|secret|token|key|auth|cookie|credential|bearer/i
-const SECRET_TEXT: [RegExp, string][] = [
-  [/\{\{vault:[^}]*\}\}/g, '[secret]'],
-  [/\bBearer\s+[\w.~+/=-]+/gi, 'Bearer [hidden]'],
-  [/\b(?:sk|pk|rk|ghp|gho|ghs|xox[abprs]|AKIA|AIza)[-_A-Za-z0-9]{12,}/g, '[hidden]'],
-  [/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, '[hidden]'], // long opaque strings
-]
-/** Strip anything secret-looking from text the cheap model will see. */
-export function scrub(s: string): string {
-  return SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to), s)
-}
+export const scrub = scrubSecrets
 
 /** A tool call's input as the summarizer sees it: sensitive keys hidden, long values cut, secret-looking text scrubbed. */
 export function scrubInput(input: unknown): string {
@@ -171,7 +149,7 @@ export class Narrator {
   }
 
   private pub(id: string, line: string): void {
-    const l = clip(line)
+    const l = clip(scrub(line))
     if (l) this.o.publish(id, l)
   }
 

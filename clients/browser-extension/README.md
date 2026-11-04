@@ -19,7 +19,7 @@ The permission highlight (amber rail and ring) is only used by permission cards.
 ## Install and connect (Boathouse on this Mac)
 
 1. In Boathouse, open Apps > **Your Chrome**. It shows these steps, a "Show extension folder" button and the live connection status.
-2. `chrome://extensions` > turn on Developer mode > Load unpacked > pick the extension folder (`clients/browser-extension`, or the copy the app shows you).
+2. `chrome://extensions` > turn on Developer mode > Load unpacked > pick `~/Boathouse-extension` (the app refreshes this copy on every launch). Chrome only picks up changed files after Reload on `chrome://extensions` or a Chrome restart.
 3. A "Let Boathouse use Chrome" tab opens by itself on first install. Click **Allow**: Chrome asks for access to all sites plus the debugger and tab-group permissions (it needs that click, so it can't happen silently at install), then the extension pairs with Boathouse and turns Your Chrome on for **every Bot**. If Boathouse isn't running yet, it connects by itself (retrying with backoff) once you open it. "Not now" closes the tab; you can turn it on later with the switch in the side panel's Chrome sheet.
 
 Your Chrome is on by default for all Bots (new Bots too; existing Bots got it once on update). To turn it off: per Bot in Apps > Your Chrome, or for the whole extension with the side-panel switch **Let Boathouse use Chrome** (an explicit off is respected and never turned back on).

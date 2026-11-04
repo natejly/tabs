@@ -612,15 +612,20 @@ button.sysline:hover { color: var(--text-2); }
 /* working indicator */
 .presence { width: 64px; transition: opacity var(--dur-1) var(--ease); }
 .presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
-.activity-line { font-size: var(--fs-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.activity-line.status-link { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; max-width: 100%; }
+.activity-line { font-size: var(--fs-3); min-width: 0; width: fit-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.activity-line.status-link { background-color: transparent; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; max-width: 100%; }
 .workers-fold { margin: var(--s-2) 0; }
 .workers-fold > summary { cursor: pointer; }
 .worker-log { max-height: 8rem; overflow: auto; white-space: pre-wrap; font-size: var(--fs-1); margin: 0; }
 /* Shimmer: a light band sweeping across muted text. Static muted text when motion is reduced. */
 .shimmer { color: var(--text-3); background: linear-gradient(90deg, var(--text-3) 0%, var(--text-3) 38%, var(--text) 50%, var(--text-3) 62%, var(--text-3) 100%) 100% 0 / 250% 100% no-repeat; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: shimmer-text 2.2s linear infinite; }
 @keyframes shimmer-text { to { background-position: 0 0; } }
+/* A new status text flips in (transform/opacity only). The role=status wrap stays mounted for live announcements; later rule, so it lists the shimmer too. */
+.status-wrap { perspective: 240px; min-width: 0; max-width: 100%; }
+.status-flip { transform-origin: 50% 100%; animation: status-flip .2s ease-out, shimmer-text 2.2s linear infinite; }
+@keyframes status-flip { from { transform: rotateX(-60deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
+@media (prefers-reduced-motion: reduce) { .status-flip { animation: none; } }
 .presence.out { opacity: 0; }
 .subagent-log { max-height: min(520px, 62vh); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; overflow-wrap: anywhere; }
 .subagent-log > *, .subagent-log .md, .subagent-log .codeblock { min-width: 0; max-width: 100%; }
@@ -2008,6 +2013,7 @@ button.reaction-pill { cursor: pointer; }
 
 /* Typing indicator: three dots in a reply-side bubble until reply text streams in. Matches the iOS look. */
 .typing-row { display: flex; align-items: flex-end; gap: var(--s-2); margin: var(--s-2) 0; }
+.typing-row:has(.ava-mini) { align-items: center; }
 .typing-bubble { display: inline-flex; align-items: center; gap: 4px; padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); background: var(--surface-2); }
 .typing-bubble i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: typing-dot 1.2s ease-in-out infinite; }
 .typing-bubble i:nth-child(2) { animation-delay: .15s; }
@@ -2075,10 +2081,6 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 
 .msg-flash { animation: msg-flash 1.2s var(--ease) both; border-radius: var(--radius-md); }
 @keyframes msg-flash { from { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: 2px; } to { background: transparent; outline: 2px solid transparent; outline-offset: 2px; } }
-
-/* per-message time (Chat.tsx); subtle, muted */
-.msg-time { display: block; margin-top: 2px; color: var(--text-3); font-size: var(--fs-0); line-height: var(--lh-1); font-variant-numeric: tabular-nums; }
-.msg-time.user { text-align: right; }
 
 /* Office previews: formula bar, slide cards, docx page */
 .sheet-fxbar { flex: none; display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); background: var(--surface); font-size: var(--fs-0); }

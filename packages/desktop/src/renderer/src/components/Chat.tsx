@@ -1,4 +1,4 @@
-import type { Entry, PlanItem } from '@boathouse/protocol'
+import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -394,9 +394,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             const wrapped = !!(bubbles && r.side)
             const enter = it.entry.body.kind === 'assistant_text' && arrived.enter.has(it.entry.entryId)
             const view = (
-              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : ''].filter(Boolean).join(' ') || undefined}>
+              <div key={wrapped ? undefined : it.entry.entryId} id={`entry-${it.entry.entryId}`} data-nav-msg={isNavMessage(it.entry.body) || undefined} title={isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) ? msgTime(it.entry.createdAt) : undefined} className={[it.entry.body.kind === 'widget' ? 'entry-widget' : '', !wrapped && enter ? 'enter' : '', i < items.length - 3 ? 'entry-row' : ''].filter(Boolean).join(' ') || undefined}>
                 <EntryView entry={it.entry} showAuthor={!!crew || (!!it.entry.authorAgentId && it.entry.authorAgentId !== agentId)} noByline={!!senders?.[i]?.sender} />
-                {isNavMessage(it.entry.body) && !(it.entry.body.kind === 'assistant_text' && it.entry.body.streaming) && <time className={`msg-time${it.entry.body.kind === 'user_message' ? ' user' : ''}`} dateTime={new Date(it.entry.createdAt).toISOString()}>{msgTime(it.entry.createdAt)}</time>}
               </div>
             )
             const out = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
@@ -418,9 +417,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} />}
-          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} />)}
-          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} />)}
-          {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
+          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
+          {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>
         <SelectionQuote agentId={agentId} />
@@ -468,7 +467,7 @@ function LiveToolPanel({ entries, live }: { entries: Entry[]; live: Live[] }) {
   const t = [...tools].reverse().find((x) => x.status === 'running') ?? tools.at(-1)
   const stream = [...live].reverse().find((l) => !l.done)
   const described = t ? describeTool(t) : null
-  const title = described?.label ?? stream?.name ?? 'working…'
+  const title = described?.label ?? (stream ? toolLabel(stream.name, {}) : 'working…')
   const preview = described?.preview
   const tail = (t?.outputTail ?? t?.output ?? stream?.input ?? '').split('\n').slice(-12).join('\n')
   return (
