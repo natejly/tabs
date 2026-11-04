@@ -106,7 +106,7 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
     const quiet = _allowed === true || _granted === true // no card was shown
     const asked = siteOf(String(args.url ?? ''))
     // Unasked navigates compare exact hosts (docs.google.com must not land on mail.google.com); after a card, same registrable domain is fine (google.com -> www.google.com).
-    const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !!landed && !!asked && registrableDomain(landed) !== registrableDomain(asked)
+    const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked)) // no requested url: fail closed
     if (landed && moved && !hostAllowed(landed, getSites(ctx))) {
       if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
       return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
