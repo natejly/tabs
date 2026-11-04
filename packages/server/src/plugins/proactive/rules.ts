@@ -19,6 +19,8 @@ export interface Signal {
   start?: number
   end?: number
   declined?: boolean
+  /** Calendar: the recurring event's id; every occurrence shares it while instance ids differ. */
+  series?: string
   /** Google Tasks: due instant, ms. */
   due?: number
 }
@@ -37,6 +39,8 @@ export interface Candidate {
   link?: string
   threadId?: string
   account?: string
+  /** Set when the card covers a recurring series; replaces the at|deadline fingerprint so later occurrences aren't "changes". */
+  seriesFp?: string
 }
 
 const DAY = 86_400_000
@@ -112,15 +116,20 @@ function mailOne(s: Signal, now: number, tz: string): Candidate | undefined {
 
 function conflicts(evs: Signal[], now: number): Candidate[] {
   const timed = evs.filter((e) => !e.declined && e.start != null && e.end != null && e.end > now && e.start <= now + 7 * DAY).sort((a, b) => a.start! - b.start!)
-  const out: Candidate[] = []
+  const out = new Map<string, Candidate>() // first (earliest) occurrence of a pair wins
   for (let i = 0; i < timed.length; i++) {
     const a = timed[i]!
     for (const b of timed.slice(i + 1)) {
       if (b.start! >= a.end!) break
-      out.push({ key: `conflict:${a.key}|${b.key}`, kind: 'conflict', source: 'calendar', title: `${a.title} overlaps ${b.title}`, why: 'Two events at the same time', next: 'Move one of them', at: Math.max(a.at, b.at), deadline: a.start!, ...(a.link ? { link: a.link } : {}) })
+      if (a.series && a.series === b.series) continue // a series overlapping itself isn't a clash
+      const ser = !!(a.series || b.series)
+      const [p, q] = ser ? [a.series ? `series:${a.series}` : a.key, b.series ? `series:${b.series}` : b.key].sort() : [a.key, b.key] // sorted so which started first on a given day doesn't matter
+      const key = `conflict:${p}|${q}`
+      if (out.has(key)) continue
+      out.set(key, { key, kind: 'conflict', source: 'calendar', title: `${a.title} overlaps ${b.title}`, why: ser ? 'These recurring events overlap' : 'Two events at the same time', next: 'Move one of them', at: Math.max(a.at, b.at), deadline: a.start!, ...(ser ? { seriesFp: [a, b].filter((s) => !s.series).map((s) => s.start).join('|') } : {}), ...(a.link ? { link: a.link } : {}) })
     }
   }
-  return out
+  return [...out.values()]
 }
 
 function unconfirmed(evs: Signal[], mail: Signal[], now: number): Candidate[] {
