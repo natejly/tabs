@@ -257,14 +257,14 @@ const pickPages = (infos: TargetInfo[], title?: string): TargetInfo[] => {
   return hit.length ? hit : pages.slice(0, 1)
 }
 
-async function attach(cdp: CdpClient, targetId: string): Promise<string | undefined> {
+export async function attach(cdp: CdpClient, targetId: string): Promise<string | undefined> {
   const r = await cdp.send('Target.attachToTarget', { targetId, flatten: true }).catch(() => undefined) as { sessionId?: string } | undefined
   return r?.sessionId
 }
 async function enable(cdp: CdpClient, sid: string): Promise<void> {
   for (const m of ['DOM.enable', 'Page.enable', 'Accessibility.enable']) await cdp.send(m, {}, sid).catch(() => undefined)
 }
-async function originOf(cdp: CdpClient, sid: string): Promise<{ x: number; y: number }> {
+export async function originOf(cdp: CdpClient, sid: string): Promise<{ x: number; y: number }> {
   const win = await cdp.send('Browser.getWindowForTarget', {}, sid).catch(() => undefined) as { bounds?: { left?: number; top?: number; height?: number } } | undefined
   const m = await cdp.send('Page.getLayoutMetrics', {}, sid).catch(() => undefined) as { cssVisualViewport?: { clientHeight?: number }; visualViewport?: { clientHeight?: number } } | undefined
   const b = win?.bounds ?? {}

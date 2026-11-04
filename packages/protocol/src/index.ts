@@ -579,6 +579,8 @@ export interface Task {
   exitCode?: number | null
   where?: 'host' | 'box'
   boxAgentId?: string
+  /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
+  homeAgentId?: string
   /** Poll `pid` for exit. Off for in-process work and pids that are not on this machine. */
   watchPid?: boolean
   logBytes?: number

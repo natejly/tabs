@@ -54,3 +54,37 @@ test('health stays out of the inbox until something is broken, then leaves when 
     cleanup()
   }
 })
+
+test('health reminds about routines left paused by Stop all, read-only, and not while halted', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const main = ctx.agents.ensureMain()
+    const mk = (name: string) => ctx.scheduler.create(main.id, { name, prompt: 'p', cron: '0 9 * * 1' })
+    const ids = (f: ReturnType<typeof collectHealth>) => f.filter((x) => x.id === 'halt-paused-routines')
+    const a = mk('Weekly report')
+    const b = mk('Owner paused')
+    ctx.scheduler.update(a.id, { paused: true, pausedBy: 'halt' })
+    ctx.scheduler.update(b.id, { paused: true })
+
+    const one = ids(collectHealth(ctx, bins))
+    assert.equal(one.length, 1)
+    assert.equal(one[0]!.title, '1 routine is still paused by Stop all')
+    assert.match(one[0]!.summary, /Weekly report/)
+    assert.doesNotMatch(one[0]!.summary, /Owner paused/)
+    assert.match(one[0]!.summary, /Fix: resume them in Settings > Routines\./)
+
+    const before = JSON.stringify(ctx.scheduler.list())
+    collectHealth(ctx, bins)
+    assert.equal(JSON.stringify(ctx.scheduler.list()), before) // read-only
+
+    ctx.scheduler.update(a.id, { paused: true }) // owner-paused only: no finding
+    assert.equal(ids(collectHealth(ctx, bins)).length, 0)
+
+    ctx.scheduler.update(a.id, { paused: true, pausedBy: 'halt' })
+    for (const n of ['x', 'y']) ctx.scheduler.update(mk(n).id, { paused: true, pausedBy: 'halt' })
+    assert.equal(ids(collectHealth(ctx, bins))[0]!.title, '3 routines are still paused by Stop all')
+
+    ctx.settings.setHalted(true) // owner just pressed Stop all: they know
+    assert.equal(ids(collectHealth(ctx, bins)).length, 0)
+  } finally { cleanup() }
+})

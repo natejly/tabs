@@ -100,10 +100,12 @@ export function untriedRoutes(available: string[], used: Set<string>): string[] 
 
 /** Appended to a failed tool's error. Tells the Bot to try another route until the persistence limit, then to report. `priorFails` counts this tool, `priorTotal` the whole run. */
 export function errorNudge(tool: string, reason: string, priorFails: number, persistence: Persistence, untried: string[], priorTotal = priorFails): string {
-  const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200)
+  const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200).replace(/\.+$/, '') // the template adds the period
+  // The call's own arguments were wrong: fixing them is the move, not another route. The call site passes only the first line, so match that.
+  const badInput = /Invalid input for|must be a string|"old" not found|unknown op|is at version/.test(why)
   // The limit is per tool, so one flaky tool does not use up the budget of unrelated ones; the run total (2x) is the backstop.
   if (priorFails + 1 >= FAIL_LIMIT[persistence] || priorTotal + 1 >= 2 * FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and tell the owner plainly which step failed, why, and that it is not done; name the routes you tried. Do not describe it as done or in progress. Do not guess a result.</system-note>`
-  const alt = untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
+  const alt = badInput ? ` Fix the input and call ${tool} again; do not switch tools for this.` : untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
   return `<system-note>Tool failed: ${tool}. Reason: ${why}. Do not end the turn on this. This is an error, not a permission denial.${alt} Do not guess a result. If you end up stopping, say which step failed and that it is not done.</system-note>`
 }
 
