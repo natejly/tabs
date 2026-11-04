@@ -1,9 +1,8 @@
-import { registrableDomain } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import type { TurnState } from '../../tools/types.js'
 import { rawCtx } from '../../rawctx.js'
-import { domainTrusted, normDomain } from '../../trusted.js'
+import { normDomain } from '../../trusted.js'
 import { classifyControl } from '../computer/password.js'
 
 export type Sensitive = 'payment' | 'send' | 'login' | 'password'
@@ -27,8 +26,10 @@ function hostOf(url: string): string | undefined {
     return /^https?:$/.test(u.protocol) && u.hostname ? u.hostname : undefined
   } catch { return undefined }
 }
-/** Registrable domain of an http(s) URL or bare host; undefined for anything else. */
-export const siteOf = (url: string): string | undefined => { const h = hostOf(url); return h && registrableDomain(h) }
+/** Exact hostname (lowercase, no port, no trailing dot) of an http(s) URL or bare host; undefined for anything else. */
+export const siteOf = (url: string): string | undefined => hostOf(url)?.toLowerCase().replace(/\.$/, '')
+/** Chrome's allow check: exact host only (docs.google.com does not cover mail.google.com, google.com does not cover docs.google.com). web_fetch/web_search keep subdomain matching via domainTrusted. */
+export const hostAllowed = (host: string, sites: readonly string[]): boolean => sites.includes(host.toLowerCase().replace(/\.$/, ''))
 
 export interface Info {
   /** The page acted on, or the destination for navigate/tab_new. */
@@ -50,8 +51,7 @@ const sendLike = (action: string, t: Info['target'], keys?: string): Sensitive |
 /** Which site an action touches, whether it is allowed, and whether it is sensitive. A page we can't name is not allowed. */
 export function classify(action: string, info: Info): { site: string; allowed: boolean; sensitive?: Sensitive } {
   const site = info.url ? siteOf(info.url) ?? '' : ''
-  const host = info.url ? hostOf(info.url) : undefined
-  const allowed = PAGELESS.has(action) && !info.url ? true : !!host && domainTrusted(host, info.sites)
+  const allowed = PAGELESS.has(action) && !info.url ? true : !!site && hostAllowed(site, info.sites)
   const t = info.target
   const sensitive: Sensitive | undefined = (action === 'type' || action === 'key') && t?.isPassword ? 'password' : action === 'click' || action === 'key' ? classifyControl(t?.text ?? '') ?? sendLike(action, t, info.keys) : undefined
   return { site, allowed, ...(sensitive ? { sensitive } : {}) }

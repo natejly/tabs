@@ -18,6 +18,8 @@ export interface JobBind {
   /** host: this machine. box: pid is inside the Bot's computer. */
   where?: 'host' | 'box'
   boxAgentId?: string
+  /** The Bot that owns a worker started in a scope (a run's `rt:<id>`) that may not outlive it: where a late result is reported. */
+  homeAgentId?: string
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
 }
@@ -248,7 +250,7 @@ export class Tasks {
     clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
     this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
-    if (notify && status !== 'cancelled') this.send(task, text)
+    if (notify && status !== 'cancelled') this.send(task, text, result)
   }
 
   private wake(task: Task, status: 'stalled'): void {
@@ -259,13 +261,25 @@ export class Tasks {
     this.send(task, text)
   }
 
-  private send(task: Task, text: string): void {
+  private send(task: Task, text: string, result?: string): void {
     const sub = task.kind === 'subagent'
     const why = `${sub ? 'Subagent' : 'Background job'} "${task.title}" ${task.status === 'running' ? 'stalled' : task.status === 'done' ? 'finished' : 'failed'}`
     const inheritSources = this.taint.get(task.id)
     this.taint.delete(task.id)
-    // An ephemeral run scope (a routine's `rt:<id>`) is not an agent: nobody can take this turn, and the result is already on the task row. Drop it quietly, not as a loud wake failure.
-    if (!this.ctx.agents.get(task.agentId) && !this.ctx.plugins.threadDriver(task.agentId)) { this.ctx.audit.log('wake_dropped', task.agentId, { task: task.id, title: task.title }); return }
+    // An ephemeral run scope (a routine's `rt:<id>`) is not an agent: nobody can take this turn, and the result is already on the task row. Leave the owner a passive notice (no turn, no outside send, not actionable) under a stable id so a stalled notice is replaced by the finish. No home Bot (deleted, or a pre-upgrade task): drop quietly, not as a loud wake failure.
+    if (!this.ctx.agents.get(task.agentId) && !this.ctx.plugins.threadDriver(task.agentId)) {
+      const home = task.homeAgentId ? this.ctx.agents.get(task.homeAgentId) : undefined
+      if (home) {
+        const summary = `${task.status === 'running' ? 'Stalled after its run ended.' : task.status === 'done' ? `Finished after its run ended. ${result ?? ''}` : `Failed after its run ended. ${result ?? ''}`}`.trim()
+        try {
+          this.ctx.inbox.publish({ id: `late-result:${task.id}`, pluginId: 'core', agentId: home.id, kind: 'info', title: `Late result: ${task.title}`, summary, href: `chat/${home.id}`, actionable: false })
+          this.ctx.audit.log('wake_noticed', task.agentId, { task: task.id, title: task.title })
+          return
+        } catch { /* inbox down: fall through to the quiet drop */ }
+      }
+      this.ctx.audit.log('wake_dropped', task.agentId, { task: task.id, title: task.title })
+      return
+    }
     void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why, ...(inheritSources?.length ? { inheritSources } : {}), ...(sub ? { hidden: true, plain: true } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `${sub ? 'Subagent' : 'Background job'} "${task.title}"`, e))
   }
 
