@@ -36,6 +36,14 @@ const makeBins = () => createBinaryResolver({
   buildError: 'Could not build the notch helper.',
 })
 
+let shown: NotchProc | null = null
+/** Shows a status line in the pill. False when the helper is not running, so the caller can fall back to a notification. */
+export function notchStatus(text: string): boolean {
+  if (!shown?.running()) return false
+  shown.send({ v: 1, op: 'status', text })
+  return true
+}
+
 function wire(prefs: NotchPrefs): ToHelper {
   return { v: 1, op: 'settings', hideFullscreen: prefs.hideFullscreen, fallback: prefs.fallback, display: prefs.display }
 }
@@ -63,6 +71,7 @@ export function notchMainPlugin(d: {
       },
     })
     proc = p
+    shown = p
     return p
   }
   return {
@@ -74,7 +83,7 @@ export function notchMainPlugin(d: {
       }
       const off = onStateChange(push)
       push()
-      return () => { off(); const cur = p; if (proc === cur) proc = null; void cur.stop() }
+      return () => { off(); const cur = p; if (proc === cur) proc = null; if (shown === cur) shown = null; void cur.stop() }
     },
     ipc: () => {
       const h = d.handle

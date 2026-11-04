@@ -1491,6 +1491,9 @@ export interface NotchPrefs {
   /** Display id from the desktop, or '' for automatic. */
   display: string
 }
+/** Dictate anywhere (desktop, macOS). Off by default; the shortcut is registered only while on. */
+export interface DictationPrefs { on: boolean; shortcut: string }
+export const DEFAULT_DICTATION: DictationPrefs = { on: false, shortcut: 'Control+Option+D' }
 export interface NotchDisplay { id: string; label: string }
 export type NotchCommand =
   | { op: 'mute' }
@@ -1639,6 +1642,12 @@ export interface DesktopApi {
     openInputSettings?(): Promise<void>
     onWake?(cb: () => void): () => void
     onWakeState?(cb: (s: { armed: boolean; reason?: string }) => void): () => void
+  }
+  /** Dictate anywhere. Insertion happens in the main process; no text or insert call crosses to the renderer. */
+  dictation?: {
+    getSettings(): Promise<DictationPrefs>
+    setSettings(patch: Partial<DictationPrefs>): Promise<{ ok: true; settings: DictationPrefs } | { ok: false; error: string; settings: DictationPrefs }>
+    openAccessibility(): Promise<void>
   }
   /** Menu-bar pill. Does not replace the floating voice widget. */
   notch?: {

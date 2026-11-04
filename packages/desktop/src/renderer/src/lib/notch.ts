@@ -6,6 +6,7 @@ export const NOTCH_PROTOCOL = 1
 const MAX_TEXT = 400
 const MAX_LEVELS = 8
 const MAX_WINDOWS = 32
+const MAX_STATUS = 80
 
 export type { NotchPrefs, NotchRun, NotchState }
 
@@ -19,6 +20,8 @@ export type ToHelper =
   | { v: 1; op: 'settings'; hideFullscreen: boolean; fallback: boolean; display: string }
   | { v: 1; op: 'quit' }
   | { v: 1; op: 'reply'; text: string }
+  /** One short status line next to the pill (dictation). Empty clears it. */
+  | { v: 1; op: 'status'; text: string }
 
 export type FromHelper =
   | { v: 1; op: 'ready'; sharing: 'none'; windows: number[] }
@@ -34,6 +37,7 @@ export type NotchCommand = Exclude<FromHelper, { op: 'ready' }>
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const bool = (v: unknown): v is boolean => typeof v === 'boolean'
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_TEXT && !/[\u0000-\u001f]/.test(v)
+const status = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_STATUS && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v)
 const displayId = (v: unknown): v is string => typeof v === 'string' && /^\d{0,16}$/.test(v)
 
 function levels(v: unknown): number[] | null {
@@ -93,6 +97,7 @@ export function decodeTo(line: string): ToHelper | null {
   if (!v) return null
   if (v.op === 'quit') return { v: 1, op: 'quit' }
   if (v.op === 'reply') return text(v.text) ? { v: 1, op: 'reply', text: v.text } : null
+  if (v.op === 'status') return status(v.text) ? { v: 1, op: 'status', text: v.text } : null
   if (v.op === 'settings') {
     if (!bool(v.hideFullscreen) || !bool(v.fallback) || !displayId(v.display)) return null
     return { v: 1, op: 'settings', hideFullscreen: v.hideFullscreen, fallback: v.fallback, display: v.display }
