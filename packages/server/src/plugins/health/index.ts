@@ -5,6 +5,7 @@ import { collectHealth, probeBins, publishHealth } from './check.js'
 import { digestItem } from './digest.js'
 import { countEvent } from '../../errors.js'
 import { healthSummary } from './summary.js'
+import { pluginHealth } from '../pluginhealth.js'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -40,7 +41,7 @@ const health: PluginManifest = {
   },
   // Routes are mounted whether or not the plugin is on for any Bot, so the daily check above is untouched.
   routes: (app, ctx) => {
-    app.get('/api/health/summary', (c) => c.json(healthSummary(ctx)))
+    app.get('/api/health/summary', (c) => c.json({ ...healthSummary(ctx), ...pluginHealth(ctx) }))
     app.post('/api/health/events', async (c) => {
       const b = z.object({ type: z.literal('reconnect'), count: z.number().int().min(1).max(100).optional() }).parse(await c.req.json())
       countEvent(b.type, b.count)
