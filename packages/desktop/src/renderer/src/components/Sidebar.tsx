@@ -16,6 +16,7 @@ import { BotLabel } from './BotId'
 import { COLOR_LABEL, CrewSettings } from './CrewSettings'
 import { Icon, type IconName } from './icons'
 import { NewCrew } from './NewCrew'
+import { PluginPanels } from './PluginSurfaces'
 import { Splitter, usePane } from './Splitter'
 import { appKey } from '../lib/inEditor'
 
@@ -27,18 +28,18 @@ const FOOT: { view: View; label: string; icon: IconName }[] = [
 ]
 
 type TileProps = {
-  label: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
+  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
 /** Marks a sidebar Bot/crew drag (rail tile or wide row); ChatArea's split-screen drop zone reads this MIME type. */
 const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); e.dataTransfer.setData('application/x-boathouse-bot', id) }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, tip = label, active, className = '', id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
+function Tile({ label, description, tip = label, active, className = '', id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
   return (
     <Tip label={tip} side="right">
       <button
-        className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-current={active ? 'page' : undefined}
+        className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
@@ -100,7 +101,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, inbox, switcherOpen, setSwitcherOpen, devMode } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, waitingCount, navigate, refreshAgents, inboxUnread, inbox, switcherOpen, setSwitcherOpen, devMode, failedChats } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -198,15 +199,17 @@ export function Sidebar() {
   }
 
   // ---- tiles ----
-  const state = (a: Agent) => <BotLabel agent={a} meta={botNeedsYou(a, inbox) ? 'Needs your OK' : devMode ? agentStatusLabel(a.status) : undefined} />
+  const failed = (a: Agent) => a.status === 'idle' && failedChats[a.id]?.sessionId === a.currentSessionId // a new chat has a new session id
+  const state = (a: Agent) => <BotLabel agent={a} meta={botNeedsYou(a, inbox) ? 'Needs your OK' : failed(a) ? 'Hit an error' : devMode ? agentStatusLabel(a.status) : undefined} />
+  const phrase = (a: Agent) => botNeedsYou(a, inbox) ? 'Needs your OK' : failed(a) ? 'Hit an error' : a.status === 'working' || a.status === 'thinking' ? 'Working' : undefined
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
     if (!a) return null
     const active = view === 'chat' && selectedId === a.id
     const isUnread = (unread.has(a.id) || a.markedUnread) && !active
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} tip={state(a)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
-        <Avatar agent={a} size={38} />
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={phrase(a)} tip={state(a)} active={active} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? undefined : dragFor(a.id)}>
+        <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={38} />} />
         {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
         {botNeedsYou(a, inbox) && <span className="rail-dot needs-you" role="img" aria-label="Needs your OK" />}
       </Tile>
@@ -226,7 +229,7 @@ export function Sidebar() {
           onDragOver={(e) => drag.over(e, e.currentTarget)} onDrop={(e) => drag.drop(e, e.currentTarget)}
           onClick={() => pick(a)} onContextMenu={ctx(a)} onMouseEnter={() => warm(a)(true)} onMouseLeave={() => warm(a)(false)}>
           <span className="rail-row-av">
-            <Avatar agent={a} size={38} />
+            <PluginPanels slot="rail-avatar" agentId={a.id} fallback={<Avatar agent={a} size={38} />} />
             {isUnread && <span className="unread-dot rail-unread" role="img" aria-label="Unread messages" />}
             {botNeedsYou(a, inbox) && <span className="rail-dot needs-you" role="img" aria-label="Needs your OK" />}
           </span>

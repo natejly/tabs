@@ -16,10 +16,10 @@ import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type Settin
 import { askConfirm, BoathouseMark, modalOpen } from './ui'
 import { useEvents } from './useEvents'
 import { appKey } from './lib/inEditor'
+import { failedAfter, type FailedChat } from './lib/failedChats'
 
 
 export type { View }
-export interface BotEvent { event: 'finished' | 'failed'; at: number }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
 export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** New Bot created inside this crew. */ homeCrewId?: string }
 
@@ -76,8 +76,8 @@ interface AppState {
   unread: Set<string>
   /** Raw newest owner/assistant text per Bot (expanded sidebar preview); live from 'entry' events. */
   previews: Record<string, string>
-  /** Last settled-turn outcome per Bot (drives the avatar's finished / failed reaction). */
-  botEvents: Record<string, BotEvent>
+  /** agent id -> session id of a chat whose newest outcome is an error (cleared by any later reply or message). */
+  failedChats: Record<string, FailedChat>
   /** Transient live line per working Bot (server `activity` events); absent = none yet. */
   activity: Record<string, string>
   markRead(id: string): void
@@ -164,7 +164,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [switcherOpen, setSwitcherOpen] = useState(false)
-  const [botEvents, setBotEvents] = useState<Record<string, BotEvent>>({})
+  const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [devMode, setDevModeState] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -190,6 +190,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (sec) setCrews(sec)
     setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
+    api.failedChats().then(setFailedChats).catch(() => {})
     api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
@@ -364,8 +365,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const b = e.body
         const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
-        const ev = b.kind === 'error' ? 'failed' : (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) ? 'finished' : null
-        if (ev && e.createdAt >= startedAt.current - 10_000) setBotEvents((m) => ({ ...m, [e.agentId]: { event: ev, at: e.createdAt } }))
+        setFailedChats((m) => failedAfter(m, e))
         const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
         const { view: v, selectedId: sel } = viewRef.current
         if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
@@ -413,7 +413,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     stopAll, resume,
     waitingCount: agents.filter((a) => a.status === 'waiting').length,
     offline,
-    unread, previews, botEvents, markRead, switcherOpen, setSwitcherOpen, navigate,
+    unread, previews, failedChats, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
     selectedCrew: crews.crews.find((c) => c.id === selectedId),
@@ -439,7 +439,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshAgents: async () => setAgents(await api.agents()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, botEvents, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])

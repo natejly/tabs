@@ -475,6 +475,8 @@ export type AgentInput = Partial<
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
 export const CREW_COLORS = ['blue', 'green', 'amber', 'red', 'violet', 'gray'] as const
 export type CrewColor = (typeof CREW_COLORS)[number]
+/** Entry kinds that never say how a turn went; the newest entry that is not one of these is the chat's outcome (server `lastFailed`, desktop avatar mood). */
+export const OUTCOME_NOISE: ReadonlySet<string> = new Set(['notice', 'event_line', 'thinking', 'digest', 'plan', 'routine_event', 'document', 'artifact'])
 export const MAX_CREW_INSTRUCTIONS = 8000
 export interface Crew {
   id: string

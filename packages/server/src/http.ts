@@ -190,6 +190,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   // ---- agents ----
   app.get('/api/agents', (c) => c.json(ctx.agents.list()))
   app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
+  app.get('/api/agents/failed', (c) => c.json(ctx.tx.lastFailed()))
   app.post('/api/agents', async (c) => {
     const input = agentPatch.partial().parse(await c.req.json())
     checkAllowTools(ctx, ctx.agents.list().find((x) => x.isMain), input.allowTools, [])
