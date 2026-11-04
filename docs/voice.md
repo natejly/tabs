@@ -35,3 +35,12 @@ Settings → Voice → **On-device transcription** (off by default, stored per d
 - **Deprecations:** OpenAI shuts down `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe` and `gpt-4o-transcribe-diarize` on February 26, 2027. Speaker labels and timestamps in meetings come from local whisper.cpp (`-tdrz`), not OpenAI, so nothing depends on those models except the access fallback above.
 - **Price (Oct 2026):** `gpt-live-transcribe` $0.017/min, `gpt-transcribe` $0.0045/min.
 - The iPhone app uses Apple speech recognition and is unchanged.
+
+## Dictate anywhere (macOS, off by default)
+
+Settings > General > Voice. A global shortcut (default Control+Option+D, separate from push-to-talk) dictates into the app in front: press to start, press again to paste. It is not a server tool, so no Bot can request it, and no text passes through the renderer.
+
+- **Local:** the mic is opened by the on-device speech helper in the main process, with on-device recognition required (it never falls back to a hosted transcriber). The transcript is not saved or logged.
+- **Safety:** line breaks and control characters are removed, so a pasted line never runs by itself; press Return yourself. Password fields (secure input) are refused, with no override. If focus moved since you started, the text is copied instead of pasted. The text is inserted only after your own stop press: at the 2 minute limit it is copied, not pasted. Stop all, screen lock and sleep end a dictation and drop the text. The earlier clipboard is restored after the paste, and the paste is marked transient so clipboard managers skip it.
+- **Permission:** Accessibility for `boathouse-act` (Settings has a button to open the pane), plus Microphone and Speech Recognition for `boathouse-stt`. The only key the helper ever posts is Command+V, and it declines when the keyboard layout does not map that key to V.
+- **Status:** "Listening", "Finishing" and the result show in the notch pill (a system notification when the pill is off).

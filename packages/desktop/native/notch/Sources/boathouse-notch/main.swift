@@ -31,6 +31,7 @@ final class NotchModel: ObservableObject {
   @Published var thread = false
   @Published var draft = ""
   @Published var reply = ""
+  @Published var status = ""
   @Published var lines: [String] = []
   var hideFullscreen = true
   var fallback = false
@@ -45,7 +46,7 @@ final class NotchModel: ObservableObject {
   private var keys: Any?
   private var runChat = false
 
-  var visible: Bool { voiceActive || recording || transcribing || run != nil || (chat && runChat) }
+  var visible: Bool { voiceActive || recording || transcribing || !status.isEmpty || run != nil || (chat && runChat) }
 
   func start() {
     let n = DynamicNotch(hoverBehavior: DynamicNotchHoverBehavior(rawValue: 0), style: .notch) {
@@ -140,6 +141,12 @@ final class NotchModel: ObservableObject {
       guard let t = plain(obj["text"]) else { return }
       reply = t
       lines.append(t)
+    case "status":
+      // Empty clears. Same plain-text rules as reply, but 80 chars.
+      guard let t = obj["text"] as? String, t.count <= 80, t.unicodeScalars.allSatisfy({ $0.value >= 32 }) else { return }
+      status = t.trimmingCharacters(in: .whitespaces)
+      if !visible { chat = false; hover = false }
+      apply()
     case "settings":
       guard let hide = obj["hideFullscreen"] as? Bool, let fall = obj["fallback"] as? Bool, let id = obj["display"] as? String, id.count <= 16, id.allSatisfy(\.isNumber) else { return }
       hideFullscreen = hide
@@ -245,6 +252,8 @@ final class NotchModel: ObservableObject {
 
   private func allowed(_ s: NSScreen) -> Bool {
     // ponytail: menu-bar height stands in for full-screen. A Mac that always hides the menu bar hides the pill too.
+    // The owner's own dictation: an open mic must be visible, so a status ignores both the full-screen and the no-notch settings.
+    if !status.isEmpty { return true }
     if hideFullscreen && s.frame.maxY - s.visibleFrame.maxY < 1 { return false }
     if !hasNotch(s) && !fallback { return false }
     return true
@@ -299,6 +308,7 @@ private func clock(_ at: Double?) -> String {
 private struct Pill: View {
   @ObservedObject var model: NotchModel
   private var label: String {
+    if !model.status.isEmpty { return model.status }
     if let r = model.run, r.pending > 0 { return r.pending == 1 ? "1 approval waiting" : "\(r.pending) approvals waiting" }
     if model.voiceActive { return "Voice call" }
     if model.recording || model.transcribing { return "Meeting" }
@@ -328,6 +338,10 @@ private struct Pill: View {
         if model.recording || model.transcribing {
           Circle().fill(.red).frame(width: 6, height: 6)
           Text(clock(model.startedAt)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.white)
+        }
+        if !model.status.isEmpty {
+          Circle().fill(.red).frame(width: 6, height: 6)
+          Text(model.status).font(.system(size: 11)).lineLimit(1).foregroundStyle(.white)
         }
       }
       .padding(.horizontal, 6)
@@ -362,6 +376,7 @@ private struct Expanded: View {
           }
         }
       } else {
+        if !model.status.isEmpty { Text(model.status).foregroundStyle(.white) }
         if let run = model.run {
           if let name = run.agentName {
             TimelineView(.periodic(from: .now, by: 1)) { _ in

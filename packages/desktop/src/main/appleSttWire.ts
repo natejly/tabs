@@ -1,7 +1,7 @@
 import type { AppleSttEvent } from '@boathouse/protocol'
 
 /** One stdin frame: kind byte, little-endian u32 length, payload. */
-export function sttFrame(kind: 'S' | 'A' | 'C' | 'D', payload?: Uint8Array): Uint8Array {
+export function sttFrame(kind: 'S' | 'A' | 'C' | 'D' | 'M', payload?: Uint8Array): Uint8Array {
   const body = payload ?? new Uint8Array(0)
   const out = new Uint8Array(5 + body.length)
   out[0] = kind.charCodeAt(0)
