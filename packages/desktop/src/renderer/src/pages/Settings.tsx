@@ -586,7 +586,7 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
           </SettingRow>
         )}
       </Sec>
-      <Sec title="Waiting for you"><Waiting /></Sec>
+      <Sec title="Needs your OK"><Waiting /></Sec>
       <Sec title="Standing permissions"><StandingPermissions /></Sec>
       <Sec title="Trusted domains"><TrustedDomains save={save} /></Sec>
       <Sec title="Always ask me before"><DangerList save={save} /></Sec>

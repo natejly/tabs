@@ -121,7 +121,7 @@ test('approval: an unallowed site and a sensitive control force the card; a deni
   assert.deepEqual([s.gates.length, s.gates.at(-1).force], [n + 1, false])
   // "Always allow <site>" on a card trusts it
   setSites(s.ctx, [])
-  ;(s.ctx.approvals as any).gate = async (p: any) => (s.gates.push(p), { ok: true, authorizedBy: 'approval', always: true })
+  ;(s.ctx.approvals as any).gate = async (p: any) => (s.gates.push(p), { ok: true, authorizedBy: 'approval', always: true, ownerAlways: true })
   s.web.url = 'https://shop.example.com/'
   await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: scripted([[fc('click', T({ target: '1' }), 'c1')], [say('ok')]]).fetch, source: 'user' })
   assert.deepEqual(getSites(s.ctx), ['example.com'])

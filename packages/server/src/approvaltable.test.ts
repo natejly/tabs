@@ -71,7 +71,7 @@ test('approval table golden: gate outcome per built-in tool', () => {
           facts.destructive = destructive
           facts.irreversible = attempt(() => irreversible(def, input, { outbound: out0, destructive: destructive === true }))
           // loop.ts:1563 boxOnly refusal (boxOnly=true)
-          facts.boxOnlyRefusal = isMacHostTool(def, owner) && true
+          facts.boxOnlyRefusal = (isMacHostTool(def, owner) || !!def.ownerMac) && true
           // loop.ts:1646 macChat name/surface part
           facts.macChatEligible = onMacSurface(ctx, owner, surfStr)
           facts.deckAutoAllow = attempt(() => deckAutoAllow(def.name, owner, { outbound: out0, destructive: destructive === true, policy: polOf(out0), blocked: false, hit: false, hard: facts.irreversible === true }))
