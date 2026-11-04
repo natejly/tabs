@@ -29,7 +29,7 @@ export const EVERYDAY_ROWS = [
   'model', 'autonomy', 'prompt-size', 'notifications', 'long-replies', 'quick-checks',
   'morning', 'timezone', 'webhooks', 'dev-mode',
   'shortcut', 'voice', 'speed', 'hands-free', 'wake', 'mic', 'spoken-model',
-  'coding', 'notch', 'effort', 'reviewer',
+  'coding', 'notch', 'dictate', 'effort', 'reviewer',
 ] as const
 
 export function rowShown(id: string, dev: boolean): boolean {
