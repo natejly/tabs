@@ -152,3 +152,18 @@ test('More menu lists a plugin contribution only while it is enabled', () => {
   assert.deepEqual(moreEntries(rows, 'e').map((e) => e.label), ['Meetings', 'New bot', 'New crew', 'Routines', 'New routine'])
   assert.equal(moreEntries(rows, 'voi', false, [voice])[0]?.label, 'Voice')
 })
+
+test('dictation unmounts with voice, so its global shortcut cannot outlive its hidden settings', () => {
+  let shortcut = false
+  const h = createPluginHost()
+  h.add({ id: 'voice' })
+  h.add({ id: 'dictation', settings: [{ id: 'dictation', title: 'Dictate anywhere', place: 'voice' }], shortcuts: () => { shortcut = true; return () => { shortcut = false } } })
+  h.sync(enabledDesktopIds(h.ids(), []))
+  assert.equal(shortcut, true)
+  h.sync(enabledDesktopIds(h.ids(), ['voice']))
+  assert.equal(shortcut, false)
+  assert.deepEqual(h.snapshot().settings, [])
+  h.sync(enabledDesktopIds(h.ids(), []))
+  assert.equal(shortcut, true)
+  assert.deepEqual(enabledDesktopIds(['voice', 'dictation'], ['dictation']), ['voice'])
+})
