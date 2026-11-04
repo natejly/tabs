@@ -23,6 +23,7 @@ const routines: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   childExcluded: true,
   guide: GUIDE,
   notes: async (ctx, agent, m) => {

@@ -100,6 +100,7 @@ const memory: PluginManifest = {
   hot: ['memory_note', 'memory_recall'],
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   consumes: ['memory'],
   // A note written on a tainted turn is untrusted content: recalling it taints this turn like reading the source would.
   risk: { untrustedFrom: { memory_recall: labelledSource } },

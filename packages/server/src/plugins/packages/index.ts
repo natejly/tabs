@@ -47,6 +47,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const m = ctx.plugins.get(id)
     if (!m) throw new HttpError(404, 'No such plugin')
     if (id === CORE_PLUGIN || id === 'packages') throw new HttpError(400, `${m.name} cannot be turned off`)
+    if (m.partOfCore) throw new HttpError(400, `${m.name} is part of Core and cannot be turned off`)
     setOff(ctx, id, !enabled)
     const row = id.startsWith('pkg:') ? installed(ctx).get(id.slice(4)) : undefined
     ctx.audit.log(enabled ? 'plugin_enabled' : 'plugin_disabled', undefined, { id, version: m.version, ...(row ? { sha256: row.sha256 } : {}) })

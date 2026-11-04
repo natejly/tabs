@@ -49,6 +49,7 @@ const docs: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: true,
+  partOfCore: true,
   collections: ['documents'],
   settings: { fields: [{ key: 'docDiffs', kind: 'toggle', label: 'Show document diffs', default: true, legacy: 'docDiffs' }] }, // docs owns document versions
   migrate: migrateDocuments,

@@ -65,7 +65,8 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     delete old.plugins
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!), ['core', 'crew', 'botintro', 'ctxtree', 'ambition', 'recovery', ...LEGACY_PLUGINS.slice(1)]) // legacy view before migrating; always-on plugins stay on
+    const folded = ctx.plugins.list().filter((m) => m.partOfCore).map((m) => m.id)
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', 'crew', 'botintro', 'ctxtree', 'ambition', 'recovery', ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 
@@ -79,12 +80,13 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     assert.deepEqual(((await r.json()) as { plugins: string[] }).plugins, ['core', 'computer']) // core is always on
     r = await app.request(`/api/plugins?agentId=${main.id}`, { headers: h })
     const api = (await r.json()) as { id: string; state: string }[]
-    assert.equal(api.find((p) => p.id === 'web')!.state, 'available')
+    assert.equal(api.find((p) => p.id === 'web')!.state, 'enabled') // web is part of Core, so a narrow list does not make it available-only
 
     // the prompt gets a one-line index of plugins with tools that are not enabled
     await run(ctx, main.id, 'm1', 'hello')
     const persona = claude.calls[0].system.map((b) => (b as { text: string }).text).join('\n') // the list sits after the cached persona
-    assert.match(persona, /Not connected: .*Web.*Routines.*Subagents.*Docs/)
+    assert.match(persona, /Not connected: /)
+    assert.doesNotMatch(persona, /Not connected: [^\n]*(Web \(web\)|Routines \(routines\)|Subagents \(agents\)|Docs \(docs\))/) // folded into Core, never suggested
     assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
     assert.match(persona, /Code mode \(code\)/) // has tools now
     assert.doesNotMatch(persona, /Voice/) // nothing to suggest yet (no tools)
@@ -108,7 +110,7 @@ test('systemBlocks: the cached persona is byte-identical whether or not apps are
 test('plugins: runtime register (mcp:<id>) contributes tools, unregister removes them, factory resolves ids', async () => {
   await withCtx([[text('a')], [text('b')]], async ({ ctx, claude, main }) => {
     const m: PluginManifest = {
-      id: 'mcp:demo', name: 'Demo', icon: 'plug', version: '1', description: 'demo', hot: [], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' },
+      id: 'mcp:demo', name: 'Demo', icon: 'plug', version: '1', description: 'demo', hot: ['mcp_demo_ping'], outbound: [], defaultEnabled: false, connection: { provider: 'mcp' }, // hot: with Core's folded tools the snapshot is large enough to defer cold tools
       tools: [{ name: 'mcp_demo_ping', description: 'ping', properties: {}, required: [], summary: () => 'ping', run: async () => 'pong' }],
     }
     ctx.plugins.addFactory('mcp', (id) => (id === 'mcp:demo' ? m : undefined))
@@ -147,7 +149,7 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     assert.ok(names(claude.calls[0]).includes('load_tools') && !names(claude.calls[0]).includes('write_document'))
     await run(ctx, main.id, 'm2', 'again')
     const n = names(claude.calls[3])
-    assert.ok(!n.includes('write_document') && !n.includes('host_shell') && !n.includes('web_search'))
+    assert.ok(!n.includes('host_shell')) // write_document and web_search are part of Core now, so only a still-optional plugin (mac) proves the toggle
     assert.ok(n.includes('box_shell') && n.includes('todo_write'))
     // stable order: eager tools sorted by plugin id then name, cache breakpoint on the last eager tool
     const tools = claude.calls[3].tools as (ToolParam & { cache_control?: unknown; defer_loading?: boolean })[]
@@ -155,7 +157,8 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     assert.equal(eager.at(-1)!.cache_control !== undefined, true)
     assert.equal(tools.filter((t) => t.cache_control).length, 1)
     const eagerNames = eager.map((t) => (t as { name: string }).name)
-    assert.deepEqual(eagerNames.slice(0, 4), ['load_tools', 'ambition_plan', 'box_list_directory', 'box_read_file']) // load_tools, then plugin "ambition" (always on) and "computer" before "core"
+    assert.deepEqual(eagerNames.slice(0, 6), ['load_tools', 'ask_bot', 'task', 'ambition_plan', 'canvas_create', 'canvas_style']) // load_tools, then plugins by id: "agents" and "canvas" (part of Core), "ambition" (always on); "computer" follows
+    assert.ok(eagerNames.indexOf('box_list_directory') > eagerNames.indexOf('canvas_style') && eagerNames.indexOf('box_list_directory') < eagerNames.indexOf('todo_write'))
   })
 })
 
@@ -686,7 +689,7 @@ test('L9: task with `agent` runs as that Bot with its plugins; foreground return
     const child = claude.calls[1]
     const cn = names(child)
     assert.ok(cn.includes('write_document'))
-    assert.ok(!cn.includes('box_shell') && !cn.includes('web_search') && !cn.includes('task') && !cn.includes('spawn_subagent') && !cn.includes('suggest'))
+    assert.ok(!cn.includes('box_shell') && !cn.includes('host_shell') && !cn.includes('task') && !cn.includes('spawn_subagent') && !cn.includes('suggest'))
     assert.match(JSON.stringify(child.system), /Your name is Scribe/)
     assert.equal(child.effort, 'low')
     const t = toolOut(ctx, main.id, 'k1')!
