@@ -78,8 +78,9 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await dlg.getByRole('button', { name: 'Continue' }).click()
   const tools = dlg.getByRole('group', { name: 'Tools' })
   await expect(tools.getByRole('checkbox', { name: 'Gmail and Calendar' })).toBeChecked()
-  await expect(tools.getByRole('checkbox', { name: 'Web search' })).toBeChecked()
-  await expect(tools.getByRole('checkbox', { name: 'Code' })).not.toBeChecked()
+  await expect(tools.getByRole('checkbox', { name: 'Web search' })).toHaveCount(0) // folded into Core, always on (18f6621e)
+  await expect(tools.getByRole('checkbox', { name: 'Code' })).toBeChecked() // Default on for new Bots (4d6ea87a)
+  await expect(tools.getByRole('checkbox', { name: 'Messages' })).not.toBeChecked() // outside-account tools stay keyword-driven
   await shot(page, 'newbot-tools')
   await page.keyboard.press('Escape')
 
