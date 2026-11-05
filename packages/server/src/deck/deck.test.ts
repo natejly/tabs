@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
@@ -7,6 +7,9 @@ import path from 'node:path'
 import test from 'node:test'
 import { DeckIntegrityError, ensureDeckRuntime, fileHash, treeHash, verifyDeckRuntime, deckRuntimeDir, type DeckLock, type DeckDeps } from './runtime.js'
 import { prepareOutDir, runSandboxed } from './sandbox.js'
+
+// The runner's file timeout sends SIGTERM; without this the 'exit' hook that reaps sandbox groups wouldn't run.
+process.once('SIGTERM', () => process.exit(143))
 
 const mac = process.platform === 'darwin'
 const tmpRoot = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'deck-test-')))
@@ -219,14 +222,41 @@ test('sandbox: size cap', { skip: sbSkip }, async () => {
 
 // LibreOffice is the workload most likely to break under a tighter profile, and it needs no install, so it runs whenever present.
 const SOFFICE = '/Applications/LibreOffice.app/Contents/MacOS/soffice'
-test('sandbox: soffice renders under the profile', { skip: !mac || !py || !fs.existsSync(SOFFICE), timeout: 180_000 }, async () => {
+test('sandbox: soffice renders under the profile', { skip: !mac || !py || !fs.existsSync(SOFFICE), timeout: 90_000 }, async (t) => {
+  // A LibreOffice that can't launch at all (e.g. Gatekeeper/ASP blocks it) says nothing about the profile.
+  const probe = spawnSync(SOFFICE, ['--version'], { timeout: 20_000, killSignal: 'SIGKILL', stdio: 'ignore' })
+  if (probe.error || probe.status !== 0) return t.skip('LibreOffice cannot start on this machine, even outside the sandbox')
   const root = tmpRoot(), real = fs.realpathSync(SOFFICE)
   const lock = fakeRuntime(root, { path: real, root: real.replace(/(\.app)\/.*$/, '$1'), version: 'x', sha256: fileHash(real) })
   const out = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1')
   fs.mkdirSync(out, { recursive: true })
   fs.writeFileSync(path.join(out, 'in.txt'), 'hello deck\n')
-  const r = await sb(root, lock, ['-c', 'exec "$0" --headless --norestore -env:UserInstallation=file://$TMPDIR/lo --convert-to pdf --outdir "$1" "$1/in.txt"', real, out], { cmd: '/bin/sh', timeoutMs: 150_000 })
+  const r = await sb(root, lock, ['-c', 'exec "$0" --headless --norestore -env:UserInstallation=file://$TMPDIR/lo --convert-to pdf --outdir "$1" "$1/in.txt"', real, out], { cmd: '/bin/sh', timeoutMs: 60_000 })
   assert.ok(fs.existsSync(path.join(out, 'in.pdf')), JSON.stringify(r))
+})
+
+test('sandbox: a job does not outlive the process that started it', { skip: sbSkip, timeout: 60_000 }, async () => {
+  const root = tmpRoot(), lock = fakeRuntime(root), pidFile = path.join(root, 'bots', 'b1', 'files', 'decks', 'j1', 'child')
+  const script = `import { runSandboxed } from ${JSON.stringify(path.resolve(import.meta.dirname, 'sandbox.ts'))}
+process.on('SIGTERM', () => process.exit(0))
+const [root, lock] = process.argv.slice(2)
+await runSandboxed({ dataRoot: root, botId: 'b1', jobId: 'j1', runtime: JSON.parse(lock), cmd: '/bin/sh', args: ['-c', 'sleep 100 & echo $! > child; wait'], timeoutMs: 120_000 })`
+  const file = path.join(root, 'host.mts') // a file, not -e: named imports from .ts only resolve through tsx for files
+  fs.writeFileSync(file, script)
+  const host = spawn(process.execPath, ['--import', 'tsx', file, root, JSON.stringify(lock)], { cwd: path.resolve(import.meta.dirname, '../..'), stdio: 'ignore' })
+  let pid = 0
+  try {
+    for (let i = 0; i < 200 && !pid; i++) { await new Promise((r) => setTimeout(r, 100)); try { pid = Number(fs.readFileSync(pidFile, 'utf8').trim()) || 0 } catch { /* not yet */ } }
+    assert.ok(pid, 'job never started')
+    const exited = new Promise((r) => host.once('exit', r))
+    host.kill('SIGTERM'); await exited
+    const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
+    for (let i = 0; i < 20 && alive(); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(!alive(), 'sandboxed job outlived its host')
+  } finally {
+    if (pid) try { process.kill(pid, 'SIGKILL') } catch { /* gone */ }
+    host.kill('SIGKILL')
+  }
 })
 
 test('DECK_E2E: real install, python-pptx, pptxgenjs, soffice', { skip: !process.env.DECK_E2E, timeout: 900_000 }, async () => {
