@@ -42,6 +42,7 @@ for (const f of changed) {
     }
   }
 }
+if (changed.has('ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')) add('packages/desktop', 'src/test/nav.test.ts') // nav.test.ts diffs it against lib/nav.ts
 
 const scriptTests = []
 for (const f of changed) {

@@ -15,7 +15,7 @@ import { SettingRow } from './settingRow'
 import type { Save } from './common'
 
 
-/** Cheap yes/no helper. The model picker is Dev mode only. */
+/** Cheap yes/no helper. Switch and model picker are both plain mode. */
 export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'model' }) {
   const { settings } = useApp()
   const { list } = useProviders()

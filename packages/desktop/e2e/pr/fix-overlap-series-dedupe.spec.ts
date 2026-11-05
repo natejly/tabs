@@ -1,8 +1,8 @@
 import { expect, test } from '../fixtures'
 
-test('Settings > General shows the calendar overlap toggle under Proactive check-ins and a click PUTs it off', async ({ page }) => {
+test('Settings > Routines shows the calendar overlap toggle under Proactive check-ins and a click PUTs it off', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Routines', exact: true }).click()
   const sw = page.getByRole('switch', { name: 'Flag overlapping calendar events' })
   await expect(sw).toBeChecked()
   const put = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/settings'))

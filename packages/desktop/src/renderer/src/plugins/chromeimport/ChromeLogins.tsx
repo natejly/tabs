@@ -7,7 +7,7 @@ import { confirmRevoke, groupByBot, loginLine, needsRenew, requestRenew } from '
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, EmptyState, useNow } from '../../ui'
 
-/** Settings › Computer › Logins: every Bot's imported logins in one list. Revoke here; Renew opens that Bot's Computer tab on the picker. */
+/** Settings › General › Logins: every Bot's imported logins in one list. Revoke here; Renew opens that Bot's Computer tab on the picker. */
 export function ChromeLogins() {
   const { select } = useApp()
   const now = useNow(30_000)

@@ -1186,8 +1186,6 @@ button.sysline:hover { color: var(--text-2); }
 .settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
 .settings-page { max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }
-/* Descriptor/helper text: shown only in Dev mode (<html data-dev>, set from context). */
-html:not([data-dev]) .desc { display: none !important; }
 /* macOS System Settings feel: title > section header > grouped rows (label left, control right). */
 .settings-page { gap: var(--s-8); }
 .settings-page > .sec { gap: 0; }
@@ -1208,6 +1206,7 @@ html:not([data-dev]) .desc { display: none !important; }
 .set-row-desc { display: block; margin-top: 2px; color: var(--text-2); font-size: var(--fs-1); font-weight: 400; line-height: var(--lh-1); white-space: normal; }
 .set-row-control { justify-self: end; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-2); width: min(16rem, 100%); }
 .set-row-control > select, .set-row-control > .combo { flex: 1; min-width: 0; width: auto; }
+.set-row-control > select { max-width: 16rem; } /* else a long option name sets the auto column's max-content and the control spills past the card */
 .set-row-control > .btn, .set-row-control > .switch { flex: none; }
 .set-row-control:not(:has(select, input, .combo, .seg, .model-select)) { width: auto; }
 .set-row.block .set-row-control { justify-self: stretch; width: 100%; justify-content: flex-start; }

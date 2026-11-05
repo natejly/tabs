@@ -6,7 +6,7 @@ import type { PluginModule } from '../registry'
 export const dictationDesktop: DesktopPlugin = {
   id: 'dictation',
   settings: [{ id: 'dictation', title: 'Dictate anywhere', place: 'voice' }],
-  more: { id: 'dictation', label: 'Dictate anywhere', to: 'settings:general' },
+  more: { id: 'dictation', label: 'Dictate anywhere', to: 'settings:voice' },
 }
 
 const mod: PluginModule = { id: 'dictation', desktop: dictationDesktop, desktopOrder: 35 }

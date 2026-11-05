@@ -2,10 +2,10 @@ import { expect, test } from '../fixtures'
 
 const openSettings = async (page: import('@playwright/test').Page) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Routines', exact: true }).click()
 }
 
-test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode only', async ({ page }) => {
+test('Settings shows Proactive check-ins and Check every; Run a check now is plain', async ({ page }) => {
   await openSettings(page)
   const sw = page.getByRole('switch', { name: 'Proactive check-ins' })
   await expect(sw).toBeChecked()
@@ -18,8 +18,6 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await page.locator('.rail').waitFor()
   await openSettings(page)
   await expect(page.getByRole('combobox', { name: 'Check every' })).toHaveValue('6')
-  await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
   await expect(page.getByText('Run a check now')).toBeVisible()
   await page.getByRole('button', { name: 'Run now' }).click()
   await expect(page.getByText('Nothing new')).toBeVisible()
@@ -28,7 +26,6 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await expect(page.getByRole('combobox', { name: 'Check every' })).toBeDisabled()
   await page.getByRole('switch', { name: 'Proactive check-ins' }).click()
   await page.getByRole('combobox', { name: 'Check every' }).selectOption('3')
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
 })
 
 test('an Inbox url action opens outside the app instead of calling the action', async ({ page, env }) => {

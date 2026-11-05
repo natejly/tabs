@@ -3,7 +3,7 @@ import { expect, test } from '../fixtures'
 // BOATHOUSE_E2E=1: nothing registers and no helper spawns; this covers the setting and the exposed API only.
 test('Dictate anywhere is off by default, persists through the dictation API, and exposes only three methods', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   const sw = page.getByRole('switch', { name: 'Dictate anywhere' })
   await expect(sw).toBeVisible()
   await expect(sw).toHaveAttribute('aria-checked', 'false')
@@ -15,7 +15,7 @@ test('Dictate anywhere is off by default, persists through the dictation API, an
   expect(await page.evaluate(() => window.desktop.dictation!.getSettings())).toEqual({ on: true, shortcut: 'Control+Option+D' })
   await page.reload()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByRole('switch', { name: 'Dictate anywhere' })).toHaveAttribute('aria-checked', 'true')
 
   const bad = await page.evaluate(() => window.desktop.dictation!.setSettings({ shortcut: 'D' }))

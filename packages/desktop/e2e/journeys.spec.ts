@@ -274,7 +274,7 @@ test('journey 5: settings, bubbles, dev budget, google permissions, backup', asy
   // Limits (cost budget) only exists in Dev mode
   await expect(page.getByRole('tab', { name: 'Limits' })).toHaveCount(0)
   await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles moved to Appearance (Dev mode only)
+  await page.getByRole('tab', { name: 'Appearance' }).click() // Message bubbles live on Appearance
   const bubbles = page.getByLabel('Message bubbles')
   await bubbles.selectOption('off')
   await expect(bubbles).toHaveValue('off')
@@ -317,9 +317,11 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
   // Dev mode off: model, autonomy, notifications. The tour and voice engines are Dev-only.
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await expect(page.getByLabel('Talk mode engine')).toHaveCount(0)
   await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible() // hands-free is always on: no switch (918c421f)
+  await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   const apps = page.getByRole('region', { name: 'Apps', exact: true })
@@ -341,7 +343,7 @@ test('journey 7: settings apps tab, plugins section, dev gates voice engines', a
   await page.getByRole('tab', { name: 'Models' }).click()
   await expect(page.getByLabel('Reviewer model')).toBeVisible()
   await shot('models-voice')
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible()
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
