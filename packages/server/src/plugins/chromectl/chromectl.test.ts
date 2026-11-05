@@ -8,14 +8,15 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { pairExtensionToken } from '../capture/index.js'
-import { Broker, brokerFor, ChromeError, chromeUpgrades, NOT_CONNECTED, NOT_CONNECTED_PAIRED, STOPPED } from './broker.js'
+import { Broker, brokerFor, ChromeError, chromeUpgrades, DISCONNECT_NOTICE, NEEDS_PERMISSION, NOT_CONNECTED, NOT_CONNECTED_PAIRED, STOPPED } from './broker.js'
 import { FakeExt } from './fake-ext.js'
 import { EXTENSION_IDS } from './pair.js'
 import { guard } from './guard.js'
 import { domainTrusted } from '../../trusted.js'
 import { trustedUrl } from '../web/gate.js'
 import { canTrust, classify, decide, getSites, hostAllowed, setSites } from './policy.js'
-import { chromeTool, handoffTiming } from './tool.js'
+import { act, chromeTool, handoffTiming, prepareChrome } from './tool.js'
+import { runCall } from './decisions-browser.js'
 
 const H = { authorization: 'Bearer tok' }
 const cleanups: (() => unknown)[] = []
@@ -128,6 +129,7 @@ test('broker: hello token, id matching, timeout, stopped, sites', async () => {
   assert.equal(await broker.send('tabs_list').then(() => 'ok'), 'ok')
   // a second browser is refused with 4002; the first stays usable and its state is untouched
   const ext2 = connect(broker)
+  await new Promise((r) => setTimeout(r, 20)) // the refusal waits for the sitting socket's pong
   assert.equal(ext2.closed, 4002)
   await new Promise((r) => setImmediate(r)) // the refused socket's close event must not disconnect the first
   assert.equal(ext.closed, undefined)
@@ -357,19 +359,19 @@ test('page-controlled tab titles come back guarded and capped, and a redirect to
 })
 
 /** Real ws server + broker on a loopback port, with injectable heartbeat timings. */
-async function realBroker(beat = { pingMs: 20_000, pongMs: 10_000 }) {
+async function realBroker(beat = { pingMs: 20_000, pongMs: 10_000 }, probeMs?: number) {
   const { ctx, token } = await mk()
-  const b = new Broker(ctx, 5000, beat)
+  const b = new Broker(ctx, 5000, beat, probeMs)
   const wss = new WebSocketServer({ noServer: true })
   const srv = createServer()
   srv.on('upgrade', (req, sock, head) => wss.handleUpgrade(req, sock, head, (ws) => b.attach(ws)))
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   cleanups.push(() => { wss.clients.forEach((c) => c.terminate()); srv.closeAllConnections(); srv.close() })
   const port = (srv.address() as AddressInfo).port
-  const open = (o: { autoPong?: boolean } = {}) => new Promise<WebSocket>((res) => {
+  const open = ({ hello = {}, after, wait = 50, ...o }: { autoPong?: boolean; hello?: object; after?: object; wait?: number } = {}) => new Promise<WebSocket>((res) => {
     const w = new WebSocket(`ws://127.0.0.1:${port}/`, o)
     w.on('close', (code) => { (w as any).code = code })
-    w.on('open', () => { w.send(JSON.stringify({ type: 'hello', token })); setTimeout(() => res(w), 50) })
+    w.on('open', () => { w.send(JSON.stringify({ type: 'hello', token, ...hello })); if (after) w.send(JSON.stringify(after)); setTimeout(() => res(w), wait) })
   })
   return { b, open, ctx, token }
 }
@@ -639,4 +641,152 @@ test('real ws: connect and close lines are logged with the numeric code, never t
   assert.match(out, /chrome extension connected/)
   assert.match(out, /chrome extension closed.*"code":4002.*"active":false/)
   assert.equal(out.includes(token), false)
+})
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+test('real ws: a half-open socket is replaced; the newcomer is not 4401ed, its state frame is replayed, the old command fails', async () => {
+  const { b, open } = await realBroker(undefined, 60)
+  const old = await open({ autoPong: false })
+  const p = b.send('read_page', {}, { timeoutMs: 3000 }).then(() => 'ok', (e: ChromeError) => e.code)
+  const fresh = await open({ hello: { granted: true }, after: { type: 'state', stopped: true }, wait: 300 }) // state follows hello at once
+  assert.notEqual((fresh as any).code, 4401)
+  assert.equal(fresh.readyState, fresh.OPEN)
+  assert.equal(b.connected, true)
+  assert.equal(b.stopped, true) // the replayed frame was honoured
+  assert.equal(b.granted, true)
+  assert.equal(b.lastClose?.lastCloseCode, 1006)
+  assert.equal(await p, 'not_connected')
+  fresh.close()
+})
+
+test('real ws: a sitting socket that answers keeps its place; the newcomer gets 4002 and lastClose stays null', async () => {
+  const { b, open } = await realBroker(undefined, 500)
+  const a = await open()
+  a.on('message', (d) => setTimeout(() => a.send(JSON.stringify({ id: JSON.parse(String(d)).id, ok: true, result: 'fine' })), 150)) // answers after the newcomer has been refused
+  const p = b.send('read_page', {}, { timeoutMs: 3000 }).then((v) => v, (e: ChromeError) => e.code)
+  const c = await open({ wait: 200 })
+  assert.equal((c as any).code, 4002)
+  assert.equal(a.readyState, a.OPEN)
+  assert.equal(b.lastClose, null)
+  assert.ok(b.lastSeenAt)
+  assert.equal(await p, 'fine') // the pending command was unaffected
+  a.close()
+})
+
+test('probe: a third socket during a probe is refused at once; a dying newcomer is not adopted; a bad token never probes', async () => {
+  const { ctx, token } = await mk()
+  const b = new Broker(ctx, 5000, undefined, 150)
+  const old = new FakeExt(); old.pong = false
+  b.attach(old); old.say({ type: 'hello', token })
+  const bad = new FakeExt(); b.attach(bad); bad.say({ type: 'hello', token: 'nope' })
+  await wait(10)
+  assert.equal(old.pings, 0)
+  assert.equal(bad.closed, 4401)
+  const dying = new FakeExt(); b.attach(dying); dying.say({ type: 'hello', token })
+  await wait(10)
+  assert.equal(old.pings, 1)
+  const third = new FakeExt(); b.attach(third); third.say({ type: 'hello', token })
+  await wait(10)
+  assert.equal(third.closed, 4002)
+  assert.equal(old.pings, 1) // no second probe
+  dying.close()
+  await wait(250)
+  assert.equal(old.closed, 1006) // failed the probe
+  assert.equal(b.connected, false) // the dead newcomer was not adopted
+})
+
+test('probe: the sitting socket closing mid-probe adopts the newcomer before probeMs', async () => {
+  const { ctx, token } = await mk()
+  const b = new Broker(ctx, 5000, undefined, 5000)
+  const old = new FakeExt(); old.pong = false
+  b.attach(old); old.say({ type: 'hello', token })
+  const next = new FakeExt(); b.attach(next); next.say({ type: 'hello', token, granted: false })
+  await wait(10)
+  old.close(1001)
+  await wait(30)
+  assert.equal(b.connected, true)
+  assert.equal(next.closed, undefined)
+  assert.equal(b.granted, false)
+  assert.equal(b.lastClose?.lastCloseCode, 1001)
+})
+
+test('granted: hello true/false/missing/non-boolean, state updates it, close resets it; the status route reports it', async () => {
+  const { ctx, token, app } = await mk()
+  const seen: unknown[] = []
+  for (const g of [true, false, undefined, 'true']) {
+    const b = new Broker(ctx); const e = new FakeExt(); b.attach(e); e.say({ type: 'hello', token, ...(g === undefined ? {} : { granted: g }) })
+    seen.push(b.granted)
+  }
+  assert.deepEqual(seen, [true, false, null, null])
+  const b = brokerFor(ctx); const e = new FakeExt(); b.attach(e); e.say({ type: 'hello', token })
+  assert.equal(b.granted, null)
+  e.say({ type: 'state', stopped: false, granted: true })
+  assert.equal(b.granted, true)
+  e.say({ type: 'state', stopped: false, granted: 'yes' })
+  assert.equal(b.granted, true) // a non-boolean changes nothing
+  const st = await (await app.request('/api/chromectl/status', { headers: H })).json() as any
+  assert.equal(st.granted, true)
+  assert.equal(st.lastClose, null)
+  assert.equal(typeof st.lastSeenAt, 'number')
+  e.close(1001)
+  await wait(10)
+  assert.equal(b.granted, null)
+  const after = await (await app.request('/api/chromectl/status', { headers: H })).json() as any
+  assert.deepEqual([after.granted, after.lastClose.lastCloseCode], [null, 1001])
+})
+
+test('prepareChrome: granted false fails the debugger actions with no frame sent; the rest keep working; null does not block', async () => {
+  const { ctx, token } = await mk()
+  const b = brokerFor(ctx); const ext = new FakeExt(); b.attach(ext); ext.say({ type: 'hello', token, granted: false })
+  ext.handle = (cmd) => (cmd === 'info' ? { url: 'https://a.example.com/', target: { text: 'x' } } : { text: 'ok' })
+  for (const action of ['click', 'type', 'key', 'scroll', 'screenshot']) await assert.rejects(prepareChrome(ctx, { action, ref: '1', text: 't', keys: 'a' }), (e: Error) => e.message === NEEDS_PERMISSION, action)
+  assert.equal(ext.sent.length, 0)
+  for (const input of [{ action: 'navigate', url: 'https://a.example.com/' }, { action: 'tab_new', url: 'https://a.example.com/' }, { action: 'read_page' }, { action: 'find', query: 'x' }, { action: 'get_text' }, { action: 'tabs_list' }]) await prepareChrome(ctx, input)
+  ext.say({ type: 'state', stopped: false, granted: null })
+  assert.equal(b.granted, false) // null is not a boolean: unchanged
+})
+
+test('prepareChrome: an older extension (granted null) is not blocked by the permission guard', async () => {
+  const { ctx, connect } = await mk()
+  const ext = connect()
+  ext.handle = (cmd) => (cmd === 'info' ? { url: 'https://a.example.com/', target: { text: 'x' } } : { text: 'ok' })
+  assert.equal(brokerFor(ctx).granted, null)
+  const r = await prepareChrome(ctx, { action: 'click', ref: '1' })
+  assert.equal(r._site, 'a.example.com') // got as far as naming the site
+  assert.ok(ext.sent.some((f) => f.cmd === 'info'))
+})
+
+test('disconnect notice: only unattended runs publish, once, kept read, retracted on reconnect', async () => {
+  const { ctx, connect, tc, main } = await mk()
+  const items = () => ctx.inbox.list().filter((i) => i.id === DISCONNECT_NOTICE)
+  const t = tc().t
+  await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'user', agentId: main.id }))
+  await assert.rejects(prepareChrome(ctx, { action: 'read_page' }))
+  assert.equal(items().length, 0)
+  await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'routine', agentId: t.tAgentId }), /not connected|installed/i)
+  assert.equal(items().length, 1)
+  ctx.inbox.markRead(DISCONNECT_NOTICE, true)
+  await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'routine', agentId: t.tAgentId }))
+  assert.equal(items().length, 1)
+  assert.equal(items()[0]!.read, true)
+  const ext = connect()
+  assert.equal(items().length, 0) // reconnect retracts
+  ext.close()
+  await wait(10)
+  assert.equal(items().length, 0) // a plain connect and disconnect publish nothing
+  // dropped mid-action
+  const e2 = connect()
+  e2.auto = false
+  const run = act(ctx, { action: 'read_page' }, { source: 'routine', agentId: t.tAgentId })
+  e2.close()
+  assert.match(await run, /disconnected|not connected/i)
+  assert.equal(items().length, 1)
+})
+
+test('disconnect notice: browse runCall from a routine publishes', async () => {
+  const { ctx, main } = await mk()
+  const t = { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: main.currentSessionId }
+  await assert.rejects(runCall({ ctx, t, task: 'x', source: 'routine' }, 'list_tabs', '{}', 'c1'))
+  assert.equal(ctx.inbox.list().filter((i) => i.id === DISCONNECT_NOTICE).length, 1)
 })

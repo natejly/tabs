@@ -163,9 +163,9 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   if (!MEMBERS[m]) throw new Error(`Unknown tool browser_${m}`)
   let args: Record<string, any>
   try { args = JSON.parse(raw) } catch { throw new Error('Arguments are not valid JSON') }
-  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal)
+  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal, undefined, { source: o.source, agentId: t.tAgentId })
   let image: string | undefined
-  const run = () => act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b) })
+  const run = () => act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b), source: o.source, agentId: t.tAgentId })
   const done = (text: string) => ({ text: m === 'read_page' ? JSON.stringify(readV1(text)) : m === 'get_page_text' ? JSON.stringify({ version: 1, text, elements: [], omitted: [] }) : JSON.stringify(text), image })
 
   if (m === 'wait_for') {
