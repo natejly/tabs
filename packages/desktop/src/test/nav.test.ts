@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { test } from 'node:test'
 import { SURFACES, autonomyPatch, type Mode } from '@boathouse/protocol'
 import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, currentSettingsPage, displayedAutonomy, parseConnect, resolvePage, settingsPage, viewTarget, visibleSettingsPages } from '../renderer/src/lib/nav'
@@ -6,7 +8,7 @@ import { ADVANCED_PAGES, AUTONOMY, VIEWS, autonomyOf, currentSettingsPage, displ
 test('deep links map to settings pages', () => {
   assert.equal(settingsPage('usage'), 'usage')
   assert.equal(settingsPage('activity'), 'activity')
-  assert.equal(settingsPage('settings:system'), 'system')
+  assert.equal(settingsPage('settings:system'), 'health')
   assert.equal(settingsPage('settings:computer'), 'computer')
   assert.equal(settingsPage('settings:apps'), 'apps')
   assert.equal(settingsPage(viewTarget('apps')), 'apps')
@@ -20,13 +22,13 @@ test('deep links map to settings pages', () => {
 })
 
 test('retired page ids alias to their new home', () => {
-  for (const [old, now] of [['plugins', 'apps'], ['providers', 'models'], ['crew', 'limits'], ['server', 'system'], ['computers', 'system'], ['tasks', 'routines'], ['approvals', 'autonomy']] as const) {
+  for (const [old, now] of [['plugins', 'apps'], ['providers', 'models'], ['crew', 'limits'], ['server', 'health'], ['computers', 'health'], ['system', 'health'], ['tasks', 'routines'], ['approvals', 'autonomy']] as const) {
     assert.equal(settingsPage(`settings:${old}`), now)
     assert.equal(resolvePage(old), now)
   }
   assert.equal(resolvePage('apps'), 'apps')
-  assert.deepEqual([...ADVANCED_PAGES], ['context', 'limits', 'loop', 'health'])
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'usage', 'routines', 'models', 'system'])
+  assert.deepEqual([...ADVANCED_PAGES], ['computer', 'context', 'limits', 'loop', 'rawhealth'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'autonomy', 'appearance', 'apps', 'devices', 'voice', 'routines', 'models', 'usage', 'health', 'memory', 'activity'])
   assert.ok(visibleSettingsPages(true).includes('computer'))
   assert.ok(visibleSettingsPages(true).includes('memory'))
   assert.ok(visibleSettingsPages(true).includes('appearance'))
@@ -67,10 +69,22 @@ test('connect links carry an optional (encoded) account id', () => {
   assert.deepEqual(parseConnect('google:'), { id: 'google' })
 })
 
-test('View activity stays renderable in plain mode (hidden from the list, not from links)', () => {
+test('Memory and Activity are plain-listed; Dev pages fall back to General', () => {
   const plain = visibleSettingsPages(false)
-  assert.ok(!plain.includes('activity'))
+  assert.ok(plain.includes('memory') && plain.includes('activity') && !plain.includes('computer'))
   assert.equal(currentSettingsPage('activity', plain), 'activity')
-  assert.equal(currentSettingsPage('context', plain), 'general') // Dev-mode pages still fall back
+  assert.equal(currentSettingsPage('context', plain), 'general')
   assert.equal(currentSettingsPage('nope', plain), 'general')
+  assert.equal(visibleSettingsPages(true).filter((p) => p === 'health' || p === 'rawhealth').length, 2)
+})
+
+test('iOS Parity.swift page lists mirror nav.ts', () => {
+  const file = path.join(import.meta.dirname, '../../../../ios/BoathouseKit/Sources/BoathouseKit/Parity.swift')
+  const swift = fs.readFileSync(file, 'utf8')
+  const arr = (name: string) => [...new RegExp(`static let ${name} = \\[([^\\]]*)\\]`).exec(swift)![1]!.matchAll(/"(\w+)"/g)].map((m) => m[1]!)
+  const fix = 'update ios/BoathouseKit/Sources/BoathouseKit/Parity.swift to match packages/desktop/src/renderer/src/lib/nav.ts'
+  assert.deepEqual(arr('desktopPages'), visibleSettingsPages(false), `SettingsPage.desktopPages drifted from visibleSettingsPages(false): ${fix}`)
+  assert.deepEqual(arr('devPages'), [...ADVANCED_PAGES], `SettingsPage.devPages drifted from ADVANCED_PAGES: ${fix}`)
+  const phone = /case ([\w, ]+)\n/.exec(swift.slice(swift.indexOf('enum SettingsPage')))![1]!.split(',').map((x) => x.trim())
+  for (const c of phone) assert.ok(arr('desktopPages').includes(c) || c === 'logins' || c === 'plugins', `phone page "${c}" is neither a desktop page nor phone-only (logins, plugins): ${fix}`)
 })
