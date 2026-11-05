@@ -81,7 +81,7 @@ export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map
   const ids = new Set(shown.map((e) => e.entryId))
   turns.forEach((turn, i) => {
     if (live && i === turns.length - 1) return
-    const anchor = turn.findLast((e) => ids.has(e.entryId))
+    const anchor = [...turn].reverse().find((e) => ids.has(e.entryId))
     if (!anchor) return
     const bad = new Map<string, Extract<EntryBody, { kind: 'tool_call' }>>()
     for (const { body: b } of turn) {
