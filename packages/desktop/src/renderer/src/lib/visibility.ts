@@ -1,4 +1,4 @@
-import { noReplyHoldback, stripInjected, stripNoReply, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
+import { noReplyHoldback, scrubSecrets, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 import { pluginDecisionWidgets } from '../plugins/registry'
@@ -62,6 +62,40 @@ export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean
 /** What a normal-mode banner shows. Dev mode keeps the raw message. */
 export function shownError(raw: string, dev: boolean): string {
   return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
+}
+
+export interface FailedStep { label: string; reason: string }
+const QUIET_TOOL = new Set(['pass', 'todo_write']) // not steps the owner should hear about
+
+/**
+ * Plain mode hides every tool_call, so a failed step reaches the owner only if the Bot says so. Per owner turn: tools whose newest call errored with no later success of the same tool,
+ * one row per tool (a retry storm is one step), keyed by the turn's last shown entry. Denied/cancelled are the owner's own doing. `live` drops the newest turn: a retry may still land.
+ */
+export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map<string, FailedStep[]> {
+  const out = new Map<string, FailedStep[]>()
+  const turns: Entry[][] = [[]]
+  for (const e of entries) {
+    if (e.body.kind === 'user_message' && e.body.initiator === 'user') turns.push([])
+    turns.at(-1)!.push(e)
+  }
+  const ids = new Set(shown.map((e) => e.entryId))
+  turns.forEach((turn, i) => {
+    if (live && i === turns.length - 1) return
+    const anchor = [...turn].reverse().find((e) => ids.has(e.entryId))
+    if (!anchor) return
+    const bad = new Map<string, Extract<EntryBody, { kind: 'tool_call' }>>()
+    for (const { body: b } of turn) {
+      if (b.kind !== 'tool_call' || b.via || QUIET_TOOL.has(b.name) || botToolKind(b.name, b.input)) continue
+      if (b.status === 'done') bad.delete(b.name)
+      else if (b.status === 'error') { bad.delete(b.name); bad.set(b.name, b) }
+    }
+    if (!bad.size) return
+    out.set(anchor.entryId, [...bad.values()].map((b) => {
+      const raw = scrubSecrets((b.output ?? '').trim())
+      return { label: scrubSecrets(toolLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? PLAIN_ERROR : raw }
+    }))
+  })
+  return out
 }
 
 /** The owner's last message, for a Try again button. */

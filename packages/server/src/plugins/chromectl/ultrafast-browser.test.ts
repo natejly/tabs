@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
+import { EXPIRED_REASON } from '../../approvals.js'
 import { STOPPED } from './broker.js'
 import { browseTool, NO_KEY } from './decisions-browser.js'
 import { FakeWeb, mkChrome, type FakePage } from './fake-ext.js'
@@ -191,7 +192,7 @@ test('fallback: Decisions access errors go to the Responses loop with the task a
     const a = api(seq(D('CLICK', 2), { status, body }))
     const r = await run(s, a)
     assert.equal(r.engine, 'responses', String(status))
-    assert.match(r.note!, /ultrafast fell back: Decisions is not available/)
+    assert.match(r.note!, /ultrafast fell back to the slower browser agent: Decisions is not available/)
     assert.equal(r.text, 'fallback answer')
     assert.equal(a.calls.decisions.length, 2)
     const first = JSON.stringify(a.calls.responses[0].input)
@@ -522,4 +523,47 @@ test('timeouts: Decisions requests get 4000 ms, the text helper 15000 ms', async
   assert.equal(a.calls.decisions.length, 2)
   assert.equal(helperReqs(a).length, 1)
   assert.deepEqual(ms, [4000, 15000, 4000]) // decide, write text, decide
+})
+
+test('safety: an expired or auto-blocked approval stops at once, is not called a decline, and does not fall back', async () => {
+  for (const [reason, want] of [[EXPIRED_REASON, /expired/], ['Blocked by Auto: looks like a purchase', /Blocked by Auto/]] as const) {
+    const s = await setup()
+    setSites(s.ctx, ['shop.example.com'])
+    s.ctx.approvals.gate = async (p: any) => (s.gates.push(p), { ok: false, reason } as any)
+    const a = api(seq(D('CLICK', 3)))
+    const r = await run(s, a)
+    assert.equal(s.gates.length, 1, reason)
+    assert.equal(s.web.log.length, 0, reason)
+    assert.equal(a.calls.decisions.length, 1, reason)
+    assert.equal(a.calls.responses.length, 0, reason)
+    assert.equal(r.engine, 'ultrafast', reason)
+    assert.match(r.text, want)
+    assert.doesNotMatch(r.text, /declined/)
+  }
+})
+
+test('env errors stop at once with the real message and no fallback: Chrome gone, and Chrome control not allowed yet', async () => {
+  const gone = async () => {
+    const s = await setup()
+    setSites(s.ctx, ['shop.example.com'])
+    const send = s.ext.send.bind(s.ext)
+    s.ext.send = (d: string) => { if (JSON.parse(d).cmd === 'click') s.ext.close(); else send(d) }
+    return s
+  }
+  const notAllowed = async () => {
+    const s = await setup()
+    setSites(s.ctx, ['shop.example.com'])
+    const h = s.web.handle
+    s.ext.handle = (cmd, args) => { if (cmd === 'click') throw new Error('Chrome control is not allowed yet. Ask the owner to turn on "Let Boathouse use Chrome".'); return h(cmd, args) }
+    return s
+  }
+  for (const [mk_, want] of [[gone, /Chrome disconnected/], [notAllowed, /not allowed yet/]] as const) {
+    const s = await mk_()
+    const a = api(seq(D('CLICK', 2)))
+    const r = await run(s, a)
+    assert.match(r.error!, want)
+    assert.equal(r.engine, 'ultrafast')
+    assert.equal(a.calls.decisions.length, 1)
+    assert.equal(a.calls.responses.length, 0)
+  }
 })

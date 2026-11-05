@@ -8,6 +8,7 @@ import { auditView } from '../../gateapi.js'
 import { S, str, type Target, type ToolDef, type TurnState } from '../../tools/types.js'
 import { cap, errMsg } from '../../util.js'
 import { act, prepareChrome, presentChrome, chromeTool } from './tool.js'
+import { ChromeError } from './broker.js'
 import { log } from '../../log.js'
 import { addSite, hasGrant, isRootUrl } from './policy.js'
 import { runUltrafast } from './ultrafast-browser.js'
@@ -99,6 +100,10 @@ export interface BrowseOpts {
 }
 export interface BrowseResult { text: string; steps: number; model: string; /** Which engine finished the run. */ engine?: 'responses' | 'ultrafast'; /** Ultrafast: /v1/decisions requests made. */ decisions?: number; note?: string; error?: string; /** No browser action ran: no key, or the key can't reach any model. */ unavailable?: boolean }
 
+/** The gate said no and nothing ran. Message 'denied by owner' = a real decline; anything else is the gate's own reason (expired, blocked, steered...), so callers must not call it a decline. */
+export class NotApproved extends Error {}
+/** Chrome is gone, stopped or not enabled: retrying or falling back fails the same way. */
+export const isEnvError = (e: unknown) => e instanceof ChromeError && (e.code === 'not_connected' || e.code === 'stopped' || /not allowed yet/i.test(e.message))
 export const noAccess = (e: unknown) => e instanceof ProviderError && (e.status === 401 || e.status === 403 || e.status === 404 || /model_not_found|does not exist|do(es)? not have access/i.test(`${e.code ?? ''} ${e.message}`))
 export const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => (clearTimeout(t), r()), { once: true }) })
 
@@ -148,7 +153,7 @@ export async function runBrowse(o: BrowseOpts): Promise<BrowseResult> {
     for (const c of calls) {
       let text: string, image: string | undefined, ok = true
       if (failed) { ok = false; text = SKIPPED } else {
-        try { ({ text, image } = await runCall(o, String(c.name).replace(/^browser_/, ''), String(c.arguments ?? '{}'), String(c.call_id))) } catch (e) { ok = false; failed = true; text = clean(errMsg(e)) }
+        try { ({ text, image } = await runCall(o, String(c.name).replace(/^browser_/, ''), String(c.arguments ?? '{}'), String(c.call_id))) } catch (e) { if (isEnvError(e)) return fail(step, errMsg(e)); ok = false; failed = true; text = clean(errMsg(e)) }
       }
       const result = ok && !image ? { result: JSON.parse(text) } : {}
       input.push({ type: 'function_call_output', call_id: c.call_id, output: [{ type: 'input_text', text: JSON.stringify({ ok, ...result, ...(ok ? {} : { error: text }) }) }, ...(image ? [{ type: 'input_image', image_url: `data:image/jpeg;base64,${image}` }] : [])] })
@@ -167,18 +172,18 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   if (!MEMBERS[m]) throw new Error(`Unknown tool browser_${m}`)
   let args: Record<string, any>
   try { args = JSON.parse(raw) } catch { throw new Error('Arguments are not valid JSON') }
-  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal, o.grant?.turn)
+  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal, o.grant?.turn, { source: o.source, agentId: t.tAgentId })
   let image: string | undefined
   // After a card-less step a page can move the run (window.open, a timer redirect) past the landing check. So every read of such a run is judged on the page it really hit, before and after: a fresh look at the tab, no trust in an earlier one. Refuses only; act's landing check does the closing.
   const left = async () => {
-    const p = await prepareChrome(ctx, toChrome(m, args), o.signal)
+    const p = await prepareChrome(ctx, toChrome(m, args), o.signal, undefined, { source: o.source, agentId: t.tAgentId })
     return p.action !== 'tabs_list' && !(typeof p._host === 'string' && p._host && (p._allowed === true || hasGrant(o.grant!.turn, p._host) || o.grant!.seen.has(p._host)))
   }
   const LEFT = 'The page left the site approved for this task, so it was not read. Navigate to what you need (that asks if needed).'
   const run = async () => {
     const guarded = !MEMBERS[m]!.changes && !!o.grant?.quietStep
     if (guarded && await left()) throw new Error(LEFT)
-    const r = await act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b) })
+    const r = await act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b), source: o.source, agentId: t.tAgentId })
     if (guarded && await left()) { image = undefined; throw new Error(LEFT) }
     return r
   }
@@ -218,7 +223,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
         signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),
         run: o.run, coalesce: chromeTool.coalesceKey!(prep),
       })
-      if (!g.ok) { finish('denied', g.reason); throw new Error('denied by owner') }
+      if (!g.ok) { finish('denied', g.reason); throw new NotApproved(g.reason.startsWith('Denied') ? 'denied by owner' : g.steered ? 'The owner replied in chat instead; ask again if it still matters' : g.reason) }
       if (g.ownerAlways && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)
       if (g.authorizedBy === 'approval' && o.grant && typeof prep._host === 'string') o.grant.seen.add(prep._host) // the owner was shown this host
       if (g.authorizedBy === 'approval' && grantOk) chromeTool.approved!(prep, { ctx, t, turn: o.grant!.turn, always: false, ownerAlways: false }) // a real click only: Skip permissions and auto review are ok too, but mint nothing
@@ -253,6 +258,6 @@ export const browseTool: ToolDef = {
     }
     if (r.error) throw new Error(r.error)
     if (implicit && r.note) log.info('browser', r.note, { agentId: c.t.agent.id, model: r.model })
-    return `${r.text}\n\n(browse: ${r.steps} step${r.steps === 1 ? '' : 's'}, ${r.engine ?? 'responses'} ${r.model}${r.note && !implicit ? `; ${r.note}` : ''})`
+    return `${r.text}\n\n(browse: ${r.steps} step${r.steps === 1 ? '' : 's'}, ${r.engine ?? 'responses'} ${r.model}${r.note ? `; ${r.note}` : ''})` // the note always reaches the model: a silent fallback hides why it was slow
   },
 }

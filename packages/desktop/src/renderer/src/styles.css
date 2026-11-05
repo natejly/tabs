@@ -611,6 +611,7 @@ button.sysline:hover { color: var(--text-2); }
 
 /* working indicator */
 .presence { width: 64px; transition: opacity var(--dur-1) var(--ease); }
+.presence:has(.row-stop) { width: 100%; display: flex; align-items: center; gap: var(--s-2); }
 .presence:has(.activity-line) { width: auto; max-width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--s-2); }
 .activity-line { font-size: var(--fs-3); min-width: 0; width: fit-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-line.status-link { background-color: transparent; border: 0; padding: 0; text-align: left; cursor: pointer; font-family: inherit; max-width: 100%; }
@@ -2024,6 +2025,8 @@ button.reaction-pill { cursor: pointer; }
 /* Typing indicator: three dots in a reply-side bubble until reply text streams in. Matches the iOS look. */
 .typing-row { display: flex; align-items: flex-end; gap: var(--s-2); margin: var(--s-2) 0; }
 .typing-row:has(.ava-mini) { align-items: center; }
+/* Pinned right so it stays put as the label changes; negative block margins keep the 26px button from growing the row. */
+.row-stop { margin: -6px 0 -6px auto; flex-shrink: 0; align-self: center; }
 .typing-bubble { display: inline-flex; align-items: center; gap: 4px; padding: var(--s-2) var(--s-3); border-radius: var(--radius-lg); background: var(--surface-2); }
 .typing-bubble i { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: typing-dot 1.2s ease-in-out infinite; }
 .typing-bubble i:nth-child(2) { animation-delay: .15s; }

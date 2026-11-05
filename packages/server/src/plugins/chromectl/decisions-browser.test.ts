@@ -280,6 +280,28 @@ test('runBrowse keeps only the last 2 page observations in full; earlier ones be
   assert.ok(!JSON.stringify(reqs[4]!.body.input).includes('Buy now') || outs[3].output[0].text.includes('Buy now'))
 })
 
+test('runBrowse: a Chrome disconnect ends the run at once, without another model request', async () => {
+  const s = await setup()
+  setSites(s.ctx, ['shop.example.com'])
+  const send = s.ext.send.bind(s.ext)
+  s.ext.send = (d: string) => { if (JSON.parse(d).cmd === 'navigate') s.ext.close(); else send(d) } // socket dies mid-command
+  const a = scripted([[fc('navigate', T({ url: 'https://shop.example.com/widgets' }), 'c1')], [say('should never be asked')]])
+  const r = await runBrowse({ ctx: s.ctx, t: s.t, task: 't', fetch: a.fetch, source: 'user' })
+  assert.match(r.error!, /Chrome disconnected/)
+  assert.equal(a.reqs.length, 1)
+})
+
+test('browse run: an implicit agent shows the fallback note in the tool text, with the key scrubbed', async () => {
+  const s = await setup()
+  const orig = globalThis.fetch
+  globalThis.fetch = scripted([{ status: 404, body: { error: { message: `no access for ${KEY}`, code: 'model_not_found' } } }, [say('answer')]]).fetch
+  try {
+    const out = String(await runTool(s, null))
+    assert.match(out, /ultrafast fell back to the slower browser agent/)
+    assert.ok(!out.includes(KEY), 'key leaked')
+  } finally { globalThis.fetch = orig }
+})
+
 // Real approval gate (setup() stubs it): cards fold per run + site, and `run` is what enables folding and the one-per-run push.
 async function real(source: 'user' | 'routine' = 'user') {
   const web = new FakeWeb(SHOP); web.url = 'https://shop.example.com/'
