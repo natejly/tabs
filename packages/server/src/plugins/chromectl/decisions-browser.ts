@@ -8,6 +8,7 @@ import { auditView } from '../../gateapi.js'
 import { S, str, type Target, type ToolDef } from '../../tools/types.js'
 import { cap, errMsg } from '../../util.js'
 import { act, prepareChrome, chromeTool } from './tool.js'
+import { ChromeError } from './broker.js'
 import { log } from '../../log.js'
 import { addSite } from './policy.js'
 import { runUltrafast } from './ultrafast-browser.js'
@@ -86,6 +87,8 @@ function toChrome(m: string, a: Record<string, any>): Record<string, unknown> {
 export interface BrowseOpts {
   ctx: Ctx; t: Target; task: string; signal?: AbortSignal; fetch?: typeof fetch
   source?: Initiator; child?: boolean; quiet?: boolean
+  /** The turn this browse runs in (gate `run`): same-site cards fold and an unattended run pushes once. */
+  run?: string
   /** Model ids without the provider prefix. Defaults: OPENAI_DECISIONS_MODEL / gpt-6-luna, and the OpenAI default. */
   model?: string; fallbackModel?: string
   /** wait_for poll interval (tests shrink it). */
@@ -95,6 +98,10 @@ export interface BrowseOpts {
 }
 export interface BrowseResult { text: string; steps: number; model: string; /** Which engine finished the run. */ engine?: 'responses' | 'ultrafast'; /** Ultrafast: /v1/decisions requests made. */ decisions?: number; note?: string; error?: string; /** No browser action ran: no key, or the key can't reach any model. */ unavailable?: boolean }
 
+/** The gate said no and nothing ran. Message 'denied by owner' = a real decline; anything else is the gate's own reason (expired, blocked, steered...), so callers must not call it a decline. */
+export class NotApproved extends Error {}
+/** Chrome is gone, stopped or not enabled: retrying or falling back fails the same way. */
+export const isEnvError = (e: unknown) => e instanceof ChromeError && (e.code === 'not_connected' || e.code === 'stopped' || /not allowed yet/i.test(e.message))
 export const noAccess = (e: unknown) => e instanceof ProviderError && (e.status === 401 || e.status === 403 || e.status === 404 || /model_not_found|does not exist|do(es)? not have access/i.test(`${e.code ?? ''} ${e.message}`))
 export const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); signal?.addEventListener('abort', () => (clearTimeout(t), r()), { once: true }) })
 
@@ -144,7 +151,7 @@ export async function runBrowse(o: BrowseOpts): Promise<BrowseResult> {
     for (const c of calls) {
       let text: string, image: string | undefined, ok = true
       if (failed) { ok = false; text = SKIPPED } else {
-        try { ({ text, image } = await runCall(o, String(c.name).replace(/^browser_/, ''), String(c.arguments ?? '{}'), String(c.call_id))) } catch (e) { ok = false; failed = true; text = clean(errMsg(e)) }
+        try { ({ text, image } = await runCall(o, String(c.name).replace(/^browser_/, ''), String(c.arguments ?? '{}'), String(c.call_id))) } catch (e) { if (isEnvError(e)) return fail(step, errMsg(e)); ok = false; failed = true; text = clean(errMsg(e)) }
       }
       const result = ok && !image ? { result: JSON.parse(text) } : {}
       input.push({ type: 'function_call_output', call_id: c.call_id, output: [{ type: 'input_text', text: JSON.stringify({ ok, ...result, ...(ok ? {} : { error: text }) }) }, ...(image ? [{ type: 'input_image', image_url: `data:image/jpeg;base64,${image}` }] : [])] })
@@ -163,7 +170,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   if (!MEMBERS[m]) throw new Error(`Unknown tool browser_${m}`)
   let args: Record<string, any>
   try { args = JSON.parse(raw) } catch { throw new Error('Arguments are not valid JSON') }
-  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal, undefined, { source: o.source, agentId: t.tAgentId })
+  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal, undefined, { source: o.source, agentId: t.tAgentId }) // no turn: browse honors no task grant yet
   let image: string | undefined
   const run = () => act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b), source: o.source, agentId: t.tAgentId })
   const done = (text: string) => ({ text: m === 'read_page' ? JSON.stringify(readV1(text)) : m === 'get_page_text' ? JSON.stringify({ version: 1, text, elements: [], omitted: [] }) : JSON.stringify(text), image })
@@ -194,8 +201,9 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
         t, surface: 'browser', toolName: `browser_${m}`, toolUseId: callId, toolEntryId: card?.entryId ?? '', input: prep, auditInput: auditView(['text'], prep), auditRedact: ['text'],
         summary: chromeTool.summary(prep), detail: chromeTool.detail!(prep), presentation: await chromeTool.present!(ctx, prep, { agent }),
         signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),
+        run: o.run, coalesce: chromeTool.coalesceKey!(prep),
       })
-      if (!g.ok) { finish('denied', g.reason); throw new Error('denied by owner') }
+      if (!g.ok) { finish('denied', g.reason); throw new NotApproved(g.reason.startsWith('Denied') ? 'denied by owner' : g.steered ? 'The owner replied in chat instead; ask again if it still matters' : g.reason) }
       if (g.ownerAlways && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)
     }
     const out = done(await run())
@@ -218,7 +226,7 @@ export const browseTool: ToolDef = {
   when: (ctx: Ctx, a: Agent) => a.browserAgent === 'openai-decisions' || a.browserAgent === 'openai-ultrafast' || (!a.browserAgent && !!resolveKey(ctx, 'openai')?.key),
   summary: (i) => `Browse: ${short(i.task)}`,
   async run(input, c) {
-    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, fallbackModel: splitModel(c.t.agent.browserFallbackModel ?? OPENAI_DEFAULT).id }
+    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, run: c.turnId, fallbackModel: splitModel(c.t.agent.browserFallbackModel ?? OPENAI_DEFAULT).id }
     const r = await (c.t.agent.browserAgent === 'openai-decisions' ? runBrowse(o) : runUltrafast(o)) // unset = Ultrafast, which falls back to the Responses loop itself
     const implicit = !c.t.agent.browserAgent // 'default' is never stored
     if (implicit && r.unavailable) {
@@ -227,6 +235,6 @@ export const browseTool: ToolDef = {
     }
     if (r.error) throw new Error(r.error)
     if (implicit && r.note) log.info('browser', r.note, { agentId: c.t.agent.id, model: r.model })
-    return `${r.text}\n\n(browse: ${r.steps} step${r.steps === 1 ? '' : 's'}, ${r.engine ?? 'responses'} ${r.model}${r.note && !implicit ? `; ${r.note}` : ''})`
+    return `${r.text}\n\n(browse: ${r.steps} step${r.steps === 1 ? '' : 's'}, ${r.engine ?? 'responses'} ${r.model}${r.note ? `; ${r.note}` : ''})` // the note always reaches the model: a silent fallback hides why it was slow
   },
 }

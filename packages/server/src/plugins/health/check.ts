@@ -11,6 +11,8 @@ import { resolveClaudeCli } from '../claude-code/cli.js'
 import { resolveCodexBin } from '../codex/run.js'
 import { accounts, needsGrant, permsOf } from '../google/client.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { freeBytes } from '../../uploads/blobs.js'
+import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.js'
 
 /** `parts`: what makes up this finding; a new part re-alerts just like a new id. */
 export interface Finding { id: string; title: string; summary: string; parts?: string[] }
@@ -30,6 +32,10 @@ export const probeBins = (): Bins => {
   try { codex = !!resolveCodexBin() } catch { codex = false }
   return { cursor: which('cursor-agent'), claude, codex }
 }
+
+export type DiskBand = 'ok' | 'low' | 'critical'
+const bandOf = (free: number): DiskBand => (free < DISK_BACKUP_MIN_FREE ? 'critical' : free < DISK_WARN_FREE ? 'low' : 'ok')
+export const diskBand = (ctx: Ctx): DiskBand => bandOf(freeBytes(ctx.cfg.dataRoot))
 
 const googleUsed = (ctx: Ctx): boolean => accounts(ctx).list().length > 0 || ctx.agents.list().some((a) => a.plugins?.includes('google'))
 
@@ -62,6 +68,9 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const macs = ctx.bridge.listMachines().filter((m) => (m.platform ?? 'darwin') === 'darwin')
   if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Boathouse app on this Mac.' })
   else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Boathouse on the Mac.' })
+  const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
+  // First: the inbox summary is capped, and a full disk is the one that can crash the app.
+  if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.` })
   out.push(...tampered(ctx))
   const jobs = unattendedJobs(ctx)
   if (jobs.length) {
@@ -154,6 +163,14 @@ export function watchResume(ctx: Ctx, run: () => void, delayMs: number): () => v
     else if (channel === 'routine' && ctx.inbox.get(ITEM)?.actions?.some((a) => a.id === RESUME_HALT)) schedule()
   })
   return () => { off(); clearTimeout(timer) }
+}
+
+/** Re-run the full check (it spawns probes, and publishHealth replaces the whole item) only when the disk band changes. Not gated on halted. */
+export function watchDisk(ctx: Ctx, run: () => void, everyMs: number): () => void {
+  let known = diskBand(ctx)
+  const t = setInterval(() => { const b = diskBand(ctx); if (b !== known) { known = b; run() } }, everyMs)
+  t.unref()
+  return () => clearInterval(t)
 }
 
 /**
