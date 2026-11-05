@@ -86,6 +86,8 @@ function toChrome(m: string, a: Record<string, any>): Record<string, unknown> {
 export interface BrowseOpts {
   ctx: Ctx; t: Target; task: string; signal?: AbortSignal; fetch?: typeof fetch
   source?: Initiator; child?: boolean; quiet?: boolean
+  /** The turn this browse runs in (gate `run`): same-site cards fold and an unattended run pushes once. */
+  run?: string
   /** Model ids without the provider prefix. Defaults: OPENAI_DECISIONS_MODEL / gpt-6-luna, and the OpenAI default. */
   model?: string; fallbackModel?: string
   /** wait_for poll interval (tests shrink it). */
@@ -214,6 +216,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
         t, surface: 'browser', toolName: `browser_${m}`, toolUseId: callId, toolEntryId: card?.entryId ?? '', input: prep, auditInput: auditView(['text'], prep), auditRedact: ['text'],
         summary: chromeTool.summary(prep), detail: chromeTool.detail!(prep), presentation: presentChrome(prep, { taskGrantable: grantOk, opens: 'open the home page' }),
         signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),
+        run: o.run, coalesce: chromeTool.coalesceKey!(prep),
       })
       if (!g.ok) { finish('denied', g.reason); throw new Error('denied by owner') }
       if (g.ownerAlways && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)
@@ -240,7 +243,7 @@ export const browseTool: ToolDef = {
   when: (ctx: Ctx, a: Agent) => a.browserAgent === 'openai-decisions' || a.browserAgent === 'openai-ultrafast' || (!a.browserAgent && !!resolveKey(ctx, 'openai')?.key),
   summary: (i) => `Browse: ${short(i.task)}`,
   async run(input, c) {
-    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, // Own grant key per call: a browse click promises only the home page, less than chrome's navigate rule, so it must not reach the chrome tool (the reverse can't happen: chrome taints the turn first). `source` still rides along for approved().
+    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, run: c.turnId, // Own grant key per call: a browse click promises only the home page, less than chrome's navigate rule, so it must not reach the chrome tool (the reverse can't happen: chrome taints the turn first). `source` still rides along for approved().
     grant: { turn: { ...c.turn }, tainted: c.readBefore !== false, seen: new Set<string>() }, fallbackModel: splitModel(c.t.agent.browserFallbackModel ?? OPENAI_DEFAULT).id }
     const r = await (c.t.agent.browserAgent === 'openai-decisions' ? runBrowse(o) : runUltrafast(o)) // unset = Ultrafast, which falls back to the Responses loop itself
     const implicit = !c.t.agent.browserAgent // 'default' is never stored

@@ -55,7 +55,9 @@ export function forkPackaged(name: 'server' | 'daemon', args: string[], env: Rec
 
 /** stdout+stderr of a child -> `log`, redacted line by line (one buffer per stream). Closes `log` shortly after exit so the last chunks land. */
 export function pipeToLog(child: { stdout?: NodeJS.ReadableStream | null; stderr?: NodeJS.ReadableStream | null; once(ev: 'exit', f: () => void): unknown }, log: WriteStream): void {
-  child.stdout?.pipe(redactLines()).pipe(log, { end: false })
-  child.stderr?.pipe(redactLines()).pipe(log, { end: false })
+  const outs = [child.stdout, child.stderr].map((s) => s?.pipe(redactLines()))
+  outs.forEach((t) => t?.pipe(log, { end: false }))
+  // A full disk errors `log` (unhandled = uncaughtException). pipe() unpipes on that, so drain the transforms or the child stalls on a full pipe.
+  log.on('error', () => outs.forEach((t) => t?.resume()))
   child.once('exit', () => setTimeout(() => log.end(), 200))
 }
