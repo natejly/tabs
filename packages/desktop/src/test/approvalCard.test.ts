@@ -107,21 +107,40 @@ test('intent shows above the raw command and leads the auto-review line', async 
   assert.ok(!html(mk(undefined, { detail: 'ls' })).includes('approval-intent'))
 })
 
-test('Always approve in this chat: button and hint only for a pending card with chatScope', () => {
+test('Allow for this chat: button and hint only for a pending card with chatScope, outside the ⋯ menu', () => {
   const h = html(mk(P, { chatScope: 'Bash: git status*' }))
-  assert.ok(h.includes('Allow in this chat') && h.includes('Remembers `git status*` commands for this chat only') && !h.includes('Always approve in this chat'))
-  assert.ok(!html(mk(P)).includes('Allow in this chat'))
+  assert.ok(h.includes('Allow for this chat') && h.includes('Remembers `git status*` commands for this chat only') && !h.includes('Allow in this chat'))
+  assert.ok(!html(mk(P)).includes('Allow for this chat'))
   const done = html(mk(P, { chatScope: 'Bash: git status*', status: 'approved' }))
-  assert.ok(!done.includes('Allow in this chat') && !done.includes('Remembers'))
+  assert.ok(!done.includes('Allow for this chat') && !done.includes('Remembers'))
+  assert.ok(!h.includes('approval-more'), 'a chat-scope-only card has nothing under ⋯')
 })
 
-test('title follows the tool, names the chat\'s Bot; no raw tool ids; Always labels are distinct', () => {
+test('title follows the tool, names the chat\'s Bot; no raw tool ids; the two Allow labels are distinct', () => {
   const g = mk(undefined, { surface: 'box_shell', title: "Run a command on Boathouse's computer", toolName: 'box_write_file', grant: true, chatScope: 'box_write_file' })
   const h = html(g, false, { agents: [{ id: 'b1', name: 'Wren' }], agentId: 'b1' })
   assert.ok(h.includes("Write a file on Wren&#x27;s computer"))
-  assert.ok(h.includes('Always allow (all chats)') && h.includes('Allow in this chat') && h.includes('Remembers writing files for this chat only'))
-  assert.ok(!h.includes('box_write_file'))
+  assert.ok(h.includes('Always allow') && h.includes('Allow for this chat') && h.includes('Remembers writing files for this chat only'))
+  assert.ok(!h.includes('(all chats)') && !h.includes('box_write_file'))
   assert.ok(h.includes('Needs your OK'))
+})
+
+test('⋯ menu: only when an item exists; Always allow and its visible hint live inside it, Allow for this chat outside', () => {
+  const g = html(mk(undefined, { grant: true, toolName: 'box_write_file', chatScope: 'box_write_file' }), false, { agents: [{ id: 'b1', name: 'Wren' }], agentId: 'b1' })
+  const [row, menu = ''] = g.split('<details class="approval-more"')
+  assert.ok(menu.includes('Always allow') && menu.includes('menu-hint') && menu.includes('in every chat with Wren') && menu.includes('aria-label="More options"'))
+  assert.ok(row.includes('Allow for this chat') && !row.includes('Always allow') && !menu.includes('Allow for this chat'))
+  assert.ok(!g.includes('role="menu"'), 'KeyNav treats any role=menu as a modal')
+  assert.ok(!html(mk(undefined)).includes('approval-more'), 'nothing to put under ⋯')
+  const rem = html(mk(undefined, { surface: 'browser', toolName: 'web_fetch', remember: 'Always allow example.com' as never }))
+  assert.ok(rem.includes('approval-more') && rem.includes('Always allow example.com'))
+})
+
+test('⋯ menu on an unattended card holds Make this a rule; the Rule to add hint stays outside it', () => {
+  const h = html(mk(undefined, { unattended: true, expiresAt: Date.now() + 60_000, rule: 'Allow box_shell with command="ls"' }))
+  const [row, menu = ''] = h.split('<details class="approval-more"')
+  assert.ok(menu.includes('Make this a rule') && !row.includes('Make this a rule') && row.includes('Approve'))
+  assert.ok(row.includes('Rule to add') || menu.split('</details>')[1]!.includes('Rule to add'))
 })
 
 test('expiry: attended cards show the clock only in the last 5 minutes and read Expired once past expiresAt', () => {
@@ -135,7 +154,7 @@ test('expiry: attended cards show the clock only in the last 5 minutes and read 
 
 test('Make rule shows the exact rule the server will add', () => {
   const h = html(mk(undefined, { unattended: true, expiresAt: Date.now() + 60_000, rule: 'Allow box_shell with command="ls"' }))
-  assert.ok(h.includes('Rule to add') && h.includes('Allow box_shell with command=&quot;ls&quot;'))
+  assert.ok(h.includes('Make this a rule') && h.includes('Rule to add') && h.includes('Allow box_shell with command=&quot;ls&quot;'))
 })
 
 test('approvalErr: 409 is an out-of-date card, 410 an expired one', () => {

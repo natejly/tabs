@@ -43,7 +43,7 @@ test('approvals: pending card offers Approve/Deny (+ remember, chat scope); reso
   const base = { kind: 'approval', approvalId: 'p', title: 'T', summary: 's', detail: 'd', status: 'pending', actionHash: 'h' };
   assert.deepEqual(approvalActions(base).map((a) => a.resolution), ['allow-once', 'deny']);
   assert.deepEqual(approvalActions({ ...base, remember: 'Always allow x.com', chatScope: 'chrome' }).map((a) => a.resolution), ['allow-once', 'deny', 'always', 'always-chat']);
-  assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)']);
+  assert.deepEqual(approvalActions({ ...base, grant: true }).map((a) => a.label), ['Approve', 'Deny', 'Always allow']);
   assert.deepEqual(approvalActions({ ...base, strength: 'touchid', remember: 'x' }).map((a) => a.resolution), ['deny']);
   assert.deepEqual(approvalActions({ ...base, vault: { secret: 's' } }).map((a) => a.resolution), ['deny']);
   assert.deepEqual(approvalActions({ ...base, status: 'approved' }), []);
@@ -211,7 +211,7 @@ test('toRows: approval title by tool with the Bot name, fields table, intent not
   assert.equal(r.summary, '');
   assert.deepEqual(r.fields, [{ label: 'Path', value: 'qa.txt' }, { label: 'Content', value: 'hi' }]);
   assert.equal(r.detail, '');
-  assert.deepEqual(r.actions.map((a) => a.label), ['Approve', 'Deny', 'Always allow (all chats)', 'Allow in this chat']);
+  assert.deepEqual(r.actions.map((a) => a.label), ['Approve', 'Deny', 'Always allow', 'Allow for this chat']);
   assert.equal(r.actions[3].hint, 'Remembers writing files for this chat only');
 });
 

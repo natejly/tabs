@@ -1,6 +1,6 @@
 import {
   AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
-  ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PendingApproval, type PermissionLevel, type Settings as SettingsT, type Surface,
+  ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText, req } from '../api'
@@ -9,6 +9,7 @@ import { MORNING_OFF, morningValue, withMorningChoice } from '../lib/briefing'
 import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
+import { pendingApprovals } from '../lib/inbox'
 import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Combobox, EmptyState, Switch, useNow } from '../ui'
 import { Icon, type IconName } from '../components/icons'
@@ -562,7 +563,8 @@ function goto(target: string, app?: string) {
 }
 
 function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
-  const { settings } = useApp()
+  const { settings, inbox } = useApp()
+  const waiting = pendingApprovals(inbox).length
   const shown = displayedAutonomy(settings)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
   const link = (label: string, run: () => void) => <button type="button" className="btn sm" onClick={run}>{label}</button>
@@ -588,7 +590,9 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
           </SettingRow>
         )}
       </Sec>
-      <Sec title="Needs your OK"><Waiting /></Sec>
+      <Sec title="Needs your OK">
+        <SettingRow label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'request is' : 'requests are'} waiting in Inbox.`}>{link('Open Inbox', () => goto('inbox'))}</SettingRow>
+      </Sec>
       <Sec title="Standing permissions"><StandingPermissions /></Sec>
       <Sec title="Trusted domains"><TrustedDomains save={save} /></Sec>
       <Sec title="Always ask me before"><DangerList save={save} /></Sec>
@@ -602,45 +606,6 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
         <SettingRow label="Automated actions" desc="What the Bot did on its own, with Undo.">{link('View activity', () => { openAutomatedNext(); goto('activity') })}</SettingRow>
       </Sec>
       {devMode && <Sec title="Per-action approvals"><ApprovalSection save={save} /><Corrections /><QuickChecks save={save} part="model" /></Sec>}
-    </>
-  )
-}
-
-/** Every approval still waiting on the owner, with the quick answers the inbox offers and a Deny all. */
-function Waiting() {
-  const { agents, openHref } = useApp()
-  const [rows, setRows] = useState<PendingApproval[]>([])
-  const [err, setErr] = useState<string | null>(null)
-  const [inflight, setInflight] = useState<string | null>(null)
-  /** A poll that succeeds clears the error; the refresh after an action keeps the action's own error. */
-  const load = useCallback((keepErr?: boolean) => { api.pendingApprovals().then((r) => { setRows(r); if (keepErr !== true) setErr(null) }).catch((e) => setErr(errText(e))) }, [])
-  // ponytail: polls while open (approval entries don't ride the live stream as a list); upgrade path: subscribe to inbox events.
-  useEffect(() => { load(); const t = setInterval(() => load(), 3000); return () => clearInterval(t) }, [load])
-  const act = (key: string, f: () => Promise<unknown>) => {
-    if (inflight) return
-    setErr(null); setInflight(key)
-    f().then(() => setErr(null), (e) => setErr(errText(e))).finally(() => { setInflight(null); load(true) })
-  }
-  return (
-    <>
-      <p className="hint desc">Requests the Bots are waiting on. Answer them here or clear the lot.</p>
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {rows.length === 0 && <span className="hint">Nothing is waiting.</span>}
-      {rows.map((r) => (
-        <div key={r.approvalId} className="row gap">
-          <div className="grow stack">
-            <span className="item-title">{agents.find((a) => a.id === r.botId)?.name ?? 'Bot'}: {r.title}</span>
-            <span className="hint truncate">{r.summary}</span>
-          </div>
-          {r.inline ? (
-            <>
-              <button type="button" className="btn sm primary" disabled={!!inflight} onClick={() => act(r.approvalId, () => api.inboxAction(`approval:${r.approvalId}`, 'allow-once'))}>Approve</button>
-              <button type="button" className="btn sm" disabled={!!inflight} onClick={() => act(r.approvalId, () => api.inboxAction(`approval:${r.approvalId}`, 'deny'))}>Deny</button>
-            </>
-          ) : <button type="button" className="btn sm" onClick={() => openHref(r.href)}>Open</button>}
-        </div>
-      ))}
-      {rows.length > 0 && <div><button type="button" className="btn sm" disabled={!!inflight} onClick={() => act('all', api.denyAllApprovals)}>Deny all</button></div>}
     </>
   )
 }

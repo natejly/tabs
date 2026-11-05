@@ -205,7 +205,7 @@ public struct ApprovalBody: Codable, Equatable, Hashable, Sendable {
     public var model: Suggestion?
     /// Plain-English "what and why" for the command; nil on older servers.
     public var intent: String?
-    /// What "Always approve in this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
+    /// What "Allow for this chat" would remember (e.g. `Bash: git status*`); nil when not offered.
     public var chatScope: String?
     /// A plugin's muted info line (e.g. accounts the Bot is signed in to); nil when none.
     public var note: String?

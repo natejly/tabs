@@ -490,7 +490,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-head .btn { -webkit-app-region: no-drag; }
 .chat-head .btn.on { background: var(--surface-hover); color: var(--text); }
 /* Headerless Bot chat: pane toggle floats top-right over the main-area drag strip; clear the strip. */
-.chat:has(.chat-float) .transcript { padding-top: var(--s-12); }
+.chat:has(.chat-float) .transcript { padding-top: var(--s-12); scroll-padding-top: var(--s-12); }
 .chat-float { position: absolute; z-index: 5; top: var(--s-2); right: var(--s-4); -webkit-app-region: no-drag; }
 .chat-id { position: absolute; z-index: 5; top: var(--s-2); left: var(--s-2); padding-inline: var(--s-2); border-radius: var(--radius-sm); background: var(--bg); /* opaque: scrolled transcript text must not run under the title */ height: 32px; max-width: calc(50% - var(--s-8)); display: flex; align-items: center; gap: var(--s-2); color: var(--text); pointer-events: none; }
 .chat-id-name { min-width: 0; font-size: var(--fs-2); font-weight: 600; }
@@ -499,7 +499,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .chat-title { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
 .chat-title h1 { margin: 0; font-size: var(--fs-3); line-height: var(--lh-2); font-weight: 600; }
 .status { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-0); line-height: 16px; }
-.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5) 168px; }
+.transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-5) 168px; scroll-padding-bottom: 168px; /* scrollIntoView ignores padding: without this a card lands under the floating composer */ }
 .transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .chat-jump { position: absolute; right: var(--s-5); bottom: 168px; z-index: 3 } /* above the floating composer (transcript bottom padding) */
 .transcript-col { width: 100%; max-width: var(--col-w); margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-4); }
@@ -691,6 +691,14 @@ button.sysline:hover { color: var(--text-2); }
 .chat-rules .chip { text-transform: none; }
 .approval-actions .kbd { margin-left: var(--s-1); }
 .approval-actions .btn.primary .kbd { background: color-mix(in srgb, var(--accent-fg) 18%, transparent); border-color: transparent; color: var(--accent-fg); }
+.approval-more { position: relative; margin-left: auto; }
+.approval-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--radius-md); color: var(--text-2); }
+.approval-more > summary::-webkit-details-marker { display: none; }
+.approval-more > summary:hover, .approval-more[open] > summary { background: var(--surface-hover); color: var(--text); }
+/* opens upward: the floating composer and the scroller would clip a downward popover */
+.approval-more > .bar-pop { top: auto; bottom: 100%; margin-top: 0; margin-bottom: 2px; z-index: 6; min-width: 200px; }
+.approval-more .bar-pop.menu .btn { height: auto; min-height: 28px; flex-direction: column; align-items: flex-start; gap: 0; padding-block: var(--s-1); text-align: left; }
+.approval-more .menu-hint { font-size: var(--fs-1); color: var(--text-3); font-weight: normal; }
 
 /* markdown */
 .md > :first-child { margin-top: 0; }
@@ -1145,7 +1153,7 @@ button.sysline:hover { color: var(--text-2); }
 .slash-pop { list-style: none; margin: 0 0 var(--s-2); padding: var(--s-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); max-height: 260px; overflow-y: auto; }
 .slash-pop li { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
 .slash-pop li.sel { background: var(--surface-hover); }
-.slash-hint { padding: 0 var(--s-3) var(--s-2); }
+.slash-hint { padding: var(--s-1) var(--s-3); align-self: flex-start; background: var(--bg); border-radius: var(--radius-sm); /* opaque: the strip is transparent and scrolled text would print through */ }
 
 /* Context bar (composer footer) */
 .ctx { position: relative; align-self: flex-end; margin-top: calc(var(--s-1) * -1); }

@@ -60,7 +60,7 @@ struct ApprovalCardView: View {
                     case .approve: Button("Approve") { run { await state.resolve(approval, agentId: agentId, .allowOnce) } }.buttonStyle(AccentButtonStyle()).accessibilityLabel("Approve")
                     case .deny: Button("Deny") { run { await state.resolve(approval, agentId: agentId, .deny) } }.buttonStyle(AccentButtonStyle(tone: Theme.text, filled: false)).accessibilityLabel("Deny")
                     case .alwaysAllow: Button("Always allow") { confirmAlways = true }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Always allow")
-                    case .alwaysChat: Button("Always approve in this chat") { run { await state.resolve(approval, agentId: agentId, .alwaysChat) } }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Always approve in this chat")
+                    case .alwaysChat: Button("Allow for this chat") { run { await state.resolve(approval, agentId: agentId, .alwaysChat) } }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Allow for this chat")
                     case .makeRule: Button("Make this a rule") { run { await state.makeRule(approval, agentId: agentId) } }.buttonStyle(AccentButtonStyle(tone: Theme.text2, filled: false)).accessibilityLabel("Make this a rule")
                     }
                 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, InboxItem, SseChannelMap } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { holdSend, outbox } from './plugins/google/outbox.js'
 import { net, resetPushLimits } from './plugins/notify/push.js'
@@ -20,13 +21,13 @@ const mk = (script: ConstructorParameters<typeof FakeClaude>[0] = []) => {
   const app = createApp(m.ctx, 'tok')
   const api = (method: string, url: string, body?: unknown) => app.request(url, { method, headers: H, ...(body ? { body: JSON.stringify(body) } : {}) })
   /** Gate one tool call and wait until it shows in the inbox. Resolves with the pending promise and the item. */
-  const gate = async (o: { surface?: 'box_shell' | 'host_shell' | 'outbound'; strict?: boolean; force?: boolean; strength?: 'touchid'; source?: 'user' | 'routine'; ttl?: number } = {}) => {
+  const gate = async (o: { surface?: 'box_shell' | 'host_shell' | 'outbound'; strict?: boolean; force?: boolean; strength?: 'touchid'; source?: 'user' | 'routine'; ttl?: number; chatRule?: boolean } = {}) => {
     if (o.ttl) m.ctx.approvals.ttlMs = o.ttl
     const toolEntry = m.ctx.tx.add(main.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'x', input: {}, status: 'running', startedAt: 0 })
     const n = m.ctx.inbox.list().length
     const p = m.ctx.approvals.gate({
       t, surface: o.surface ?? 'box_shell', toolName: 'x', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: {}, summary: '$ ls', detail: 'ls',
-      signal: new AbortController().signal, source: o.source, strict: o.strict, force: o.force, strength: o.strength, verify: () => true,
+      signal: new AbortController().signal, source: o.source, strict: o.strict, force: o.force, strength: o.strength, chatRule: o.chatRule, verify: () => true,
     })
     await waitFor(() => m.ctx.inbox.list().length > n)
     return { p, item: m.ctx.inbox.list()[0]! }
@@ -206,6 +207,16 @@ test('approval retracts on expiry and denyAll', async () => {
     s.ctx.approvals.denyAll('stop')
     await b.p
     assert.equal(s.ctx.inbox.list().length, 0)
+  } finally { s.cleanup() }
+})
+
+test("the inbox offers the chat-scope action under the card's own label", async () => {
+  const s = mk()
+  try {
+    const g = await s.gate({ chatRule: true })
+    assert.deepEqual(g.item.actions!.map((x) => [x.id, x.label]), [['allow-once', 'Approve'], ['deny', 'Deny'], ['always-chat', APPROVAL_CHAT_LABEL]])
+    s.ctx.approvals.denyAll('stop')
+    await g.p
   } finally { s.cleanup() }
 })
 

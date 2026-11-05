@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { ntfyNotifier } from './plugins/notify/push.js'
-import { ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL, ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -205,7 +205,7 @@ interface Waiter {
   remember?: boolean
   /** 'Always allow' grants `toolName` to the Bot (`Agent.allowTools`). */
   grant?: boolean
-  /** 'Always approve in this chat' remembers this scope for `chat`. */
+  /** 'Allow for this chat' remembers this scope for `chat`. */
   scope?: Scope
   chat: string
   toolName: string
@@ -478,7 +478,7 @@ export class Approvals {
       id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: ((refined ? intent : '') || reviewIntent || p.presentation?.summary || p.summary || intent).slice(0, 300), actionable: true, actionHash: hash, // the same human wording as the card
       href: `chat/${home.id}?entry=${this.coll.get(approvalId)!.entryId}`,
       ...(inlineOk({ surface: p.surface, forced: p.force || strict, strength: p.strength })
-        ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }, ...(scope ? [{ id: 'always-chat', label: 'Always approve in chat' }] : [])] }
+        ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }, ...(scope ? [{ id: 'always-chat', label: APPROVAL_CHAT_LABEL }] : [])] }
         : {}),
     })
     publish()
