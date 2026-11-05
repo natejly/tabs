@@ -4,9 +4,12 @@ import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
 import { accounts, FULL_PERMS, scopesFor } from '../google/client.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { collectHealth, publishHealth, watchResume, watchUnattended } from './check.js'
+import { disk } from '../../uploads/blobs.js'
+import { GB } from '../../uploads/limits.js'
+import { collectHealth, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
 
 const bins = { cursor: true, claude: true }
+disk.free = () => Infinity // a nearly-full dev machine must not add a disk finding to the empty-inbox tests
 
 test('health stays out of the inbox until something is broken, then leaves when it is fixed', () => {
   const saved = process.env.ANTHROPIC_API_KEY
@@ -324,4 +327,67 @@ test('watchUnattended: a model change to a refusing one runs the check and posts
     s.ctx.scheduler.update(r.id, { paused: false })
     await wait(80); assert.equal(n, 4)
   } finally { s.cleanup() }
+})
+
+const withFree = <T>(free: () => number, f: () => T): T => { disk.free = free; try { return f() } finally { disk.free = () => Infinity } }
+
+test('disk finding: boundaries at 5 GB and 2 GB, statfs failure is silent', () => {
+  const s = quiet()
+  try {
+    const at = (n: number) => withFree(() => n, () => collectHealth(s.ctx, bins).find((f) => f.id === 'disk'))
+    assert.equal(at(5 * GB), undefined)
+    assert.deepEqual(at(5 * GB - 1)?.parts, ['low'])
+    assert.deepEqual(at(2 * GB)?.parts, ['low'])
+    const c = at(2 * GB - 1)!
+    assert.deepEqual(c.parts, ['critical'])
+    assert.match(c.summary, /2\.0 GB free\. Automatic backups are paused until 2 GB is free\. Fix:/)
+    assert.doesNotMatch(at(3 * GB)!.summary, /paused/)
+    assert.equal(withFree(() => { throw new Error('no statfs') }, () => collectHealth(s.ctx, bins).some((f) => f.id === 'disk')), false)
+  } finally { s.cleanup() }
+})
+
+test('disk finding sorts before the other findings, but after the halt-paused one', () => {
+  const s = quiet()
+  try {
+    const ids = () => withFree(() => 3 * GB, () => collectHealth(s.ctx, { cursor: false, claude: true }).map((f) => f.id))
+    const a = ids()
+    assert.ok(a.length > 1)
+    assert.equal(a[0], 'disk')
+    s.stopAll(s.mk('A').id)
+    assert.deepEqual(ids().slice(0, 2), ['halt-paused-routines', 'disk'])
+  } finally { s.cleanup() }
+})
+
+test('disk: low -> critical re-alerts, recovery retracts', () => {
+  const s = quiet()
+  try {
+    const pass = (n: number) => withFree(() => n, () => s.pass())
+    pass(3 * GB)
+    const low = s.row()!
+    assert.match(low.title, /Disk is almost full/)
+    pass(3 * GB)
+    assert.equal(s.row()!.revision, low.revision)
+    pass(1 * GB)
+    assert.notEqual(s.row()!.revision, low.revision)
+    pass(50 * GB)
+    assert.equal(s.row(), undefined)
+  } finally { s.cleanup() }
+})
+
+test('watchDisk runs the check only when the band changes, and stops', async () => {
+  const s = quiet()
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  try {
+    let n = 0
+    const stop = watchDisk(s.ctx, () => n++, 10)
+    await wait(50); assert.equal(n, 0)
+    disk.free = () => 3 * GB
+    await wait(50); assert.equal(n, 1)
+    await wait(50); assert.equal(n, 1, 'same band: no rerun')
+    disk.free = () => 1 * GB
+    await wait(50); assert.equal(n, 2)
+    stop()
+    disk.free = () => Infinity
+    await wait(50); assert.equal(n, 2)
+  } finally { disk.free = () => Infinity; s.cleanup() }
 })
