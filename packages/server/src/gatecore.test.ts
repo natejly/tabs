@@ -121,11 +121,11 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
 test('repeat-denial only covers routine/heartbeat: a task or owner turn gets a card for every identical repeat after expiry', async () => {
   const call = (i: number) => [toolUse('r' + i, 'host_shell', { command: 'ls same' })]
   for (const initiator of ['task', 'user'] as const) {
-    const { ctx, main, cleanup } = setup([call(1), call(2), [text('end')]], { mac: 'always' })
+    const { ctx, main, claude, cleanup } = setup([call(1), call(2), [text('end')]], { mac: 'always' })
     try {
       ctx.approvals.ttlMs = 30; ctx.approvals.attendedTtlMs = 30
       await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go', initiator })
-      await ctx.loop.idle(main.id)
+      await waitFor(() => claude.calls.length === 3) // an owner card's expiry timer is unref'd, so idle() alone lets node exit before it fires
       assert.deepEqual(cards(ctx, main.id).map((c) => c.status), ['expired', 'expired'], initiator)
     } finally { cleanup() }
   }
