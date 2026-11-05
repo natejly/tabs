@@ -28,10 +28,14 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
     })
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
-  await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
   await expect(page.getByRole('switch', { name: 'Notifications' })).toBeChecked()
+  await page.getByRole('tab', { name: 'Health', exact: true }).click()
+  await expect(page.getByRole('switch', { name: 'Incoming webhooks' })).toBeChecked()
+  await page.getByRole('tab', { name: 'Models', exact: true }).click()
+  await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeChecked()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.locator('.set-row-label', { hasText: 'Shortcut' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
+  await page.getByRole('tab', { name: 'General', exact: true }).click()
   for (const n of ['Autonomy', 'Prompt size', 'Model', 'Coding session view', 'Hands-free']) {
     await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
     await expect(page.getByRole('switch', { name: n, exact: true })).toHaveCount(0)
@@ -42,8 +46,9 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('tab', { name: 'Autonomy', exact: true }).click() // the level select moved to its own page
   await expect(page.getByRole('combobox', { name: 'Autonomy level' })).toBeVisible()
-  await page.getByRole('tab', { name: 'General' }).click()
-  await expect(page.getByRole('combobox', { name: 'Prompt size' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Context', exact: true }).click() // Prompt size became the Context preset
+  await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByLabel('Dictation')).toBeVisible()
   await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
   await shot(page, 'settings-dev')
