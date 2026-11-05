@@ -85,14 +85,14 @@ export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map
     if (!anchor) return
     const bad = new Map<string, Extract<EntryBody, { kind: 'tool_call' }>>()
     for (const { body: b } of turn) {
-      if (b.kind !== 'tool_call' || QUIET_TOOL.has(b.name) || botToolKind(b.name, b.input)) continue
+      if (b.kind !== 'tool_call' || b.via || QUIET_TOOL.has(b.name) || botToolKind(b.name, b.input)) continue
       if (b.status === 'done') bad.delete(b.name)
       else if (b.status === 'error') { bad.delete(b.name); bad.set(b.name, b) }
     }
     if (!bad.size) return
     out.set(anchor.entryId, [...bad.values()].map((b) => {
       const raw = scrubSecrets((b.output ?? '').trim())
-      return { label: toolLabel(b.name, b.input), reason: !raw || technicalError(raw) ? PLAIN_ERROR : raw }
+      return { label: scrubSecrets(toolLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? PLAIN_ERROR : raw }
     }))
   })
   return out
