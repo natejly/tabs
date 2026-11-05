@@ -1,6 +1,7 @@
 import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
+import { Sec } from '../pages/common'
 import { TalkProvider } from './TalkProvider'
 
 type PanelProps = { agentId?: string }
@@ -33,4 +34,11 @@ export function PluginSettings({ place }: { place: string }) {
     const C = SETTING[s.pluginId]?.[s.id]
     return C ? <C key={`${s.pluginId}:${s.id}`} /> : null
   })}</>
+}
+
+/** A titled Settings section for a place, hidden while no enabled plugin contributes to it. */
+export function Placed({ title, place }: { title: string; place: string }) {
+  const n = useDesktopPlugins().settings.filter((s) => s.place === place).length
+  if (n === 0) return null
+  return <Sec title={title}><PluginSettings place={place} /></Sec>
 }

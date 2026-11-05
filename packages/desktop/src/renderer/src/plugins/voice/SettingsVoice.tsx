@@ -27,7 +27,7 @@ const MODEL_HINT: Record<VoiceModelMode, string> = {
   same: 'Every spoken turn uses the Bot\'s own model.',
   fast: 'Every spoken turn uses a small fast model of the same provider.',
 }
-/** General > Voice. Engine choices live in the Advanced section. */
+/** Settings > Voice. Engine choices are in the Dev mode section. */
 export function VoiceSection() {
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)

@@ -21,7 +21,7 @@ import { failedAfter, type FailedChat } from './lib/failedChats'
 
 export type { View }
 export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
-export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** New Bot created inside this crew. */ homeCrewId?: string }
+export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: 'general' | 'proactivity' | 'context'; /** New Bot created inside this crew. */ homeCrewId?: string }
 
 // Set by AppProvider so non-component code can `.catch(notifyError)`.
 let toastSink: ((m: string, ms?: number) => void) | null = null
@@ -208,7 +208,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [error, load])
 
   useEffect(() => { window.desktop.getDevMode?.().then(setDevModeState).catch(() => {}) }, [])
-  // Global switch for CSS: `.desc` helper text is hidden unless Dev mode is on (see styles.css).
+  // data-dev mirrors Dev mode for CSS hooks.
   useEffect(() => { document.documentElement.toggleAttribute('data-dev', devMode); try { setDevModeLocal(devMode) } catch { /* no storage */ } }, [devMode]) // devModeOn() (errText, useDevMode) reads this mirror
   const setDevMode = useCallback(async (on: boolean) => {
     setDevModeState(on)
