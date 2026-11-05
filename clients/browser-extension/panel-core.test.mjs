@@ -81,6 +81,9 @@ test('controlLabel: off, not connected, stopped, controlling, ready; never an am
   assert.deepEqual(controlLabel({ enabled: true, connected: true, stopped: true }), ['off', 'Stopped']);
   assert.deepEqual(controlLabel({ enabled: true, connected: true, controlling: true }), ['use', 'Controlling a tab']);
   assert.deepEqual(controlLabel({ enabled: true, connected: true }), ['ok', 'Connected, ready']);
+  assert.deepEqual(controlLabel({ enabled: true, connected: true, granted: true }), ['ok', 'Connected, ready']);
+  assert.deepEqual(controlLabel({ enabled: false, granted: false }), ['off', 'Off']);
+  assert.deepEqual(controlLabel({ enabled: true, connected: true, granted: false }), ['bad', 'Needs permission, turn on the switch']);
 });
 
 test('tabRows: marks the current tab and whether it is in use; falls back to host for the title', () => {
