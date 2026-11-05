@@ -91,7 +91,7 @@ export function BotEditor() {
   const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings } = useApp()
   const existing = editor?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
-  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>('general')
+  const [tab, setTab] = useState<'general' | 'proactivity' | 'context'>(editor?.tab ?? 'general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')

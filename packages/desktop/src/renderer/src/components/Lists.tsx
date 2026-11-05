@@ -132,6 +132,7 @@ export function RoutineList({ routines, tasks = [], showAgent, pane }: { routine
             onRun={() => run(api.runRoutine(r.id))} onDelete={() => del(r)} onToggle={() => run(api.setRoutinePaused(r.id, r.state === 'active'))}
             onContextMenu={(e) => { e.preventDefault(); setMenu({ id: r.id, x: e.clientX, y: e.clientY }) }}
           >
+            {r.pausedBy === 'halt' && <div className="hint">Paused by Stop all</div>}
             {!pane && r.trigger.kind === 'webhook' && <WebhookRow routine={r} />}
           </RoutineCard>
         ))}

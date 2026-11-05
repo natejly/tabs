@@ -7,7 +7,7 @@ export const notchDesktop: DesktopPlugin = {
   id: 'notch',
   screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
   settings: [{ id: 'notch', title: 'Notch', place: 'notch' }],
-  more: { id: 'notch', label: 'Notch', to: 'settings:general' },
+  more: { id: 'notch', label: 'Notch', to: 'settings:voice' },
 }
 
 const mod: PluginModule = { id: 'notch', desktop: notchDesktop, desktopOrder: 30 }

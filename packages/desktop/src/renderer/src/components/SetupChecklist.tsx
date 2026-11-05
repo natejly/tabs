@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { Banner, Spinner } from '../ui'
 import { TAILSCALE_DOWNLOAD } from './onboarding/cards'
 
-interface RowT { title: string; line: string; ok: boolean; busy?: boolean; action?: { label: string; run: () => Promise<unknown> }; progress?: { step: number; steps: number }; lines?: string[] }
+interface RowT { title: string; line: string; ok: boolean; /** Not a failure: shown gray (.dot.idle), not red. */ off?: boolean; busy?: boolean; action?: { label: string; run: () => Promise<unknown> }; progress?: { step: number; steps: number }; lines?: string[] }
 
 const runtimeRow = (s: SetupBoxStatus): { r: Omit<RowT, 'action'>; act?: 'start' | 'install' } => {
   const cur = s.runtimes.find((x) => x.id === s.chosen), any = s.runtimes.find((x) => x.installed)
@@ -45,8 +45,8 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
     const serve = window.desktop.tailscaleServe
     rows.push(!ts ? (tsErr ? { title: 'Phone access', line: "Couldn't check", ok: false, action: { label: 'Retry', run: async () => loadTs() } } : { title: 'Phone access', line: 'Checking…', ok: false, busy: true })
       : ts.serveUrl ? { title: 'Phone access', line: 'On', ok: true }
-      : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, action: { label: 'Get Tailscale', run: () => window.desktop.openExternal(TAILSCALE_DOWNLOAD) } }
-      : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, ...(ts.connected && serve ? { action: { label: 'Turn on access', run: async () => setTs(await serve()) } } : {}) })
+      : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, off: true, action: { label: 'Get Tailscale', run: () => window.desktop.openExternal(TAILSCALE_DOWNLOAD) } }
+      : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, off: true, ...(ts.connected && serve ? { action: { label: 'Turn on access', run: async () => setTs(await serve()) } } : {}) })
   }
   return (
     <div className="stack gap">
@@ -62,7 +62,7 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
   return (
     <div className="field">
       <div className="row gap-3">
-        <span className={`dot ${r.ok ? 'ok' : r.busy ? 'working' : 'bad'}`} aria-hidden="true" />
+        <span className={`dot ${r.ok ? 'ok' : r.busy ? 'working' : r.off ? 'idle' : 'bad'}`} aria-hidden="true" />
         <div className="grow stack">
           <span className="item-title">{r.title}</span>
           <span className="hint">{r.busy && <Spinner label="Working" />} {r.line}</span>

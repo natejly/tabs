@@ -3,21 +3,19 @@ import { SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from 
 export const VIEWS = ['chat', 'inbox', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
-export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'memory', 'computer', 'apps', 'devices', 'usage', 'activity', 'routines', 'models', 'context', 'limits', 'system', 'loop', 'health'] as const
+export const SETTINGS_PAGES = ['general', 'autonomy', 'appearance', 'apps', 'devices', 'voice', 'routines', 'models', 'usage', 'health', 'memory', 'activity', 'computer', 'context', 'limits', 'loop', 'rawhealth'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** Pages only listed when Dev mode is on. They sit in the Dev mode group. */
-export const ADVANCED_PAGES: readonly SettingsPage[] = ['context', 'limits', 'loop', 'health']
-/** Hidden when Dev mode is off, and left in the main list when it is on. */
-export const PLAIN_HIDDEN: readonly SettingsPage[] = ['memory', 'computer', 'activity']
+export const ADVANCED_PAGES: readonly SettingsPage[] = ['computer', 'context', 'limits', 'loop', 'rawhealth']
 
 /** Settings pages for this mode. Dev mode keeps the full list. */
 export function visibleSettingsPages(advanced: boolean): SettingsPage[] {
-  return SETTINGS_PAGES.filter((p) => advanced || (!ADVANCED_PAGES.includes(p) && !PLAIN_HIDDEN.includes(p)))
+  return SETTINGS_PAGES.filter((p) => advanced || !ADVANCED_PAGES.includes(p))
 }
 
-/** Page to render: a listed page, or a plain-mode page that is hidden from the list but still opened by a link (Autonomy > View activity). */
+/** Page to render: a listed page, else General. */
 export function currentSettingsPage(page: string, listed: readonly string[]): SettingsPage {
-  return (listed.includes(page) || page === 'routines' || page === 'memory' || page === 'activity') && isPage(page) ? page : 'general'
+  return listed.includes(page) && isPage(page) ? page : 'general'
 }
 
 export const AUTONOMY: { id: Mode; label: string }[] = [
@@ -33,7 +31,7 @@ export function autonomyOf(modes: Record<Surface, Mode>): Mode | 'mixed' {
 }
 
 /** Retired page ids still resolve (deep links, persisted choice). 'plugins' merged into 'apps'; tasks into routines. */
-const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', server: 'system', computers: 'system', tasks: 'routines', approvals: 'autonomy' }
+const ALIASES: Record<string, SettingsPage> = { plugins: 'apps', providers: 'models', crew: 'limits', system: 'health', server: 'health', computers: 'health', tasks: 'routines', approvals: 'autonomy' }
 /** Page for a (possibly retired) id, or null. */
 export const resolvePage = (p: string): SettingsPage | null => (isPage(p) ? p : ALIASES[p] ?? null)
 

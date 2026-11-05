@@ -7,6 +7,7 @@ import { groupModels, ModelSelect, useProviders } from '../components/ModelSelec
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
+import { QuickChecks } from './SettingsVoice'
 import { SettingRow } from './settingRow'
 import { shownError } from '../lib/visibility'
 import { Sec, type Save } from './common'
@@ -14,7 +15,7 @@ import { Sec, type Save } from './common'
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-/** Provider keys, default + reviewer model, effort, and a per-Bot override table. Every model choice comes from the server's provider list. */
+/** Default + reviewer model, effort, a per-Bot override table, quick checks and provider keys. Every model choice comes from the server's provider list. */
 export function ModelsPage({ save }: { save: Save }) {
   const { settings, agents, refreshAgents, devMode } = useApp()
   const { list, reload } = useProviders()
@@ -31,33 +32,11 @@ export function ModelsPage({ save }: { save: Save }) {
   )
   return (
     <>
-    <Sec title="Providers">
-      <div className="stack gap">
-        <p className="hint">API keys are stored encrypted and are not shown again.</p>
-        <ChatGptPlan />
-        <PluginSettings place="models" />
-        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
-        {devMode && <LocalBackends reload={reload} />}
-      </div>
-      {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-    </Sec>
     <Sec title="Defaults">
       {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Default model', settings.model], ['Reviewer model', settings.reviewerModel]] as const).map(([name, id]) => (
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} {id.slice(7)} is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
       {pick('Default model', 'Used by every Bot that has no model of its own.', 'model')}
-      {!devMode && bots.some((a) => a.model) && (
-        <Banner kind="info">
-          <div>These Bots use their own model, not the default:</div>
-          {bots.filter((a) => a.model).map((a) => (
-            <div key={a.id} className="row gap">
-              <span className="grow">{a.name} · {a.model!.replace(/^[^:]+:/, '')}</span>
-              <button className="btn sm" onClick={() => setBot(a, '')}>Use default</button>
-            </div>
-          ))}
-        </Banner>
-      )}
       <SettingRow label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
@@ -65,7 +44,7 @@ export function ModelsPage({ save }: { save: Save }) {
       <SettingRow label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
         <Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
       </SettingRow>
-      {devMode && settings.activity.enabled && (
+      {settings.activity.enabled && (
         <SettingRow label="Activity line model" desc="Which model writes that line.">
           {(id) => (list
             ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
@@ -79,8 +58,9 @@ export function ModelsPage({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>
-      {devMode && <details>
-        <summary className="item-title">Per-Bot model ({bots.length})</summary>
+    </Sec>
+    <Sec title="Per Bot">
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {bots.length === 0 ? <EmptyState title="No Bots yet" /> : (
           <table className="table">
             <thead><tr><th>Bot</th><th>Model</th></tr></thead>
@@ -98,9 +78,36 @@ export function ModelsPage({ save }: { save: Save }) {
             </tbody>
           </table>
         )}
-      </details>}
+    </Sec>
+    <Sec title="Quick checks">
+      <QuickChecks save={save} part="switch" />
+      <QuickChecks save={save} part="model" />
+    </Sec>
+    <Sec title="Replies"><SaveLongReplies /></Sec>
+    <Sec title="Providers">
+      <div className="stack gap">
+        <p className="hint">API keys are stored encrypted and are not shown again.</p>
+        <ChatGptPlan />
+        <PluginSettings place="models" />
+        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
+        {devMode && <LocalBackends reload={reload} />}
+      </div>
+      {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
     </Sec>
     </>
+  )
+}
+
+/** Long replies kept as files. */
+function SaveLongReplies() {
+  const [on, setOn] = useState<boolean | null>(null)
+  useEffect(() => { api.libraryAutoSave().then((s) => setOn(s.autoSave)).catch(() => setOn(null)) }, [])
+  if (on === null) return null
+  const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
+  return (
+    <SettingRow label="Save long replies as files">
+      <Switch checked={on} label="Save long replies as files" onChange={set} />
+    </SettingRow>
   )
 }
 

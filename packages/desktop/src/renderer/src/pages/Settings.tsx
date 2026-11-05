@@ -1,11 +1,10 @@
 import {
-  AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, CONTEXT_PRESETS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
-  ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type ContextPresetId, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
+  AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
+  ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
-import { api, errText, req } from '../api'
+import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
-import { MORNING_OFF, morningValue, withMorningChoice } from '../lib/briefing'
 import { emit } from '../lib/bus'
 import { themeAttrs, themeVars } from '../lib/appearance'
 import { formatRelative, formatUsd } from '../lib/format'
@@ -16,19 +15,15 @@ import { Icon, type IconName } from '../components/icons'
 import { Splitter, usePane } from '../components/Splitter'
 import { ADVANCED_PAGES, SETTINGS_PAGES, currentSettingsPage, displayedAutonomy, visibleSettingsPages, type SettingsPage } from '../lib/nav'
 import { openAppNext, openAutomatedNext } from '../lib/tour'
-import { PRESET_LABELS, presetOf } from '../lib/context'
-import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
-import { resolvedGlobal, toPatch } from './SettingsContext'
 import { SettingRow } from './settingRow'
-import { SchemaSettings } from '../plugins/SchemaSettings'
 import { LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
-import { PluginSettings } from '../components/PluginSurfaces'
+import { Placed } from '../components/PluginSurfaces'
 import { QuickChecks } from './SettingsVoice'
 import { Apps } from './Apps'
 import { Usage } from './Usage'
@@ -59,9 +54,9 @@ const CORE_PAGES: Partial<Record<SettingsPage, { label: string; icon: IconName }
   models: { label: 'Models', icon: 'sparkle' },
   context: { label: 'Context', icon: 'brain' },
   limits: { label: 'Limits', icon: 'ban' },
-  system: { label: 'System', icon: 'globe' },
+  health: { label: 'Health', icon: 'globe' },
   loop: { label: 'Loop log', icon: 'activity' },
-  health: { label: 'Health', icon: 'activity' },
+  rawhealth: { label: 'Raw health', icon: 'activity' },
 }
 
 // nav.ts SETTINGS_PAGES owns tab order; a page with neither a core nor a plugin entry gets no tab.
@@ -71,12 +66,6 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PA
 })
 
 const NAV_MAX = () => 320
-
-function Placed({ title, place }: { title: string; place: string }) {
-  const n = useDesktopPlugins().settings.filter((s) => s.place === place).length
-  if (n === 0) return null
-  return <Sec title={title}><PluginSettings place={place} /></Sec>
-}
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
@@ -143,28 +132,15 @@ export function Settings() {
             <>
             <Sec title="General">
               <Notifications save={save} />
-              <SaveLongReplies />
-              <QuickChecks save={save} part="switch" />
-              <MorningNote />
-              <ProactiveCheckins devMode={devMode} saveSettings={save} />
               <TimezoneSection save={save} />
-              <Webhooks save={save} />
+            </Sec>
+            <Placed title="Logins" place="logins" />
+            <Sec title="Dev mode and setup">
               <LocalSwitch label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
               <SettingRow label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">
                 <button className="btn" onClick={() => void api.resetOnboarding().then(() => emit('open-onboarding')).catch(notifyError)}>Set up again</button>
               </SettingRow>
             </Sec>
-            <Placed title="Voice" place="voice" />
-            <Placed title="Coding" place="coding" />
-            <Placed title="Notch" place="notch" />
-            <Placed title="Logins" place="logins" />
-            {devMode && (
-              <Sec title="Advanced">
-                <PluginSettings place="voice-advanced" />
-                <PromptSize save={save} />
-                <QuickChecks save={save} part="model" />
-              </Sec>
-            )}
             </>
           )}
           {cur === 'appearance' && <><Appearance save={save} /><Placed title="Avatar" place="appearance" /></>}
@@ -174,12 +150,21 @@ export function Settings() {
           {cur === 'usage' && <Usage />}
           {cur === 'activity' && <Activity />}
           {cur === 'loop' && <LoopLog />}
-          {cur === 'health' && <HealthPage save={save} />}
+          {cur === 'rawhealth' && <HealthPage save={save} />}
           {cur === 'models' && <ModelsPage save={save} />}
           {cur === 'context' && <ContextPage save={save} />}
           {cur === 'autonomy' && <AutonomyPage save={save} devMode={devMode} />}
           {cur === 'limits' && <LimitsPage save={save} />}
-          {cur === 'system' && <Sec title="System"><SetupChecklist />{devMode && <ServerSection />}<KillSwitch /><LocalExecution /></Sec>}
+          {cur === 'health' && (
+            <Sec title="Health">
+              <SetupChecklist />
+              {devMode && <ServerSection />}
+              <KillSwitch />
+              <LocalExecution />
+              <Webhooks save={save} />
+              {devMode && <SettingRow label="Raw health" desc="Crashes, failed wakes and stuck jobs from the last 24 hours."><button className="btn sm" onClick={() => setPage('rawhealth')}>Open Raw health</button></SettingRow>}
+            </Sec>
+          )}
         </div>
       </div>
     </div>
@@ -196,7 +181,7 @@ function ThemeWin({ theme, accent, half }: { theme: string; accent: SettingsT['a
 }
 
 function Appearance({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
+  const { settings } = useApp()
   // Painted from the theme data, never var(--accent): that mirrors whatever is picked and made the default swatch unidentifiable.
   const def = themeById(themeAttrs(settings.theme, window.matchMedia('(prefers-color-scheme: dark)').matches).id)
   const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
@@ -242,7 +227,7 @@ function Appearance({ save }: { save: Save }) {
           </select>
         )}
       </SettingRow>
-      {devMode && <SettingRow label="Corner radius">
+      <SettingRow label="Corner radius">
         {(id) => (
           <select id={id} value={settings.radius ?? 'default'} onChange={(e) => save({ radius: e.target.value as SettingsT['radius'] })}>
             <option value="default">Default</option>
@@ -250,8 +235,8 @@ function Appearance({ save }: { save: Save }) {
             <option value="round">Round</option>
           </select>
         )}
-      </SettingRow>}
-      {devMode && <SettingRow label="Chat width">
+      </SettingRow>
+      <SettingRow label="Chat width">
         {(id) => (
           <select id={id} value={settings.chatWidth ?? 'default'} onChange={(e) => save({ chatWidth: e.target.value as SettingsT['chatWidth'] })}>
             <option value="narrow">Narrow</option>
@@ -259,8 +244,8 @@ function Appearance({ save }: { save: Save }) {
             <option value="wide">Wide</option>
           </select>
         )}
-      </SettingRow>}
-      {devMode && <SettingRow label="Message bubbles">
+      </SettingRow>
+      <SettingRow label="Message bubbles">
         {(id) => (
           <select id={id} value={settings.messageBubbles ?? 'auto'} onChange={(e) => save({ messageBubbles: e.target.value as SettingsT['messageBubbles'] })}>
             <option value="auto">Auto</option>
@@ -268,7 +253,7 @@ function Appearance({ save }: { save: Save }) {
             <option value="off">Off</option>
           </select>
         )}
-      </SettingRow>}
+      </SettingRow>
       <SettingRow label="Show document diffs for agent edits" desc="See what each Bot changed in a document, step through changes and undo one.">
         <Switch checked={settings.docDiffs !== false} label="Show document diffs for agent edits" onChange={(v) => void save({ docDiffs: v })} />
       </SettingRow>
@@ -298,117 +283,11 @@ function StylePrompt({ save }: { save: Save }) {
   )
 }
 
-function PromptSize({ save }: { save: Save }) {
-  const { settings } = useApp()
-  const value = resolvedGlobal(settings)
-  const preset = presetOf(value)
-  return (
-    <SettingRow label="Prompt size" desc="Lean costs less and Generous remembers more.">
-      {(id) => (
-        <select id={id} aria-label="Prompt size" value={preset} onChange={(e) => {
-          const p = e.target.value as ContextPresetId
-          if (p !== 'lean' && p !== 'balanced' && p !== 'generous') return
-          void save(toPatch(settings, { ...CONTEXT_PRESETS[p], contextIndex: value.contextIndex, retrieveExcerpts: value.retrieveExcerpts }))
-        }}>
-          {preset === 'custom' && <option value="custom">Custom</option>}
-          {(Object.keys(PRESET_LABELS) as ContextPresetId[]).map((p) => <option key={p} value={p}>{PRESET_LABELS[p]}</option>)}
-        </select>
-      )}
-    </SettingRow>
-  )
-}
-
 function Webhooks({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
     <SettingRow label="Incoming webhooks">
       <Switch checked={settings.allowWebhooks !== false} label="Incoming webhooks" onChange={(v) => void save({ allowWebhooks: v })} />
-    </SettingRow>
-  )
-}
-
-const QUARTER_HOURS = Array.from({ length: 96 }, (_, i) => `${String(i >> 2).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`)
-const clock = (t: string) => new Date(2000, 0, 1, +t.slice(0, 2), +t.slice(3)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-
-/** Morning note time. Off, or a time; changing the time while on leaves it on. */
-function MorningNote() {
-  type Cfg = { agentId: string | null; morning: { enabled: boolean; time: string; weekdaysOnly: boolean; notify: boolean; sections: Record<string, boolean> }; meetings: { enabled: boolean; leadMinutes: number; notify: boolean; related: boolean } }
-  const [cfg, setCfg] = useState<Cfg | null>(null)
-  const [err, setErr] = useState<unknown>(null)
-  const load = useCallback(() => { setErr(null); req<Cfg>('GET', '/api/briefings/config').then(setCfg).catch(setErr) }, [])
-  useEffect(() => { load() }, [load])
-  if (!cfg) return <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-  const saveChoice = (choice: string) => {
-    const prev = cfg
-    const next = withMorningChoice(cfg, choice)
-    setCfg(next); setErr(null)
-    req<Cfg>('PUT', '/api/briefings/config', next).then(setCfg).catch((e) => { setCfg(prev); setErr(e) })
-  }
-  const times = QUARTER_HOURS.includes(cfg.morning.time) ? QUARTER_HOURS : [cfg.morning.time, ...QUARTER_HOURS]
-  return (
-    <>
-      <ErrorBanner error={err} onRetry={() => saveChoice(morningValue(cfg.morning))} onDismiss={() => setErr(null)} />
-      <SettingRow label={PLAIN.morningLabel} desc={PLAIN.morningHint}>
-        {(id) => (
-          <select id={id} aria-label={PLAIN.morningLabel} value={morningValue(cfg.morning)} onChange={(e) => saveChoice(e.target.value)}>
-            <option value={MORNING_OFF}>Off</option>
-            {times.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
-          </select>
-        )}
-      </SettingRow>
-    </>
-  )
-}
-
-const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
-
-/** Background check-ins that leave a note in the Inbox. "Run now" is for Dev mode. */
-function ProactiveCheckins({ devMode, saveSettings }: { devMode: boolean; saveSettings: Save }) {
-  type Cfg = { enabled: boolean; everyHours: number; idleCheckin: boolean }
-  const [cfg, setCfg] = useState<Cfg | null>(null)
-  const [err, setErr] = useState<unknown>(null)
-  const [ran, setRan] = useState<string | null>(null)
-  const load = useCallback(() => { setErr(null); req<Cfg>('GET', '/api/proactive/config').then(setCfg).catch(setErr) }, [])
-  useEffect(() => { load() }, [load])
-  if (!cfg) return <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-  const save = (next: Cfg) => {
-    const prev = cfg
-    setCfg(next); setErr(null)
-    req<Cfg>('PUT', '/api/proactive/config', next).then(setCfg).catch((e) => { setCfg(prev); setErr(e) })
-  }
-  const run = () => { setRan('Checking…'); req<{ published: number }>('POST', '/api/proactive/sweep').then((r) => setRan(r.published ? `Added ${r.published} to your Inbox` : 'Nothing new')).catch((e) => { setRan(null); setErr(e) }) }
-  return (
-    <>
-      <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <SettingRow label="Proactive check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in the Inbox when something needs you. It never sends or books anything.">
-        <Switch checked={cfg.enabled} label="Proactive check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
-      </SettingRow>
-      <SettingRow label="Check every" desc="How often it looks.">
-        {(id) => (
-          <select id={id} aria-label="Check every" value={cfg.everyHours} disabled={!cfg.enabled} onChange={(e) => save({ ...cfg, everyHours: Number(e.target.value) })}>
-            {(CHECK_HOURS.includes(cfg.everyHours) ? CHECK_HOURS : [cfg.everyHours, ...CHECK_HOURS]).map((h) => <option key={h} value={h}>{h === 1 ? '1 hour' : `${h} hours`}</option>)}
-          </select>
-        )}
-      </SettingRow>
-      {cfg.enabled && <SchemaSettings id="proactive" save={saveSettings} />}
-      {devMode && (
-        <SettingRow label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
-          <button className="btn" disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>Run now</button>
-        </SettingRow>
-      )}
-    </>
-  )
-}
-
-/** Long replies kept as files. The switch lives in General, in plain words. */
-function SaveLongReplies() {
-  const [on, setOn] = useState<boolean | null>(null)
-  useEffect(() => { api.libraryAutoSave().then((s) => setOn(s.autoSave)).catch(() => setOn(null)) }, [])
-  if (on === null) return null
-  const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
-  return (
-    <SettingRow label="Save long replies as files">
-      <Switch checked={on} label="Save long replies as files" onChange={set} />
     </SettingRow>
   )
 }
@@ -593,13 +472,16 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
       <Sec title="Needs your OK">
         <SettingRow label="Waiting on you" desc={waiting === 0 ? 'Nothing is waiting.' : `${waiting} ${waiting === 1 ? 'request is' : 'requests are'} waiting in Inbox.`}>{link('Open Inbox', () => goto('inbox'))}</SettingRow>
       </Sec>
-      <Sec title="Standing permissions"><StandingPermissions /></Sec>
-      <Sec title="Trusted domains"><TrustedDomains save={save} /></Sec>
       <Sec title="Always ask me before"><DangerList save={save} /></Sec>
       <Sec title="Standing rules">
         <AutoReview save={save} />
         <SettingRow label="Messages allowed recipients" desc="People the Bot may text without asking.">{link('Open Messages', () => goto('apps', 'imessage'))}</SettingRow>
         <SettingRow label="Google accounts" desc="What each account may do, from read-only to sending.">{link('Open Google', () => goto('apps', 'google'))}</SettingRow>
+      </Sec>
+      <Sec title="Exceptions">
+        <StandingPermissions />
+        <TrustedDomains save={save} />
+        <SkipPermissions />
       </Sec>
       <Sec title="Interrupted work"><ResumeSetting /></Sec>
       <Sec title="Activity">
@@ -607,6 +489,27 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
       </Sec>
       {devMode && <Sec title="Per-action approvals"><ApprovalSection save={save} /><Corrections /><QuickChecks save={save} part="model" /></Sec>}
     </>
+  )
+}
+
+/** Bots running with Skip permissions. Read-only list: it can be turned off here, never on. */
+function SkipPermissions() {
+  const { agents, refreshAgents } = useApp()
+  const rows = agents.filter((a) => a.skipPermissions)
+  const [err, setErr] = useState<string | null>(null)
+  return (
+    <div className="stack gap">
+      <span className="item-title">Skip permissions by Bot</span>
+      <p className="hint desc">Bots that run without asking, set in the message box.</p>
+      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {rows.length === 0 && <span className="hint">None.</span>}
+      {rows.map((a) => (
+        <div key={a.id} className="row gap">
+          <span className="grow">{a.name}</span>
+          <button type="button" className="btn sm ghost" aria-label={`Turn off skip permissions for ${a.name}`} onClick={() => api.updateAgent(a.id, { skipPermissions: false }).then(() => { setErr(null); return refreshAgents() }).catch((e) => setErr(errText(e)))}>Turn off</button>
+        </div>
+      ))}
+    </div>
   )
 }
 
