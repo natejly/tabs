@@ -31,7 +31,7 @@ import { stoppable } from '../lib/replies'
 import { describeTool } from './entries/ToolCard'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
-import { StatusIndicator, TypingIndicator } from './TypingIndicator'
+import { StatusIndicator, StopReply, TypingIndicator } from './TypingIndicator'
 import { statusBots, typingBots } from '../lib/typing'
 import { childStatus } from '../lib/childStatus'
 import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
@@ -342,6 +342,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const thinking = crew ? thinkingLine((floor?.thinking ?? []).map((id) => agents.find((a) => a.id === id)?.name ?? 'A Bot')) : null
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) ? [agent.id] : []
+  const turnId = crew ? undefined : agent?.answering?.at(-1)
+  const stop = turnId && agent ? <StopReply key={turnId} agentId={agent.id} messageId={turnId} /> : undefined
   const typing = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   const statusing = devMode ? [] : statusBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
   // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
@@ -428,9 +430,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
-          {presence && devMode && <Presence agent={presence} />}
-          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
-          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} />)}
+          {presence && devMode && <Presence agent={presence} stop={stop} />}
+          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} stop={stop} />)}
+          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} stop={stop} />)}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => right({ t: 'openPane', req: { tab: 'Details' } })} />}
           {crew && devMode && !!thinking && <div className="crew-thinking" role="status"><span className="dot thinking" aria-hidden="true" /> {thinking}</div>}
         </div>

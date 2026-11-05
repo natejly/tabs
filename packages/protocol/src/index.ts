@@ -394,6 +394,8 @@ export interface Agent {
   kind: 'bot'
   isMain: boolean
   status: AgentStatus
+  /** Owner turns running now, oldest first (entry ids of their messages): Stop on one aborts just that turn. */
+  answering?: string[]
   currentSessionId: string
   approvalModes?: Partial<Record<Surface, Mode>>
   proactivity?: Proactivity
