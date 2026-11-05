@@ -64,6 +64,16 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res, rej)
   signal?.addEventListener('abort', onAbort, { once: true })
 })
 
+// ponytail: host/path heuristic. An unknown identity provider that shows no detectable gate still ends the wait early; a false positive only means waiting until the timeout.
+const SIGNIN_HOST = /^(login|signin|sso|cas|idp|auth|adfs|shibboleth|okta|onelogin|auth0|pingidentity|duosecurity|microsoftonline|accounts)$/
+const SIGNIN_PATH = new Set(['cas', 'saml', 'saml2', 'sso', 'oauth', 'oauth2', 'login', 'signin', 'idp'])
+function looksLikeSignIn(url: string): boolean {
+  try {
+    const u = new URL(url)
+    return u.hostname.toLowerCase().split('.').some((l) => SIGNIN_HOST.test(l)) || u.pathname.toLowerCase().split('/').some((seg) => SIGNIN_PATH.has(seg))
+  } catch { return false }
+}
+
 /** Focus the tab, tell the owner, then wait until the page moves on (URL change or the sign-in/captcha/2FA wall is gone). Never clicks or types. */
 async function handoff(ctx: Ctx, args: Record<string, unknown>, o: { signal?: AbortSignal; agentId?: string }): Promise<string> {
   const b = brokerFor(ctx)
@@ -77,12 +87,17 @@ async function handoff(ctx: Ctx, args: Record<string, unknown>, o: { signal?: Ab
   ctx.inbox.publish({ id, pluginId: 'chromectl', agentId: o.agentId ?? '', kind: 'question', title: `${what} needed in Chrome`, summary: `Sign in / captcha / 2FA needed in your Chrome for ${site}: open the focused tab and finish, then I will continue.`, href: o.agentId ? `chat/${o.agentId}` : 'inbox', actionable: true })
   try {
     const end = Date.now() + secs * 1000
+    const detect = () => b.send<{ kind: string | null }>('detect_gate', { tabId }, o).catch(() => undefined)
+    // A landing page can show no wall yet (a bare "NetID Login" link), and clicking it moves the tab to the SSO host: only a seen wall, or a move to a non-sign-in page, means done.
+    let seen = (await detect())?.kind != null
     while (Date.now() < end) {
       await sleep(Math.min(handoffTiming.pollMs, Math.max(0, end - Date.now())), o.signal)
       const info = await b.send<{ url?: string }>('info', { tabId }, o)
-      if (info.url && info.url !== r.url) return `Done: the owner finished and the tab moved on to ${info.url}. Read the page to continue.`
-      const gate = await b.send<{ kind: string | null }>('detect_gate', { tabId }, o).catch(() => undefined)
-      if (gate && gate.kind === null) return 'Done: the sign-in / captcha / 2FA wall is gone. Read the page to continue.'
+      const gate = await detect()
+      const moved = !!info.url && info.url !== r.url
+      if (gate?.kind || (moved && looksLikeSignIn(info.url!))) seen = true
+      else if (moved) return `Done: the owner finished and the tab moved on to ${info.url}. Read the page to continue.`
+      else if (seen && gate && gate.kind === null) return 'Done: the sign-in / captcha / 2FA wall is gone. Read the page to continue.'
     }
     return `Timed out after ${Math.round(secs)}s waiting for the owner. Tell them the tab on ${site} still needs them, and stop; do not retry.`
   } finally { try { ctx.inbox.retract(id) } catch { /* inbox down */ } }
