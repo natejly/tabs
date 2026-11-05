@@ -127,6 +127,10 @@ const groupRss = (pgid: number): number => {
   } catch { return 0 }
 }
 
+// Jobs are detached so a timeout can kill the whole tree, which means they'd outlive us; main.ts's SIGTERM/SIGINT handlers call process.exit, so 'exit' covers the server.
+const liveGroups = new Set<number>()
+process.on('exit', () => { for (const g of liveGroups) try { process.kill(-g, 'SIGKILL') } catch { /* gone */ } })
+
 export async function runSandboxed(o: SandboxOpts): Promise<SandboxResult> {
   const timeoutMs = o.timeoutMs ?? 120_000, memBytes = o.memBytes ?? 2 * 1024 ** 3, maxOut = o.maxOutputBytes ?? 200 << 20, maxStdio = o.maxStdioBytes ?? 1 << 20
   const maxFile = o.maxFileBytes ?? maxOut
@@ -142,6 +146,7 @@ export async function runSandboxed(o: SandboxOpts): Promise<SandboxResult> {
     const { cmd, args } = sandboxCmd(o, rt, files, outDir, tmp, ['/bin/sh', '-c', ul, 'sh', o.cmd, ...o.args])
     const child = spawn(cmd, args, { cwd: o.cwd ?? outDir, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const pgid = child.pid!
+    if (pgid) liveGroups.add(pgid)
     let killedFor: SandboxResult['killedFor']
     const kill = (why: NonNullable<SandboxResult['killedFor']>) => { killedFor ??= why; try { process.kill(-pgid, 'SIGKILL') } catch { /* gone */ } }
     const cap = (s: NodeJS.ReadableStream) => { let b = Buffer.alloc(0); s.on('data', (c: Buffer) => { if (b.length < maxStdio) b = Buffer.concat([b, c.subarray(0, maxStdio - b.length)]) }); return () => b.toString('utf8') }
@@ -157,6 +162,7 @@ export async function runSandboxed(o: SandboxOpts): Promise<SandboxResult> {
     })
     clearTimeout(timer); clearInterval(poll)
     try { process.kill(-pgid, 'SIGKILL') } catch { /* nothing left, the usual case */ } // stragglers that outlived the leader
+    liveGroups.delete(pgid)
     if (signal === 'SIGXFSZ') killedFor ??= 'size'
     const removed = sanitizeOut(outDir)
     if (!killedFor && dirBytes(outDir) > maxOut) killedFor = 'size'
