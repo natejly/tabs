@@ -272,3 +272,24 @@ t('E19: auto mode on boot does not resume claude-code while halted; after Resume
   await new Promise((res) => setTimeout(res, 50))
   assert.equal(seen.length, 1)
 })
+
+test('task resume on a model that refuses background turns: no prompt, no "Resumed", an honest note', async () => {
+  const claude = Object.assign(new FakeClaude([]), { runsUnattended: () => false })
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const agentId = ctx.agents.ensureMain().id
+    ctx.agents.update(agentId, { model: 'claude-cli:claude-sonnet-5-5' })
+    const sent: unknown[] = []
+    ctx.loop.sendPrompt = (async (r: unknown) => void sent.push(r)) as never
+    const e: JEntry = { id: 'task:t1', kind: 'task', title: 'build it', status: 'interrupted', agentId, startedAt: 1, updatedAt: 1, interruptedAt: 2, data: { taskId: 't1' } }
+    stateOf(ctx).j.entries.set(e.id, e)
+    const r = await resumeEntry(ctx, stateOf(ctx).j, e.id)
+    assert.equal(sent.length, 0)
+    const texts = ctx.tx.page(agentId).flatMap((x) => (x.body.kind === 'assistant_text' ? [x.body.text] : []))
+    assert.equal(texts.length, 1)
+    assert.match(texts[0]!, /"build it" was interrupted by a restart and was not re-run/)
+    assert.match(texts[0]!, /only runs chats the owner starts/)
+    assert.doesNotMatch(texts[0]!, /Resumed/)
+    assert.equal(r.status, 'resumed')
+  } finally { cleanup() }
+})
