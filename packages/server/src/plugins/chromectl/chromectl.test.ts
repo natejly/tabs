@@ -506,11 +506,11 @@ test('chrome handoff: notifies, returns after URL change, times out, aborts; nev
   await new Promise((r) => setTimeout(r, 40))
   assert.equal(items().length, 1)
   assert.match(items()[0]!.summary, /example\.com/)
-  url = 'https://app.example.com/home'
+  url = 'https://app.example.com/home'; gate = null // the real app page has no wall
   assert.match(await p, /Done: .*app\.example\.com/)
   assert.equal(items().length, 0) // retracted
   // gate disappearing also ends it
-  url = 'https://login.example.com/'
+  url = 'https://login.example.com/'; gate = 'login'
   const p2 = chromeTool.run(prep, tc())
   await new Promise((r) => setTimeout(r, 30)); gate = null
   assert.match(await p2, /wall is gone/)
@@ -524,6 +524,46 @@ test('chrome handoff: notifies, returns after URL change, times out, aborts; nev
   await assert.rejects(p3, /Cancelled/)
   assert.equal(items().length, 0)
   assert.ok(!ext.sent.some((m) => ['click', 'type', 'key'].includes(m.cmd)))
+  handoffTiming.pollMs = 2000
+})
+
+test('chrome handoff: a bare landing page and the SSO hops do not end the wait; the first normal page does', async () => {
+  const { ctx, connect, tc } = await mk()
+  handoffTiming.pollMs = 10
+  const ext = connect()
+  let url = 'https://canvas.example.edu/'
+  let gate: string | null = null
+  ext.handle = (cmd) => cmd === 'info' ? { url } : cmd === 'detect_gate' ? { kind: gate } : cmd === 'handoff' ? { url, title: 'Canvas', tabId: 3 } : { text: 'ok' }
+  const prep = await chromeTool.prepare!({ action: 'handoff', reason: 'login' }, { ctx, t: tc().t, turn: tc().turn, signal: new AbortController().signal })
+  let out: string | undefined
+  const p = chromeTool.run(prep, tc()).then((v) => { out = v })
+  const still = async () => { await new Promise((r) => setTimeout(r, 60)); assert.equal(out, undefined) }
+  await still() // landing page, no wall, URL unmoved
+  url = 'https://secure.its.example.edu/cas/login'; gate = 'login'; await still()
+  url = 'https://api-1.duosecurity.com/frame'; gate = null; await still()
+  url = 'https://school.instructure.com/'
+  await p
+  assert.match(out!, /Done: .*moved on to https:\/\/school\.instructure\.com\//)
+  handoffTiming.pollMs = 2000
+})
+
+test('chrome handoff: a null gate on an unmoved URL is not evidence; a seen wall clearing on the same URL is; a normal app URL ends at once', async () => {
+  const { ctx, connect, tc } = await mk()
+  handoffTiming.pollMs = 10
+  const ext = connect()
+  let url = 'https://canvas.example.edu/'
+  let gate: string | null = null
+  ext.handle = (cmd) => cmd === 'info' ? { url } : cmd === 'detect_gate' ? { kind: gate } : cmd === 'handoff' ? { url: 'https://canvas.example.edu/', tabId: 3 } : { text: 'ok' }
+  const prep = await chromeTool.prepare!({ action: 'handoff', reason: 'login' }, { ctx, t: tc().t, turn: tc().turn, signal: new AbortController().signal })
+  const never = await chromeTool.run({ ...prep, timeout_seconds: 0.2 }, tc())
+  assert.match(never, /Timed out/)
+  assert.doesNotMatch(never, /wall is gone/)
+  gate = 'login'
+  const p = chromeTool.run(prep, tc())
+  await new Promise((r) => setTimeout(r, 40)); gate = null
+  assert.match(await p, /wall is gone/)
+  url = 'https://school.instructure.com/courses'
+  assert.match(await chromeTool.run(prep, tc()), /moved on to https:\/\/school\.instructure\.com\/courses/)
   handoffTiming.pollMs = 2000
 })
 
