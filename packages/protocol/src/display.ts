@@ -217,7 +217,7 @@ export function approvalTitle(a: { title: string; toolName?: string; surface?: S
   return t.replace('{bot}', who).replace("Boathouse's computer", `${who}'s computer`) + q
 }
 
-/** "Remembers writing files for this chat only": what "Allow in this chat" covers, in words. `scope` is the server label ("Bash: git status*"). */
+/** "Remembers writing files for this chat only": what "Allow for this chat" covers, in words. `scope` is the server label ("Bash: git status*"). */
 export function chatScopeHint(a: { toolName?: string; chatScope?: string }): string {
   const known = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName]![1] : ''
   const pattern = /^[^:]+: (.+)$/.exec(a.chatScope ?? '')?.[1]
@@ -225,11 +225,11 @@ export function chatScopeHint(a: { toolName?: string; chatScope?: string }): str
   return `Remembers ${what} for this chat only`
 }
 
-/** Hover text for "Always allow (all chats)": the grant is per Bot, every chat. */
+/** Hover text for "Always allow": the grant is per Bot, every chat. */
 export function grantHint(a: { toolName?: string }, bot: string): string {
   const what = a.toolName && Object.hasOwn(TOOLS, a.toolName) ? TOOLS[a.toolName]![1] : a.toolName ? (known(a.toolName, {}) ?? worded(a.toolName)).toLowerCase() : 'this'
   return `Stops asking before ${what}, in every chat with ${bot || 'this Bot'}`
 }
 
-export const APPROVAL_ALWAYS_LABEL = 'Always allow (all chats)'
-export const APPROVAL_CHAT_LABEL = 'Allow in this chat'
+export const APPROVAL_ALWAYS_LABEL = 'Always allow'
+export const APPROVAL_CHAT_LABEL = 'Allow for this chat'
