@@ -95,6 +95,9 @@ export function parseApprovals(body: unknown): string[] | null {
 /** Daemon respawn delay: 2 s doubling to 60 s. */
 export const daemonBackoffMs = (attempt: number): number => Math.min(60_000, 2000 * 2 ** Math.max(0, attempt))
 
+/** For writes fired from timers: a throw there reaches uncaughtException and its crash dialog. Warns once per outage. */
+export function bestEffort(write: () => void, warn: (e: unknown) => void): () => void { let failing = false; return () => { try { write(); failing = false } catch (e) { if (!failing) warn(e); failing = true } } }
+
 /** SSE reconnect delay: 1 s doubling to 15 s. */
 export const sseBackoffMs = (attempt: number): number => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
 

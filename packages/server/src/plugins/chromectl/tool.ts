@@ -43,8 +43,8 @@ export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, si
   const action = input.action as string
   if (!ACTIONS.includes(action as never)) throw new Error(`Unknown action "${action}"`)
   const b = brokerFor(ctx)
-  if (!b.connected) { noteDisconnect(ctx, who); throw new Error(b.notConnected()) }
-  if (b.stopped) throw new Error(STOPPED)
+  if (!b.connected) { noteDisconnect(ctx, who); throw new ChromeError('not_connected', b.notConnected()) }
+  if (b.stopped) throw new ChromeError('stopped', STOPPED)
   if (b.granted === false && NEEDS_DEBUGGER.has(action)) throw new Error(NEEDS_PERMISSION) // strictly false: null (unknown) keeps today's behaviour
   let url: string | undefined
   let target: Info['target']
@@ -56,7 +56,7 @@ export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, si
       const info = await b.send<{ url?: string; target?: typeof target }>('info', { tabId: input.tabId, ref: input.ref, coordinate: input.coordinate }, { signal })
       url = info.url
       target = info.target
-    } catch (e) { throw e instanceof ChromeError ? new Error(e.message) : e }
+    } catch (e) { throw e }
   }
   const c = classify(action, { url, target, keys: typeof input.keys === 'string' ? input.keys : undefined, sites: getSites(ctx) })
   const host = url ? grantHost(url) : undefined
@@ -140,7 +140,7 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
     if (r.jpegBase64) o.attach?.(r.jpegBase64)
     return guard(ctx, site, r.text)
   } catch (e) {
-    if (e instanceof ChromeError && (e.code === 'stopped' || e.code === 'not_connected')) { if (e.code === 'not_connected') noteDisconnect(ctx, { source: o.source, agentId: o.agentId }); return e.message }
+    if (e instanceof ChromeError && e.code === 'not_connected') noteDisconnect(ctx, { source: o.source, agentId: o.agentId })
     throw e
   }
 }

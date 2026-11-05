@@ -12,6 +12,8 @@ export const ZIP_MAX_RATIO = 100, ZIP_RATIO_FLOOR = 64 * MB, ZIP_MAX_ENTRIES = 2
 export const EXTRACT_READ_MAX = 100 * MB
 /** The disk must keep at least this much free (or 2x the incoming upload when that is bigger). */
 export const DISK_MIN_FREE = 500 * MB
+/** Automatic backups copy the whole DB, so they stop below BACKUP_MIN_FREE (a full disk is worse than a stale backup); the health check warns below WARN_FREE. */
+export const GB = 1024 * MB, DISK_WARN_FREE = 5 * GB, DISK_BACKUP_MIN_FREE = 2 * GB
 /** A 610-page PDF takes ~11 s on an idle laptop and a cold worker several seconds more on a busy one. */
 export const EXTRACT_TIMEOUT_MS = 60_000
 /** Anthropic caps a request at 32 MB and base64 adds a third: native PDFs together stay under this many raw bytes, else the text goes instead. */
