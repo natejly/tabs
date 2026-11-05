@@ -5,7 +5,7 @@ import { expect, test } from '../fixtures'
 // The fake provider scripts one tool per prompt, so "a retry that succeeds" is covered by the unit tests (failedSteps); here a failing turn and a succeeding turn.
 const ENTRIES = {
   'honesty-fail': { match: 'honesty fail', tool: 'file_read', input: { path: 'honesty/missing-note.md' } },
-  'honesty-ok': { match: 'honesty ok', tool: 'calendar_list', input: {} },
+  'honesty-ok': { match: 'honesty ok', tool: 'file_list', input: {} },
 }
 let before = ''
 test.beforeEach(async ({ env }) => {
