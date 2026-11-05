@@ -1721,6 +1721,7 @@ export class Loop {
         ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal, steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         readBefore: softTaint,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
+        turnId: guard.turnId,
         attach(imgs, th) {
           for (const i of imgs) images.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 } })
           if (th) thumb = th

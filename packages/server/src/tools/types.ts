@@ -50,6 +50,8 @@ export interface ToolCtx {
   signal: AbortSignal
   /** Aborted when the owner sends a message into this turn while the call runs: a tool that only waits (a poll, a foreground worker) returns early. Not a cancel; the turn goes on. */
   steerSignal?: AbortSignal
+  /** The turn this call runs in: the id the loop gives the approval gate as `run`, so a tool that asks itself shares that turn's card folding and one away push. */
+  turnId?: string
   toolUseId: string
   /** The transcript entry of this call. */
   toolEntryId: string
