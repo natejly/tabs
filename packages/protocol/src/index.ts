@@ -1235,7 +1235,7 @@ export interface CredentialResponse { credential: string }
 // ---- Agent inbox: everything waiting on the owner, across Bots and crews ----
 export type InboxKind = 'approval' | 'question' | 'held' | 'result' | 'file' | 'info'
 /** An inline button on a row. `input` is passed back to the publishing plugin's `inbox.act`. */
-export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string; /** An in-app link (`connect:<app>[:<encoded account id>]`) the client follows instead of calling the action. Anything else is dropped on publish. */ navigate?: string }
+export interface InboxAction { id: string; label: string; style?: 'primary' | 'danger'; /** Home device only: a paired device's click is refused. */ ownerOnly?: boolean; input?: Record<string, string>; /** An https link the client opens outside the app instead of calling the action. Anything else is dropped on publish. */ url?: string; /** An in-app link (`connect:<app>[:<encoded account id>]`) the client follows instead of calling the action. Anything else is dropped on publish. */ navigate?: string }
 export interface InboxItem {
   /** Stable per source thing, e.g. `approval:<approvalId>`, `widget:<entryId>`: publishing it again updates it. */
   id: string
@@ -1254,6 +1254,8 @@ export interface InboxItem {
   actions?: InboxAction[]
   /** Approval items: the card's action hash, checked server-side when an inline action runs. */
   actionHash?: string
+  /** Publishing a different revision marks the row unread and moves it up; absent = upsert keeps read/position. */
+  revision?: string
   read: boolean
   archived: boolean
 }

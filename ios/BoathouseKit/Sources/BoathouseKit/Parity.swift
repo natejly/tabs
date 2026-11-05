@@ -151,6 +151,7 @@ public enum InboxModel {
     public enum ActionRoute: Equatable { case open(URL), call, hidden }
     /// How iOS handles a server action: https `url` opens externally (never other schemes), `navigate` is desktop-only, else call it.
     public static func route(_ a: InboxAction) -> ActionRoute {
+        if a.ownerOnly == true { return .hidden }
         if let u = a.url { if let url = URL(string: u), url.scheme?.lowercased() == "https", url.host != nil { return .open(url) }; return .hidden }
         return a.navigate != nil ? .hidden : .call
     }

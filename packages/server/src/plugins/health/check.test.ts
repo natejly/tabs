@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
 import { accounts, FULL_PERMS, scopesFor } from '../google/client.js'
-import { collectHealth, publishHealth } from './check.js'
+import type { Ctx } from '../../ctx.js'
+import { HttpError } from '../../util.js'
+import { collectHealth, publishHealth, watchResume } from './check.js'
 
 const bins = { cursor: true, claude: true }
 
@@ -87,4 +89,184 @@ test('health reminds about routines left paused by Stop all, read-only, and not 
     ctx.settings.setHalted(true) // owner just pressed Stop all: they know
     assert.equal(ids(collectHealth(ctx, bins)).length, 0)
   } finally { cleanup() }
+})
+
+/** A ctx where the only findings are the ones the test makes: Google off, key set, a Mac connected, CLIs present. */
+const quiet = () => {
+  const saved = [process.env.ANTHROPIC_API_KEY, process.env.CLAUDE_KEY]
+  process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
+  delete process.env.CLAUDE_KEY
+  const m = makeCtx(new FakeClaude([]))
+  addMac(m.ctx)
+  const main = m.ctx.agents.ensureMain()
+  m.ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') })
+  const pass = (b: { cursor: boolean; claude: boolean } = bins) => publishHealth(m.ctx, collectHealth(m.ctx, b))
+  const mk = (name: string) => m.ctx.scheduler.create(main.id, { name, prompt: 'p', cron: '0 9 * * 1' })
+  const row = () => m.ctx.inbox.get('health:daily')
+  const read = () => m.ctx.inbox.markRead('health:daily', true)
+  const tick = () => new Promise((r) => setTimeout(r, 5))
+  const stopAll = (...ids: string[]) => { for (const id of ids) m.ctx.scheduler.update(id, { paused: true, pausedBy: 'halt' }) }
+  return { ...m, main, pass, mk, row, read, tick, stopAll, cleanup: () => { if (saved[0] === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved[0]; if (saved[1] !== undefined) process.env.CLAUDE_KEY = saved[1]; m.cleanup() } }
+}
+
+test('health row: a new finding re-alerts a read row and moves it up; unchanged or fewer findings leave it read', async () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.read, false)
+    s.read()
+    const t0 = s.row()!.createdAt
+    const rev0 = s.row()!.revision
+    s.pass({ cursor: false, claude: true }) // unchanged
+    assert.deepEqual([s.row()!.read, s.row()!.createdAt, s.row()!.revision], [true, t0, rev0])
+    await s.tick()
+    s.pass({ cursor: false, claude: false }) // new finding
+    assert.equal(s.row()!.read, false)
+    assert.ok(s.row()!.createdAt > t0)
+    s.read()
+    const rev1 = s.row()!.revision
+    s.pass({ cursor: false, claude: true }) // one removed
+    assert.deepEqual([s.row()!.read, s.row()!.revision], [true, rev1])
+    assert.match(s.row()!.summary, /Cursor/)
+    assert.doesNotMatch(s.row()!.summary, /Claude CLI/)
+  } finally { s.cleanup() }
+})
+
+test('health row: a finding fixed and later broken again with the same id alerts again', () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true }); s.read()
+    s.pass({ cursor: false, claude: false }); s.read() // two findings
+    s.pass({ cursor: false, claude: true }) // claude fixed, row stays read
+    assert.equal(s.row()!.read, true)
+    s.pass({ cursor: false, claude: false }) // claude broken again: same ids as before
+    assert.equal(s.row()!.read, false)
+  } finally { s.cleanup() }
+})
+
+test('health row: all clear retracts, and the next finding is a fresh unread row', () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true }); s.read()
+    s.pass()
+    assert.equal(s.row(), undefined)
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.read, false)
+  } finally { s.cleanup() }
+})
+
+test('health row: a row from before revisions (no state, read) alerts once, then stays read', () => {
+  const s = quiet()
+  try {
+    s.ctx.inbox.publish({ id: 'health:daily', pluginId: 'health', agentId: s.main.id, kind: 'info', title: 't', summary: 's', actionable: false, href: `chat/${s.main.id}` })
+    s.read()
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.read, false)
+    s.read()
+    s.pass({ cursor: false, claude: true }) // same findings again (a restart)
+    assert.equal(s.row()!.read, true)
+  } finally { s.cleanup() }
+})
+
+test('health row: a second routine paused by Stop all re-alerts; resuming one of two does not', () => {
+  const s = quiet()
+  try {
+    const a = s.mk('A'), b = s.mk('B')
+    s.stopAll(a.id)
+    s.pass(); s.read()
+    s.stopAll(b.id)
+    s.pass()
+    assert.equal(s.row()!.read, false)
+    assert.match(s.row()!.title, /2 routines/)
+    s.read()
+    s.ctx.scheduler.update(a.id, { paused: false })
+    s.pass()
+    assert.equal(s.row()!.read, true)
+    assert.match(s.row()!.title, /1 routine /)
+  } finally { s.cleanup() }
+})
+
+test('health row: the Resume action exists only with the halt finding, is ownerOnly, and the halt finding sorts first', () => {
+  const s = quiet()
+  try {
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.actionable, false)
+    assert.equal(s.row()!.actions, undefined)
+    s.stopAll(s.mk('A').id)
+    assert.equal(collectHealth(s.ctx, { cursor: false, claude: true })[0]!.id, 'halt-paused-routines')
+    s.pass({ cursor: false, claude: true })
+    assert.equal(s.row()!.actionable, true)
+    assert.deepEqual(s.row()!.actions, [{ id: 'resume-halt-paused', label: 'Resume routines', style: 'primary', ownerOnly: true }])
+    s.pass({ cursor: true, claude: true }) // only the halt finding left
+    assert.equal(s.row()!.actions!.length, 1)
+  } finally { s.cleanup() }
+})
+
+test('health act: resumes only Stop-all pauses, audits, updates the row; refused while halted', async () => {
+  const s = quiet()
+  try {
+    const a = s.mk('A'), b = s.mk('B'), owner = s.mk('Owner')
+    s.ctx.scheduler.update(owner.id, { paused: true })
+    s.stopAll(a.id, b.id)
+    s.pass()
+    s.ctx.settings.setHalted(true)
+    await assert.rejects(s.ctx.inbox.act('health:daily', 'resume-halt-paused', { owner: true }), (e) => e instanceof HttpError && e.status === 409)
+    assert.equal(s.ctx.scheduler.get(a.id)!.paused, true)
+    s.ctx.settings.setHalted(false)
+    await assert.rejects(s.ctx.inbox.act('health:daily', 'nope', { owner: true }), { status: 400 })
+    assert.equal(await s.ctx.inbox.act('health:daily', 'resume-halt-paused', { owner: true }), true)
+    assert.deepEqual([a, b, owner].map((r) => s.ctx.scheduler.get(r.id)!.paused), [false, false, true])
+    const log = (s.ctx.db.prepare("SELECT data FROM audit WHERE kind='kill_switch'").all() as { data: string }[]).map((r) => JSON.parse(r.data))
+    assert.ok(log.some((d) => d.action === 'resume-routines' && d.resumedHaltPaused === 2 && d.via === 'inbox'))
+    assert.equal(s.row(), undefined) // nothing else wrong: all clear
+  } finally { s.cleanup() }
+})
+
+test('watchResume: runs once, debounced, after halted goes true to false; ignores the rest; unsubscribe cancels', async () => {
+  const s = quiet()
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  try {
+    let n = 0
+    const off = watchResume(s.ctx, () => n++, 30)
+    s.ctx.settings.setHalted(false) // false -> false
+    await wait(60); assert.equal(n, 0)
+    s.ctx.settings.setHalted(true)
+    s.ctx.settings.setHalted(false); s.ctx.settings.setHalted(true); s.ctx.settings.setHalted(false) // two resumes in a row: one run
+    await wait(80); assert.equal(n, 1)
+    s.ctx.settings.setHalted(true); s.ctx.settings.setHalted(false)
+    s.ctx.settings.setHalted(true) // halted again before it fires
+    await wait(80); assert.equal(n, 1)
+    s.ctx.settings.setHalted(false)
+    off() // pending run cancelled
+    await wait(80); assert.equal(n, 1)
+
+    // routine events count only while the row offers Resume
+    const r = s.mk('R')
+    const off2 = watchResume(s.ctx, () => n++, 30)
+    s.ctx.scheduler.update(r.id, { name: 'R2' })
+    await wait(80); assert.equal(n, 1)
+    s.stopAll(r.id); s.pass()
+    s.ctx.scheduler.update(r.id, { name: 'R3' })
+    await wait(80); assert.equal(n, 2)
+    off2()
+  } finally { s.cleanup() }
+})
+
+test('Stop all then Resume: a row that was already read is unread once the delayed check runs; a clean run is not published early', async () => {
+  const s = quiet()
+  try {
+    const a = s.mk('A'), b = s.mk('B')
+    s.stopAll(a.id)
+    s.pass(); s.read() // seen already
+    const run = () => s.pass()
+    const off = watchResume(s.ctx, run, 30)
+    s.ctx.settings.setHalted(true)
+    s.stopAll(b.id)
+    s.ctx.settings.setHalted(false) // Resume: routines stay paused (E29)
+    assert.equal(s.row()!.read, true) // nothing ran yet
+    await new Promise((r) => setTimeout(r, 90))
+    assert.equal(s.row()!.read, false)
+    assert.match(s.row()!.title, /2 routines/)
+    off()
+  } finally { s.cleanup() }
 })

@@ -407,3 +407,52 @@ test('delete: archive is the default; delete removes finished items but not ones
     assert.deepEqual(s.ctx.inbox.list().map((i) => i.id), ['x:wait'])
   } finally { s.cleanup() }
 })
+
+test('revision: same keeps read and position, a different one makes the row unread, unarchived and newest', () => {
+  const s = mk()
+  try {
+    const first = s.ctx.inbox.publish(pub('x:rev', { revision: '1', createdAt: 1000 }))
+    assert.equal(first.read, false) // first publish with a revision is unread
+    s.ctx.inbox.markRead('x:rev', true)
+    s.ctx.inbox.publish(pub('x:newer', { createdAt: 5000 }))
+    const same = s.ctx.inbox.publish(pub('x:rev', { revision: '1', title: 'again', createdAt: 9000 }))
+    assert.deepEqual([same.read, same.createdAt, same.title], [true, 1000, 'again'])
+    s.ctx.inbox.archive('x:rev', true)
+    const bumped = s.ctx.inbox.publish(pub('x:rev', { revision: '2', createdAt: 7000 }))
+    assert.deepEqual([bumped.read, bumped.archived, bumped.createdAt, bumped.revision], [false, false, 7000, '2'])
+    assert.deepEqual(s.ctx.inbox.list().map((i) => i.id), ['x:rev', 'x:newer'])
+  } finally { s.cleanup() }
+})
+
+test('revision: a re-publish without one keeps the stored revision and never bumps, even with new text', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(pub('x:nr', { revision: '1', createdAt: 1000 }))
+    s.ctx.inbox.markRead('x:nr', true)
+    const r = s.ctx.inbox.publish(pub('x:nr', { summary: 'refined intent' }))
+    assert.deepEqual([r.read, r.createdAt, r.revision, r.summary], [true, 1000, '1', 'refined intent'])
+    const later = s.ctx.inbox.publish(pub('x:nr', { revision: '1' }))
+    assert.deepEqual([later.read, later.createdAt], [true, 1000])
+  } finally { s.cleanup() }
+})
+
+test('ownerOnly action: a paired device gets 403 and nothing runs; the owner runs it; ctx.inbox.act without a principal fails closed', async () => {
+  const ran: string[] = []
+  const probe = {
+    id: 'ownerprobe', name: 'Probe', icon: 'terminal', version: '1.0.0', description: 'x', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
+    principal: (_c: unknown, token: string) => (token === 'dev-token' ? { kind: 'device' as const, deviceId: 'phone' } : undefined),
+    inbox: { act: async (_c: unknown, _i: unknown, a: { id: string }) => { ran.push(a.id) } },
+  }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [probe as never])
+  try {
+    const app = createApp(ctx, 'tok')
+    const post = (tok: string) => app.request('/api/inbox/x:o/action', { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify({ action: 'go' }) })
+    ctx.inbox.publish(pub('x:o', { pluginId: 'ownerprobe', actionable: true, actions: [{ id: 'go', label: 'Go', ownerOnly: true }] }))
+    assert.equal(ctx.inbox.get('x:o')!.actions![0]!.ownerOnly, true)
+    assert.equal((await post('dev-token')).status, 403)
+    assert.deepEqual(ran, [])
+    await assert.rejects(ctx.inbox.act('x:o', 'go'), { status: 403 })
+    assert.equal((await post('tok')).status, 200)
+    assert.deepEqual(ran, ['go'])
+  } finally { cleanup() }
+})

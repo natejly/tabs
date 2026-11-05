@@ -804,7 +804,7 @@ export class Loop {
    * A fresh one-shot session for a triggered routine: never the Bot's main session, never queued, no user_message.
    * Quiet (no assistant text, no status change); the owner hears about it only through the `extraTools` it is given.
    */
-  async runIsolated(o: { agent: Agent; text: string; wrapAs: string; why: string; routine: { id: string; runId: string }; tools?: ToolDef[] }): Promise<string> {
+  async runIsolated(o: { agent: Agent; text: string; wrapAs: string; why: string; routine: { id: string; runId: string }; tools?: ToolDef[]; /** Gets the actions whose approval card expired unanswered during the run (plugins can't reach approvals). */ onExpired?: (labels: string[]) => void }): Promise<string> {
     const { ctx } = this
     const scope = `rt:${o.routine.id}` // hidden transcript scope for this routine's tool cards
     const sid = `${scope}:${o.routine.runId}`
@@ -817,6 +817,7 @@ export class Loop {
         signal: ac.signal, quiet: true, source: 'routine', why: o.why, untrusted: true, routine: o.routine, extraTools: o.tools, child: false,
       })
     } finally {
+      o.onExpired?.(ctx.approvals.takeExpired(sid))
       this.isolated.delete(ac)
       ctx.msgs.clear(sid)
       this.snapshots.delete(sid)
@@ -1163,7 +1164,7 @@ export class Loop {
   private halt(o: ConversationOpts, message: string, auditKind: string, data: Record<string, unknown>, finalText: string): string {
     const { t } = o
     this.ctx.audit.log(auditKind, t.agent.id, { ...data, source: o.source ?? 'user' })
-    if (o.quiet) throw new Error(message)
+    if (o.quiet) throw Object.assign(new Error(message), { code: auditKind })
     this.ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'error', message, code: auditKind }, t.author)
     return finalText
   }
@@ -1239,6 +1240,8 @@ export class Loop {
       addItems(manifest, o.noteItems ?? [])
       injP = injectedItems(ctx, t.agent, snap, o.thread).then((items) => { addItems(manifest, items) })
     }
+    // heartbeats (`hb:<agent>`) and non-isolated routine turns reuse their session: yesterday's expiry must not deny today's action. Once per run (converse is not re-entered).
+    if (source === 'routine' || source === 'heartbeat') ctx.approvals.takeExpired(t.mSessionId)
     const guard = new Guard()
     const end = (seen.end = { guard, reason: 'text' as TurnEndReason, rounds: 0 })
     const loopCfg = ctx.settings.get().loop
@@ -1250,6 +1253,7 @@ export class Loop {
     }
     let finalText = ''
     let nudged = false
+    let superseded: string | undefined // a nudged reply stays until a real follow-up replaces it, so a failed retry can't erase it
     const persistence = loopCfg.persistence
     const turnStart = Date.now()
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
@@ -1345,6 +1349,7 @@ export class Loop {
       finalText = msg.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
       const uses = msg.content.filter((b): b is ToolUse => b.type === 'tool_use')
       if (round > 0 && uses.length && isNarration(finalText)) this.blankText(t, finalText)
+      if (superseded && !uses.length && stripNoReply(finalText).trim()) { this.blankText(t, superseded); superseded = undefined }
 
       // Output limit: keep what was written and ask for the rest instead of ending. A cut-off tool_use has an incomplete input, so it is answered "not run", never executed.
       if (msg.stop_reason === 'max_tokens' && !lastRound && guard.cutoffs < MAX_CUTOFFS) {
@@ -1382,7 +1387,7 @@ export class Loop {
       if (!uses.length) {
         if (!nudged && !quiet && !o.child && source === 'user' && claimsDone(finalText) && guard.ran && !guard.verified) {
           nudged = true
-          this.blankText(t, finalText)
+          superseded = finalText
           nudge('done', DONE_NUDGE, round)
           continue
         }
@@ -1391,7 +1396,6 @@ export class Loop {
           const untried = untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used)
           if (untried.length) {
             guard.giveUps++
-            this.blankText(t, finalText)
             nudge('giveup', giveUpNudge(untried), round)
             continue
           }
@@ -1407,7 +1411,7 @@ export class Loop {
           const open = !guard.planNudges && turn.planEntryId ? openSteps(loadCheckpoint(ctx.db, t.agent.id), t.mSessionId) : []
           if (open.length && !planBlocked(finalText)) {
             guard.planNudges++
-            if (!quiet && !/[.!?]\s+\S/.test(finalText.trim())) this.blankText(t, finalText) // a one-line announcement is redundant after the follow-up; anything longer stays
+            if (!quiet && !/[.!?]\s+\S/.test(finalText.trim())) superseded = finalText // a one-line announcement is redundant after the follow-up; anything longer stays
             nudge('plan', planNudge(open.map((s) => s.content)), round)
             continue
           }
@@ -1668,6 +1672,8 @@ export class Loop {
           })
           if (!skip) {
             const g = await ask()
+            // 'cancelled' leaves guard.denied alone, so two instant retries can't halt the run before it reports.
+            if (!g.ok && g.repeat) return finish('cancelled', g.reason, true, JSON.stringify({ denied: true, reason: 'already asked in this run and nobody answered, so it did not run and no new card was shown. Do not retry it; finish your other steps. The owner can see it was skipped.' }))
             // E23: nobody is there to answer an unattended run's card; the model gets a denial it can read and the run goes on (the third one halts it).
             if (!g.ok && source !== 'user' && !signal.aborted && !g.steered) return finish('denied', g.reason, true, JSON.stringify({ denied: true, reason: 'nobody can approve this; do not retry or work around it' }))
             if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course, not a denial

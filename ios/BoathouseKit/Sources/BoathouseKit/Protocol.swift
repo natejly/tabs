@@ -669,6 +669,8 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
 
 public struct InboxAction: Codable, Equatable, Hashable, Sendable {
     public var id: String; public var label: String; public var style: String?; public var input: [String: String]?
+    /// Home device only: the server refuses a paired device's click, so iOS hides it.
+    public var ownerOnly: Bool?
     /// https link the client opens outside the app instead of calling the action.
     public var url: String?
     /// In-app `connect:` link (desktop-only); iOS hides the action.

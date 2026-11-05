@@ -252,7 +252,7 @@ export function describeEdits(before: Record<string, unknown>, after: Record<str
 }
 
 /** `steered`: the owner replied in chat instead; not a denial (nothing counts against the Bot). */
-export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner clicked the card's remember button. */ always?: true; /** `always` and the click came from the owner principal, not a paired device: gates trustedDomains writes. */ ownerAlways?: true; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true }
+export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner clicked the card's remember button. */ always?: true; /** `always` and the click came from the owner principal, not a paired device: gates trustedDomains writes. */ ownerAlways?: true; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true; /** An identical action already expired unanswered in this run: denied at once, no new card. */ repeat?: true }
 
 /**
  * Inbox rows get Approve/Deny buttons only for these low-risk surfaces. Never host_* (the owner's Mac) or outbound (data leaving),
@@ -276,6 +276,8 @@ export class Approvals {
   private told = new Set<string>()
   /** Chats (by session) where the owner allowed their Mac: in memory, so a restart asks again. */
   private macChats = new Set<string>()
+  /** Routine/heartbeat actions whose card expired unanswered: session -> (rule -> label). A repeat is denied at once (never allowed). Matching uses ruleFor, which ignores `content`, nested values and text past 200 chars, so two actions differing only there count as one; that fails closed (not run, listed as skipped). */
+  private expired = new Map<string, Map<string, string>>()
   /** E23: runs that already sent their one push. */
   private pushed = new Set<string>()
   /** run|chat|coalesce key -> the card entry later requests fold into. */
@@ -460,6 +462,12 @@ export class Approvals {
       addEntry('denied', { decidedBy: 'mode', reason: 'needs Touch ID' })
       return { ok: false, reason: 'This needs Touch ID, so it cannot run unattended.' }
     }
+    const quietSrc = p.source === 'routine' || p.source === 'heartbeat' // not task (owner just started it) or user
+    const rule = ruleFor(p.toolName, p.auditInput ?? p.input)
+    if (quietSrc && this.expired.get(t.mSessionId)?.has(rule)) {
+      ctx.audit.log('approval_repeat_denied', t.agent.id, { toolName: p.toolName, surface: p.surface, actionHash: hash })
+      return { ok: false, reason: EXPIRED_REASON, repeat: true }
+    }
     const ttl = touchid ? TOUCHID_TTL_MS : unattended ? this.ttlMs : this.attendedTtlMs
     const expiresAt = Date.now() + ttl
     const rv = await p.review?.().catch(() => undefined)
@@ -517,7 +525,10 @@ export class Approvals {
       if (verdict.edited) return { ok: true, authorizedBy: 'approval', input: verdict.edited, note: describeEdits(p.input, verdict.edited).note, ...always }
       return { ok: true, authorizedBy: 'approval', ...always }
     }
-    if (verdict.r === 'expired') return { ok: false, reason: EXPIRED_REASON }
+    if (verdict.r === 'expired') {
+      if (quietSrc) (this.expired.get(t.mSessionId) ?? this.expired.set(t.mSessionId, new Map()).get(t.mSessionId)!).set(rule, redactSecrets(p.presentation?.summary || p.summary || intent).slice(0, 120))
+      return { ok: false, reason: EXPIRED_REASON }
+    }
     if (verdict.r === 'skipped') return { ok: false, reason: verdict.why!, steered: true }
     return { ok: false, reason: verdict.why === 'interrupted' ? 'Cancelled' : `Denied${verdict.why ? `: ${verdict.why}` : ' by the owner'}` }
   }
@@ -647,6 +658,9 @@ export class Approvals {
     const ids = [...this.waiters.keys()]
     return ids.filter((id) => this.finish(id, 'denied', reason, by)).length
   }
+
+  /** The labels of actions that expired unanswered in this session, then forget them. */
+  takeExpired(session: string): string[] { const m = this.expired.get(session); this.expired.delete(session); return m ? [...m.values()] : [] }
 
   /** First resolution wins: false when the approval was already settled. */
   private finish(approvalId: string, status: 'approved' | 'denied' | 'expired' | 'skipped', reason: string | undefined, decidedBy: DecidedBy, edit?: { input: Record<string, unknown>; keys: string[]; hash?: string }): boolean {
