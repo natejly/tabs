@@ -69,7 +69,8 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Boathouse app on this Mac.' })
   else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Boathouse on the Mac.' })
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
-  if (band !== 'ok') out.push({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.` })
+  // First: the inbox summary is capped, and a full disk is the one that can crash the app.
+  if (band !== 'ok') out.unshift({ id: 'disk', parts: [band], title: 'Disk is almost full', summary: `${(free / GB).toFixed(1)} GB free.${band === 'critical' ? ' Automatic backups are paused until 2 GB is free.' : ''} Fix: delete files you no longer need, or empty the Trash.` })
   out.push(...tampered(ctx))
   const jobs = unattendedJobs(ctx)
   if (jobs.length) {

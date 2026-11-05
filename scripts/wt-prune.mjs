@@ -2,7 +2,7 @@
 // Usage: node scripts/wt-prune.mjs [--delete] [--help]   (pnpm wt:prune [-- --delete])
 //   Dry run is the default: it only prints. Run `git fetch origin` first; stale refs only under-count merged branches.
 //   --delete: for each removable worktree, re-check that it is clean, then `git worktree remove <path>` WITHOUT --force
-//   (git itself refuses dirty or locked ones). Branch refs are never deleted (they cost no disk). A failure is reported and
+//   (git itself refuses dirty or locked ones). Git-ignored files (node_modules, .env) do not block it and are removed too. Branch refs are never deleted (they cost no disk). A failure is reported and
 //   the loop goes on; exit code 1 if any failed. Unknown flags exit 2.
 // Removable = not the primary or current worktree, not missing/locked/detached, branch not main/master/build, branch is an ancestor of
 // refs/remotes/origin/build or origin/main (squash merges count as not merged: safe), clean, no process has its cwd inside, idle >= 24 h.
@@ -16,7 +16,7 @@ const HELP = `wt-prune: list (and with --delete, remove) worktrees merged into o
 Usage: node scripts/wt-prune.mjs [--delete] [--help]
   (default)  dry run: prints removable worktrees and a summary, deletes nothing
   --delete   re-checks each removable worktree is clean, then runs "git worktree remove <path>" without --force.
-             Never deletes branches. Failures are reported and skipped; exit 1 if any failed.
+             Git-ignored files (node_modules, .env) are removed with the worktree. Never deletes branches. Failures are reported and skipped; exit 1 if any failed.
 Run "git fetch origin" first for fresh results.`
 
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, ...opts })
