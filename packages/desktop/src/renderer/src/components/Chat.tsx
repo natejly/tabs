@@ -12,7 +12,7 @@ import { thinkingLine } from '../lib/crew'
 import { agentStatusLabel, groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
-import { conversationTotals, costLabel, dedupeEventLines, tokenParts, visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, failedSteps, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { paneWasOpenAfterReveal, panelInit, rightInit, rightReducer, restorePaneTab, sideReveal, sideView, type PanelAction, type PanelItem } from '../lib/panel'
@@ -29,7 +29,7 @@ import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, SelectionQuote } from './entries/reactions'
 import { stoppable } from '../lib/replies'
 import { describeTool } from './entries/ToolCard'
-import { SubagentFold, ToolGroup } from './entries/ToolGroup'
+import { FailedSteps, SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { StatusIndicator, StopReply, TypingIndicator } from './TypingIndicator'
 import { statusBots, typingBots } from '../lib/typing'
@@ -279,6 +279,9 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
 
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(entries.filter((e) => visibleEntry(e, devMode)))), [entries, devMode])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
+  const [pending, setPending] = useState(false)
+  const inFlight = pending || (crew ? !!floor?.running : !!agent && agent.status !== 'idle') || entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
+  const failed = useMemo(() => (devMode ? null : failedSteps(entries, feed, inFlight)), [entries, feed, devMode, inFlight])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const b = entries[i]!.body
@@ -325,7 +328,6 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     setTimeout(() => el.classList.remove('entry-flash'), 2200) // no cleanup: clearing the request re-runs this effect
   }, [loaded, focusEntry, agentId, setFocusEntry])
 
-  const [pending, setPending] = useState(false)
   useEffect(() => { if (agent && agent.status !== 'idle') setPending(false) }, [agent])
   const backTab = panel.tabs.length === 0 ? restorePaneTab(paneWasOpen.current, currentPane()?.tab) : null
   useEffect(() => {
@@ -399,6 +401,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             </>
           )}
           {foldCards(items.map((it, i) => {
+            const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null
             if (it.type === 'tools') return devMode
               ? <div key={`t-${it.entries[0].entryId}`}><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
@@ -426,7 +429,12 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
                 </div>
               </div>
             )
-          }), items.map((it) => 'entry' in it && isDocCard(it.entry)), (key, kids) => <div key={key} className="doc-cards">{kids}</div>)}
+            })()
+            const eid = 'entry' in it ? it.entry.entryId : undefined
+            const st = n && eid ? failed?.get(eid) : undefined
+            // One keyed node, so foldCards' flags stay index-aligned; a footer under a doc card splits that fold row (flag off below).
+            return st ? <Fragment key={`f-${eid}`}>{n}<FailedSteps steps={st} /></Fragment> : n
+          }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}

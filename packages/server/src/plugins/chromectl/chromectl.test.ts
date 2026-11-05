@@ -209,7 +209,7 @@ test('tool: not connected, allowlist on approval, skipApproval only when allowed
   // stopped: a clear message, no command sent
   ext.say({ type: 'state', stopped: true })
   await assert.rejects(prepare({ action: 'click', ref: '1' }), /owner stopped/)
-  assert.match(await chromeTool.run({ action: 'click', ref: '1', _site: 'shop.example.com', _allowed: true }, tc()), /owner stopped/)
+  await assert.rejects(chromeTool.run({ action: 'click', ref: '1', _site: 'shop.example.com', _allowed: true }, tc()), /owner stopped/) // an error, not success text
 })
 
 test('mcp: tools/list has chrome; an ask goes to the extension and a deny is an error', async () => {
@@ -639,4 +639,33 @@ test('real ws: connect and close lines are logged with the numeric code, never t
   assert.match(out, /chrome extension connected/)
   assert.match(out, /chrome extension closed.*"code":4002.*"active":false/)
   assert.equal(out.includes(token), false)
+})
+
+test('a socket that closes mid-command rejects the chrome tool and is an error over MCP, not success text', async () => {
+  const { ctx, connect, prepare, tc } = await mk()
+  setSites(ctx, ['a.example.com'])
+  const ext = connect()
+  ext.auto = false
+  const input = { action: 'navigate', url: 'https://a.example.com/' }
+  const p = prepare(input).then((prep) => chromeTool.run(prep, tc()))
+  const settled = assert.rejects(p, (e: Error) => e instanceof Error && /Chrome disconnected/.test(e.message))
+  await new Promise((r) => setImmediate(r))
+  ext.close()
+  await settled
+  const ext2 = connect()
+  ext2.auto = false
+  const c = callChrome(ctx, input)
+  await new Promise((r) => setImmediate(r))
+  ext2.close()
+  const r = await c
+  assert.equal(r.isError, true)
+  assert.match((r.content[0] as any).text, /Chrome disconnected/)
+})
+
+test('prepare keeps the ChromeError code when Chrome is not connected or stopped', async () => {
+  const { ctx, prepare, connect } = await mk()
+  await assert.rejects(prepare({ action: 'tabs_list' }), (e: ChromeError) => e instanceof ChromeError && e.code === 'not_connected')
+  const ext = connect()
+  ext.say({ type: 'state', stopped: true })
+  await assert.rejects(prepare({ action: 'tabs_list' }), (e: ChromeError) => e instanceof ChromeError && e.code === 'stopped' && e.message === STOPPED)
 })
