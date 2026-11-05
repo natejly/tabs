@@ -47,3 +47,19 @@ test('P11: a Bot from before autoMode existed gets Auto once; an explicit Normal
   ctx.agents.fresh(legacy.id)
   assert.equal(ctx.agents.get(legacy.id)!.autoMode, true)
 })
+
+test('setAnswering: add keeps order, remove, empty -> undefined, no-op publishes nothing; resetStatuses clears leftovers', () => {
+  const { ctx } = makeCtx(new FakeClaude([]))
+  const a = ctx.agents.create({ name: 'S' })
+  let n = 0
+  ctx.hub.subscribe((ch) => { if (ch === 'agent') n++ })
+  ctx.agents.setAnswering(a.id, 'm1', true); ctx.agents.setAnswering(a.id, 'm2', true)
+  assert.deepEqual(ctx.agents.get(a.id)!.answering, ['m1', 'm2'])
+  ctx.agents.setAnswering(a.id, 'm1', true); ctx.agents.setAnswering(a.id, 'zz', false)
+  assert.equal(n, 2)
+  ctx.agents.setAnswering(a.id, 'm1', false)
+  assert.deepEqual(ctx.agents.get(a.id)!.answering, ['m2'])
+  ctx.agents.resetStatuses()
+  assert.equal(ctx.agents.get(a.id)!.answering, undefined)
+  ctx.agents.setAnswering('nope', 'm', true) // unknown Bot: nothing
+})
