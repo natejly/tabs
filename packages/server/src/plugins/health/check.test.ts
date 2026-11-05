@@ -346,6 +346,18 @@ test('disk finding: boundaries at 5 GB and 2 GB, statfs failure is silent', () =
   } finally { s.cleanup() }
 })
 
+test('disk finding sorts before the other findings, but after the halt-paused one', () => {
+  const s = quiet()
+  try {
+    const ids = () => withFree(() => 3 * GB, () => collectHealth(s.ctx, { cursor: false, claude: true }).map((f) => f.id))
+    const a = ids()
+    assert.ok(a.length > 1)
+    assert.equal(a[0], 'disk')
+    s.stopAll(s.mk('A').id)
+    assert.deepEqual(ids().slice(0, 2), ['halt-paused-routines', 'disk'])
+  } finally { s.cleanup() }
+})
+
 test('disk: low -> critical re-alerts, recovery retracts', () => {
   const s = quiet()
   try {
