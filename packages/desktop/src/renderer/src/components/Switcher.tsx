@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { isWidgetUrl, type Agent, type AppRow, type Crew, type SearchHit } from '@boathouse/protocol'
 import { api, req } from '../api'
-import { useApp } from '../context'
+import { notifyError, useApp } from '../context'
 import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
@@ -45,7 +45,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents, halted, stopAll, resume } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -77,9 +77,11 @@ export function Switcher() {
       run: `routine-toggle:${r.id}`,
     }))
     const ideas = pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally) ? [{ id: 'copy-ideas', label: 'Copy improvement ideas as prompt', icon: 'copy' as IconName, run: 'copy-ideas' }] : []
-    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
+    // One click, no confirm: Stop all is the safe direction. Typed-search only like the other commands.
+    const kill = halted ? { id: 'resume-all', label: 'Resume', icon: 'play' as IconName, run: 'resume-all' } : { id: 'stop-all', label: 'Stop all', icon: 'stop' as IconName, run: 'stop-all' }
+    const all = [kill, ...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
     return paletteCmds(all, query, voiceOn)
-  }, [query, selected, resumeSetup, voiceOn, pluginRows])
+  }, [query, selected, resumeSetup, voiceOn, pluginRows, halted])
   const shown = q ? hits.hits : []
   const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more), [pluginRows, query, devMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q && !hits.hits.length
@@ -164,6 +166,8 @@ export function Switcher() {
     }
     const c = it.c
     if (c.run === 'resume-setup') emit('resume-setup')
+    else if (c.run === 'stop-all') void stopAll().catch(notifyError)
+    else if (c.run === 'resume-all') void resume().catch(notifyError)
     else if (c.run === 'shortcuts') emit('cheatsheet')
     else if (c.run === 'talk') {
       const id = selected?.id ?? agents.find((a) => !a.archived)?.id

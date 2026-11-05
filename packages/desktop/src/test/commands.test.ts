@@ -11,10 +11,11 @@ test('parseCommand: name, args, case, non-commands', () => {
 
 test('aliases and advanced filtering', () => {
   assert.equal(findCommand('new', false)?.name, 'clear')
-  assert.equal(findCommand('model', false), undefined)
+  assert.equal(findCommand('model', false)?.name, 'model')
   assert.equal(findCommand('model', true)?.name, 'model')
   assert.equal(findCommand('nope', true), undefined)
-  assert.ok(!matchCommands('', false).some((c) => c.name === 'model'))
+  assert.ok(matchCommands('', false).some((c) => c.name === 'model'))
+  assert.equal(findCommand('computer', false), undefined)
   assert.ok(matchCommands('', true).some((c) => c.name === 'model'))
   assert.deepEqual(matchCommands('c', false).map((c) => c.name), ['clear', 'context'])
   assert.equal(findCommand('computer', false), undefined)

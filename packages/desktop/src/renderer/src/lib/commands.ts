@@ -73,7 +73,7 @@ export const COMMANDS: Command[] = [
   pane('context', 'Context', "Show what is in this chat's prompt"),
   { name: 'edit', description: "Edit this Bot", advancedOnly: true, run: (_, e) => e.edit() },
   {
-    name: 'model', args: '<model|default>', description: "Set this Bot's model (Dev mode only)", advancedOnly: true,
+    name: 'model', args: '<model|default>', description: "Set this Bot's model",
     async run(a, e) {
       const v = a.trim()
       if (!v) throw new Error('Usage: /model <model|default>')
