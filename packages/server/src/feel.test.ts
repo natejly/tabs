@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DANGER_IDS, DEFAULT_ASSISTANT } from '@boathouse/protocol'
 import { createApp } from './http.js'
-import { PRODUCT_PROMPT } from './prompt.js'
+import { PRODUCT_PROMPT, PRODUCT_PROMPT_NO_BOX } from './prompt.js'
+import { askOwner } from './plugins/core/widgets.js'
 import { mem } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import {
@@ -24,6 +25,16 @@ test('prompt: reply first, sparse updates, no fabrication, drafts, one question'
   assert.deepEqual(repeatedStockOpeners(['Working on it.', 'Working on it.']), ['working on it'])
   assert.equal(DEFAULT_ASSISTANT.decide, true)
   assert.deepEqual(DEFAULT_ASSISTANT.danger, [...DANGER_IDS])
+})
+
+test('prompt: the send tool card is the one confirm, never an ask_owner first', () => {
+  for (const p of [PRODUCT_PROMPT, PRODUCT_PROMPT_NO_BOX]) {
+    assert.match(p, /approval card is the one confirm/)
+    assert.match(p, /never ask_owner first/)
+    assert.match(p, /any other way \(a shell command or script\) still takes one ask_owner first/)
+    assert.doesNotMatch(p, /one ask_owner\) only before[^.]*messag/)
+  }
+  assert.match(askOwner.description, /its own approval card/)
 })
 
 test('danger list: force push, outside delete, send, payment, secrets, system; safe calls pass', () => {
