@@ -1,6 +1,6 @@
 import { expect, test } from '../fixtures'
 
-test('phone pairing works without Dev mode; memory and Chrome import need it', async ({ page, env }) => {
+test('phone pairing works without Dev mode; Chrome import needs it; memory is listed in plain mode', async ({ page, env }) => {
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const agents = (await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; name: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01')
@@ -9,7 +9,7 @@ test('phone pairing works without Dev mode; memory and Chrome import need it', a
   expect(posted.ok, await posted.text()).toBe(true)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true })).toHaveCount(0)
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Memory', exact: true })).toBeVisible()
 
   await page.locator('.set-nav').getByRole('tab', { name: 'Devices', exact: true }).click()
   const settings = page.locator('.settings-page')

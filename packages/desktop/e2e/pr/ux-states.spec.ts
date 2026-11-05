@@ -13,7 +13,7 @@ async function openAutonomy(page: import('@playwright/test').Page) {
 
 test('U1: Settings > Autonomy > View activity opens Activity with Dev mode off', async ({ page }) => {
   await openAutonomy(page)
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(0) // hidden from the list in plain mode
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Activity', exact: true })).toHaveCount(1) // listed in plain mode now; the link still opens it
   await page.getByRole('button', { name: 'View activity' }).click()
   await expect(page.getByRole('button', { name: 'View activity' })).toHaveCount(0) // left the Autonomy page
   await expect(page.getByRole('combobox', { name: 'Language' })).toHaveCount(0)
