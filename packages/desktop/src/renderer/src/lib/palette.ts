@@ -45,6 +45,13 @@ export function paletteCmds<T extends { label: string; run: string }>(all: T[], 
   return all.filter((c) => (voiceOn || c.run !== 'talk') && (c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0))
 }
 
+/** Stop all / Resume only on a deliberate prefix of its label (3+ chars), never a fuzzy hit: Enter on a stray query must not halt everything. */
+export function killCommand<T extends { label: string }>(query: string, halted: boolean, stop: T, resume: T): T | null {
+  const q = query.trim().toLowerCase()
+  const c = halted ? resume : stop
+  return q.length >= 3 && c.label.toLowerCase().startsWith(q) ? c : null
+}
+
 const LABELS: Record<SettingsPage, string> = {
   general: 'General', appearance: 'Appearance', memory: 'Memory', computer: 'Computer', apps: 'Apps', devices: 'Devices', usage: 'Usage', activity: 'Activity',
   routines: 'Routines', models: 'Models', context: 'Context', autonomy: 'Autonomy', limits: 'Limits', health: 'Health', loop: 'Loop log', rawhealth: 'Raw health', voice: 'Voice',
