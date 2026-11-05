@@ -496,3 +496,22 @@ test('guard: with no quiet step a read sends exactly the commands it always did'
   await s.go(o, 'get_page_text')
   assert.deepEqual(s.ext.sent.map((m) => m.cmd), ['info', 'get_text'])
 })
+
+test('folded cards (run + coalesce) keep the mint rules: only a real click mints, Skip permissions mints nothing', async () => {
+  const answer = async (s: S, p: Promise<unknown>) => { let done = false; void p.finally(() => { done = true }); while (!done) { for (const a of s.ctx.approvals.pending()) s.ctx.approvals.resolve(a.approvalId, 'allow-once'); await new Promise((r) => setTimeout(r, 10)) } await p }
+  const steps = (s: S, o: BrowseOpts) => (async () => { await s.go(o, 'navigate', { url: `${H}/` }); await s.go(o, 'navigate', { url: `${H}/` }) })()
+  const a = await setup()
+  a.v.cur = null
+  const oa = a.opts({ run: 'r1', quiet: false })
+  await answer(a, a.go(oa, 'navigate', { url: `${H}/` }))
+  assert.equal(a.gates.at(-1).coalesce, 'chrome/app.example.com')
+  assert.equal(hasGrant(a.turn, HOST), true, 'an allow-once click mints')
+  const b = await setup()
+  b.v.cur = null
+  b.ctx.agents.update(b.main.id, { skipPermissions: true })
+  const ob = b.opts({ run: 'r1', quiet: false })
+  await steps(b, ob)
+  assert.equal(b.gates.length, 2)
+  assert.equal(b.gates.every((g) => g.run === 'r1' && g.coalesce === 'chrome/app.example.com'), true)
+  assert.equal(hasGrant(b.turn, HOST), false, 'Skip permissions (standing) mints nothing, folded or not')
+})
