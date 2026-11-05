@@ -423,7 +423,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/inbox/:id/archive', async (c) => c.json(ctx.inbox.archive(c.req.param('id'), z.object({ archived: z.boolean() }).parse(await c.req.json()).archived)))
   app.delete('/api/inbox/:id', (c) => (ctx.inbox.del(c.req.param('id')), c.json({ ok: true })))
   app.post('/api/inbox/:id/action', async (c) => {
-    const ran = await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action)
+    const ran = await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action, { owner: pc(c).get('principal')?.kind === 'owner' })
     return c.json({ ok: true, already: !ran })
   })
 
