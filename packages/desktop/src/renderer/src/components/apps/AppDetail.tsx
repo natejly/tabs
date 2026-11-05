@@ -105,7 +105,6 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       )}
       {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
         {(row.app || row.kind !== 'builtin') && <button type="button" className="btn sm" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))}>Turn on</button>}</p>}
-      {extra}
       {confirming && <p className="hint" role="status">{what}</p>}
       {row.state === 'needs_connection' && row.account && <p className="hint">Google sign-in expired. Sign in again to keep using it.</p>}
       <ErrorBanner error={row.state === 'error' ? row.error : err} onDismiss={() => setErr(null)} />
@@ -128,6 +127,9 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       )}
 
       {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
+      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> : null })()}
+
+      {extra}
 
       {row.includes?.length ? (
         <Sec title="Includes">
@@ -147,8 +149,6 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           ))}
         </ul>}
       </Sec>
-
-      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> : null })()}
 
       <Sec title="What it can do">
         {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (
