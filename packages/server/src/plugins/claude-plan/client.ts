@@ -687,6 +687,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     },
     review,
     prewarm,
+    runsUnattended: (_model, source) => deps.enabled() && ATTENDED.has(source), // must agree with gate()
     stopAll() {
       let n = 0
       for (const s of new Set([...sessions.values(), ...pool.values()])) {
