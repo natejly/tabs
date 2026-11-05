@@ -9,7 +9,15 @@ const ROWS = [
 ]
 
 test('Logins lists every Bot\'s grants with source and status; expired and signed-out rows offer Renew; Revoke asks first', async ({ page }) => {
-  await page.route('**/api/chromeimport/grants/all', (r) => r.fulfill({ json: ROWS }))
+  // Stubbed in-page: a fulfilled route response is cross-origin from file:// and fails the CORS check.
+  await page.evaluate((rows) => {
+    const orig = window.fetch.bind(window)
+    window.fetch = async (i, init) => {
+      const url = String(i instanceof Request ? i.url : i)
+      if (url.endsWith('/api/chromeimport/grants/all')) return new Response(JSON.stringify(rows), { status: 200, headers: { 'content-type': 'application/json' } })
+      return orig(i, init)
+    }
+  }, ROWS)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   const logins = page.locator('section[aria-label="Logins"]')
   await expect(logins.getByText('github.com')).toBeVisible()

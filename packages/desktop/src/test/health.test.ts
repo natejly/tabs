@@ -16,8 +16,8 @@ test('badges and uptime format', () => {
   assert.deepEqual([5 * 60_000, 90 * 60_000, 50 * 3_600_000].map(formatUptime), ['5m', '1h 30m', '2d 2h'])
 })
 
-test('the Health page is a Dev mode page', () => {
-  assert.ok(ADVANCED_PAGES.includes('health'))
-  assert.ok(!visibleSettingsPages(false).includes('health'))
-  assert.ok(visibleSettingsPages(true).includes('health'))
+test('Raw health is a Dev mode page; Health is always visible', () => {
+  assert.ok(ADVANCED_PAGES.includes('rawhealth') && !ADVANCED_PAGES.includes('health'))
+  assert.ok(visibleSettingsPages(false).includes('health') && !visibleSettingsPages(false).includes('rawhealth'))
+  assert.ok(visibleSettingsPages(true).includes('health') && visibleSettingsPages(true).includes('rawhealth'))
 })
