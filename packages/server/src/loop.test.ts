@@ -145,6 +145,43 @@ test('loop: messages sent during a run are queued and delivered after it', async
   }
 })
 
+test('loop: an owner turn is flagged on the Bot (not the entry); Stop by id ends just it, the queue runs, the flag clears; routine, hidden and Bot messages are never flagged', async () => {
+  const claude = new FakeClaude([() => [text('first')], () => [text('second')], () => [text('routine')], () => [text('hidden')], () => [text('bot')]])
+  const orig = claude.stream.bind(claude)
+  let held = false
+  claude.stream = async (req, h) => {
+    if (!held && req.source === 'user') { held = true; await new Promise<void>((r) => req.signal?.addEventListener('abort', () => r(), { once: true })) } // the first owner call waits for Stop
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const flag = () => ctx.agents.get(main.id)!.answering
+    await send(ctx, main.id, 'a', 'one')
+    await waitFor(() => held)
+    assert.deepEqual(flag(), ['a'])
+    const seq = ctx.tx.get('a')!.updatedSeq
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })).mode, 'queued')
+    assert.equal(ctx.loop.interrupt(main.id, 'zzz'), false)
+    assert.equal(ctx.loop.interrupt(main.id, 'a'), true)
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2) // the queued message still ran
+    assert.equal(flag(), undefined)
+    assert.equal(ctx.tx.get('a')!.updatedSeq, seq) // the message entry is never re-published
+    let seen = false
+    const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { answering?: string[] }).answering) seen = true })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'r', text: 'tick', initiator: 'routine' })
+    await ctx.loop.idle(main.id)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'h', text: 'quiet', hidden: true })
+    await ctx.loop.idle(main.id)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'x', text: 'from a bot', from: { agentId: 'other', name: 'Other', hop: 1 } as never })
+    await ctx.loop.idle(main.id)
+    off()
+    assert.equal(seen, false)
+    assert.equal(claude.calls.length, 5)
+  } finally { cleanup() }
+})
+
 test('loop: interrupt aborts the run and marks the pending tool cancelled', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'sleep 100' })]])
   const { ctx, cleanup } = makeCtx(claude)
