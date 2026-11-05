@@ -1,4 +1,5 @@
 import { spawn, execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
@@ -20,32 +21,48 @@ test('U1: Settings > Autonomy > View activity opens Activity with Dev mode off',
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'false')
 })
 
-const ROW = { approvalId: 'ap1', agentId: 'a', botId: 'a', toolName: 'x', surface: 'host_shell', title: 'Run thing', summary: 'ls', createdAt: 1, href: '', inline: true, actionHash: 'h' }
-
-test('U5: a recovered poll clears the Waiting error; Approve double-click sends one resolve', async ({ page }) => {
-  // Stubbed in-page: a fulfilled route response is cross-origin from file:// and a real 5xx would log a console error the fixture treats as a fault.
-  await page.evaluate((row) => {
-    const w = window as unknown as { __fail?: boolean; __posts: number }; w.__posts = 0
-    const orig = window.fetch.bind(window)
-    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } })
-    window.fetch = async (i, init) => {
-      const url = String(i instanceof Request ? i.url : i)
-      if (url.endsWith('/api/approvals')) return w.__fail ? Promise.reject(new TypeError('offline')) : json([row])
-      if (/\/api\/inbox\/.*\/action$/.test(url)) { w.__posts++; await new Promise((r) => setTimeout(r, 600)); return json({}) }
-      return orig(i, init)
-    }
-  }, ROW)
-  await openAutonomy(page)
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
-  await page.evaluate(() => { (window as unknown as { __fail?: boolean }).__fail = true })
-  const banner = page.locator('.banner.error')
-  await expect(banner).toBeVisible({ timeout: 8000 })
-  await page.evaluate(() => { (window as unknown as { __fail?: boolean }).__fail = false })
-  await expect(banner).toHaveCount(0, { timeout: 8000 }) // the next successful poll clears it
-  await page.getByRole('button', { name: 'Approve' }).dblclick()
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeDisabled()
-  await page.waitForTimeout(900)
-  expect(await page.evaluate(() => (window as unknown as { __posts: number }).__posts)).toBe(1)
+// The Autonomy page's own Waiting list and its 3s poll were removed in 1ba60424 (approvals live in Inbox now), so the "recovered poll clears the error" check went with it; the double-click guard moved to the Inbox row.
+test('U5: Inbox Approve double-click sends one resolve', async ({ page, env }) => {
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const call = (method: string, path: string, body?: unknown) =>
+    fetch(env.url + path, { method, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
+      if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+      return r.json() as Promise<any>
+    })
+  const before = readFileSync(env.fakeScript, 'utf8')
+  const settings = await call('GET', '/api/settings')
+  try {
+    // A real waiting approval: every surface asks, and the fake model asks to write a file.
+    writeFileSync(env.fakeScript, JSON.stringify({ u5: { match: 'u5 write', tool: 'box_write_file', input: { path: 'u5.txt', content: 'hi' } }, ...JSON.parse(before) }, null, 2))
+    await call('PUT', '/api/settings', { ...settings, autonomyOverride: true, assistant: { ...settings.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(settings.approvalModes).map((k) => [k, 'needs-approval'])) })
+    await page.keyboard.press(`${mod}+k`)
+    await page.locator('.palette input').fill('Bot 14')
+    await page.keyboard.press('Enter')
+    const box = page.getByRole('textbox', { name: 'Message' })
+    await box.fill('u5 write')
+    await box.press('Enter')
+    await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: /^Inbox/ }).click()
+    // Count resolves in-page and hold each one so a second click would land while the first is in flight.
+    await page.evaluate(() => {
+      const w = window as unknown as { __posts: number }; w.__posts = 0
+      const orig = window.fetch.bind(window)
+      window.fetch = async (i, init) => {
+        if (/\/api\/inbox\/.*\/action$/.test(String(i instanceof Request ? i.url : i))) { w.__posts++; await new Promise((r) => setTimeout(r, 600)) }
+        return orig(i, init)
+      }
+    })
+    const approve = page.locator('.inbox-row').getByRole('button', { name: 'Approve', exact: true })
+    await expect(approve).toBeVisible()
+    await approve.dblclick()
+    await expect(approve).toBeDisabled()
+    await page.waitForTimeout(900)
+    expect(await page.evaluate(() => (window as unknown as { __posts: number }).__posts)).toBe(1)
+  } finally {
+    writeFileSync(env.fakeScript, before)
+    await call('POST', '/api/approvals/deny-all').catch(() => {})
+    await call('PUT', '/api/settings', settings).catch(() => {})
+  }
 })
 
 test('U3: "Reconnecting…" appears after the server drops and clears when it is back', async ({ page, env }) => {

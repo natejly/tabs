@@ -31,6 +31,12 @@ export function createRouter(key: (p: ProviderId) => string | undefined, f?: typ
       const { client, provider, id } = pick(req.model)
       return client.review(provider === 'anthropic' ? { ...req, model: id } : req)
     },
+    /** No client for claude-cli means pick() would throw, so it cannot run. */
+    runsUnattended(model, source) {
+      if (splitModel(model).provider !== 'claude-cli') return true
+      const c = cli?.()
+      return !!c && c.runsUnattended?.(model, source) !== false
+    },
     /** Only Anthropic has a cache to warm, and the Claude plan backend a process to pre-spawn; other providers do nothing. */
     async prewarm(req) {
       const none = { content: [] } as unknown as BetaMessage

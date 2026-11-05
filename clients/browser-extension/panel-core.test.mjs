@@ -28,7 +28,7 @@ test('toRows: user, streaming reply, tool line, error; held replies and nested t
     e('6', 6, 6, { kind: 'error', message: 'boom' }),
   ]);
   assert.deepEqual(rows.map((r) => r.type), ['user', 'tool', 'agent', 'error']);
-  assert.equal(rows[1].text, 'Chrome · navigate');
+  assert.equal(rows[1].text, 'Used the browser · navigate');
   assert.equal(rows[1].running, true);
   assert.equal(rows[2].streaming, true);
 });
