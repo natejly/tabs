@@ -101,6 +101,9 @@ test('Models: defaults, per-Bot table, quick checks with picker, long replies, p
   expect(heads).toEqual(['Defaults', 'Per Bot', 'Quick checks', 'Replies', 'Providers'])
   await expect(page.getByRole('switch', { name: 'Live activity line' })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toBeVisible()
+  const pick = await page.getByRole('combobox', { name: 'Default model' }).boundingBox()
+  const card = await page.getByRole('region', { name: 'Defaults', exact: true }).boundingBox()
+  expect(pick!.x + pick!.width, 'Default model picker stays inside its card').toBeLessThanOrEqual(card!.x + card!.width)
   await expect(page.getByText('These Bots use their own model')).toHaveCount(0)
   await expect(page.getByRole('switch', { name: 'Quick checks' })).toBeVisible()
   await expect(page.getByLabel('Quick check model')).toBeVisible()
@@ -128,6 +131,8 @@ test('Health: setup, Stop all, Local execution and webhooks; settings:system ope
     await expect(phone.locator('.dot')).toHaveClass(/idle/)
     await expect(phone.locator('.dot.bad')).toHaveCount(0)
   }
+  // Nothing set up is not a fault: the image row waits gray, never red.
+  await expect(health.locator('.field', { hasText: 'Bot computer image' }).locator('.dot.bad')).toHaveCount(0)
   // Local execution keeps its confirm flow: Always allow stays disabled until "I understand".
   await health.getByRole('combobox', { name: 'Local execution' }).selectOption('always')
   await expect(page.getByRole('button', { name: 'Always allow' })).toBeDisabled()
