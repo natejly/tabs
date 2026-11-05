@@ -38,7 +38,7 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
   while (Date.now() < deadline) {
     const s = await page.evaluate(() => ({
       working: document.querySelectorAll('.typing-row').length > 0,
-      cursor: document.querySelectorAll('.md.streaming').length,
+      cursor: document.querySelectorAll('.md.caret').length,
       texts: [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean),
     }))
     samples.push(s)

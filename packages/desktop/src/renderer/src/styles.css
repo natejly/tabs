@@ -705,11 +705,19 @@ button.sysline:hover { color: var(--text-2); }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md blockquote, .md .codeblock, .md .md-table { margin: 0 0 var(--s-3); }
-.md h1, .md h2, .md h3, .md h4 { margin: var(--s-5) 0 var(--s-2); line-height: 1.3; }
-.md h1 { font-size: var(--fs-4); } .md h2 { font-size: var(--fs-3); } .md h3, .md h4 { font-size: var(--fs-2); }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 18px 0 6px; font-weight: 600; line-height: 1.3; }
+.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3, .md h4 { font-size: var(--fs-3); } .md h5, .md h6 { font-size: 13px; } .md h6 { color: var(--text-2); }
 .md ul, .md ol { padding-left: var(--s-6); }
-.md li + li { margin-top: var(--s-1); }
-.md hr { margin: var(--s-4) 0; }
+.md li { margin: 3px 0; }
+.md li::marker { color: var(--text-3); }
+.md li > p { margin-bottom: 4px; }
+.md li > ul, .md li > ol { margin-bottom: 0; }
+.md blockquote > :last-child { margin-bottom: 0; }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+.md .task-list-item { list-style: none; }
+.md .contains-task-list:not(:has(> :not(.task-list-item))) { padding-left: var(--s-1); } /* a mixed list keeps its bullet padding */
+.md .contains-task-list input { margin: 0 var(--s-2) 0 0; }
+.md .footnotes { margin-top: var(--s-5); padding-top: var(--s-3); border-top: 1px solid var(--border); font-size: var(--fs-1); color: var(--text-2); }
 .md a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 2px; }
 .md a .link-icon { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; border-radius: var(--radius-icon); overflow: hidden; background: #fff; }
 [data-theme='light'] .md a .link-icon { background: transparent; }
@@ -722,13 +730,24 @@ button.sysline:hover { color: var(--text-2); }
 .codeblock pre { margin: 0; padding: var(--s-3); overflow-x: auto; font: 13px/1.55 var(--mono); }
 .subagent-log .codeblock pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
+/* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
+:root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #768390; }
+[data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #8250df; --hl-builtin: #953800; --hl-comment: #6a737d; }
+.md .hljs-comment, .md .hljs-quote { color: var(--hl-comment); }
+.md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-type { color: var(--hl-kw); }
+.md .hljs-string, .md .hljs-regexp, .md .hljs-addition { color: var(--hl-str); }
+.md .hljs-number, .md .hljs-literal, .md .hljs-attr, .md .hljs-attribute { color: var(--hl-num); }
+.md .hljs-title, .md .hljs-section, .md .hljs-function .hljs-title { color: var(--hl-title); }
+.md .hljs-built_in, .md .hljs-variable, .md .hljs-params { color: var(--hl-builtin); }
+.md .hljs-deletion { color: var(--hl-kw); }
 .md-table { overflow-x: auto; }
 .md-table-actions { display: flex; justify-content: flex-end; padding-top: var(--s-1); opacity: 0.75; }
 .md-table:hover .md-table-actions { opacity: 1; }
 .md table { border-collapse: collapse; font-size: var(--fs-1); width: max-content; min-width: 50%; }
 .md th, .md td { border: 1px solid var(--border); padding: var(--s-1) var(--s-3); text-align: left; }
 .md th { background: var(--surface); font-weight: 600; }
-.md.streaming > :last-child:not(.codeblock):not(.md-table)::after { content: ''; display: inline-block; width: 7px; height: 1.05em; margin-left: 4px; vertical-align: text-bottom; border-radius: 1px; background: var(--text-2); animation: pulse 1s ease-in-out infinite; }
+.md tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-hover) 45%, transparent); }
+.md.caret > :last-child:not(.codeblock):not(.md-table):not(.katex-display)::after { content: ''; display: inline-block; width: 7px; height: 1.05em; margin-left: 4px; vertical-align: text-bottom; border-radius: 1px; background: var(--text-2); animation: pulse 1s ease-in-out infinite; }
 
 /* empty / starters */
 
@@ -1435,7 +1454,9 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .mermaid-img img { max-width: 100%; height: auto; }
 .mermaid-img.big img { width: 100%; }
 .mermaid-wait, .mermaid-err { padding: var(--s-2) var(--s-3); margin: 0; }
-.md .katex-display { overflow-x: auto; overflow-y: hidden; }
+.md .katex-display { overflow-x: auto; overflow-y: hidden; margin: var(--s-3) 0; padding-block: .2em; } /* overflow-y:hidden clips tall glyphs without the padding */
+.md .katex { overflow-wrap: normal; } /* .assistant's `anywhere` must not break a formula */
+.md.streaming .katex-error { color: var(--text-3) !important; } /* a half-written formula shouldn't flash red; KaTeX sets the colour inline */
 
 /* Google accounts: color names -> tokens that read on both themes */
 :root {
@@ -1846,6 +1867,10 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: var(--radius-sm); }
 .bubbles .assistant :not(pre) > code { background: var(--surface); }
 .bubbles .assistant .codeblock { max-width: 100%; }
+/* replies fill the column like the full-width layout (the 75% above is for the owner's bubbles); a block-level reply spans it even when narrow, a one-liner stays a left-hugging chip */
+.bubbles .bub-agent > div { max-width: 100%; }
+.bubbles .bub-agent > div:has(.md > :is(h1,h2,h3,h4,h5,h6,ul,ol,blockquote,hr,.md-table,.codeblock,.katex-display)) { width: 100%; }
+.bubbles .bub-agent:has(.md > :is(h1,h2,h3,h4,h5,h6,ul,ol,blockquote,hr,.md-table,.codeblock,.katex-display)) .assistant { width: 100%; }
 
 /* reactions, reply quotes and per-turn stop (components/entries/reactions.tsx).
    Full-width: the action area is the top-right corner. Bubbles: the strip beside the bubble.
@@ -1883,13 +1908,12 @@ button.reaction-pill { cursor: pointer; }
 .bubbles .msg-user { width: fit-content; margin-left: auto; }
 .bubbles .msg > .reaction-bar { top: 50%; transform: translateY(-50%); pointer-events: auto; }
 .bubbles .msg-user > .reaction-bar { right: calc(100% - 12px); }
-.bubbles .assistant.msg > .reaction-bar { right: auto; left: calc(100% - 12px); }
+.bubbles .assistant.msg > .reaction-bar { right: var(--s-2); left: auto; top: 0; } /* replies can span the column, so the bar sits on the bubble's top edge, not beside it (it clipped in narrow windows) */
 .bubbles .msg:hover > .reaction-bar, .bubbles .msg > .reaction-bar:hover, .bubbles .msg:focus-within > .reaction-bar, .bubbles .reaction-bar.open { opacity: 1; }
 .bubbles .msg > .reaction-bar::before { content: ''; position: absolute; top: -12px; bottom: -12px; width: calc(var(--s-1) + 8px); }
 .bubbles .msg-user > .reaction-bar::before { left: 100%; }
-.bubbles .assistant.msg > .reaction-bar::before { right: 100%; }
 .bubbles .msg-user > .reaction-bar .bar-pop { right: 0; }
-.bubbles .assistant.msg > .reaction-bar .bar-pop { right: auto; left: 0; }
+.bubbles .assistant.msg > .reaction-bar .bar-pop { right: 0; left: auto; }
 .settings-page .page { padding: 0; overflow: visible; }
 .settings-page .page > * { max-width: none; }
 
