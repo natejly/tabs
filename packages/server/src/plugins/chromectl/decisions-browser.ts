@@ -87,6 +87,8 @@ function toChrome(m: string, a: Record<string, any>): Record<string, unknown> {
 export interface BrowseOpts {
   ctx: Ctx; t: Target; task: string; signal?: AbortSignal; fetch?: typeof fetch
   source?: Initiator; child?: boolean; quiet?: boolean
+  /** The turn this browse runs in (gate `run`): same-site cards fold and an unattended run pushes once. */
+  run?: string
   /** Model ids without the provider prefix. Defaults: OPENAI_DECISIONS_MODEL / gpt-6-luna, and the OpenAI default. */
   model?: string; fallbackModel?: string
   /** wait_for poll interval (tests shrink it). */
@@ -168,7 +170,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   if (!MEMBERS[m]) throw new Error(`Unknown tool browser_${m}`)
   let args: Record<string, any>
   try { args = JSON.parse(raw) } catch { throw new Error('Arguments are not valid JSON') }
-  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal)
+  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal) // no turn on purpose: browse honors no task grant yet
   let image: string | undefined
   const run = () => act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b) })
   const done = (text: string) => ({ text: m === 'read_page' ? JSON.stringify(readV1(text)) : m === 'get_page_text' ? JSON.stringify({ version: 1, text, elements: [], omitted: [] }) : JSON.stringify(text), image })
@@ -199,6 +201,7 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
         t, surface: 'browser', toolName: `browser_${m}`, toolUseId: callId, toolEntryId: card?.entryId ?? '', input: prep, auditInput: auditView(['text'], prep), auditRedact: ['text'],
         summary: chromeTool.summary(prep), detail: chromeTool.detail!(prep), presentation: await chromeTool.present!(ctx, prep, { agent }),
         signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),
+        run: o.run, coalesce: chromeTool.coalesceKey!(prep),
       })
       if (!g.ok) { finish('denied', g.reason); throw new NotApproved(g.reason.startsWith('Denied') ? 'denied by owner' : g.steered ? 'The owner replied in chat instead; ask again if it still matters' : g.reason) }
       if (g.ownerAlways && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)
@@ -223,7 +226,7 @@ export const browseTool: ToolDef = {
   when: (ctx: Ctx, a: Agent) => a.browserAgent === 'openai-decisions' || a.browserAgent === 'openai-ultrafast' || (!a.browserAgent && !!resolveKey(ctx, 'openai')?.key),
   summary: (i) => `Browse: ${short(i.task)}`,
   async run(input, c) {
-    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, fallbackModel: splitModel(c.t.agent.browserFallbackModel ?? OPENAI_DEFAULT).id }
+    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, run: c.turnId, fallbackModel: splitModel(c.t.agent.browserFallbackModel ?? OPENAI_DEFAULT).id }
     const r = await (c.t.agent.browserAgent === 'openai-decisions' ? runBrowse(o) : runUltrafast(o)) // unset = Ultrafast, which falls back to the Responses loop itself
     const implicit = !c.t.agent.browserAgent // 'default' is never stored
     if (implicit && r.unavailable) {

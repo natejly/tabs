@@ -44,12 +44,13 @@ export function sweepBlobs(root: string, referenced: Set<string>): number {
 
 /** Free bytes under `dir`; a seam so tests can fake a full disk. */
 export const disk = { free: (dir: string): number => { const s = fs.statfsSync(dir); return s.bavail * s.bsize } }
+/** Free bytes, or Infinity when statfs can't tell (let the write fail on its own). */
+export const freeBytes = (dir: string): number => { try { return disk.free(dir) } catch { return Infinity } }
 /** The only size-related refusal: the disk is actually nearly full (free < max(500 MB, 2x what is coming)). */
 export function assertRoom(root: string, incoming = 0): void {
   fs.mkdirSync(dir(root), { recursive: true, mode: 0o700 })
   const need = Math.max(DISK_MIN_FREE, 2 * incoming)
-  let free = Infinity
-  try { free = disk.free(dir(root)) } catch { /* no statfs: let the write fail on its own */ }
+  const free = freeBytes(dir(root))
   if (free < need) throw new HttpError(507, `The disk is nearly full (${Math.floor(free / MB)} MB free, ${Math.ceil(need / MB)} MB needed). Free some space and try again.`)
 }
 

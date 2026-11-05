@@ -602,6 +602,9 @@ export class Loop {
     }
   }
 
+  /** Flags the owner's own running turn for the chat's Stop. A hidden first turn or a Bot's message has no owner entry, so it is never flagged. Clearing is unconditional so a vanished entry can't leave the id stuck. */
+  private answering(agentId: string, messageId: string, on: boolean): void { const b = this.ctx.tx.get(messageId)?.body; if (!on || (b?.kind === 'user_message' && b.initiator === 'user' && !b.from)) this.ctx.agents.setAnswering(agentId, messageId, on) }
+
   /**
    * A parallel owner request: its own model session seeded with the main history up to the start of the executing main turn,
    * replies posted to the Bot's chat. When it ends, the exchange is folded back into the main history (after the main turn, if one is executing).
@@ -611,6 +614,7 @@ export class Loop {
     const side: Side = { messageId: q.messageId, text: q.text, sid: `${agent.currentSessionId}~p${uid()}`, ac: new AbortController(), steers: [], startedAt: Date.now(), done: Promise.resolve() }
     const set = this.sides.get(agent.id) ?? this.sides.set(agent.id, new Set()).get(agent.id)!
     set.add(side)
+    this.answering(agent.id, q.messageId, true)
     ctx.agents.setStatus(agent.id, 'thinking')
     const run = this.runs.get(agent.id)
     const open = (m: Msg) => m.role !== 'assistant' || (Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_use'))
@@ -629,6 +633,7 @@ export class Loop {
         ctx.msgs.clear(side.sid)
         this.snapshots.delete(side.sid)
         set.delete(side)
+        this.answering(agent.id, q.messageId, false)
         if (!set.size) this.sides.delete(agent.id)
         if (user) this.fold(agent.id, { sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : '(no reply)' }] as never }] })
         for (const s of side.steers.splice(0)) { this.unsteer(s); void this.place(agent, s, []) } // never delivered: an ordinary queued message now
@@ -951,6 +956,7 @@ export class Loop {
         if (m.initiator === 'user') {
           run.turn = { messageId: m.messageId, text: m.text, ac }
           run.turnStartLen = ctx.msgs.load(agent.currentSessionId).length
+          this.answering(agentId, m.messageId, true)
         }
         try {
           if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel, m.turnModelBy)
@@ -962,6 +968,7 @@ export class Loop {
           }
         } finally {
           run.abort.signal.removeEventListener('abort', link)
+          if (run.turn) this.answering(agentId, run.turn.messageId, false)
           run.current = run.turn = run.turnStartLen = run.turnQ = undefined
           this.flushMerges(run)
           if (!detached()) ctx.settings.setTurnModel(agentId, null)
@@ -1720,6 +1727,7 @@ export class Loop {
         return raceRun(def.run(sealed?.input ?? input, {
         ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal, steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
+        turnId: guard.turnId,
         attach(imgs, th) {
           for (const i of imgs) images.push({ type: 'image', source: { type: 'base64', media_type: i.mediaType, data: i.dataBase64 } })
           if (th) thumb = th
