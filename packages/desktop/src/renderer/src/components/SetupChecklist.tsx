@@ -3,16 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { Banner, Spinner } from '../ui'
 import { TAILSCALE_DOWNLOAD } from './onboarding/cards'
-
-interface RowT { title: string; line: string; ok: boolean; /** Not a failure: shown gray (.dot.idle), not red. */ off?: boolean; busy?: boolean; action?: { label: string; run: () => Promise<unknown> }; progress?: { step: number; steps: number }; lines?: string[] }
-
-const runtimeRow = (s: SetupBoxStatus): { r: Omit<RowT, 'action'>; act?: 'start' | 'install' } => {
-  const cur = s.runtimes.find((x) => x.id === s.chosen), any = s.runtimes.find((x) => x.installed)
-  if (cur?.running) return { r: { title: 'Container runtime', line: `${cur.label} is running`, ok: true } }
-  if (s.starting) return { r: { title: 'Container runtime', line: s.install.state === 'installing' ? 'Installing…' : 'Starting…', ok: false, busy: true } }
-  if (cur?.installed || any) return { r: { title: 'Container runtime', line: s.startError ?? `${(cur ?? any)!.label} is not running`, ok: false, ...(s.startError ? {} : { off: true }) }, act: 'start' }
-  return { r: { title: 'Container runtime', line: s.install.state === 'error' ? errText(s.install.error ?? 'The install failed') : s.install.state === 'done' && s.install.how === 'download' ? 'Finish the install in the window that opened, then come back' : 'Bots need one to have a computer', ok: false, ...(s.install.state === 'error' ? {} : { off: true }) }, act: 'install' }
-}
+import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
 export function SetupChecklist({ compact }: { compact?: boolean }) {
@@ -38,15 +29,15 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
     img.state === 'building'
       ? { title: 'Bot computer image', line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }
       : img.state === 'ready' ? { title: 'Bot computer image', line: 'Ready', ok: true, action: { label: 'Rebuild', run: act('image') } }
-      : img.state === 'error' ? { title: 'Bot computer image', line: errText(img.error ?? 'The build failed'), ok: false, lines: img.lines, action: ready ? { label: 'Try again', run: act('image') } : undefined }
-      : { title: 'Bot computer image', line: ready ? 'Not built yet' : 'Waiting for the container runtime', ok: false, off: true, action: ready ? { label: 'Build', run: act('image') } : undefined },
+      : img.state === 'error' ? { title: 'Bot computer image', line: errText(img.error ?? 'The build failed'), ok: false, bad: true, lines: img.lines, action: ready ? { label: 'Try again', run: act('image') } : undefined }
+      : { title: 'Bot computer image', line: ready ? 'Not built yet' : 'Waiting for the container runtime', ok: false, action: ready ? { label: 'Build', run: act('image') } : undefined },
   ]
   if (!compact) {
     const serve = window.desktop.tailscaleServe
-    rows.push(!ts ? (tsErr ? { title: 'Phone access', line: "Couldn't check", ok: false, action: { label: 'Retry', run: async () => loadTs() } } : { title: 'Phone access', line: 'Checking…', ok: false, busy: true })
+    rows.push(!ts ? (tsErr ? { title: 'Phone access', line: "Couldn't check", ok: false, bad: true, action: { label: 'Retry', run: async () => loadTs() } } : { title: 'Phone access', line: 'Checking…', ok: false, busy: true })
       : ts.serveUrl ? { title: 'Phone access', line: 'On', ok: true }
-      : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, off: true, action: { label: 'Get Tailscale', run: () => window.desktop.openExternal(TAILSCALE_DOWNLOAD) } }
-      : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, off: true, ...(ts.connected && serve ? { action: { label: 'Turn on access', run: async () => setTs(await serve()) } } : {}) })
+      : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, action: { label: 'Get Tailscale', run: () => window.desktop.openExternal(TAILSCALE_DOWNLOAD) } }
+      : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, ...(ts.connected && serve ? { action: { label: 'Turn on access', run: async () => setTs(await serve()) } } : {}) })
   }
   return (
     <div className="stack gap">
@@ -62,7 +53,7 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
   return (
     <div className="field">
       <div className="row gap-3">
-        <span className={`dot ${r.ok ? 'ok' : r.busy ? 'working' : r.off ? 'idle' : 'bad'}`} aria-hidden="true" />
+        <span className={`dot ${rowDot(r)}`} aria-hidden="true" />
         <div className="grow stack">
           <span className="item-title">{r.title}</span>
           <span className="hint">{r.busy && <Spinner label="Working" />} {r.line}</span>
