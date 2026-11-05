@@ -10,7 +10,8 @@ import { resolveCodexBin } from '../codex/run.js'
 import { accounts, needsGrant, permsOf } from '../google/client.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
-export interface Finding { id: string; title: string; summary: string }
+/** `parts`: what makes up this finding; a new part re-alerts just like a new id. */
+export interface Finding { id: string; title: string; summary: string; parts?: string[] }
 
 const which = (bin: string): boolean => {
   const dirs = ['/opt/homebrew/bin', '/usr/local/bin', path.join(os.homedir(), '.local/bin'), '/usr/bin']
@@ -64,7 +65,8 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt')
   if (stopped.length) {
     const names = stopped.slice(0, 3).map((r) => r.name).join(', ') + (stopped.length > 3 ? ', ...' : '')
-    out.push({ id: 'halt-paused-routines', title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in Settings > Routines.` })
+    // First: the inbox summary is capped, and this is the one with a button.
+    out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in Settings > Routines.` })
   }
   return out
 }
@@ -91,13 +93,50 @@ function tampered(ctx: Ctx): Finding[] {
 }
 
 const ITEM = 'health:daily'
+export const RESUME_HALT = 'resume-halt-paused'
+interface HealthState { id: string; tokens: string[]; gen: number }
 
-/** Inbox only when something is wrong. A clean check removes the item. */
+/**
+ * Inbox only when something is wrong. A clean check removes the item.
+ * The revision is `gen:tokens`; gen goes up only when a token appears that the stored set lacked. Sorted ids alone would repeat after a
+ * finding is fixed and breaks again (no re-alert), and tokens kept in memory would be lost on restart. No stored row: all tokens are new.
+ */
 export function publishHealth(ctx: Ctx, findings: Finding[]): void {
-  if (!findings.length) { ctx.inbox.retract(ITEM); return }
+  const state = ctx.store<HealthState>('health_state')
+  if (!findings.length) { ctx.inbox.retract(ITEM); state.del('findings'); return }
   const main = ctx.agents.list().find((a) => a.isMain)
   if (!main) return
+  const tokens = findings.flatMap((f) => (f.parts?.length ? f.parts.map((p) => `${f.id}:${p}`) : [f.id])).sort()
+  const prev = state.get('findings')
+  const added = !prev || tokens.some((t) => !prev.tokens.includes(t))
+  const gen = (prev?.gen ?? 0) + (added ? 1 : 0)
+  const fresh = `${gen}:${tokens.join(',')}`
+  const revision = added ? fresh : ctx.inbox.get(ITEM)?.revision ?? fresh
+  state.put({ id: 'findings', tokens, gen })
   const title = findings.length === 1 ? findings[0]!.title : `${findings.length} things need a look`
   const summary = findings.map((f) => `${f.title}. ${f.summary}`).join(' ')
-  ctx.inbox.publish({ id: ITEM, pluginId: 'health', agentId: main.id, kind: 'info', title, summary, actionable: false, href: `chat/${main.id}` })
+  const resume = findings.some((f) => f.id === 'halt-paused-routines')
+  ctx.inbox.publish({
+    id: ITEM, pluginId: 'health', agentId: main.id, kind: 'info', title, summary, href: `chat/${main.id}`, revision,
+    ...(resume ? { actionable: true, actions: [{ id: RESUME_HALT, label: 'Resume routines', style: 'primary' as const, ownerOnly: true }] } : { actionable: false }),
+  })
+}
+
+/**
+ * Re-run the check after Resume. `/api/resume` lifts the halt before it unpauses routines (and the app asks first), so the run waits
+ * `delayMs`, else it would report routines as still paused that are about to be resumed. Also on routine changes while the row offers Resume.
+ */
+export function watchResume(ctx: Ctx, run: () => void, delayMs: number): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const schedule = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => { if (!ctx.settings.get().halted) run() }, delayMs)
+    timer.unref()
+  }
+  let wasHalted = ctx.settings.get().halted
+  const off = ctx.hub.subscribe((channel, payload) => {
+    if (channel === 'settings') { const h = !!(payload as { halted?: boolean }).halted; if (wasHalted && !h) schedule(); wasHalted = h }
+    else if (channel === 'routine' && ctx.inbox.get(ITEM)?.actions?.some((a) => a.id === RESUME_HALT)) schedule()
+  })
+  return () => { off(); clearTimeout(timer) }
 }
