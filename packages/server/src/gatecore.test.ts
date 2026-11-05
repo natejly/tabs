@@ -118,6 +118,36 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
   } finally { ntfyNotifier.push = orig; cleanup(); two.cleanup() }
 })
 
+test('repeat-denial only covers routine/heartbeat: a task or owner turn gets a card for every identical repeat after expiry', async () => {
+  const call = (i: number) => [toolUse('r' + i, 'host_shell', { command: 'ls same' })]
+  for (const initiator of ['task', 'user'] as const) {
+    const { ctx, main, claude, cleanup } = setup([call(1), call(2), [text('end')]], { mac: 'always' })
+    try {
+      ctx.approvals.ttlMs = 30; ctx.approvals.attendedTtlMs = 30
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go', initiator })
+      await waitFor(() => claude.calls.length === 3) // an owner card's expiry timer is unref'd, so idle() alone lets node exit before it fires
+      assert.deepEqual(cards(ctx, main.id).map((c) => c.status), ['expired', 'expired'], initiator)
+    } finally { cleanup() }
+  }
+})
+
+test('a main-session routine reuses its session, but each run starts with a clean expiry list: the same action gets a fresh card', async () => {
+  const call = (i: number) => [toolUse('m' + i, 'host_shell', { command: 'ls same' })]
+  const { ctx, main, claude, cleanup } = setup([call(1), call(2), [text('end1')], call(3), [text('end2')]], { mac: 'always' })
+  try {
+    ctx.approvals.ttlMs = 30
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'a', text: 'go', initiator: 'routine' })
+    await ctx.loop.idle(main.id)
+    assert.equal(cards(ctx, main.id).length, 1, 'repeat inside the run: no second card')
+    ;(ctx.loop as unknown as { lastWake: Map<string, number> }).lastWake.clear() // else the wake-gap drops a second routine this soon
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'go again', initiator: 'routine' })
+    await waitFor(() => claude.calls.length === 5)
+    await ctx.loop.idle(main.id)
+    assert.equal(cards(ctx, main.id).length, 2, 'next run: fresh card')
+    assert.equal(claude.calls.length, 5)
+  } finally { cleanup() }
+})
+
 test('E30: an auto-resumed owner turn runs as task; the owner\'s Resume click keeps user', async () => {
   const mk = () => {
     const s = setup([[toolUse('p', 'probe', {})], [text('done')]])

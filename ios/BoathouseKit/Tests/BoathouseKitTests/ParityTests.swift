@@ -130,6 +130,7 @@ final class ParityTests: XCTestCase {
         let r = try api.request("PATCH", "/api/routines/r1", body: body)
         XCTAssertEqual(String(data: r.httpBody!, encoding: .utf8), #"{"paused":true}"#)
         XCTAssertEqual(RoutineText.humanCron("*/15 * * * *"), "Every 15 minutes")
+        XCTAssertEqual(InboxModel.route(try dec(InboxAction.self, #"{"id":"r","label":"Resume","ownerOnly":true}"#)), .hidden)
     }
 
     func testAuditSummary() throws {
