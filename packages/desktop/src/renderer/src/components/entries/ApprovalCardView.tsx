@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FC } from 'react'
 import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
+import { revealCard } from '../../lib/talk/scroll'
 import { approvalOf } from '../../lib/vault'
 import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
 import { Banner, Field, Kbd, Spinner, useNow } from '../../ui'
@@ -161,9 +162,16 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
   const canRule = approval.unattended === true && (pending || status === 'expired')
+  const more = useRef<HTMLDetailsElement>(null)
+  const closeMore = () => { if (more.current) more.current.open = false }
+  const edited = Object.keys(edits).length > 0
+  const showRemember = pending && !!remember && !edited
+  const showAlways = pending && canAlways && !edited
+  const showRule = canRule && !rule
+  const hasMore = showRemember || showAlways || showRule
 
   useEffect(() => {
-    if (approval.status === 'pending') ref.current?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    if (approval.status === 'pending' && ref.current) revealCard(ref.current, window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth')
   }, [approval.status])
 
   const resolve = async (r: ApprovalResolution) => {
@@ -196,6 +204,12 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // An open ⋯ menu owns the keys: Esc only closes it (a stray deny counts toward halting the turn), ⌘↵ does nothing.
+    if (more.current?.open) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMore(); more.current.querySelector('summary')?.focus() }
+      else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.preventDefault()
+      return
+    }
     if (!pending || request || (e.target as HTMLElement).tagName === 'INPUT') return
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void resolve('allow-once') }
     else if (e.key === 'Escape') { e.preventDefault(); void resolve('deny') }
@@ -251,21 +265,25 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
               <button className="btn" disabled={busy} onClick={() => resolve('deny')} title="Deny (Esc)">
                 Deny <Kbd>Esc</Kbd>
               </button>
-              {remember && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={remember}>{remember}</button>
-              )}
-              {canAlways && !Object.keys(edits).length && (
-                <button className="btn ghost" disabled={busy} onClick={() => resolve('always')} title={grantHint(approval, botName)}>
-                  {APPROVAL_ALWAYS_LABEL}
-                </button>
-              )}
               {approval.chatScope && !Object.keys(edits).length && (
                 <button className="btn ghost" disabled={busy} onClick={() => resolve('always-chat')} title={chatScopeHint(approval)}>{APPROVAL_CHAT_LABEL}</button>
               )}
             </>
           )}
-          {canRule && !rule && (
-            <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={makeRule}>Make this a rule</button>
+          {hasMore && (
+            <details ref={more} className="approval-more" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false }}>
+              <summary aria-label="More options"><Icon name="moreH" size={14} /></summary>
+              <div className="bar-pop menu">
+                {showRemember && <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={remember}>{remember}</button>}
+                {showAlways && (
+                  <button className="btn ghost" disabled={busy} onClick={() => { closeMore(); void resolve('always') }} title={grantHint(approval, botName)}>
+                    {APPROVAL_ALWAYS_LABEL}
+                    <span className="menu-hint">{grantHint(approval, botName)}</span>
+                  </button>
+                )}
+                {showRule && <button className="btn ghost" disabled={ruleBusy} aria-busy={ruleBusy} onClick={() => { closeMore(); void makeRule() }}>Make this a rule</button>}
+              </div>
+            </details>
           )}
         </div>
       )}

@@ -1,7 +1,7 @@
 import type { InboxItem } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyInbox, botNeedsYou, pendingApprovals, filterInbox, inboxCrews, parseHref, splitSections, unreadCount } from '../renderer/src/lib/inbox'
+import { applyInbox, botNeedsYou, pendingApprovals, filterInbox, inboxCrews, inboxRowTitle, parseHref, splitSections, unreadCount } from '../renderer/src/lib/inbox'
 
 const item = (id: string, o: Partial<InboxItem> = {}): InboxItem => ({
   id, pluginId: 'p', agentId: 'a1', kind: 'result', title: id, summary: '', createdAt: 1, actionable: false, href: `chat/a1?entry=${id}`, read: false, archived: false, ...o,
@@ -56,4 +56,9 @@ test('botNeedsYou: waiting status or a pending approval for that Bot', () => {
   assert.equal(botNeedsYou({ id: 'a1', status: 'idle' }, l), false)
   assert.equal(botNeedsYou({ id: 'a2', status: 'idle' }, l), true)
   assert.equal(botNeedsYou({ id: 'a1', status: 'waiting' }, []), true)
+})
+
+test('inboxRowTitle names the Bot, falling back to "Bot"', () => {
+  assert.equal(inboxRowTitle(item('x', { title: 'Run a command?' }), [{ id: 'a1', name: 'Wren' }]), 'Wren: Run a command?')
+  assert.equal(inboxRowTitle(item('x', { title: 'Run a command?', agentId: 'gone' }), [{ id: 'a1', name: 'Wren' }]), 'Bot: Run a command?')
 })

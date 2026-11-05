@@ -30,6 +30,10 @@ export const filterInbox = (list: InboxItem[], f: { agentId?: string; crewId?: s
 
 export const inboxCrews = (list: InboxItem[]): string[] => [...new Set(list.flatMap((i) => (i.crewId ? [i.crewId] : [])))].sort()
 
+/** Row title with the Bot named in text ("Wren: Run a command?"); an unknown Bot reads "Bot". */
+export const inboxRowTitle = (item: Pick<InboxItem, 'agentId' | 'title'>, agents: { id: string; name: string }[]): string =>
+  `${agents.find((a) => a.id === item.agentId)?.name ?? 'Bot'}: ${item.title}`
+
 /** `chat/<agentId>?entry=<entryId>` */
 export function parseHref(href: string): { agentId: string; entryId?: string } | null {
   const m = /^chat\/([^?]+)(?:\?entry=(.+))?$/.exec(href)

@@ -2,7 +2,7 @@ import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { nearBottom } from '../lib/talk/scroll'
+import { nearBottom, revealCard } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
@@ -300,10 +300,22 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const shared = useMemo(() => ({ entries, stopIds: stoppable(entries) }), [entries])
   const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
 
+  // Opening a chat jumps once to its newest waiting card, overriding a restored scroll. Waits for the fresh fetch and the TAIL prepend (it assigns scrollTop and would cancel a smooth scroll).
+  const revealed = useRef('')
+  useEffect(() => {
+    const key = `${agentId}:${sessionId}`
+    if (tail || !fetched.current || revealed.current === key) return
+    revealed.current = key
+    const e = entries.filter((x) => x.body.kind === 'approval' && x.body.status === 'pending').at(-1)
+    const card = e && scroller.current?.querySelector<HTMLElement>(`[id="entry-${e.entryId}"] .approval`)
+    if (card) revealCard(card)
+  }, [tail, loadGen, entries, agentId, sessionId])
+
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
   useEffect(() => {
     if (!loaded || focusEntry?.agentId !== agentId) return
     const el = document.getElementById(`entry-${focusEntry.entryId}`)
+    revealed.current = `${agentId}:${sessionId}` // the Inbox target wins over the open-time jump below
     setFocusEntry(null)
     if (!el) return
     el.scrollIntoView({ block: 'center' })

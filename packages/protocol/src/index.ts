@@ -996,7 +996,7 @@ export type EntryBody =
       review?: { type: string; data: unknown }
       /** Label of a "remember" button (e.g. "Always allow example.com"): resolves 'always' without changing the surface mode. */
       remember?: string
-      /** What "Always approve in this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
+      /** What "Allow for this chat" would remember (e.g. `Bash: git status*`); present only when that button may be offered. */
       chatScope?: string
       /** A muted info line from a plugin (e.g. which accounts the Bot is signed in to). Never changes whether the card is shown. */
       note?: string

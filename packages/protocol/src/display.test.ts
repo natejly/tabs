@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, scrubSecrets, stepPhrase, stripInjected, toolLabel } from './index.js'
+import { APPROVAL_ALWAYS_LABEL, APPROVAL_CHAT_LABEL, SURFACE_TITLES, TOOL_SURFACES, approvalTitle, chatScopeHint, grantHint, scrubSecrets, stepPhrase, stripInjected, toolLabel } from './index.js'
 
 test('approvalTitle: every gated tool gets a specific title with the Bot name, no raw ids', () => {
   for (const [tool, surface] of Object.entries(TOOL_SURFACES)) {
@@ -94,4 +94,9 @@ test('stepPhrase: corrected families', () => {
   assert.equal(d('routine_list'), 'Checked your routines'); assert.equal(d('routine_delete'), 'Removed a routine'); assert.equal(d('routine_report'), 'Reported back')
   assert.equal(d('claude_code_stop'), 'Stopped Claude Code'); assert.equal(d('claude_code_merge'), "Merged Claude Code's changes")
   assert.equal(d('conversation_read'), 'Read a past conversation'); assert.equal(d('reply_to'), 'Replied to a message'); assert.equal(d('request_handoff'), 'Asked you to take over')
+})
+
+test('the two Always labels are the owner-facing words on every surface', () => {
+  assert.equal(APPROVAL_ALWAYS_LABEL, 'Always allow')
+  assert.equal(APPROVAL_CHAT_LABEL, 'Allow for this chat')
 })
