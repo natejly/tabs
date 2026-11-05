@@ -38,7 +38,8 @@ function makeDoc(frameElement = null) {
 }
 
 // ---- load the real scripts into a vm with a fake chrome ----
-function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old', controlEnabled: true }, tabs = [] } = {}) {
+function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old', controlEnabled: true }, tabs = [], perm = true, dbg = false } = {}) {
+  let has = perm;
   const store = { ...init };
   const socks = []; const sent = []; const fetches = []; const timers = [];
   class WS {
@@ -57,7 +58,8 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
       session: { get: async () => ({}), set: async () => {} },
       onChanged: ev(),
     },
-    permissions: { contains: async () => true, onAdded: ev(), onRemoved: ev() },
+    permissions: { contains: async () => has, onAdded: { addListener(f) { chrome.permissions.added = f; } }, onRemoved: ev() },
+    ...(dbg ? { debugger: { onDetach: ev(), onEvent: ev(), getTargets: async () => [], attach: async () => {}, detach: async () => {}, sendCommand: async () => ({}) } } : {}),
     action: { setBadgeText() {}, setBadgeBackgroundColor() {} },
     runtime: { onStartup: ev() },
     tabGroups: { query: async () => [{ id: 1 }], update: async () => {} },
@@ -81,7 +83,7 @@ function boot({ store: init = { serverUrl: 'http://localhost:4000', token: 'old'
   sb.window = sb;
   vm.createContext(sb);
   for (const f of ['redact.js', 'control-state.js', 'msg-guard.js', 'control.js']) vm.runInContext(read(f), sb, { filename: f });
-  return { sb, store, socks, sent, fetches, timers, chrome, ev: (code) => vm.runInContext(code, sb) };
+  return { setPerm: (v) => { has = v; }, sb, store, socks, sent, fetches, timers, chrome, ev: (code) => vm.runInContext(code, sb) };
 }
 const open = (s) => { s.readyState = 1; s.onopen(); };
 
@@ -313,4 +315,30 @@ test('tab_new opens inactive; handoff activates the tab and focuses its window; 
   assert.equal(p.sb.pageScript('info', { ref: '1' }).target.composer, true);
   p.doc.hit = btn;
   assert.equal(p.sb.pageScript('info', { ref: '2' }).target.composer, false);
+});
+
+test('hello carries granted (the debugger/all-sites grant), and a later grant sends a state frame on the open socket', async () => {
+  const c = boot({ perm: true, dbg: true });
+  await tick();
+  open(c.socks[0]);
+  assert.deepEqual(c.sent.filter(([, m]) => m.type === 'hello').map(([, m]) => m.granted), [true]);
+  assert.equal(c.sent[1][1].type, 'state'); // the state frame still follows hello
+  c.setPerm(false);
+  await c.chrome.permissions.added();
+  assert.deepEqual(JSON.parse(JSON.stringify(c.sent.at(-1)[1])), { type: 'state', stopped: false, granted: false });
+});
+
+test('R3 state: permissions.contains says true but chrome.debugger is absent -> hello granted false', async () => {
+  const b = boot({ perm: true, dbg: false });
+  await tick();
+  open(b.socks[0]);
+  assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, false);
+});
+
+test('a socket opened while the grant is off says granted false in hello', async () => {
+  const b = boot({ store: { serverUrl: 'http://localhost:4000', token: 'old', controlEnabled: true }, perm: false });
+  await tick();
+  assert.equal(b.socks.length, 1); // an explicit controlEnabled wins over the missing grant
+  open(b.socks[0]);
+  assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, false);
 });

@@ -26,7 +26,9 @@ export function ChromeView(_: { plugin: AppRow; onChanged(): void }) {
   return (
     <Sec title="Chrome connection">
       <div className="card row gap" role="status"><span className={`dot ${tone}`} aria-hidden /><strong className="grow">{label}</strong></div>
-      {tone !== 'ok' && tone !== 'working' && (
+      {st?.connected && st.granted === false ? (
+        <p className="hint card">Open the Boathouse side panel in Chrome and turn on "Let Boathouse use Chrome". Opening and reading pages still works; clicking, typing and screenshots wait for it.</p>
+      ) : tone !== 'ok' && tone !== 'working' && (
         <details className="card stack" open={!st?.extensionPaired}>
           <summary><strong>Install or connect the extension</strong></summary>
           <ol className="stack">{steps.map((s) => <li key={s}>{s}</li>)}</ol>
