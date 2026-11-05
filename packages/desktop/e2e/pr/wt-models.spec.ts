@@ -12,6 +12,5 @@ test('Models settings has provider keys and a local backend picker', async ({ pa
   await expect(backend.locator('option', { hasText: 'Ollama' })).toBeAttached()
   await expect(backend.locator('option', { hasText: 'LM Studio' })).toBeAttached()
   await expect(backend.locator('option', { hasText: 'Other server' })).toBeAttached()
-  await page.getByRole('tab', { name: 'General' }).click()
   await expect(page.getByLabel('Quick check model').locator('option', { hasText: 'Local model (Qwen3 1.7B)' })).toBeAttached()
 })

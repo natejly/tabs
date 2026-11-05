@@ -5,7 +5,7 @@ test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; 
   await expect(page.getByRole('button', { name: 'Hands-free voice' })).toBeVisible()
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toBeVisible()
   await page.getByRole('tab', { name: 'Apps', exact: true }).click()
   const plugins = page.getByRole('region', { name: 'Plugins', exact: true })
@@ -17,7 +17,7 @@ test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; 
   await sw.click()
   await expect(sw).toHaveAttribute('aria-checked', 'false')
   await page.locator('.back', { hasText: 'Apps' }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toHaveCount(0)
 
   await page.locator('.rail-bot').first().click()
@@ -33,7 +33,7 @@ test('Voice is a plugin: off hides mic, live voice, /talk and Settings > Voice; 
   await page.getByRole('switch', { name: 'Voice on for the whole app' }).click()
   await expect(page.getByRole('switch', { name: 'Voice on for the whole app' })).toHaveAttribute('aria-checked', 'true')
   await page.locator('.back', { hasText: 'Apps' }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Voice', exact: true })).toBeVisible()
   await page.locator('.rail-bot').first().click()
   await expect(page.getByRole('button', { name: 'Hands-free voice' })).toBeVisible()

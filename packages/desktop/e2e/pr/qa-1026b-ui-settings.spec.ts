@@ -61,7 +61,7 @@ test('Apps cards carry brand icons (svg/img, not just letters)', async ({ page }
 
 test('every Settings page opens without console errors', async ({ page }) => {
   await settings(page)
-  for (const n of ['General', 'Autonomy', 'Appearance', 'Apps', 'Devices', 'Usage', 'Routines', 'Models', 'System']) {
+  for (const n of ['General', 'Autonomy', 'Appearance', 'Apps', 'Devices', 'Voice', 'Routines', 'Models', 'Usage', 'Health', 'Memory', 'Activity']) {
     await goto(page, n)
     await page.waitForTimeout(400)
     await expect(page.locator('.settings-page')).not.toContainText(/Something went wrong|undefined|\[object Object\]/)

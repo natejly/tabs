@@ -13,6 +13,7 @@ const sameLine = async (control: Locator, label: Locator) => {
 // Settings rows are now `.set-row` (label left, switch right, vertically centred); the control must still sit on the label's line.
 test('Settings: save long replies sits inline with its text', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('tab', { name: 'Models' }).click() // Save long replies moved from General to Models
   const row = page.locator('.set-row', { hasText: 'Save long replies as files' })
   await expect(row).toBeVisible()
   await sameLine(row.getByRole('switch'), row.locator('.set-row-label'))

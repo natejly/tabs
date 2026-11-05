@@ -54,7 +54,7 @@ final class ParityTests: XCTestCase {
         let shown = Set(SettingsPage.allCases.map(\.rawValue))
         XCTAssertEqual(shown, ["general", "autonomy", "logins", "plugins"])
         XCTAssertTrue(shown.isDisjoint(with: SettingsPage.neverShown))
-        for p in ["models", "context", "providers", "server", "approvals", "limits", "crew", "computers", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
+        for p in ["models", "context", "health", "rawhealth", "loop", "limits", "computer", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
     }
 
     func testAutonomyModel() throws {

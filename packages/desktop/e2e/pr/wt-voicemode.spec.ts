@@ -6,7 +6,7 @@ test('hands-free is always on: no mode switch in Settings, setting stays always'
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('tab', { name: 'General' }).click()
+  await page.getByRole('tab', { name: 'Voice', exact: true }).click()
   await expect(page.getByRole('slider', { name: 'Live voice speed' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
   await expect(page.getByText('Speech-to-speech')).toHaveCount(0)

@@ -8,7 +8,7 @@ import { Switch } from '../ui'
 
 const THRESHOLDS = [1, 3, 5, 10, 25, 50]
 
-/** Dev mode: what went wrong in the last 24 h, from GET /api/health/summary. */
+/** Dev mode, Raw health: what went wrong in the last 24 h, from GET /api/health/summary. */
 export function HealthPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const [s, setS] = useState<HealthSummary | null>(null)
@@ -25,7 +25,7 @@ export function HealthPage({ save }: { save: Save }) {
   )
   return (
     <>
-      <Sec title="Health" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
+      <Sec title="Raw health" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {s && (
           <>

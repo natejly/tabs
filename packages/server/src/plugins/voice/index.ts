@@ -110,12 +110,12 @@ export function makeVoice(deps: Deps & WhisperDeps & { now?: () => number } = {}
     upgrades: (ctx) => liveUpgrades(ctx),
     provides: [
       localProvision(deps),
-      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-live-transcribe for calls, gpt-transcribe for dictation and files; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models, or set up local dictation in Settings > General > Voice.' }) },
+      { slot: 'transcriber', id: 'openai', label: 'OpenAI', description: 'gpt-live-transcribe for calls, gpt-transcribe for dictation and files; uses the OpenAI key', impl: (ctx) => openAiFor(ctx, deps), status: (ctx) => (getOpenAiKey(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Add an OpenAI API key in Settings > Models, or set up local dictation in Settings > Voice.' }) },
     ],
     status: (ctx) => {
       try { transcriberFor(ctx, deps); return { state: 'ready' } } catch {
         const s = ctx.slots.status('transcriber')
-        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > General > Voice.' }
+        return { state: 'needs_connection', hint: s.state === 'needs_connection' && s.hint ? s.hint : 'Install whisper.cpp or add an OpenAI API key in Settings > Voice.' }
       }
     },
     turnRoute: voiceTurnRoute,

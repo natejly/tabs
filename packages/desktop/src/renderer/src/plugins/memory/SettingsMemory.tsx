@@ -8,7 +8,7 @@ import { askConfirm, Field } from '../../ui'
 
 /** What each Bot remembers, and the notes shared by every Bot. */
 export function MemoryPage() {
-  const { agents, selected } = useApp()
+  const { agents, selected, devMode } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot')
   const [id, setId] = useState('')
   const botId = id || (selected?.kind === 'bot' ? selected.id : bots[0]?.id) || ''
@@ -39,8 +39,6 @@ export function MemoryPage() {
   const rows = [...(own ?? []), ...shared]
   return (
     <Sec title="Memory">
-      <LocalFallbackHint feature="search" />
-      <SearchModelStatus />
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {bots.length === 0 ? <p className="hint">No Bots.</p> : (
         <>
@@ -56,6 +54,8 @@ export function MemoryPage() {
           {ownTree !== undefined && sharedTree !== undefined && <Summaries own={ownTree} shared={sharedTree} q={q} />}
         </>
       )}
+      <LocalFallbackHint feature="search" />
+      {devMode && <SearchModelStatus />}
     </Sec>
   )
 }
