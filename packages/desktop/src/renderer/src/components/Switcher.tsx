@@ -6,7 +6,7 @@ import { emit } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { desktopPlugins } from '../lib/pluginHost'
-import { HIT_GROUPS, hitTarget, layout, paletteCmds, settingsEntries } from '../lib/palette'
+import { HIT_GROUPS, hitTarget, killCommand, layout, paletteCmds, settingsEntries } from '../lib/palette'
 import { moreEntries, rowsForMore, type MoreRow } from '../lib/plugins'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { BOT_TEMPLATES } from '../lib/templates'
@@ -77,9 +77,9 @@ export function Switcher() {
       run: `routine-toggle:${r.id}`,
     }))
     const ideas = pluginRows.some((r) => r.id === 'selfimprove' && r.enabledGlobally) ? [{ id: 'copy-ideas', label: 'Copy improvement ideas as prompt', icon: 'copy' as IconName, run: 'copy-ideas' }] : []
-    // One click, no confirm: Stop all is the safe direction. Typed-search only like the other commands.
-    const kill = halted ? { id: 'resume-all', label: 'Resume', icon: 'play' as IconName, run: 'resume-all' } : { id: 'stop-all', label: 'Stop all', icon: 'stop' as IconName, run: 'stop-all' }
-    const all = [kill, ...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...toggles]
+    // One click, no confirm: Stop all is the safe direction, but only a deliberate prefix may offer it (killCommand).
+    const kill = killCommand(query, halted, { id: 'stop-all', label: 'Stop all', icon: 'stop' as IconName, run: 'stop-all' }, { id: 'resume-all', label: 'Resume', icon: 'play' as IconName, run: 'resume-all' })
+    const all = [...resume, ...ideas, ...(selected ? [{ id: 'edit', label: `Edit ${selected.name}`, icon: 'edit' as IconName, run: 'edit' }] : []), ...start, ...COMMANDS, ...(kill ? [kill] : []), ...toggles]
     return paletteCmds(all, query, voiceOn)
   }, [query, selected, resumeSetup, voiceOn, pluginRows, halted])
   const shown = q ? hits.hits : []
