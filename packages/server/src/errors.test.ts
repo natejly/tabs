@@ -8,7 +8,7 @@ import { createApp } from './http.js'
 import { HttpError } from './util.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import os from 'node:os'
-import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, setErrorReporter } from './errors.js'
+import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, setErrorReporter, postInstead, wakeRuns } from './errors.js'
 
 describe('errors', { concurrency: 1 }, () => {
 const httpErr: PluginManifest = {
@@ -145,6 +145,35 @@ test('POST /api/errors records allowed sources, truncates, redacts, rejects othe
     assert.equal(hit.msg.length <= 2000, true)
     assert.equal(hit.stack?.length, 8000)
     assert.match(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'logs', 'errors.jsonl'), 'utf8'), /"source":"renderer"/)
+  } finally { cleanup() }
+})
+
+test('wakeRuns: true unless the Bot is a bot whose client says it would refuse; tolerates partial ctx', () => {
+  const claude = Object.assign(new FakeClaude([]), { runsUnattended: (m: string, s: string) => !(m.startsWith('claude-cli:') && s !== 'user') })
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const id = ctx.agents.ensureMain().id
+    assert.equal(wakeRuns(ctx, id), true)
+    ctx.agents.update(id, { model: 'claude-cli:claude-sonnet-5-5' })
+    assert.equal(wakeRuns(ctx, id), false)
+    assert.equal(wakeRuns(ctx, id, 'user'), true)
+    assert.equal(wakeRuns(ctx, 'nobody'), true)
+    assert.equal(wakeRuns({} as never, id), true)
+    assert.equal(wakeRuns({ agents: { get: () => ({ kind: 'bot' }) }, settings: { modelFor: () => 'x' } } as never, id), true, 'no client')
+  } finally { cleanup() }
+})
+
+test('postInstead: a notice in the current session, unread dot, audit, and an optional note for the Bot', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    postInstead(ctx, a.id, 'Report here', 'see chat')
+    const e = ctx.tx.page(a.id, undefined, 10, a.currentSessionId).find((x) => x.body.kind === 'notice')
+    assert.equal((e!.body as { text: string }).text, 'Report here')
+    assert.equal(ctx.agents.get(a.id)!.markedUnread, true)
+    assert.deepEqual(ctx.suggestions.pendingNotices(a.id), ['see chat'])
+    postInstead(ctx, a.id, 'again')
+    assert.equal(ctx.suggestions.pendingNotices(a.id).length, 1)
   } finally { cleanup() }
 })
 })

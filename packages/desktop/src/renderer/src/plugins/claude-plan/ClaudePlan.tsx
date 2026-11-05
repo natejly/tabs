@@ -40,7 +40,7 @@ export function ClaudePlan() {
       </div>
       {ok && line && <p className="hint">{line}</p>}
       {st && FIX[st.state] && <p className="hint">{FIX[st.state]}</p>}
-      <p className="hint">Runs the claude CLI you signed in to. Tools still go through Boathouse approvals. Usage counts against your Claude plan, shared with Claude Code; routines and voice stay on API-key models.</p>
+      <p className="hint">Runs the claude CLI you signed in to. Tools still go through Boathouse approvals. Usage counts against your Claude plan, shared with Claude Code. Routines, heartbeats, voice and messages from other Bots are refused on this plan, so give those Bots an API-key model. A finished Claude Code session posts its report in the chat instead.</p>
       <div className="row gap">
         <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void run(api.claudePlan)}>Check again</button>
       </div>

@@ -6,6 +6,7 @@ import { Cast } from './testcast.js'
 
 function setup() {
   const cast = new Cast()
+  Object.assign(cast, { runsUnattended: (m: string, src: string) => !(/haiku/.test(m) && src !== 'user') })
   const { ctx, cleanup } = makeCtx(cast)
   const [a, b, c, d] = ['Ann', 'Ben', 'Cy', 'Di'].map((name) => ctx.agents.create({ name, instructions: `${name} things` }))
   const log = (id: string): Entry[] => ctx.tx.page(id)
@@ -52,4 +53,19 @@ test('a routine or a Bot-to-Bot message that contains @Name invites nobody', run
   await s.ctx.loop.sendPrompt({ agentId: s.a.id, messageId: 'z1', text: 'weekly digest', initiator: 'task', why: 'test' })
   await s.settle()
   assert.equal(s.cast.calls.filter((r) => r.agentId === s.b.id).length, 0)
+}))
+
+test('a Bot-tagged guest whose model refuses background turns is not woken: a notice in the host chat, no model call; the owner tag still works', run(async (s) => {
+  s.ctx.agents.update(s.b.id, { model: 'claude-haiku-5-5' })
+  s.cast.say(s.a.id, { text: 'Asking @Ben as well' }).say(s.b.id, { text: 'Owner-invited answer.' })
+  await s.owner('hello', 'b1')
+  await s.settle()
+  assert.equal(s.cast.calls.filter((r) => r.agentId === s.b.id).length, 0)
+  const notices = s.log(s.a.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+  assert.deepEqual(notices, ["Ben wasn't brought in: its model only runs chats the owner starts."])
+  // the owner's own tag is a chat the owner started
+  s.cast.say(s.a.id, { text: 'ok' })
+  await s.owner('and you @Ben', 'b2', [{ type: 'mention', id: s.b.id, name: 'Ben' }])
+  await waitFor(() => s.cast.calls.filter((r) => r.agentId === s.b.id).length === 1)
+  await s.settle()
 }))

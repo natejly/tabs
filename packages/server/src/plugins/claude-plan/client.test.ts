@@ -384,6 +384,20 @@ test('10. only attended sources run; everything else and a disabled backend are 
   } finally { r.cleanup() }
 })
 
+test('10. runsUnattended agrees with the gate: false wherever stream refuses, true only for attended sources', async () => {
+  const r = rig({ turns: [[T('hi')]] })
+  try {
+    for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', 'prewarm', '']) {
+      assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
+      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), /attended/, source)
+    }
+    for (const source of ['user', 'task', 'triage']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
+    r.state.enabled = false
+    for (const source of ['user', 'task', 'triage', 'agent']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
+    assert.equal(r.of('start').length, 0)
+  } finally { r.cleanup() }
+})
+
 // 11 -----------------------------------------------------------------------------------------------------------------------------
 
 test('11. a rejected rate limit or overage becomes PlanStop and no API-key client is ever invoked', async () => {

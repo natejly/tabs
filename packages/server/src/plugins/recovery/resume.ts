@@ -1,4 +1,4 @@
-import { wakeFailed } from '../../errors.js'
+import { wakeFailed, wakeRuns } from '../../errors.js'
 import type { Ctx } from '../../ctx.js'
 import { uid, HttpError } from '../../util.js'
 import { resume as runnerResume } from '../claude-code/runner.js'
@@ -43,8 +43,10 @@ export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm
   } else if (e.kind === 'task') {
     // Background jobs have no checkpoint of their own: the owning Bot decides whether it is still needed.
     if (!e.agentId || !ctx.agents.get(e.agentId)) throw new HttpError(404, 'The Bot is gone')
-    tell(ctx, e.agentId, `[Boathouse] Task "${e.title}" was interrupted by a restart. Re-run it if it is still needed; otherwise ignore this.`)
-    note(ctx, e.agentId)
+    if (wakeRuns(ctx, e.agentId)) {
+      tell(ctx, e.agentId, `[Boathouse] Task "${e.title}" was interrupted by a restart. Re-run it if it is still needed; otherwise ignore this.`)
+      note(ctx, e.agentId)
+    } else note(ctx, e.agentId, `Task "${e.title}" was interrupted by a restart and was not re-run, because this Bot's model only runs chats the owner starts. Ask it to re-run the task if it is still needed.`)
   } else {
     const r = ctx.scheduler.get(String(e.data.routineId))
     if (!r) throw new HttpError(404, 'The routine is gone')

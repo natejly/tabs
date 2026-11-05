@@ -28,7 +28,7 @@ test('a streamInput tool gets throttled tool_input events then done; a plain too
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' })
     await waitFor(() => seen.some((e) => e.done))
     await ctx.loop.idle(main.id)
-    assert.deepEqual(claude.calls[0]!.streamTools, ['acme_stream'])
+    assert.deepEqual(claude.calls[0]!.streamTools?.filter((n) => n.startsWith('acme_')), ['acme_stream']) // core's own streaming tools (ui_render) are also offered
     assert.ok(seen.every((e) => e.toolUseId === 't1' && e.name === 'acme_stream' && e.agentId === main.id))
     assert.equal(seen.at(-1)!.done, true)
     assert.equal(seen.at(-1)!.input, JSON.stringify({ spec: 'x'.repeat(200) }))
