@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { log } from '../../log.js';
 import type { PluginManifest } from '../types.js'
-import { collectHealth, probeBins, publishHealth, RESUME_HALT, watchResume, watchUnattended } from './check.js'
+import { collectHealth, probeBins, publishHealth, RESUME_HALT, watchDisk, watchResume, watchUnattended } from './check.js'
 import { HttpError } from '../../util.js'
 import { digestItem } from './digest.js'
 import { countEvent } from '../../errors.js'
@@ -13,6 +13,8 @@ const DAY = 24 * 60 * 60 * 1000
 const RESUME_CHECK_MS = 15_000
 /** Short: the check only reads settings and routines. */
 const UNATTENDED_CHECK_MS = 1_000
+/** statfs is cheap; the full check only reruns when the band changes. */
+const DISK_CHECK_MS = 3_600_000
 
 const health: PluginManifest = {
   id: 'health',
@@ -48,7 +50,8 @@ const health: PluginManifest = {
     daily.unref()
     const stopWatch = watchResume(ctx, check, RESUME_CHECK_MS)
     const stopUnattended = watchUnattended(ctx, check, UNATTENDED_CHECK_MS)
-    return () => { clearTimeout(first); clearInterval(daily); stopWatch(); stopUnattended() }
+    const stopDisk = watchDisk(ctx, check, DISK_CHECK_MS)
+    return () => { clearTimeout(first); clearInterval(daily); stopWatch(); stopUnattended(); stopDisk() }
   },
   inbox: {
     // Same effect as /api/resume with resumeHaltPaused, for the row's button. Never while Stop all is on.

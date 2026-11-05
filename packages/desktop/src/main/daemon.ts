@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { hostname } from 'node:os'
 import { scrubEnv } from './env'
-import { daemonBackoffMs } from './logic'
+import { bestEffort, daemonBackoffMs } from './logic'
 import { app, powerMonitor } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { mintCredential, serverUrl } from './server'
@@ -24,9 +24,10 @@ export function machineId(): string {
 
 let beat: NodeJS.Timeout | null = null
 
-function writeSupervisor() {
-  writeFileSync(dataFile('local-exec-supervisor.json'), JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 })
-}
+const writeSupervisor = bestEffort(
+  () => writeFileSync(dataFile('local-exec-supervisor.json'), JSON.stringify({ pid: process.pid, at: Date.now() }), { mode: 0o600 }),
+  (e) => console.error('[desktop] supervisor heartbeat:', redact(String(e))),
+)
 
 let current: { kill(): unknown } | null = null
 
