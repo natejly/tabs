@@ -1,5 +1,5 @@
 import { redactSecrets } from '../../redact.js'
-import { wakeFailed } from '../../errors.js'
+import { postInstead, wakeFailed, wakeRuns } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
@@ -280,6 +280,12 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
 /** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
 export function report(ctx: Ctx, s: Rec, what: string): void {
   try {
+    if (!wakeRuns(ctx, s.agentId)) { // this Bot's model refuses unattended turns: show the report, make no model call
+      const say = (n: number) => redactSecrets(`Claude Code session "${s.title}" ${what}.${s.lastText ? ` ${s.lastText.slice(0, n)}` : ''}`)
+      // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
+      postInstead(ctx, s.agentId, say(2000), s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : say(600))
+      return
+    }
     const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets((s.lastText ?? '(none)').slice(0, 600))}. Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
     void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
   } catch { /* no loop (tests) */ }
