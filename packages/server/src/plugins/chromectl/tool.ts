@@ -33,19 +33,17 @@ export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, si
   const action = input.action as string
   if (!ACTIONS.includes(action as never)) throw new Error(`Unknown action "${action}"`)
   const b = brokerFor(ctx)
-  if (!b.connected) throw new Error(b.notConnected())
-  if (b.stopped) throw new Error(STOPPED)
+  if (!b.connected) throw new ChromeError('not_connected', b.notConnected())
+  if (b.stopped) throw new ChromeError('stopped', STOPPED)
   let url: string | undefined
   let target: Info['target']
   if (action === 'navigate' || (action === 'tab_new' && input.url)) {
     url = str(input.url, 'url')
     if (!siteOf(url) || !/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened')
   } else if (NEEDS_PAGE.has(action)) {
-    try {
-      const info = await b.send<{ url?: string; target?: typeof target }>('info', { tabId: input.tabId, ref: input.ref, coordinate: input.coordinate }, { signal })
-      url = info.url
-      target = info.target
-    } catch (e) { throw e instanceof ChromeError ? new Error(e.message) : e }
+    const info = await b.send<{ url?: string; target?: typeof target }>('info', { tabId: input.tabId, ref: input.ref, coordinate: input.coordinate }, { signal })
+    url = info.url
+    target = info.target
   }
   const c = classify(action, { url, target, keys: typeof input.keys === 'string' ? input.keys : undefined, sites: getSites(ctx) })
   const host = url ? grantHost(url) : undefined
@@ -107,31 +105,26 @@ async function handoff(ctx: Ctx, args: Record<string, unknown>, o: { signal?: Ab
 export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?: AbortSignal; attach?: (jpegBase64: string) => void; agentId?: string }): Promise<string> {
   const { action, _site, _allowed, _sensitive, _granted, _host, ...args } = input
   const site = typeof _site === 'string' ? _site : ''
-  try {
-    const b = brokerFor(ctx)
-    if (action === 'handoff') return await handoff(ctx, args, o)
-    if (action === 'find') {
-      // The extension filters over every element on the page (not just the capped list) and returns title, url, `showing N of M` and the matches.
-      const r = await b.send<{ text: string }>('read_page', { tabId: args.tabId, query: str(args.query, 'query').slice(0, 200) }, o)
-      return guard(ctx, site, r.text)
-    }
-    const r = await b.send<{ text: string; jpegBase64?: string; url?: string; tabId?: number }>(action as string, args, o)
-    // A redirect (or a click that navigates) can land on a host nobody approved: close that tab and don't show it.
-    const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
-    const quiet = _allowed === true || _granted === true // no card was shown
-    const asked = siteOf(String(args.url ?? ''))
-    // Unasked navigates compare exact hosts (docs.google.com must not land on mail.google.com); after a card, same registrable domain is fine (google.com -> www.google.com).
-    const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked)) // no requested url: fail closed
-    if (landed && moved && !hostAllowed(landed, getSites(ctx))) {
-      if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
-      return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
-    }
-    if (r.jpegBase64) o.attach?.(r.jpegBase64)
+  const b = brokerFor(ctx)
+  if (action === 'handoff') return await handoff(ctx, args, o)
+  if (action === 'find') {
+    // The extension filters over every element on the page (not just the capped list) and returns title, url, `showing N of M` and the matches.
+    const r = await b.send<{ text: string }>('read_page', { tabId: args.tabId, query: str(args.query, 'query').slice(0, 200) }, o)
     return guard(ctx, site, r.text)
-  } catch (e) {
-    if (e instanceof ChromeError && (e.code === 'stopped' || e.code === 'not_connected')) return e.message
-    throw e
   }
+  const r = await b.send<{ text: string; jpegBase64?: string; url?: string; tabId?: number }>(action as string, args, o)
+  // A redirect (or a click that navigates) can land on a host nobody approved: close that tab and don't show it.
+  const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
+  const quiet = _allowed === true || _granted === true // no card was shown
+  const asked = siteOf(String(args.url ?? ''))
+  // Unasked navigates compare exact hosts (docs.google.com must not land on mail.google.com); after a card, same registrable domain is fine (google.com -> www.google.com).
+  const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked)) // no requested url: fail closed
+  if (landed && moved && !hostAllowed(landed, getSites(ctx))) {
+    if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
+    return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
+  }
+  if (r.jpegBase64) o.attach?.(r.jpegBase64)
+  return guard(ctx, site, r.text)
 }
 
 const note = (i: Record<string, unknown>): string | undefined => [
