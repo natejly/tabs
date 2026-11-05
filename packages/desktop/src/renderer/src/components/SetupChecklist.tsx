@@ -10,8 +10,8 @@ const runtimeRow = (s: SetupBoxStatus): { r: Omit<RowT, 'action'>; act?: 'start'
   const cur = s.runtimes.find((x) => x.id === s.chosen), any = s.runtimes.find((x) => x.installed)
   if (cur?.running) return { r: { title: 'Container runtime', line: `${cur.label} is running`, ok: true } }
   if (s.starting) return { r: { title: 'Container runtime', line: s.install.state === 'installing' ? 'Installing…' : 'Starting…', ok: false, busy: true } }
-  if (cur?.installed || any) return { r: { title: 'Container runtime', line: s.startError ?? `${(cur ?? any)!.label} is not running`, ok: false }, act: 'start' }
-  return { r: { title: 'Container runtime', line: s.install.state === 'error' ? errText(s.install.error ?? 'The install failed') : s.install.state === 'done' && s.install.how === 'download' ? 'Finish the install in the window that opened, then come back' : 'Bots need one to have a computer', ok: false }, act: 'install' }
+  if (cur?.installed || any) return { r: { title: 'Container runtime', line: s.startError ?? `${(cur ?? any)!.label} is not running`, ok: false, ...(s.startError ? {} : { off: true }) }, act: 'start' }
+  return { r: { title: 'Container runtime', line: s.install.state === 'error' ? errText(s.install.error ?? 'The install failed') : s.install.state === 'done' && s.install.how === 'download' ? 'Finish the install in the window that opened, then come back' : 'Bots need one to have a computer', ok: false, ...(s.install.state === 'error' ? {} : { off: true }) }, act: 'install' }
 }
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
@@ -39,7 +39,7 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
       ? { title: 'Bot computer image', line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }
       : img.state === 'ready' ? { title: 'Bot computer image', line: 'Ready', ok: true, action: { label: 'Rebuild', run: act('image') } }
       : img.state === 'error' ? { title: 'Bot computer image', line: errText(img.error ?? 'The build failed'), ok: false, lines: img.lines, action: ready ? { label: 'Try again', run: act('image') } : undefined }
-      : { title: 'Bot computer image', line: ready ? 'Not built yet' : 'Waiting for the container runtime', ok: false, action: ready ? { label: 'Build', run: act('image') } : undefined },
+      : { title: 'Bot computer image', line: ready ? 'Not built yet' : 'Waiting for the container runtime', ok: false, off: true, action: ready ? { label: 'Build', run: act('image') } : undefined },
   ]
   if (!compact) {
     const serve = window.desktop.tailscaleServe
