@@ -1237,9 +1237,12 @@ html:not([data-dev]) .desc { display: none !important; }
 .list > li > .app-card { background: none; padding: 0; cursor: pointer; }
 .list > li > .app-card .app-desc { display: block; } /* no 2-line clamp: show the full description */
 .app-card-text { min-width: 0; }
-.app-cell { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
-.app-cell > .app-card { flex: 1; }
-.app-cell-foot { padding: 0 var(--s-1); }
+/* The cell is the visual card so a footer button (a sibling, never nested in the card button) sits inside it; the inner card goes transparent and hover/active paint the whole cell. */
+.app-cell { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border-radius: var(--radius-lg); transition: background var(--dur-1) var(--ease); }
+.app-cell > .app-card, .app-cell > .app-card:hover, .app-cell > .app-card:active { flex: 1; background: transparent; }
+.app-cell:has(> .app-card:hover) { background: var(--surface-2); }
+.app-cell:has(> .app-card:active) { background: var(--surface-hover); }
+.app-cell-foot { padding: 0 var(--s-4) var(--s-4); }
 .app-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .app-add { display: flex; align-items: center; justify-content: center; gap: var(--s-2); min-height: 92px; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: none; color: var(--text-3); }
 .app-add:hover { background: var(--surface); color: var(--text); }

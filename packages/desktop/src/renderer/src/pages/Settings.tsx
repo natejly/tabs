@@ -490,7 +490,7 @@ function KillSwitch() {
   return (
     <div className="field">
       <div className="row gap-3">
-        <span className={`dot ${halted ? 'bad' : 'ok'}`} aria-hidden="true" />
+        <span className={`dot ${halted ? 'idle' : 'ok'}`} aria-hidden="true" />
         <span className="grow item-title">{halted ? 'Stopped' : 'Running'}</span>
         {halted
           ? <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => kill(resume)}>Resume</button>
