@@ -67,21 +67,28 @@ export const grantSite = (turn: TurnState, host: string): void => { const s = gr
 export const hasGrant = (turn: TurnState, host: string): boolean => !!grants.get(turn)?.has(host)
 /** Stop all: forget every grant. */
 export const clearGrants = (): void => { grants = new WeakMap() }
-/** Exact host with port (docs.google.com does not cover mail.google.com); undefined for non-http(s). */
-export const grantHost = (url: string): string | undefined => { try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`); return /^https?:$/.test(u.protocol) && u.host ? u.host : undefined } catch { return undefined } }
+/** Exact host with port, and the scheme when it is http (an https grant must not cover http on the same host, so https keys stay bare); undefined for non-http(s). */
+export const grantHost = (url: string): string | undefined => { try { const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`); return /^https?:$/.test(u.protocol) && u.host ? (u.protocol === 'http:' ? `http://${u.host}` : u.host) : undefined } catch { return undefined } }
 
 /** Pages whose address does something when opened (sign out, buy, delete): never covered, even on a GET. */
-const SIDE_EFFECT_URL = /(^|[^a-z0-9])(logout|signout|sign-out|log-out|checkout|purchase|buy|pay|payment|order|confirm|unsubscribe|delete|remove|transfer|donate|send|submit|publish)([^a-z0-9]|$)/i
-/** Keys that only move or scroll. Exact names from control.js KEYS: pressKey TYPES any other name (down, esc, up) into a focused field. 'command' is not a modifier there. Full match, so 'Tab Enter' or 'Tab+Enter' never match. */
-const NAV_KEY = /^(shift\+)?(arrowup|arrowdown|arrowleft|arrowright|tab)$|^(pageup|pagedown|home|end|escape)$|^(ctrl|control|cmd|meta)\+(home|end|arrowup|arrowdown|a|f|g)$/i
-/** Arrows change the value of these; the caret in a text field is harmless. */
-const VALUE_CONTROLS = new Set(['radio', 'checkbox', 'range', 'number', 'date', 'time', 'datetime-local', 'month', 'week', 'color', 'select-one', 'select-multiple'])
+const SIDE_EFFECT_URL = /(^|[^a-z0-9])(logout|signout|sign[-_]?out|log[-_]?out|deactivate|checkout|purchase|buy|pay|payment|order|confirm|unsubscribe|delete|remove|transfer|donate|send|submit|publish)([^a-z0-9]|$)/i
+/** Keys that never change a value or act, on any control: focus moves and select-all/find. Exact names from control.js KEYS: pressKey TYPES any other name (down, esc, up) into a focused field. 'command' is not a modifier there. Full match, so 'Tab Enter' or 'Tab+Enter' never match. */
+const SAFE_KEY = /^(shift\+)?tab$|^escape$|^(ctrl|control|cmd|meta)\+(a|f|g)$/i
+/** Keys that move a caret or scroll, but flip a radio, slider or custom role=radio/listbox: covered only where they can only move a caret. */
+const MOVE_KEY = /^(shift\+)?(arrowup|arrowdown|arrowleft|arrowright)$|^(pageup|pagedown|home|end)$|^(ctrl|control|cmd|meta)\+(home|end|arrowup|arrowdown)$/i
+/** control.js reports `t.type || tagName`, so a div role=radio is 'div': an allowlist, not a denylist of value types. No target (body/html report none) is the page itself. */
+const TEXT_LIKE = new Set(['text', 'search', 'textarea', 'textbox', 'email', 'url', 'tel'])
 
 /** Whether a granted site covers this action. Deny by default: click, type, handoff and tab housekeeping always ask. */
 export function grantCovers(action: string, o: { url?: string; keys?: string; target?: Info['target'] }): boolean {
   if (action === 'scroll') return true
-  if (action === 'navigate' || action === 'tab_new') { if (!o.url) return false; try { const u = new URL(o.url); return !SIDE_EFFECT_URL.test(decodeURIComponent(u.pathname + u.search)) } catch { return false } }
+  if (action === 'navigate' || action === 'tab_new') { if (!o.url) return false; try { const u = new URL(o.url); return !SIDE_EFFECT_URL.test(decodeURIComponent(u.pathname + u.search + u.hash)) } catch { return false } }
   if (action !== 'key') return false
-  const t = o.target
-  return NAV_KEY.test(o.keys ?? '') && !t?.isPassword && !VALUE_CONTROLS.has((t?.type ?? '').toLowerCase())
+  const t = o.target, k = o.keys ?? ''
+  return !t?.isPassword && (SAFE_KEY.test(k) || (MOVE_KEY.test(k) && (!t || TEXT_LIKE.has((t.type ?? '').toLowerCase()))))
+}
+
+/** A browse step's URL is model-written (and a task can be shaped by web content) and SIDE_EFFECT_URL is only a word list, so a grant opens just the host's root; anything else asks. */
+export function isRootUrl(url: string): boolean {
+  try { const u = new URL(url); return u.pathname === '/' && !u.search && !u.hash && !u.username && !u.password } catch { return false }
 }

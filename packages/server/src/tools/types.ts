@@ -58,6 +58,8 @@ export interface ToolCtx {
   authorizedBy: AuthorizedBy
   /** Push live output (replaces the entry's outputTail). */
   tail(s: string): void
+  /** Untrusted content was read before this call or by a call beside it. Unlike turn.tainted, which the loop sets before an untrusted tool runs, so it can't tell that tool's own reads from earlier ones. Undefined = unknown: treat as true. */
+  readBefore?: boolean
   /** Who started the run this call belongs to. */
   source: Initiator
   /** Subagent children may not spawn more subagents. */
