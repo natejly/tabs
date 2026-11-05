@@ -620,7 +620,7 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
       const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
       await restoreCurrent();
       const { lastClose = null } = await store('lastClose');
-      return { enabled: controlEnabled, connected, lastClose, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
+      return { enabled: controlEnabled, granted: await chrome.permissions.contains(BH_CTL_PERMS), connected, lastClose, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
     }
     if (msg.type === 'control:pair') { repaired = false; return pair(); }
     if (msg.type === 'control:pair-panel') return pair(true);
