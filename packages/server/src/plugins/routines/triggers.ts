@@ -136,7 +136,7 @@ export const buildPrompt = (r: Stored, p?: Payload): string =>
     STYLE,
   ].filter(Boolean).join('\n\n')
 
-interface Report { message: string; done: boolean; note?: string }
+interface Report { message: string; done: boolean; note?: string; entryId?: string }
 
 /** `ctx.triggers`: fires routines for every trigger kind, and carries the run limits and timers. */
 export class Triggers {
@@ -267,17 +267,20 @@ export class Triggers {
     const runId = uid()
     let result: RoutineResult
     let failed = false
+    let halted = false // denials_stop
+    let skipped: string[] = [] // cards nobody answered in time
     let report: Report | undefined
     let timedOut = false
     // ponytail: interrupt() is per Bot, so it also stops an owner chat turn running at that moment; a per-run signal needs loop.ts.
     const cap = setTimeout(() => { timedOut = true; ctx.loop.interrupt(agent.id) }, this.maxMs)
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: t })
-      await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool] })
+      await ctx.loop.runIsolated({ agent, text: buildPrompt(r, payload), wrapAs: r.name, why: `Routine "${r.name}" ran`, routine: { id: r.id, runId }, tools: [routineReportTool], onExpired: (l) => { skipped = l } })
       report = this.reports.get(runId)
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : timedOut ? { at: this.now(), outcome: 'error', text: LIMIT_TEXT } : { at: this.now(), outcome: 'quiet' }
     } catch (e) {
       const err = scrub(errMsg(e))
+      halted = (e as { code?: string }).code === 'denials_stop'
       report = this.reports.get(runId) // a denied card after routine_report: the report is still the result
       const over = !report && e instanceof BudgetError // A7: a spent cap is a skip, not an error: no streak, no pause
       if (!over) ctx.audit.log('routine_error', agent.id, { routineId: r.id, error: err })
@@ -289,6 +292,20 @@ export class Triggers {
       this.reports.delete(runId)
       ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // tool cards of the hidden run scope
       this.release(r.id)
+    }
+    // Cards nobody answered in time are not an error; say what was skipped.
+    if (skipped.length) {
+      const line = `${halted ? 'This run stopped early. ' : ''}Skipped, nobody answered in time: ${skipped.join('; ')}.`
+      if (report?.entryId) {
+        ctx.tx.update(report.entryId, { text: `${report.message}\n\n${line}` })
+        if (result.text) result = { ...result, text: `${result.text} (skipped ${skipped.length})` }
+      } else {
+        const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
+        const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: line, ...extras })
+        ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: line.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
+        if (!timedOut && (result.outcome === 'quiet' || halted)) result = { at: result.at, outcome: 'reported', text: scrub(line) }
+      }
+      if (halted) failed = false
     }
     const cur = ctx.scheduler.get(r.id) as Stored | undefined
     if (!cur) return
@@ -349,7 +366,7 @@ export class Triggers {
     const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: i.message, ...(i.done ? { done: true } : {}), ...extras })
     const item = ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: i.message.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
     const prev = this.reports.get(rt.runId)
-    const rep: Report = { message: i.message, done: i.done || !!prev?.done }
+    const rep: Report = { message: i.message, done: i.done || !!prev?.done, entryId: entry.entryId }
     let tail = ''
     if (i.notify) {
       if ('held' in extras) rep.note = 'Report held for quiet hours; no phone push'

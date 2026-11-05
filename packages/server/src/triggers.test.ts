@@ -330,8 +330,99 @@ test('a routine that reported and then hit an expired card ends with the report 
     ctx.approvals.ttlMs = 100
     const r = mkRoutine(ctx, main)
     await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
-    assert.deepEqual({ o: get(ctx, r.id).lastResult?.outcome, t: get(ctx, r.id).lastResult?.text }, { o: 'reported', t: 'Found 3 invoices' })
+    assert.deepEqual({ o: get(ctx, r.id).lastResult?.outcome, t: get(ctx, r.id).lastResult?.text }, { o: 'reported', t: 'Found 3 invoices (skipped 1)' }) // the expired card is noted on the report
     assert.equal(get(ctx, r.id).errStreak, 0)
+  })
+})
+
+const sh = (id: string, command = 'ls ~') => [toolUse(id, 'host_shell', { command, description: 'x' })]
+const reports = (ctx: Ctx, id: string) => chat(ctx, id).filter((e) => e.body.kind === 'routine_report').map((e) => (e.body as { text: string }).text)
+const approvals = (ctx: Ctx, id: string) => chat(ctx, id).filter((e) => e.body.kind === 'approval')
+const careful = (ctx: Ctx, ttl = 100) => { addMac(ctx); (ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50; ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }); ctx.approvals.ttlMs = ttl }
+const fire = (ctx: Ctx, id: string) => ctx.triggers.fireRoutine(id, { label: 'webhook', text: '{}' })
+
+test('an expired card repeated in the same run is denied at once: one card, run finishes, skipped is reported, no error streak', async () => {
+  await withCtx([sh('a'), sh('b'), sh('c'), [text('done')]], async ({ ctx, claude, main }) => {
+    careful(ctx, 1000)
+    const r = mkRoutine(ctx, main)
+    const t0 = Date.now()
+    await fire(ctx, r.id)
+    assert.ok(Date.now() - t0 < 2000, `no second wait: ${Date.now() - t0}ms`) // each extra wait would add a full ttl (1000)
+    assert.equal(approvals(ctx, main).length, 1)
+    assert.equal(claude.calls.length, 4)
+    assert.ok(reports(ctx, main).some((x) => /Skipped, nobody answered in time/.test(x)))
+    assert.equal(get(ctx, r.id).lastResult?.outcome, 'reported')
+    assert.equal(get(ctx, r.id).errStreak, 0)
+    assert.equal(get(ctx, r.id).state, 'active')
+    assert.equal(audit(ctx, 'approval_repeat_denied').length, 2)
+  })
+})
+
+test('a routine_report after the expiry carries the Skipped line in the same entry', async () => {
+  await withCtx([sh('a'), sh('b'), report('Checked mail'), [text('x')]], async ({ ctx, main }) => {
+    careful(ctx)
+    const r = mkRoutine(ctx, main)
+    await fire(ctx, r.id)
+    const rs = reports(ctx, main)
+    assert.equal(rs.length, 1)
+    assert.match(rs[0]!, /^Checked mail\n\nSkipped, nobody answered in time: /)
+    assert.match(get(ctx, r.id).lastResult?.text ?? '', /\(skipped 1\)$/)
+  })
+})
+
+test('three different expired cards halt the run, report it, and never build an error streak', async () => {
+  await withCtx(Array.from({ length: 6 }, () => [sh('a', 'ls a'), sh('b', 'ls b'), sh('c', 'ls c'), [text('never')]]).flat(), async ({ ctx, main }) => {
+    careful(ctx, 30)
+    const r = mkRoutine(ctx, main)
+    await fire(ctx, r.id)
+    assert.equal(approvals(ctx, main).length, 3)
+    assert.match(reports(ctx, main)[0]!, /^This run stopped early\. Skipped, nobody answered in time: .*ls a.*ls b.*ls c/)
+    for (let i = 0; i < 5; i++) await fire(ctx, r.id)
+    assert.equal(get(ctx, r.id).errStreak, 0)
+    assert.equal(get(ctx, r.id).state, 'active')
+    assert.equal(chat(ctx, main).some((e) => e.body.kind === 'notice'), false)
+  })
+})
+
+test('the same action in the next run of the routine gets a fresh card', async () => {
+  await withCtx([sh('a'), [text('1')], sh('b'), [text('2')]], async ({ ctx, main }) => {
+    careful(ctx, 30)
+    const r = mkRoutine(ctx, main)
+    await fire(ctx, r.id)
+    await fire(ctx, r.id)
+    assert.equal(approvals(ctx, main).length, 2)
+  })
+})
+
+test('a halt from a blocked surface (no expiry) still counts as an error: streak, notice, no Skipped report', async () => {
+  await withCtx([sh('a', 'ls a'), sh('b', 'ls b'), sh('c', 'ls c'), [text('never')]], async ({ ctx, main }) => {
+    addMac(ctx)
+    ctx.agents.update(main, { approvalModes: { host_shell: 'blocked' } })
+    const r = mkRoutine(ctx, main)
+    await fire(ctx, r.id)
+    assert.equal(get(ctx, r.id).errStreak, 1)
+    assert.equal(get(ctx, r.id).lastResult?.outcome, 'error')
+    assert.ok(chat(ctx, main).some((e) => e.body.kind === 'notice'))
+    assert.equal(reports(ctx, main).length, 0)
+  })
+})
+
+test('an approved card does not block the same action coming again in that run: it gets a second card', async () => {
+  await withCtx([sh('a'), sh('b'), [text('done')]], async ({ ctx, main }) => {
+    careful(ctx, 5_000)
+    ;(ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50
+    const r = mkRoutine(ctx, main)
+    const run = fire(ctx, r.id)
+    for (let i = 1; i <= 2; i++) {
+      await waitFor(() => ctx.approvals.pending().length > 0)
+      const p = ctx.approvals.pending()[0]!
+      assert.equal(approvals(ctx, main).length, i)
+      const res = await createApp(ctx, 'tok').request(`/api/approvals/${p.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', actionHash: p.actionHash }) })
+      assert.equal(res.status, 200)
+    }
+    await run
+    assert.equal(approvals(ctx, main).length, 2)
+    assert.equal(audit(ctx, 'approval_repeat_denied').length, 0)
   })
 })
 
