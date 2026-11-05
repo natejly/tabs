@@ -4,7 +4,7 @@ import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
 import { accounts, FULL_PERMS, scopesFor } from '../google/client.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { collectHealth, publishHealth, watchResume } from './check.js'
+import { collectHealth, publishHealth, watchResume, watchUnattended } from './check.js'
 
 const bins = { cursor: true, claude: true }
 
@@ -96,7 +96,7 @@ const quiet = () => {
   const saved = [process.env.ANTHROPIC_API_KEY, process.env.CLAUDE_KEY]
   process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
   delete process.env.CLAUDE_KEY
-  const m = makeCtx(new FakeClaude([]))
+  const m = makeCtx(Object.assign(new FakeClaude([]), { runsUnattended: (model: string, src: string) => !(/haiku/.test(model) && src !== 'user') }))
   addMac(m.ctx)
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') })
@@ -268,5 +268,60 @@ test('Stop all then Resume: a row that was already read is unread once the delay
     assert.equal(s.row()!.read, false)
     assert.match(s.row()!.title, /2 routines/)
     off()
+  } finally { s.cleanup() }
+})
+
+const HAIKU = 'claude-haiku-5-5'
+const unattended = (s: ReturnType<typeof quiet>) => collectHealth(s.ctx, bins).filter((f) => f.id === 'unattended')
+
+test('health: background jobs on a model that refuses them are one finding, naming each; paused, reminders and runnable models are not', () => {
+  const s = quiet()
+  try {
+    assert.equal(unattended(s).length, 0)
+    const r = s.mk('Weekly report')
+    const paused = s.mk('Paused one'); s.ctx.scheduler.update(paused.id, { paused: true })
+    const rem = s.ctx.scheduler.create(s.main.id, { name: 'Pay rent', prompt: 'p', cron: '0 9 * * 1', reminder: 'Pay rent' })
+    assert.equal(unattended(s).length, 0, 'a runnable model has nothing to report')
+    s.ctx.agents.update(s.main.id, { model: HAIKU })
+    const f = unattended(s)
+    assert.equal(f.length, 1)
+    assert.deepEqual(f[0]!.parts, [`routine:${r.id}`])
+    assert.match(f[0]!.title, /^1 background job can't run on its Bot's model$/)
+    assert.match(f[0]!.summary, /Weekly report/)
+    assert.doesNotMatch(f[0]!.summary, /Paused one|Pay rent/)
+    assert.match(f[0]!.summary, /Fix: pick an API-key model for that Bot in its settings, or turn the job off\.$/)
+    s.ctx.agents.update(s.main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '09:00', end: '21:00' }, digestTime: null } })
+    const g = unattended(s)[0]!
+    assert.deepEqual(g.parts!.sort(), [`heartbeat:${s.main.id}`, `routine:${r.id}`].sort())
+    assert.match(g.title, /^2 background jobs can't run on their Bots' models$/)
+    void rem
+  } finally { s.cleanup() }
+})
+
+test('watchUnattended: a model change to a refusing one runs the check and posts one notice; no repeat; clears when moved away; unsubscribe cancels', async () => {
+  const s = quiet()
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+  const notices = () => s.ctx.tx.page(s.main.id, undefined, 50, s.ctx.agents.get(s.main.id)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+  try {
+    const r = s.mk('Weekly report')
+    let n = 0
+    const off = watchUnattended(s.ctx, () => n++, 20)
+    s.ctx.agents.update(s.main.id, { name: 'Renamed' })
+    await wait(60); assert.equal(n, 0, 'nothing refuses yet')
+    s.ctx.agents.update(s.main.id, { model: HAIKU })
+    await wait(80)
+    assert.equal(n, 1)
+    assert.deepEqual(notices(), ['This Bot\'s model can\'t run its routine "Weekly report" in the background, so it will be refused. Pick an API-key model in its settings, or turn it off.'])
+    s.ctx.agents.update(s.main.id, { name: 'Again' }) // same part: nothing new, and the notice itself did not loop
+    await wait(80); assert.equal(n, 1); assert.equal(notices().length, 1)
+    s.ctx.agents.update(s.main.id, { model: '' })
+    await wait(80); assert.equal(n, 2, 'cleared')
+    s.ctx.agents.update(s.main.id, { model: HAIKU })
+    await wait(80); assert.equal(n, 3); assert.equal(notices().length, 2, 'arming again is new again')
+    s.ctx.scheduler.update(r.id, { paused: true })
+    await wait(80); assert.equal(n, 4)
+    off()
+    s.ctx.scheduler.update(r.id, { paused: false })
+    await wait(80); assert.equal(n, 4)
   } finally { s.cleanup() }
 })
