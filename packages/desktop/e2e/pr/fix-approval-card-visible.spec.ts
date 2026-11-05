@@ -85,7 +85,7 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
   })
 
   test('a card taller than the visible area still shows Approve clear of the composer', async ({ page, env }) => {
-    await resize(env, 1100, 420)
+    await resize(env, 1100, 360)
     const card = await waitingCard(page, env, 'Bot 09', 'acv tall')
     // revealCard's own threshold: the card is taller than the transcript's visible area (client height minus both scroll paddings)
     const room = await page.locator('.transcript').evaluate((el) => { const c = getComputedStyle(el); return el.clientHeight - parseFloat(c.scrollPaddingTop) - parseFloat(c.scrollPaddingBottom) })
