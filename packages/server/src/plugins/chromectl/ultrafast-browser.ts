@@ -4,7 +4,7 @@ import { resolveKey } from '../../providers/keys.js'
 import { postJson, ProviderError } from '../../providers/wire.js'
 import { redactSecrets } from '../../redact.js'
 import { cap, errMsg } from '../../util.js'
-import { DECISIONS_DEFAULT_MODEL, noAccess, runBrowse, runCall, sleep, type BrowseOpts, type BrowseResult } from './decisions-browser.js'
+import { DECISIONS_DEFAULT_MODEL, isEnvError, noAccess, NotApproved, runBrowse, runCall, sleep, type BrowseOpts, type BrowseResult } from './decisions-browser.js'
 
 /**
  * "OpenAI Ultrafast" browser engine: every step observes once into an indexed element
@@ -116,8 +116,9 @@ export async function runUltrafast(o: BrowseOpts): Promise<BrowseResult> {
 
   const fallback = async (why: string): Promise<BrowseResult> => {
     const did = history.length ? ` It had done: ${history.slice(-KEEP).join('; ')}.` : ''
-    const r = await runBrowse({ ...o, task: `${o.task}\n\n(Note: a faster step-by-step browser agent already worked on this and stopped: ${why}.${did} The page may have changed; read it first.)` })
-    return { ...r, engine: 'responses', steps: r.steps + actions, decisions, note: [`ultrafast fell back: ${why}`, r.note].filter(Boolean).join('; ') }
+    const w = redactSecrets(why.split(key).join('[key]')) // the note reaches the model now
+    const r = await runBrowse({ ...o, task: `${o.task}\n\n(Note: a faster step-by-step browser agent already worked on this and stopped: ${w}.${did} The page may have changed; read it first.)` })
+    return { ...r, engine: 'responses', steps: r.steps + actions, decisions, note: [`ultrafast fell back to the slower browser agent: ${w}`, r.note].filter(Boolean).join('; ') }
   }
   const done = (text: string, extra?: Partial<BrowseResult>): BrowseResult => ({ text, steps: actions, model, engine: 'ultrafast', decisions, ...extra })
   const post = async (url: string, body: unknown, ms: number) => (await (await postJson('OpenAI', f, url, key, body, AbortSignal.any([AbortSignal.timeout(ms), ...(o.signal ? [o.signal] : [])]))).json()) as any
@@ -161,6 +162,7 @@ export async function runUltrafast(o: BrowseOpts): Promise<BrowseResult> {
   const writeUrl = (tb: Table) => askText(`Task: ${o.task}\nCurrent page URL: ${tb.url}\nURLs already opened in this run: ${history.filter((h) => h.startsWith('NAVIGATE')).join('; ') || 'none'}\nReturn the one full http(s) URL to open next for the task, as JSON {"text": "..."}.`)
 
   // Reuses the step's own read: the model judged this same read, and a second observe would cost more extension round trips.
+  const partial = () => history.length ? ` Actions so far: ${history.join('; ')}` : '' // so the Bot knows what already ran
   const finish = (tb: Table) => done(`Final page: ${tb.title} (${tb.url})\n${cap(tb.text, EXCERPT)}\n\nActions: ${history.join('; ') || 'none'}`)
 
   try {
@@ -223,13 +225,15 @@ export async function runUltrafast(o: BrowseOpts): Promise<BrowseResult> {
         history.push(label); actions++; fails = 0
       } catch (e) {
         const msg = errMsg(e)
-        if (/denied by owner/.test(msg)) return done(`Stopped: the owner declined ${label}. Nothing further was done.\n\nActions: ${history.join('; ') || 'none'}`)
+        // Every NotApproved stops at once (no strike, no fallback that would re-ask); only a real decline says "declined".
+        if (e instanceof NotApproved) return done(`Stopped: ${msg === 'denied by owner' ? `the owner declined ${label}.` : `${label} did not run: ${msg}`} Nothing further was done.\n\nActions: ${history.join('; ') || 'none'}`)
+        if (isEnvError(e)) return done('', { error: redactSecrets(msg + partial()) })
         history.push(`${label} (failed)`)
         if (++fails >= FAILS) return await fallback(`actions kept failing (${redactSecrets(msg)})`)
       }
     }
     return await fallback(actions >= MAX_ACTIONS ? `the ${MAX_ACTIONS}-action limit was reached` : `the ${MAX_DECISIONS}-decision limit was reached`)
   } catch (e) {
-    return { text: '', steps: actions, model, engine: 'ultrafast', decisions, error: redactSecrets(errMsg(e).split(key).join('[key]')) }
+    return { text: '', steps: actions, model, engine: 'ultrafast', decisions, error: redactSecrets(errMsg(e).split(key).join('[key]') + partial()) }
   }
 }

@@ -179,7 +179,7 @@ test('a blocked surface: the real gate refuses and nothing runs', async () => {
   s.v.cur = null
   s.ctx.agents.update(s.main.id, { approvalModes: { browser: 'blocked' } })
   const sent = s.ext.sent.length
-  await assert.rejects(s.go(s.opts(), 'scroll', { direction: 'down', amount: 1 }), /denied by owner/)
+  await assert.rejects(s.go(s.opts(), 'scroll', { direction: 'down', amount: 1 }), /Blocked by your approval/)
   assert.equal(s.ext.sent.slice(sent).some((m) => m.cmd === 'scroll'), false)
 })
 

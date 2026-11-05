@@ -29,7 +29,7 @@ const chromectl: PluginManifest = {
   publicRoutes: pairRoutes, // authenticates itself: loopback + the extension's Origin
   routes(app, ctx) {
     app.use('/api/chromectl/*', ownerOnly)
-    app.get('/api/chromectl/status', (c) => c.json({ connected: brokerFor(ctx).connected, active: brokerFor(ctx).active, stopped: brokerFor(ctx).stopped, extensionPaired: extensionPaired(ctx), sites: getSites(ctx) }))
+    app.get('/api/chromectl/status', (c) => c.json({ connected: brokerFor(ctx).connected, active: brokerFor(ctx).active, stopped: brokerFor(ctx).stopped, granted: brokerFor(ctx).granted, lastClose: brokerFor(ctx).lastClose, lastSeenAt: brokerFor(ctx).lastSeenAt, extensionPaired: extensionPaired(ctx), sites: getSites(ctx) }))
     app.put('/api/chromectl/sites', async (c) => c.json({ sites: setSites(ctx, z.object({ sites: sitesSchema }).parse(await c.req.json()).sites) }))
     mcpRoute(app, ctx)
   },

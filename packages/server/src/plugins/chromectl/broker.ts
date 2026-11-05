@@ -26,6 +26,11 @@ export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to ins
 /** The extension has been paired or seen on this server: it is installed, just not connected right now. */
 export const NOT_CONNECTED_PAIRED = 'Your Chrome is installed but not connected right now. Ask the owner to open Chrome (or its Boathouse side panel) so the extension reconnects, then try again.'
 export const ACTIVE_MS = 15_000
+/** The extension is connected but the debugger permission is missing or inactive (Chrome can drop it): only these actions fail, so say so and what still works. */
+export const NEEDS_PERMISSION = 'Chrome is connected but the extension lacks permission, so clicking, typing, pressing keys, scrolling and screenshots are blocked. Opening pages and reading them (navigate, tabs, read_page, find, get_text) still work. Ask the owner to open the Boathouse side panel in Chrome and turn on "Let Boathouse use Chrome".'
+export const DISCONNECT_NOTICE = 'chromectl-disconnected'
+/** How long a sitting socket gets to answer a ping before a newcomer replaces it as half-open. */
+export const PROBE_MS = 1_500
 export const STOPPED = "The owner stopped Chrome control. Stop and wait; don't retry until they resume."
 export const HELLO_MS = 5_000
 /** ws ping every 20 s; no pong within 10 s means a half-open socket (sleep, dead network): terminate it. */
@@ -40,7 +45,16 @@ export class Broker {
   stopped = false
   lastCommandAt = 0
   private seen = false
-  constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT) {}
+  /** Whether Chrome granted the extension its permissions; null = never said (an older extension). Never guessed true. */
+  granted: boolean | null = null
+  // ponytail: these live in memory only; a server restart forgets them.
+  /** How the live socket last closed (numeric code only: the reason is client-controlled). */
+  lastClose: { lastCloseCode: number | null; at: number } | null = null
+  /** Last real traffic from the live socket (message or pong), not bumped at close. */
+  lastSeenAt: number | null = null
+  private probing = false
+  private settleProbe?: (alive: boolean) => void
+  constructor(private ctx: Ctx, private helloMs = HELLO_MS, private beat = BEAT, private probeMs = PROBE_MS) {}
   /** Why a command can't go out: install steps only while the extension was never paired or seen. */
   notConnected(): string { return this.seen || extensionPaired(this.ctx) ? NOT_CONNECTED_PAIRED : NOT_CONNECTED }
   private failPending(ws: Sock): void {
@@ -52,26 +66,30 @@ export class Broker {
 
   /** Take over a freshly opened socket: it must say hello with the capture token first. */
   attach(ws: Sock): void {
-    let ready = false
+    let ready = false, gone = false
+    let held: any[] | undefined // frames from a newcomer being probed: its `state` follows hello at once and must not meet the hello check (4401 wipes its token)
     const hello = setTimeout(() => ws.close(4401, 'hello timeout'), this.helloMs)
     hello.unref()
     let beat: NodeJS.Timeout | undefined, deadline: NodeJS.Timeout | undefined
     const stopBeat = () => { clearInterval(beat); clearTimeout(deadline) }
-    ws.on('pong', () => clearTimeout(deadline))
-    ws.on('message', (raw: unknown) => {
-      let m: any
-      try { m = JSON.parse(String(raw)) } catch { return }
-      if (!m || typeof m !== 'object') return
-      if (!ready) {
-        clearTimeout(hello)
-        if (m.type !== 'hello' || !verifyCaptureToken(this.ctx, m.token)) return ws.close(4401, 'bad token')
-        // One browser at a time: the newcomer is refused, the working connection stays (a dead one is reaped by the heartbeat).
-        if (this.sock && this.sock !== ws) return ws.close(4002, 'Another browser is connected')
+    ws.on('pong', () => {
+      clearTimeout(deadline)
+      if (this.sock === ws) { this.lastSeenAt = Date.now(); this.settleProbe?.(true) }
+    })
+    const handle = (m: any) => {
+      if (ready) { if (this.sock === ws) this.lastSeenAt = Date.now(); return this.onMessage(ws, m) }
+      if (held) return void held.push(m)
+      clearTimeout(hello)
+      if (m.type !== 'hello' || !verifyCaptureToken(this.ctx, m.token)) return ws.close(4401, 'bad token')
+      const adopt = () => {
         ready = true
         this.sock = ws
         this.seen = true
         this.stopped = false
+        this.granted = typeof m.granted === 'boolean' ? m.granted : null
+        this.lastSeenAt = Date.now()
         log.info('chromectl', 'chrome extension connected')
+        try { this.ctx.inbox.retract(DISCONNECT_NOTICE) } catch { /* inbox down */ }
         if (ws.ping) {
           beat = setInterval(() => {
             ws.ping!()
@@ -81,24 +99,60 @@ export class Broker {
           }, this.beat.pingMs)
           beat.unref()
         }
-        return
       }
-      this.onMessage(ws, m)
+      // One browser at a time: a newcomer is refused while the sitting socket answers; a silent one (half-open) is replaced.
+      const old = this.sock
+      if (!old || old === ws) return adopt()
+      if (!old.ping || this.probing) return ws.close(4002, 'Another browser is connected')
+      held = []
+      this.probing = true
+      void new Promise<boolean>((res) => {
+        const t = setTimeout(() => settle(false), this.probeMs)
+        const settle = (alive: boolean) => { clearTimeout(t); this.settleProbe = undefined; res(alive) }
+        this.settleProbe = settle
+        try { old.ping!() } catch { settle(false) }
+      }).then((alive) => {
+        this.probing = false
+        const frames = held!
+        held = undefined
+        if (alive && this.sock === old) return gone ? undefined : ws.close(4002, 'Another browser is connected')
+        if (this.sock === old) {
+          this.lastClose = { lastCloseCode: 1006, at: Date.now() }
+          this.sock = undefined
+          this.granted = null
+          log.info('chromectl', 'chrome extension replaced: no answer to ping', { code: 1006 })
+          ;(old.terminate ?? old.close).call(old)
+        }
+        if (gone) return
+        if (this.sock) return ws.close(4002, 'Another browser is connected')
+        adopt()
+        for (const f of frames) handle(f) // same tick, in order, through the normal path
+      })
+    }
+    ws.on('message', (raw: unknown) => {
+      let m: any
+      try { m = JSON.parse(String(raw)) } catch { return }
+      if (!m || typeof m !== 'object') return
+      handle(m)
     })
     ws.on('close', (code?: number) => {
       log.info('chromectl', 'chrome extension closed', { code, active: this.sock === ws }) // numeric code only: the reason is client-controlled
+      gone = true
       clearTimeout(hello)
       stopBeat()
       this.failPending(ws)
       if (this.sock !== ws) return
+      this.lastClose = { lastCloseCode: typeof code === 'number' ? code : null, at: Date.now() }
       this.sock = undefined
       this.stopped = false
+      this.granted = null
+      this.settleProbe?.(false)
     })
     ws.on('error', () => {})
   }
 
   private onMessage(ws: Sock, m: any): void {
-    if (m.type === 'state') { this.stopped = !!m.stopped; if (this.stopped) clearGrants(); return } // the extension's own Stop ends task grants too
+    if (m.type === 'state') { this.stopped = !!m.stopped; if (typeof m.granted === 'boolean') this.granted = m.granted; if (this.stopped) clearGrants(); return } // the extension's own Stop ends task grants too
     // The extension popup only reads the allowlist; the owner PUT route is the sole writer.
     if (m.type === 'sites:set') { ws.send(JSON.stringify({ id: m.id, ok: false, error: 'Change allowed sites in the Boathouse app (Apps > Your Chrome)' })); return }
     if (m.type === 'sites:get') {
