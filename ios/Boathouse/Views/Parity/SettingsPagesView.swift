@@ -203,7 +203,7 @@ struct AutonomySettingsView: View {
     }
 }
 
-/// Logins: what each Bot is signed in on (desktop Settings > Computer > Logins). Revoke here; Import asks Chrome on the Mac.
+/// Logins: what each Bot is signed in on (desktop Settings > General > Logins). Revoke here; Import asks Chrome on the Mac.
 struct LoginsSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var rows: [ChromeLogin] = []
