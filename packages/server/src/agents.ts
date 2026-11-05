@@ -149,6 +149,17 @@ export class Agents {
     this.hub.publish('agent', a)
   }
 
+  setAnswering(id: string, messageId: string, on: boolean): void {
+    const a = this.get(id)
+    if (!a) return
+    const cur = a.answering ?? []
+    if (cur.includes(messageId) === on) return
+    const next = on ? [...cur, messageId] : cur.filter((x) => x !== messageId)
+    a.answering = next.length ? next : undefined
+    this.coll.put(a)
+    this.hub.publish('agent', a)
+  }
+
   /** P3: heartbeat status tick. */
   setHeartbeat(id: string, at: number): void {
     const a = this.get(id)
@@ -215,7 +226,7 @@ export class Agents {
   }
 
   resetStatuses(): void {
-    for (const a of this.list()) this.setStatus(a.id, 'idle')
+    for (const a of this.list()) { this.setStatus(a.id, 'idle'); for (const m of a.answering ?? []) this.setAnswering(a.id, m, false) } // a crash leaves no turn running
   }
 
 

@@ -68,3 +68,11 @@ test('one Mac approval in chat does not waive floors or danger hits', async () =
   }
 })
 
+
+test('loop gives a tool the turn id: non-empty and the same for two calls in one turn', async () => {
+  const ids: (string | undefined)[] = []
+  await runCall('acme_turn', {}, { auto: false, pre: [['acme_turn', {}]], plugins: [plug([{ name: 'acme_turn', run: async (_i: unknown, c: { turnId?: string }) => (ids.push(c.turnId), 'ok') }])] as never[] })
+  assert.equal(ids.length, 2)
+  assert.ok(ids[0] && typeof ids[0] === 'string')
+  assert.equal(ids[0], ids[1])
+})
