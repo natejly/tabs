@@ -75,6 +75,8 @@ export interface ClaudeClient {
   review(req: ReviewRequest): Promise<unknown>
   /** P8: cache pre-warm, one request with max_tokens 0 over the Bot's real prefix. Optional so fakes can omit it. */
   prewarm?(req: TurnRequest): Promise<BetaMessage>
+  /** False when this client would refuse a turn of this source on this model. Optional so fakes can omit it. */
+  runsUnattended?(model: string, source: string): boolean
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
@@ -371,6 +373,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       })
       return out
     },
+    ...(inner.runsUnattended && { runsUnattended: (m: string, s: string) => inner.runsUnattended!(m, s) }),
     ...(inner.prewarm && {
       async prewarm(req: TurnRequest) {
         before(req.agentId, 'prewarm', req.model)
