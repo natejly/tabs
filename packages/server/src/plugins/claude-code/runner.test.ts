@@ -387,6 +387,11 @@ t('the default config uses the Claude CLI login: no key reaches the SDK even whe
   } finally { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved }
 })
 
+t('the SDK session is started with background tasks disabled, so helper agents keep the turn open', [[init()]], async (x) => {
+  await x.start()
+  assert.equal((x.fakes[0]!.options.env as Record<string, string>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1')
+})
+
 // ---- memory confirmation and no session cap ----
 t('resume below 20% free asks first; with confirm it starts; at 20% it starts with no prompt', [[init('sdk-m')], [init('sdk-m')], [init('sdk-m')]], async (x) => {
   const id = await x.start()
@@ -653,6 +658,12 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   const s = x.get(id)
   assert.deepEqual([s.sdkSessionId, s.model, s.lastText, s.step], ['cc-1234567890', 'claude-opus-4', 'Claude connection OK', undefined])
   assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
+})
+
+ti('interactive: the pty is started with background tasks disabled', async (x, pty) => {
+  await x.start()
+  const a = pty().argv
+  assert.ok(a.slice(0, a.indexOf('--settings')).includes('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1'))
 })
 
 ti('interactive: steer writes the text, then Enter as a separate write', async (x, pty) => {
