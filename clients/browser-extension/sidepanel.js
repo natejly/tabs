@@ -382,9 +382,10 @@ async function drawChrome() {
   document.querySelectorAll('.chromeBtn .dot').forEach((d) => (d.className = 'dot ' + (tone === 'off' ? '' : tone)));
   document.querySelectorAll('.chromeLabel').forEach((l) => { l.textContent = 'Chrome · ' + label; l.title = label; });
   if (!S.sheet) return;
-  $('on').checked = st.enabled;
-  $('cc').hidden = !st.enabled;
-  if (!st.enabled) return;
+  const on = st.enabled && st.granted;
+  $('on').checked = on;
+  $('cc').hidden = !on;
+  if (!on) return;
   if (!st.connected && st.lastClose) say(label); // the full reason; the pill truncates
   $('stop').textContent = st.stopped ? 'Resume' : 'Stop';
   $('stop').onclick = async () => { await ctl({ type: 'control:stop', on: !st.stopped }); drawChrome(); };

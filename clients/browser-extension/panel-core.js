@@ -123,6 +123,7 @@ export function closeReason(c) {
 /** Control state -> [tone, label]. Tones: off, ok, use, bad. Never the permission (amber) tone: that is for approval cards only. */
 export function controlLabel(st) {
   if (!st.enabled) return ['off', 'Off'];
+  if (st.granted === false) return ['bad', 'Needs permission, turn on the switch']; // stored on, but Chrome dropped the permissions
   if (!st.connected) return ['bad', st.lastClose ? 'Not connected' + (closeReason(st.lastClose) ? ': ' + closeReason(st.lastClose) : '') : 'Not connected'];
   if (st.stopped) return ['off', 'Stopped'];
   return st.controlling ? ['use', 'Controlling a tab'] : ['ok', 'Connected, ready'];
