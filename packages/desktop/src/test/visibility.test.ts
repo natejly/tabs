@@ -215,6 +215,7 @@ test('failedSteps: denied and cancelled are not failures', () => {
   assert.equal(fs([U(), T('web_fetch', 'denied', 'no'), T('web_search', 'cancelled'), A()]).size, 0)
 })
 test('failedSteps: pass, todo_write and Bot-to-Bot cards are skipped', () => {
+  assert.equal(fs([U(), e({ kind: 'tool_call', toolUseId: 'v', name: 'web_fetch', input: {}, status: 'error', output: 'x', via: 'ask1', startedAt: 1 }, ++n), A()]).size, 0) // ran inside another Bot's side session
   assert.equal(fs([U(), T('pass', 'error', 'x'), T('todo_write', 'error', 'x'), T('ask_bot', 'error', 'x', { bot: 'Ada', question: 'hi' }), A()]).size, 0)
 })
 test('failedSteps: each turn keeps its own footer on its own last shown entry', () => {
@@ -239,4 +240,6 @@ test('failedSteps: technical output is plain, secrets are scrubbed', () => {
   const m = fs([U(), T('web_fetch', 'error', 'TypeError: x is not a function\n    at foo (a.ts:1:1)'), T('web_search', 'error', ''), T('host_shell', 'error', 'bad token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789'), a]).get(a.entryId)!
   assert.deepEqual(m.slice(0, 2).map((x) => x.reason), [PLAIN_ERROR, PLAIN_ERROR])
   assert.ok(!m[2]!.reason.includes('abcdefghijklmnop'))
+  const leak = fs([U(), T('host_read_file', 'error', 'x', { path: '/tmp/sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789' }), A()])
+  assert.ok(![...leak.values()].flat().some((x) => x.label.includes('abcdefghijklmnop')))
 })
