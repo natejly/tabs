@@ -1,15 +1,18 @@
 import { registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
-import { brokerFor, ChromeError, STOPPED } from './broker.js'
+import { brokerFor, ChromeError, DISCONNECT_NOTICE, NEEDS_PERMISSION, STOPPED } from './broker.js'
 import { guard } from './guard.js'
 import { uid } from '../../util.js'
 import type { TurnState } from '../../tools/types.js'
+import type { Initiator } from '@boathouse/protocol'
 import { addSite, canTrust, classify, getSites, grantCovers, grantHost, grantSite, hasGrant, hostAllowed, READ_ONLY, siteOf, type Info, type Sensitive } from './policy.js'
 
 export const ACTIONS = ['navigate', 'read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot', 'tabs_list', 'tab_new', 'tab_close', 'tab_switch', 'handoff'] as const
 const NAVIGATES = new Set(['navigate', 'tab_new', 'click', 'key'])
 const DIRS = ['up', 'down', 'left', 'right']
+/** Actions that go through chrome.debugger: they fail when the extension lacks that permission. */
+const NEEDS_DEBUGGER = new Set(['click', 'type', 'key', 'scroll', 'screenshot'])
 /** Actions that need a page to look at before they run (to name the site and the element). */
 const NEEDS_PAGE = new Set(['read_page', 'find', 'get_text', 'click', 'type', 'key', 'scroll', 'screenshot'])
 
@@ -28,22 +31,32 @@ export const label = (i: Record<string, unknown>): string => {
   }
 }
 
+type Who = { source?: Initiator; agentId?: string }
+/** An unattended run (anything but `user`; MCP passes nothing) found Chrome gone: tell the owner once. A stable id with no revision means repeats don't re-badge. */
+function noteDisconnect(ctx: Ctx, who?: Who): void {
+  if (!who?.source || who.source === 'user') return
+  try { ctx.inbox.publish({ id: DISCONNECT_NOTICE, pluginId: 'chromectl', agentId: who.agentId ?? '', kind: 'info', title: "Chrome wasn't connected for a background run", summary: 'A background task needed your Chrome but it is not connected. Open Chrome (or its Boathouse side panel) so the extension reconnects.', href: who.agentId ? `chat/${who.agentId}` : 'inbox', actionable: false }) } catch { /* inbox down */ }
+}
+
 /** Names the site, whether it is allowed and what is sensitive, from what the extension reports about the target tab. Throws a tool error when Chrome can't be reached. */
-export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, signal?: AbortSignal, turn?: TurnState): Promise<Record<string, unknown>> {
+export async function prepareChrome(ctx: Ctx, input: Record<string, unknown>, signal?: AbortSignal, turn?: TurnState, who?: Who): Promise<Record<string, unknown>> {
   const action = input.action as string
   if (!ACTIONS.includes(action as never)) throw new Error(`Unknown action "${action}"`)
   const b = brokerFor(ctx)
-  if (!b.connected) throw new ChromeError('not_connected', b.notConnected())
+  if (!b.connected) { noteDisconnect(ctx, who); throw new ChromeError('not_connected', b.notConnected()) }
   if (b.stopped) throw new ChromeError('stopped', STOPPED)
+  if (b.granted === false && NEEDS_DEBUGGER.has(action)) throw new Error(NEEDS_PERMISSION) // strictly false: null (unknown) keeps today's behaviour
   let url: string | undefined
   let target: Info['target']
   if (action === 'navigate' || (action === 'tab_new' && input.url)) {
     url = str(input.url, 'url')
     if (!siteOf(url) || !/^https?:\/\//i.test(url)) throw new Error('Only http(s) URLs can be opened')
   } else if (NEEDS_PAGE.has(action)) {
-    const info = await b.send<{ url?: string; target?: typeof target }>('info', { tabId: input.tabId, ref: input.ref, coordinate: input.coordinate }, { signal })
-    url = info.url
-    target = info.target
+    try {
+      const info = await b.send<{ url?: string; target?: typeof target }>('info', { tabId: input.tabId, ref: input.ref, coordinate: input.coordinate }, { signal })
+      url = info.url
+      target = info.target
+    } catch (e) { throw e }
   }
   const c = classify(action, { url, target, keys: typeof input.keys === 'string' ? input.keys : undefined, sites: getSites(ctx) })
   const host = url ? grantHost(url) : undefined
@@ -102,29 +115,34 @@ async function handoff(ctx: Ctx, args: Record<string, unknown>, o: { signal?: Ab
 }
 
 /** Runs one prepared action in Chrome and returns text for the model (page text is guarded). */
-export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?: AbortSignal; attach?: (jpegBase64: string) => void; agentId?: string }): Promise<string> {
+export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?: AbortSignal; attach?: (jpegBase64: string) => void; agentId?: string; source?: Initiator }): Promise<string> {
   const { action, _site, _allowed, _sensitive, _granted, _host, ...args } = input
   const site = typeof _site === 'string' ? _site : ''
-  const b = brokerFor(ctx)
-  if (action === 'handoff') return await handoff(ctx, args, o)
-  if (action === 'find') {
-    // The extension filters over every element on the page (not just the capped list) and returns title, url, `showing N of M` and the matches.
-    const r = await b.send<{ text: string }>('read_page', { tabId: args.tabId, query: str(args.query, 'query').slice(0, 200) }, o)
+  try {
+    const b = brokerFor(ctx)
+    if (action === 'handoff') return await handoff(ctx, args, o)
+    if (action === 'find') {
+      // The extension filters over every element on the page (not just the capped list) and returns title, url, `showing N of M` and the matches.
+      const r = await b.send<{ text: string }>('read_page', { tabId: args.tabId, query: str(args.query, 'query').slice(0, 200) }, o)
+      return guard(ctx, site, r.text)
+    }
+    const r = await b.send<{ text: string; jpegBase64?: string; url?: string; tabId?: number }>(action as string, args, o)
+    // A redirect (or a click that navigates) can land on a host nobody approved: close that tab and don't show it.
+    const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
+    const quiet = _allowed === true || _granted === true // no card was shown
+    const asked = siteOf(String(args.url ?? ''))
+    // Unasked navigates compare exact hosts (docs.google.com must not land on mail.google.com); after a card, same registrable domain is fine (google.com -> www.google.com).
+    const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked)) // no requested url: fail closed
+    if (landed && moved && !hostAllowed(landed, getSites(ctx))) {
+      if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
+      return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
+    }
+    if (r.jpegBase64) o.attach?.(r.jpegBase64)
     return guard(ctx, site, r.text)
+  } catch (e) {
+    if (e instanceof ChromeError && e.code === 'not_connected') noteDisconnect(ctx, { source: o.source, agentId: o.agentId })
+    throw e
   }
-  const r = await b.send<{ text: string; jpegBase64?: string; url?: string; tabId?: number }>(action as string, args, o)
-  // A redirect (or a click that navigates) can land on a host nobody approved: close that tab and don't show it.
-  const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
-  const quiet = _allowed === true || _granted === true // no card was shown
-  const asked = siteOf(String(args.url ?? ''))
-  // Unasked navigates compare exact hosts (docs.google.com must not land on mail.google.com); after a card, same registrable domain is fine (google.com -> www.google.com).
-  const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked)) // no requested url: fail closed
-  if (landed && moved && !hostAllowed(landed, getSites(ctx))) {
-    if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
-    return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
-  }
-  if (r.jpegBase64) o.attach?.(r.jpegBase64)
-  return guard(ctx, site, r.text)
 }
 
 const note = (i: Record<string, unknown>): string | undefined => [
@@ -157,7 +175,7 @@ export const chromeTool: ToolDef = {
   },
   required: ['action'],
   surface: (i) => (READ_ONLY.has(i.action as string) ? undefined : 'browser'),
-  prepare: (input, c) => prepareChrome(c.ctx, input, c.signal, c.turn),
+  prepare: (input, c) => prepareChrome(c.ctx, input, c.signal, c.turn, { source: c.turn.source, agentId: c.t.tAgentId }),
   // The site allowlist is the gate: allowed, non-sensitive actions run without asking; everything else asks.
   destructive: (i) => !!i._sensitive || (i._allowed === false && i._granted !== true),
   taskGrant: (i) => i._granted === true,
@@ -179,6 +197,6 @@ export const chromeTool: ToolDef = {
     if (!i._sensitive && (c.turn.source === 'user' || c.turn.source === 'task') && typeof i._host === 'string' && i._host) grantSite(c.turn, i._host) // a real human click only: the loop calls this on authorizedBy 'approval'
   },
   async run(input, c) {
-    return act(c.ctx, input, { signal: c.signal, attach: (dataBase64) => c.attach?.([{ mediaType: 'image/jpeg', dataBase64 }]), agentId: c.t.tAgentId })
+    return act(c.ctx, input, { signal: c.signal, attach: (dataBase64) => c.attach?.([{ mediaType: 'image/jpeg', dataBase64 }]), agentId: c.t.tAgentId, source: c.source })
   },
 }

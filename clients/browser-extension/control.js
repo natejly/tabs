@@ -5,6 +5,9 @@ const STOP_ERROR = 'The owner stopped Chrome control.';
 let ws = null;
 let backoff = 1000;
 let stopped = false;
+// Chrome can list debugger as granted in the profile while the API is absent (inactive), so contains() alone can say true while every click fails.
+const hasControl = async () => !!chrome.debugger && (await chrome.permissions.contains(BH_CTL_PERMS));
+let granted = null; // last known debugger/all-sites grant; null until checked, never assumed true
 let current = null; // the group tab commands default to
 let reqId = 0;
 let lastCmd = 0; // when the server last sent a command (the popup shows "Controlling a tab" for a few seconds after)
@@ -49,12 +52,13 @@ async function connect() {
       try { await pair(); later(0); } catch (e) { if (e.status === 403) { console.warn('Boathouse refused to pair; not retrying.', bhRedact(e.message)); return; } later(e.status === 429 ? 30000 : backoff); backoff = Math.min(backoff * 2, 30000); }
       return; // pair() stored the token
     }
+    granted = await hasControl(); // before the socket: onopen must reach hello synchronously
     const sock = (ws = new WebSocket(serverUrl.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ext/chrome'));
     let ping;
     sock.onopen = () => {
       if (ws !== sock) return sock.close();
       backoff = 1000;
-      send(sock, { type: 'hello', token });
+      send(sock, { type: 'hello', token, granted });
       send(sock, { type: 'state', stopped });
       ping = setInterval(() => send(sock, { type: 'ping' }), 20000); // keeps the service worker alive
       chrome.storage.local.remove('lastClose');
@@ -647,6 +651,6 @@ chrome.alarms?.onAlarm.addListener(async (al) => {
 chrome.tabs.onUpdated.addListener(async (id, info) => { if (info.status === 'complete' && ws && !stopped && (await groupTabs()).some((t) => t.id === id)) mark(id, true); });
 chrome.tabs.onCreated.addListener(adopt);
 chrome.runtime.onStartup.addListener(connect);
-chrome.permissions.onAdded.addListener(() => { watchDetach(); connect(); });
-chrome.permissions.onRemoved.addListener(() => { if (ws) ws.close(); }); // reconnect re-checks isEnabled, so revoking access ends control
+chrome.permissions.onAdded.addListener(async () => { watchDetach(); granted = await hasControl(); send(ws, { type: 'state', stopped, granted }); connect(); });
+chrome.permissions.onRemoved.addListener(async () => { granted = await hasControl(); if (ws) ws.close(); }); // reconnect re-checks isEnabled, so revoking access ends control
 connect();
