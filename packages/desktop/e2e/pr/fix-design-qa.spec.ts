@@ -120,8 +120,10 @@ test('approval card: friendly title, no raw tool id, scoped buttons', async ({ p
     await expect(card).toBeVisible({ timeout: 20_000 })
     await expect(card).toContainText('Write a file')
     await expect(card).not.toContainText('box_write_file')
-    await expect(card.getByRole('button', { name: 'Always allow (all chats)' })).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Allow in this chat' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Always allow' })).toBeHidden() // under ⋯ until opened
+    await card.locator('.approval-more > summary').click()
+    await expect(card.getByRole('button', { name: 'Always allow' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Allow for this chat' })).toBeVisible()
     await card.getByRole('button', { name: /^Deny/ }).click()
   } finally {
     writeFileSync(env.fakeScript, before)
