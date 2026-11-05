@@ -1,4 +1,4 @@
-import { registrableDomain } from '@boathouse/protocol'
+import { registrableDomain, type Presentation } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { brokerFor, ChromeError, DISCONNECT_NOTICE, NEEDS_PERMISSION, STOPPED } from './broker.js'
@@ -130,9 +130,16 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
     // A redirect (or a click that navigates) can land on a host nobody approved: close that tab and don't show it.
     const landed = r.url && NAVIGATES.has(action as string) ? siteOf(r.url) : undefined
     const quiet = _allowed === true || _granted === true // no card was shown
+    // A grant covers one exact host (port included): www vs apex, another port or a non-http landing closes, whatever the trusted list says. A key returns the page's url, so staying put is fine.
+    const grantOnly = _granted === true && _allowed !== true
+    // navigate-type commands always answer with a url; none = fail closed
+    if (grantOnly && NAVIGATES.has(action as string) && (r.url ? grantHost(r.url) !== _host : action === 'navigate' || action === 'tab_new')) {
+      if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
+      return `The page redirected to ${landed ?? 'a page that is not a website'}, which is not the site approved for this task, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
+    }
     const asked = siteOf(String(args.url ?? ''))
     // Unasked navigates compare exact hosts (docs.google.com must not land on mail.google.com); after a card, same registrable domain is fine (google.com -> www.google.com).
-    const moved = action === 'click' || action === 'key' ? quiet : quiet ? landed !== asked : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked)) // no requested url: fail closed
+    const moved = action === 'click' || action === 'key' ? quiet && !grantOnly : quiet ? landed !== asked : !asked || (!!landed && registrableDomain(landed) !== registrableDomain(asked)) // no requested url: fail closed
     if (landed && moved && !hostAllowed(landed, getSites(ctx))) {
       if (r.tabId != null) await b.send('tab_close', { tabId: r.tabId }, o).catch(() => {})
       return `The page redirected to ${landed}, which is not a trusted site, so the tab was closed and its content was not read. If the owner wants it, navigate to it directly (that asks).`
@@ -149,6 +156,17 @@ const note = (i: Record<string, unknown>): string | undefined => [
   i._sensitive && `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even with Skip permissions or on a trusted site.`,
   i._allowed === false && canTrust(i._site as string) && `Choose "Always allow" to trust exactly ${String(i._site)} in Chrome (web fetch and search also cover its subdomains). Remove it in Settings.`,
 ].filter(Boolean).join(' ') || undefined
+
+/** The approval card for a chrome step. `opens` words what a grant lets the run open, so a tool with narrower grants (browse) promises only what it will honour. */
+export function presentChrome(i: Record<string, unknown>, o: { taskGrantable?: boolean; opens?: string }): Presentation {
+  return {
+    title: 'Use your Chrome?',
+    fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : []),
+      // Only when approving really mints a usable grant (not Ask, blocked, tainted, sensitive): never promise what the gate won't honour.
+      ...(o.taskGrantable && !i._sensitive && typeof i._host === 'string' && i._host ? [{ label: 'If approved', value: `For this task only, this Bot can also scroll, read, ${o.opens ?? 'open pages'} and press navigation keys on ${i._host} without asking. Clicks, sends, submits, purchases and typing into forms still ask every time. This ends when the task ends or you press Stop all.` }] : [])],
+    warning: note(i),
+  }
+}
 
 export const chromeTool: ToolDef = {
   name: 'chrome',
@@ -183,13 +201,7 @@ export const chromeTool: ToolDef = {
   auditRedact: ['text'],
   summary: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   detail: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
-  present: async (_ctx, i, o) => ({
-    title: 'Use your Chrome?',
-    fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : []),
-      // Only when approving really mints a usable grant (not Ask, blocked, tainted, sensitive): never promise what the gate won't honour.
-      ...(o.taskGrantable && !i._sensitive && typeof i._host === 'string' && i._host ? [{ label: 'If approved', value: `For this task only, this Bot can also scroll, read, open pages and press navigation keys on ${i._host} without asking. Clicks, sends, submits, purchases and typing into forms still ask every time. This ends when the task ends or you press Stop all.` }] : [])],
-    warning: note(i),
-  }),
+  present: async (_ctx, i, o) => presentChrome(i, o),
   coalesceKey: (i) => (typeof i._site === 'string' && i._site ? `chrome/${i._site}` : undefined), // per site, any action kind: a Docs edit interleaves clicks, keys and scrolls
   rememberLabel: (i) => (i._allowed === false && !i._sensitive && canTrust(i._site as string) ? `Always allow ${i._site}` : undefined),
   approved: (i, c) => {

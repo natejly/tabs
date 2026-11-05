@@ -5,12 +5,12 @@ import { OPENAI_DEFAULT, splitModel } from '../../providers/models.js'
 import { resolveKey } from '../../providers/keys.js'
 import { ProviderError, postJson } from '../../providers/wire.js'
 import { auditView } from '../../gateapi.js'
-import { S, str, type Target, type ToolDef } from '../../tools/types.js'
+import { S, str, type Target, type ToolDef, type TurnState } from '../../tools/types.js'
 import { cap, errMsg } from '../../util.js'
-import { act, prepareChrome, chromeTool } from './tool.js'
+import { act, prepareChrome, presentChrome, chromeTool } from './tool.js'
 import { ChromeError } from './broker.js'
 import { log } from '../../log.js'
-import { addSite } from './policy.js'
+import { addSite, hasGrant, isRootUrl } from './policy.js'
 import { runUltrafast } from './ultrafast-browser.js'
 
 /**
@@ -95,6 +95,8 @@ export interface BrowseOpts {
   pollMs?: number
   /** Ultrafast only: model for the TYPE_TEXT/SELECT text helper (default OPENAI_ULTRAFAST_TEXT_MODEL, else the Decisions model). */
   textModel?: string
+  /** The run this browse belongs to, for task grants. Absent: nothing is honoured or minted. `quietStep`: a step ran on the grant with no card, so a page may since have moved the run off the host; it stays set for the browse call. `seen`: hosts the owner has been shown on a card, which later reads may touch. */
+  grant?: { turn: TurnState; tainted: boolean; quietStep?: boolean; seen: Set<string> }
 }
 export interface BrowseResult { text: string; steps: number; model: string; /** Which engine finished the run. */ engine?: 'responses' | 'ultrafast'; /** Ultrafast: /v1/decisions requests made. */ decisions?: number; note?: string; error?: string; /** No browser action ran: no key, or the key can't reach any model. */ unavailable?: boolean }
 
@@ -170,9 +172,21 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   if (!MEMBERS[m]) throw new Error(`Unknown tool browser_${m}`)
   let args: Record<string, any>
   try { args = JSON.parse(raw) } catch { throw new Error('Arguments are not valid JSON') }
-  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal, undefined, { source: o.source, agentId: t.tAgentId }) // no turn: browse honors no task grant yet
+  const prep = await prepareChrome(ctx, toChrome(m, args), o.signal, o.grant?.turn, { source: o.source, agentId: t.tAgentId })
   let image: string | undefined
-  const run = () => act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b), source: o.source, agentId: t.tAgentId })
+  // After a card-less step a page can move the run (window.open, a timer redirect) past the landing check. So every read of such a run is judged on the page it really hit, before and after: a fresh look at the tab, no trust in an earlier one. Refuses only; act's landing check does the closing.
+  const left = async () => {
+    const p = await prepareChrome(ctx, toChrome(m, args), o.signal, undefined, { source: o.source, agentId: t.tAgentId })
+    return p.action !== 'tabs_list' && !(typeof p._host === 'string' && p._host && (p._allowed === true || hasGrant(o.grant!.turn, p._host) || o.grant!.seen.has(p._host)))
+  }
+  const LEFT = 'The page left the site approved for this task, so it was not read. Navigate to what you need (that asks if needed).'
+  const run = async () => {
+    const guarded = !MEMBERS[m]!.changes && !!o.grant?.quietStep
+    if (guarded && await left()) throw new Error(LEFT)
+    const r = await act(ctx, prep, { signal: o.signal, attach: (b) => void (image = b), source: o.source, agentId: t.tAgentId })
+    if (guarded && await left()) { image = undefined; throw new Error(LEFT) }
+    return r
+  }
   const done = (text: string) => ({ text: m === 'read_page' ? JSON.stringify(readV1(text)) : m === 'get_page_text' ? JSON.stringify({ version: 1, text, elements: [], omitted: [] }) : JSON.stringify(text), image })
 
   if (m === 'wait_for') {
@@ -185,26 +199,34 @@ export async function runCall(o: BrowseOpts, m: string, raw: string, callId: str
   }
   if (!MEMBERS[m]!.changes) return done(await run())
 
-  // Same rules as the chrome tool: only an allowed, non-sensitive action on an attended owner turn skips the card.
-  const sensitive = !!prep._sensitive, force = sensitive || prep._allowed === false
+  // Same rules as the chrome tool: only an allowed, non-sensitive action on an attended owner turn skips the card, or a read-only task grant (the loop's limits via gate.taskGrantOk) that also keeps to the home page.
+  const sensitive = !!prep._sensitive
   const agent = ctx.agents.get(t.agent.id) ?? t.agent
+  const grantOk = !!o.grant && ctx.gate.taskGrantOk({ t, owner: 'chromectl', names: ['chrome', 'browse', `browser_${m}`], surface: 'browser', input: prep, source: o.source, tainted: o.grant.tainted })
+  // act reads prep, so a grant that doesn't hold must be dropped before run.
+  if (prep._granted === true && (!grantOk || ((prep.action === 'navigate' || prep.action === 'tab_new') && !isRootUrl(String(prep.url ?? ''))))) prep._granted = false
+  const force = sensitive || (prep._allowed === false && prep._granted !== true)
   const attended = o.source === 'user' && !o.child && ctx.settings.modeFor(agent, 'browser') !== 'blocked'
-  const skip = !force && attended
+  const taskGranted = prep._granted === true && !sensitive
+  const skip = taskGranted || (!force && attended)
   const logged = redactValue({ ...auditView(['text'], args), ...(typeof prep._site === 'string' && prep._site ? { _site: prep._site } : {}) }) // _site: display hint for the live status line only
   const card = o.quiet ? undefined : ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: callId, name: `browser_${m}`, surface: 'browser', input: logged, status: 'running', startedAt: Date.now() }, t.author)
   let closed = false
   const finish = (status: 'done' | 'error' | 'denied', output: string) => { closed = true; if (card) ctx.tx.update(card.entryId, { status, output: cap(output, 2000), endedAt: Date.now() }) }
   try {
-    if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: `browser_${m}`, input: logged })
+    if (taskGranted) o.grant!.quietStep = true
+    if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: `browser_${m}`, input: logged, ...(taskGranted ? { reason: 'task-grant' } : {}) })
     else {
       const g = await ctx.gate.ask({
         t, surface: 'browser', toolName: `browser_${m}`, toolUseId: callId, toolEntryId: card?.entryId ?? '', input: prep, auditInput: auditView(['text'], prep), auditRedact: ['text'],
-        summary: chromeTool.summary(prep), detail: chromeTool.detail!(prep), presentation: await chromeTool.present!(ctx, prep, { agent }),
+        summary: chromeTool.summary(prep), detail: chromeTool.detail!(prep), presentation: presentChrome(prep, { taskGrantable: grantOk, opens: 'open the home page' }),
         signal: o.signal ?? new AbortController().signal, source: o.source ?? 'user', force, skip: attended && !!agent.skipPermissions, remember: chromeTool.rememberLabel!(prep),
         run: o.run, coalesce: chromeTool.coalesceKey!(prep),
       })
       if (!g.ok) { finish('denied', g.reason); throw new NotApproved(g.reason.startsWith('Denied') ? 'denied by owner' : g.steered ? 'The owner replied in chat instead; ask again if it still matters' : g.reason) }
       if (g.ownerAlways && typeof prep._site === 'string' && prep._site) addSite(ctx, prep._site)
+      if (g.authorizedBy === 'approval' && o.grant && typeof prep._host === 'string') o.grant.seen.add(prep._host) // the owner was shown this host
+      if (g.authorizedBy === 'approval' && grantOk) chromeTool.approved!(prep, { ctx, t, turn: o.grant!.turn, always: false, ownerAlways: false }) // a real click only: Skip permissions and auto review are ok too, but mint nothing
     }
     const out = done(await run())
     finish('done', out.text)
@@ -226,7 +248,8 @@ export const browseTool: ToolDef = {
   when: (ctx: Ctx, a: Agent) => a.browserAgent === 'openai-decisions' || a.browserAgent === 'openai-ultrafast' || (!a.browserAgent && !!resolveKey(ctx, 'openai')?.key),
   summary: (i) => `Browse: ${short(i.task)}`,
   async run(input, c) {
-    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, run: c.turnId, fallbackModel: splitModel(c.t.agent.browserFallbackModel ?? OPENAI_DEFAULT).id }
+    const o = { ctx: c.ctx, t: c.t, task: str(input.task, 'task'), signal: c.signal, source: c.source, child: c.isChild, quiet: c.turn.quiet, run: c.turnId, // Own grant key per call: a browse click promises only the home page, less than chrome's navigate rule, so it must not reach the chrome tool (the reverse can't happen: chrome taints the turn first). `source` still rides along for approved().
+    grant: { turn: { ...c.turn }, tainted: c.readBefore !== false, seen: new Set<string>() }, fallbackModel: splitModel(c.t.agent.browserFallbackModel ?? OPENAI_DEFAULT).id }
     const r = await (c.t.agent.browserAgent === 'openai-decisions' ? runBrowse(o) : runUltrafast(o)) // unset = Ultrafast, which falls back to the Responses loop itself
     const implicit = !c.t.agent.browserAgent // 'default' is never stored
     if (implicit && r.unavailable) {

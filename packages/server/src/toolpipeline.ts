@@ -6,7 +6,7 @@ import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } 
 import { redactSecrets, redactValue } from './redact.js'
 import { eventLine, quoted } from './eventline.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
-import type { SkipFloor } from './feel.js'
+import { dangerHit, skipFloor, type SkipFloor } from './feel.js'
 
 export const ENTRY_OUTPUT_MAX = 20_000
 export const WIDGET_MAX_BYTES = 16_384
@@ -186,6 +186,18 @@ export async function undoCall(ctx: Ctx, entryId: string): Promise<string> {
     ctx.tx.update(entryId, { undo: { ...u, done: false } })
     throw err
   }
+}
+
+/** The one place a task grant's limits live, so the loop and a tool that gates its own steps can't drift. */
+export const taskGrantLimits = (f: { tainted: boolean; hit: boolean; floor: boolean; policy: string; blocked: boolean; vault: boolean; source?: string }): boolean =>
+  !f.tainted && !f.hit && !f.floor && f.policy !== 'ask' && f.policy !== 'block' && !f.blocked && !f.vault && (f.source === 'user' || f.source === 'task')
+
+/** Whether a task grant may waive the card for a tool that gates its own steps (browse). Auto and auto-review decide by classifier, never by grant. */
+export function taskGrantOk(ctx: Ctx, o: { t: Target; owner: string; names: string[]; surface: Surface; input: Record<string, unknown>; source?: Initiator; tainted: boolean }): boolean {
+  const agent = ctx.agents.get(o.t.agent.id) ?? o.t.agent
+  const mode = ctx.settings.modeFor(agent, o.surface), danger = ctx.settings.get().assistant.danger
+  if (agent.autoMode || mode === 'auto-review') return false
+  return o.names.every((n) => taskGrantLimits({ tainted: o.tainted, hit: !!dangerHit(n, o.input, danger), floor: !!(skipFloor(n, o.input) ?? pluginFloor(ctx, o.owner, n)), policy: ctx.plugins.policy(o.owner, n), blocked: mode === 'blocked', vault: false, source: o.source }))
 }
 
 /** The owning plugin's extra Skip floor for a tool (first `risk.floors` entry). Judged after the kernel's skipFloor, so it can only add a floor. */
