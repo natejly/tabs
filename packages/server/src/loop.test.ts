@@ -390,6 +390,83 @@ test('L2: the nudge works: a reply after it is posted and no notice appears', as
   } finally { cleanup() }
 })
 
+const ASK = { title: 'Which account?', confirm: { label: 'Send' } }
+const nudged = (req: { messages: unknown[] }) => /Your reply was empty/.test(JSON.stringify(req.messages))
+
+test('L2: a posted ask_owner card then an empty reply is correct: no nudge, no notice', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'ask_owner', ASK)], []])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'email bob')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2)
+    assert.ok(!claude.calls.some(nudged))
+    const es = ctx.tx.page(main.id)
+    assert.ok(!es.some((e) => e.body.kind === 'notice'))
+    assert.ok(es.some((e) => e.body.kind === 'widget'))
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+  } finally { cleanup() }
+})
+
+test('L2: ask_owner with invalid input (throws) then empty is still nudged', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'ask_owner', { title: 'x', options: [{ id: 'a', label: 'A' }] })], [], []])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.ok(nudged(claude.calls.at(-1)!))
+  } finally { cleanup() }
+})
+
+test('L2: ask_owner whose card could not be posted (No card was shown) then empty is still nudged', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'ask_owner', { title: 'x' })], [], []])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  const wt = ctx.plugins.get('core')!.widgets!['core.confirm']!
+  const parse = wt.parse
+  try {
+    wt.parse = () => ({ title: 'x', label: 'Yes', pad: 'y'.repeat(20000) }) as never // real parsers clip fields under the 16 KB cap, so inflate the parsed card to hit widgetPoster's size guard
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.ok(!ctx.tx.page(main.id).some((e) => e.body.kind === 'widget'), 'oversized card must not post')
+    assert.match(JSON.stringify(claude.calls[1].messages), /No card was shown/)
+    assert.ok(nudged(claude.calls.at(-1)!))
+  } finally { wt.parse = parse; cleanup() }
+})
+
+test('L2: ask_owner in one round, another tool in a later round, then empty is nudged', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'ask_owner', ASK)], [toolUse('t2', 'box_shell', { command: 'ls' })], [], []])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.ok(nudged(claude.calls.at(-1)!))
+  } finally { cleanup() }
+})
+
+test('L2: an owner steer riding in with the ask_owner results means the reply is owed: nudged', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'ask_owner', ASK), toolUse('t2', 'box_shell', { command: 'ls' })], [], []])
+  const box = new FakeBox()
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    const exec = box.exec.bind(box)
+    box.exec = async (a: string, c: string) => { // the steer lands while the round's tools run
+      if (c === 'ls') await ctx.loop.sendPrompt({ agentId: main.id, messageId: 's', text: 'no, actually use the work account' })
+      return exec(a, c)
+    }
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.match(JSON.stringify(claude.calls[1].messages), /work account/)
+    assert.ok(nudged(claude.calls.at(-1)!))
+  } finally { cleanup() }
+})
+
 test('L2: NO_REPLY stays silent on a proactive (routine) turn', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('NO_REPLY')]])
   const { ctx, cleanup } = makeCtx(claude, new FakeBox())
