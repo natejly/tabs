@@ -214,10 +214,13 @@ export function isReversibleConfirm(i: { title?: unknown; body?: unknown }): boo
   return REVERSIBLE_VERB.test(title) && !KEEP_ASK.test(`${title} ${typeof i.body === 'string' ? i.body : ''}`)
 }
 
+const ASKED = 'Asked'
+
 export const askOwner: ToolDef = {
   name: 'ask_owner',
   readOnly: true, // it only posts a card for the owner
-  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. The answer arrives as their next message; end your turn after asking.',
+  awaitsOwner: (out) => out.startsWith(ASKED),
+  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. Never to confirm a message the owner asked you to send: the send tool shows its own approval card. The answer arrives as their next message; end your turn after asking.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
@@ -244,7 +247,7 @@ export const askOwner: ToolDef = {
       ? c.widget('core.choice', { ...base, options: opts, ...(i.multi === true ? { multi: true } : {}), ...(i.other === false ? { other: false } : {}) }, `${base.title}: ${opts.map((o) => o.label).join(' / ')}. Reply with your pick.`)
       : c.widget('core.confirm', { ...base, label }, `${base.title} (${label} / No). Reply to answer.`)
     if (!posted) return 'No card was shown (no owner view here). Ask in plain text instead.'
-    return 'Asked; the answer arrives as the next message.'
+    return `${ASKED}; the answer arrives as the next message.`
   },
 }
 

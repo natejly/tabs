@@ -1271,6 +1271,7 @@ export class Loop {
       const seenText = streams.seen()
       if (seenText && ctx.msgs.last(t.mSessionId)?.role === 'user') ctx.msgs.append(t.mSessionId, { role: 'assistant', content: [{ type: 'text', text: seenText }, { type: 'text', text: why }] })
     }
+    let awaiting = false // the last tool round left a question card up for the owner
     let carry = '' // text of replies cut off and continued: the turn's final text is all of it
 
     for (let round = 0; round < maxRounds; round++) {
@@ -1380,6 +1381,7 @@ export class Loop {
       this.serverToolEntries(t, msg.content, snap, turn)
       if (msg.stop_reason === 'pause_turn') continue
       if (empty) {
+        if (awaiting) return carry + finalText // the card is the reply; the answer arrives as the next message
         if (!guard.emptied) { guard.emptied = true; nudge('empty', EMPTY_NUDGE, round); continue }
         ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: 'The Bot finished without a reply. What it did is in the cards above; ask it to summarize.' }, t.author)
         return carry + finalText
@@ -1445,6 +1447,7 @@ export class Loop {
       // The owner spoke while the model was deciding: its calls have not run, so they are not run blindly; it answers the owner first.
       const early = await o.steer?.()
       if (early !== undefined) {
+        awaiting = false // the owner spoke: a reply is owed again
         const skipped = uses.map((u) => ({ type: 'tool_result' as const, tool_use_id: u.id, is_error: true, content: 'Not run: the owner sent a new message first.' }))
         for (const u of uses) { const e = openCall(ctx, t, { toolUseId: u.id, name: u.name, input: u.input }); closeCall(ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'cancelled', output: 'Not run: the owner sent a new message first.' }) }
         ctx.msgs.append(t.mSessionId, { role: 'user', content: [...skipped, ...early] })
@@ -1480,7 +1483,9 @@ export class Loop {
         const kind = p.note ?? (p.repeatCheck && same ? 'repeat' : undefined)
         if (kind) { results[i] = withNote(results[i]!, NOTES[kind]); stuckEvent(kind, 'note', u.name) }
       })
-      ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...((await o.steer?.()) ?? [])] }) // the owner's steers ride in after the tool results
+      const steers = (await o.steer?.()) ?? []
+      ctx.msgs.append(t.mSessionId, { role: 'user', content: [...results, ...steers] }) // the owner's steers ride in after the tool results
+      awaiting = !steers.length && uses.some((u, i) => !results[i]!.is_error && snap.defs.find((d) => d.name === u.name)?.awaitsOwner?.(textOf(results[i]!.content)))
       ctx.msgs.pruneToolImages(t.mSessionId, 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages)
       if (!quiet && !o.child) {
         uses.forEach((u, i) => { if (!results[i]?.is_error) addItems(manifest, openedItems(ctx, t.agent, snap, u.name, (u.input ?? {}) as Record<string, unknown>, textOf(results[i]?.content)))  })

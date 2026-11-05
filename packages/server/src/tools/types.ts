@@ -118,6 +118,8 @@ export interface ToolDef {
   plugin?: string
   /** A successful call ends the turn right away: no further model round (`pass`). */
   endsTurn?: boolean
+  /** This call's output means the next move is the owner's (a question card is up), so an empty reply right after it is correct, not a missed reply. */
+  awaitsOwner?: (output: string) => boolean
   /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */
   keepImages?: boolean
   /** Waits on the owner by design (a hand-off): exempt from the loop's per-call deadline. */
