@@ -29,3 +29,17 @@ test('prewarm does nothing off Anthropic (no network)', async () => {
   const r = createRouter(() => 'k', (async () => { throw new Error('network!') }) as unknown as typeof fetch)
   assert.deepEqual((await r.prewarm!({ ...base, model: 'openai:gpt-5' })).content, [])
 })
+
+test('runsUnattended: API-key providers run, claude-cli follows its client and is false without one', () => {
+  const seen: string[][] = []
+  const cli = { stream: async () => ({}), review: async () => ({}), runsUnattended: (m: string, s: string) => (seen.push([m, s]), s === 'user') } as never
+  const none = createRouter(() => 'k')
+  for (const m of ['anthropic:x', 'claude-sonnet-5-5', 'openai:gpt-5', 'fireworks:y', 'local:z']) assert.equal(none.runsUnattended?.(m, 'agent'), true, m)
+  assert.equal(none.runsUnattended?.('claude-cli:x', 'user'), false)
+  const r = createRouter(() => 'k', undefined, undefined, undefined, () => cli)
+  assert.equal(r.runsUnattended?.('claude-cli:x', 'user'), true)
+  assert.equal(r.runsUnattended?.('claude-cli:x', 'agent'), false)
+  assert.deepEqual(seen, [['claude-cli:x', 'user'], ['claude-cli:x', 'agent']])
+  const bare = createRouter(() => 'k', undefined, undefined, undefined, () => ({ stream: async () => ({}), review: async () => ({}) }) as never)
+  assert.equal(bare.runsUnattended?.('claude-cli:x', 'agent'), true, 'a client that does not say is assumed to run')
+})
