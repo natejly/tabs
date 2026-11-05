@@ -157,6 +157,25 @@ export function wakeFailed(ctx: Ctx, agentId: string, what: string, e: unknown):
   notifyFailure(ctx, { id: `wake-failed:${agentId}:${what}`.slice(0, 200), agentId, title: 'Background job result not delivered', summary: `${what} finished but ${bot ?? 'the Bot'} couldn't be told. Ask it for the result.`, source: 'wake', err: e })
 }
 
+/** Can this Bot's model take a turn nobody at the keyboard started? Crews, unknown ids and clients that don't say count as yes. */
+export const wakeRuns = (ctx: Ctx, agentId: string, source = 'agent'): boolean => {
+  const a = ctx.agents?.get(agentId)
+  return a?.kind !== 'bot' || ctx.claude?.runsUnattended?.(ctx.settings.modelFor(a), source) !== false
+}
+
+/**
+ * Show `text` in the Bot's chat instead of waking it. A `notice` renders as plain text, is never in the model's message history
+ * and is excluded from recall, so untrusted text cannot pass for the Bot's own words. `noteForBot` is its next-turn heads-up.
+ */
+export function postInstead(ctx: Ctx, agentId: string, text: string, noteForBot?: string): void {
+  const a = ctx.agents.get(agentId)
+  if (!a) return
+  ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text })
+  ctx.agents.update(a.id, { markedUnread: true }); ctx.agents.touch(a.id) // the rail's dot
+  ctx.audit.log('wake_posted', a.id, { chars: text.length })
+  if (noteForBot) ctx.suggestions.addNotice(a.id, noteForBot)
+}
+
 /** Last-24h numbers for the health summary, from the in-memory stats. */
 export function errorStats(now = Date.now(), windowMs = 24 * 3_600_000): { bySurface: Record<string, number>; byLevel: Record<string, number>; crashes: number; total: number } {
   const bySurface: Record<string, number> = {}

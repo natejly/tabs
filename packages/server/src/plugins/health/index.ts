@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { log } from '../../log.js';
 import type { PluginManifest } from '../types.js'
-import { collectHealth, probeBins, publishHealth, RESUME_HALT, watchResume } from './check.js'
+import { collectHealth, probeBins, publishHealth, RESUME_HALT, watchResume, watchUnattended } from './check.js'
 import { HttpError } from '../../util.js'
 import { digestItem } from './digest.js'
 import { countEvent } from '../../errors.js'
@@ -11,6 +11,8 @@ import { pluginHealth } from '../pluginhealth.js'
 const DAY = 24 * 60 * 60 * 1000
 /** Same as the boot delay: lets the Resume dialog finish before the check looks at routines. */
 const RESUME_CHECK_MS = 15_000
+/** Short: the check only reads settings and routines. */
+const UNATTENDED_CHECK_MS = 1_000
 
 const health: PluginManifest = {
   id: 'health',
@@ -45,7 +47,8 @@ const health: PluginManifest = {
     first.unref()
     daily.unref()
     const stopWatch = watchResume(ctx, check, RESUME_CHECK_MS)
-    return () => { clearTimeout(first); clearInterval(daily); stopWatch() }
+    const stopUnattended = watchUnattended(ctx, check, UNATTENDED_CHECK_MS)
+    return () => { clearTimeout(first); clearInterval(daily); stopWatch(); stopUnattended() }
   },
   inbox: {
     // Same effect as /api/resume with resumeHaltPaused, for the row's button. Never while Stop all is on.

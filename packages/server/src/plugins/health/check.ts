@@ -3,6 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
+import { proactivityOf } from '../../agents.js'
+import { wakeRuns } from '../../errors.js'
 import { providerOf } from '../../providers/models.js'
 import { resolveKey } from '../../providers/keys.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
@@ -61,6 +63,11 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   if (!macs.length) out.push({ id: 'daemon', title: 'Mac daemon is not connected', summary: 'Fix: open the Boathouse app on this Mac.' })
   else if (!macs.some((m) => m.online)) out.push({ id: 'daemon', title: 'Mac daemon is about to drop', summary: 'The Mac is paired but offline. Fix: open Boathouse on the Mac.' })
   out.push(...tampered(ctx))
+  const jobs = unattendedJobs(ctx)
+  if (jobs.length) {
+    const names = jobs.slice(0, 3).map((j) => j.label).join(', ') + (jobs.length > 3 ? ', ...' : '')
+    out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: pick an API-key model for that Bot in its settings, or turn the job off.` })
+  }
   // Resume leaves Stop-all pauses in place on purpose (E29); this only reminds, it never resumes. While halted the owner knows.
   const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => r.paused && r.pausedBy === 'halt')
   if (stopped.length) {
@@ -68,6 +75,14 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
     // First: the inbox summary is capped, and this is the one with a button.
     out.unshift({ id: 'halt-paused-routines', parts: stopped.map((r) => r.id), title: stopped.length === 1 ? '1 routine is still paused by Stop all' : `${stopped.length} routines are still paused by Stop all`, summary: `${names}. Fix: resume them in Settings > Routines.` })
   }
+  return out
+}
+
+/** Armed heartbeats and active routines whose Bot's model refuses unattended turns. Reminders never call the model. Cheap: no probing. */
+function unattendedJobs(ctx: Ctx): { part: string; agentId: string; label: string }[] {
+  const out: { part: string; agentId: string; label: string }[] = []
+  for (const a of ctx.agents.list()) if (a.kind === 'bot' && proactivityOf(a).heartbeat.enabled && !wakeRuns(ctx, a.id, 'heartbeat')) out.push({ part: `heartbeat:${a.id}`, agentId: a.id, label: `${a.name} heartbeat` })
+  for (const r of ctx.scheduler.list()) if (r.state === 'active' && !r.paused && !r.reminder && !wakeRuns(ctx, r.agentId, 'routine')) out.push({ part: `routine:${r.id}`, agentId: r.agentId, label: r.name })
   return out
 }
 
@@ -137,6 +152,33 @@ export function watchResume(ctx: Ctx, run: () => void, delayMs: number): () => v
   const off = ctx.hub.subscribe((channel, payload) => {
     if (channel === 'settings') { const h = !!(payload as { halted?: boolean }).halted; if (wasHalted && !h) schedule(); wasHalted = h }
     else if (channel === 'routine' && ctx.inbox.get(ITEM)?.actions?.some((a) => a.id === RESUME_HALT)) schedule()
+  })
+  return () => { off(); clearTimeout(timer) }
+}
+
+/**
+ * Re-run the check when a Bot's model change (or a new job) makes a background job unrunnable, and tell that Bot's chat once per job.
+ * `known` is updated before posting: the notice touches the agent, which re-enters this handler.
+ */
+export function watchUnattended(ctx: Ctx, run: () => void, delayMs: number): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const parts = (jobs: { part: string }[]) => jobs.map((j) => j.part).sort().join(',')
+  let known = unattendedJobs(ctx)
+  const off = ctx.hub.subscribe((channel) => {
+    if (channel !== 'agent' && channel !== 'routine' && channel !== 'settings') return
+    const jobs = unattendedJobs(ctx)
+    if (parts(jobs) === parts(known)) return
+    const fresh = jobs.filter((j) => !known.some((k) => k.part === j.part))
+    known = jobs
+    for (const j of fresh) {
+      const a = ctx.agents.get(j.agentId)
+      if (!a) continue
+      ctx.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: `This Bot's model can't run its ${j.part.startsWith('heartbeat') ? 'heartbeat' : `routine "${j.label}"`} in the background, so it will be refused. Pick an API-key model in its settings, or turn it off.` })
+      ctx.agents.update(a.id, { markedUnread: true })
+    }
+    clearTimeout(timer)
+    timer = setTimeout(() => { if (!ctx.settings.get().halted) run() }, delayMs)
+    timer.unref()
   })
   return () => { off(); clearTimeout(timer) }
 }
