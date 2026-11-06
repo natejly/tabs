@@ -5,7 +5,7 @@ import { notifyError, useApp } from '../context'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useNow } from '../ui'
 
-const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Subagent', cli: 'Coding', build: 'Build' }
+const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Helper', cli: 'Coding', build: 'Build' }
 
 export function elapsed(started: number, now: number): string {
   const s = Math.max(0, Math.floor((now - started) / 1000))

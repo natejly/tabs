@@ -8,6 +8,7 @@ import type { TurnState } from '../../tools/types.js'
 import { brokerFor } from './broker.js'
 import { FakeExt, FakeWeb } from './fake-ext.js'
 import chromectl from './index.js'
+import { presentChrome } from './tool.js'
 import { clearGrants, grantCovers, grantSite, hasGrant } from './policy.js'
 import { chromeTool, prepareChrome } from './tool.js'
 
@@ -16,7 +17,7 @@ afterEach(async () => { for (const c of cleanups.splice(0)) await c() })
 
 const HOST = 'app.example.com'
 const HOME = `https://${HOST}/home`
-const APPROVE_TEXT = `For this task only, this Bot can also scroll, read, open pages and press navigation keys on ${HOST} without asking. Clicks, sends, submits, purchases and typing into forms still ask every time. This ends when the task ends or you press Stop all.`
+const APPROVE_TEXT = `For this task only, it can also scroll, read, open pages and use navigation keys on ${HOST}. Clicks, sends, submits, purchases and form typing still ask. Ends with the task or Stop all.`
 const page = (els: ConstructorParameters<typeof FakeWeb>[0][string]['els'] = []) => ({ title: 'T', text: 't', els })
 const ELS = [
   { ref: 't1', role: 'textbox', name: 'Search' }, { ref: 'r1', role: 'radio', name: 'Plan A' }, { ref: 'sel', role: 'select-one', name: 'Size' },
@@ -279,4 +280,12 @@ test('the real Stop all (interruptAll) clears grants through the plugin halt hoo
   grantSite(turn, HOST)
   m.ctx.loop.interruptAll()
   assert.equal(hasGrant(turn, HOST), false)
+})
+
+test('the approval card promise plus warning stays short and says what still asks', () => {
+  const p = presentChrome({ action: 'navigate', _host: HOST, _site: HOST, _allowed: false }, { taskGrantable: true })
+  const text = `${p.fields!.find((f) => f.label === 'If approved')!.value} ${p.warning}`
+  assert.ok(text.split(/\s+/).length < 60, text)
+  for (const part of ['this task only', HOST, 'Clicks, sends, submits, purchases', 'form typing', 'still ask', 'Stop all']) assert.ok(text.includes(part), part)
+  assert.ok(!/Always allow/.test(text))
 })
