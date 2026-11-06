@@ -13,6 +13,14 @@ test('paletteCmds: nothing by default, everything findable once typed', () => {
   assert.deepEqual(paletteCmds(cmds, 'resume', true).map((c) => c.run), ['start-task', 'resume-setup'])
 })
 
+test('paletteCmds: keywords match as a substring, never fuzzy', () => {
+  const all = [{ label: 'Go to Files', run: 'library', keywords: 'library' }, { label: 'Start a task', run: 'start-task' }]
+  for (const q of ['files', 'library', 'lib', ' Library ']) assert.ok(paletteCmds(all, q, true).some((c) => c.run === 'library'), q)
+  assert.ok(!paletteCmds(all, 'banana', true).some((c) => c.run === 'library'))
+  assert.ok(!paletteCmds(all, 'lry', true).some((c) => c.run === 'library'))
+  assert.deepEqual(paletteCmds(all, '', true), [])
+})
+
 test('settingsEntries: empty by default, Dev mode pages gated', () => {
   assert.deepEqual(settingsEntries('', true), [])
   assert.ok(settingsEntries('rout', false).some((s) => s.id === 'routines'))
