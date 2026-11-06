@@ -44,6 +44,39 @@ async function createdFile(page: Page, env: Env, boot: () => Promise<void>, tag:
   return bot
 }
 
+// Palette and empty-state tests run first: later tests leave canvases and attachments whose thumbnails 404 in the console when they show up as search hits.
+test('palette: Go to Files by "files" or "library"', async ({ page }) => {
+  const input = page.locator('.palette input')
+  const row = page.locator('.palette-list li[role=option]')
+  await page.keyboard.press('ControlOrMeta+k')
+  await input.fill('files')
+  await expect(row.filter({ hasText: 'Go to Files' })).toBeVisible()
+  const order = await row.locator('.truncate').allInnerTexts()
+  console.log('u6 palette rows for "files":', JSON.stringify(order), 'selected:', await page.locator('.palette-list li[aria-selected=true]').innerText())
+  await row.filter({ hasText: 'Go to Files' }).click()
+  await expect(page.locator('.files-page')).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k')
+  await input.fill('library')
+  await expect(row.filter({ hasText: 'Go to Files' })).toBeVisible()
+  await row.filter({ hasText: 'Go to Files' }).click()
+  await expect(page.locator('.files-page')).toBeVisible()
+})
+
+test('empty states: a Bot with no files says No files yet in its panel and on the Files page', async ({ page, env, boot }) => {
+  const bot = await newBot(env, 'empty')
+  await boot(); await openBot(page, bot.name)
+  await page.keyboard.press('ControlOrMeta+i') // toggles the Bot panel
+  const pane = page.locator('.right-pane')
+  await pane.getByRole('tab', { name: 'Library' }).click()
+  await expect(pane.locator('section', { has: page.getByRole('heading', { name: 'Files' }) }).getByText('No files yet')).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill('files')
+  await page.locator('.palette-list li[role=option]', { hasText: 'Go to Files' }).click()
+  await expect(page.locator('.files-page')).toBeVisible()
+  await page.locator('.files-page .ftree-main', { hasText: bot.name }).click()
+  await expect(page.locator('.files-page .ftree-item', { hasText: bot.name }).getByText('No files yet')).toBeVisible()
+})
+
 for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
   test(`lock: ${kind} never auto-opens the right pane, side viewer or fullscreen`, async ({ page, env, boot }) => {
     const bot = await newBot(env, kind)
@@ -151,34 +184,3 @@ test('Enter while an upload runs says so, keeps the draft, and never auto-sends'
   await expect(users.filter({ hasText: 'see attached' })).toHaveCount(1, { timeout: 15_000 })
 })
 
-test('palette: Go to Files by "files" or "library"', async ({ page }) => {
-  const input = page.locator('.palette input')
-  const row = page.locator('.palette-list li[role=option]')
-  await page.keyboard.press('ControlOrMeta+k')
-  await input.fill('files')
-  await expect(row.filter({ hasText: 'Go to Files' })).toBeVisible()
-  const order = await row.locator('.truncate').allInnerTexts()
-  console.log('u6 palette rows for "files":', JSON.stringify(order), 'selected:', await page.locator('.palette-list li[aria-selected=true]').innerText())
-  await row.filter({ hasText: 'Go to Files' }).click()
-  await expect(page.locator('.files-page')).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+k')
-  await input.fill('library')
-  await expect(row.filter({ hasText: 'Go to Files' })).toBeVisible()
-  await row.filter({ hasText: 'Go to Files' }).click()
-  await expect(page.locator('.files-page')).toBeVisible()
-})
-
-test('empty states: a Bot with no files says No files yet in its panel and on the Files page', async ({ page, env, boot }) => {
-  const bot = await newBot(env, 'empty')
-  await boot(); await openBot(page, bot.name)
-  await page.keyboard.press('ControlOrMeta+i') // toggles the Bot panel
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await expect(pane.locator('section', { has: page.getByRole('heading', { name: 'Files' }) }).getByText('No files yet')).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill('files')
-  await page.locator('.palette-list li[role=option]', { hasText: 'Go to Files' }).click()
-  await expect(page.locator('.files-page')).toBeVisible()
-  await page.locator('.files-page .ftree-main', { hasText: bot.name }).click()
-  await expect(page.locator('.files-page .ftree-item', { hasText: bot.name }).getByText('No files yet')).toBeVisible()
-})
