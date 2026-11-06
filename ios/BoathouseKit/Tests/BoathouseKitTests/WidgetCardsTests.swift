@@ -65,6 +65,7 @@ final class WidgetCardsTests: XCTestCase {
         XCTAssertEqual(m.lines, ["Goal: ship it", "Approach: read logs", "Borrowed from: SRE", "Check: run tests", "Why: Finished without a check.", "Checked by: a tool run"])
         XCTAssertNil(WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"a"}"#), state: "active", fallback: "")!.chip)
         XCTAssertTrue(Visibility.isDecisionWidget("ambition.plan"))
+        XCTAssertTrue(Visibility.isDecisionWidget("computer.delivered"))
     }
 
     func testChoiceAndConfirmStillParse() {
