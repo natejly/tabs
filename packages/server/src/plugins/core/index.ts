@@ -16,7 +16,7 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
-import { askOwner, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
+import { askOwner, closeOnTypedReply, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
 import { reactTools } from './react.js'
 
 const PLAN_NOTE = `[Plan mode is on. You are read-only until the owner taps Build: only read tools, ask_owner and submit_plan work, anything else is refused.
@@ -75,5 +75,6 @@ const core: PluginManifest = {
   },
   widgets: coreWidgets,
   onSteer: skipCards,
+  turnRoute: closeOnTypedReply,
 }
 export default core
