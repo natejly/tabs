@@ -65,7 +65,7 @@ const Confirm: FC<WidgetProps> = ({ data, state, act }) => (
     {state === 'active' && (
       <Actions>
         <ActionButton primary label={String(data?.label ?? 'Yes')} onClick={() => void act('confirm')} />
-        <ActionButton label="Not now" onClick={() => void act('decline')} />
+        <ActionButton label="No" onClick={() => void act('decline')} />
         <Dismiss act={act} />
       </Actions>
     )}

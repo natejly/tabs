@@ -218,6 +218,11 @@ test('toRows: approval title by tool with the Bot name, fields table, intent not
   assert.equal(r.actions[3].hint, 'Remembers writing files for this chat only');
 });
 
+test('toRows: field values keep their line breaks', () => {
+  const b = { kind: 'approval', approvalId: 'a', toolName: 'box_write_file', status: 'pending', actionHash: 'h', presentation: { title: 't', fields: [{ label: 'Content', value: 'Day 1\n  Day 2 \n\nx' }] } };
+  assert.equal(toRows([{ entryId: 'e', body: b }])[0].fields[0].value, 'Day 1\nDay 2\n\nx');
+});
+
 test('chatUrl: valid ids deep-link to the chat, junk falls back to open', () => {
   assert.equal(chatUrl('abc-123_X'), 'boathouse://chat/abc-123_X');
   for (const bad of ['', undefined, 'a/b', 'a b', '../x', 'x'.repeat(65)]) assert.equal(chatUrl(bad), 'boathouse://open');

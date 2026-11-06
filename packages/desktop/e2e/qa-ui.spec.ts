@@ -176,7 +176,7 @@ test('The Autonomy page shows the danger list, and a dangerous action still asks
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Deny/ }).click()
     await expect(card).toHaveCount(0)
-    await expect(page.locator('.approval.bad.resolved').last()).toContainText('Declined') // resolved approval cards collapse to one muted line (94bff14b)
+    await expect(page.locator('.approval.bad.resolved').last()).toContainText('Denied') // resolved approval cards collapse to one muted line (94bff14b)
   } finally { restore() }
 })
 

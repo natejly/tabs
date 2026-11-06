@@ -68,7 +68,7 @@ test('mint only from a real click: approval mints; standing, auto-mode and auto-
     const s = await setup()
     s.v.cur = { ok: true, authorizedBy: by }
     const g = await s.mint()
-    assert.equal(promise(g), 'For this task only, this Bot can also scroll, read, open the home page and press navigation keys on app.example.com without asking. Clicks, sends, submits, purchases and typing into forms still ask every time. This ends when the task ends or you press Stop all.')
+    assert.equal(promise(g), 'For this task only, it can also scroll, read, open the home page and use navigation keys on app.example.com. Clicks, sends, submits, purchases and form typing still ask. Ends with the task or Stop all.')
     assert.equal(hasGrant(s.turn, HOST), minted, by)
   }
 })

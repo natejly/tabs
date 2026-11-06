@@ -2,7 +2,7 @@ import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { nearBottom, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
+import { cardInView, nearBottom, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
@@ -255,20 +255,36 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const landing = useRef<string | null>(null) // a reply that landed but fit; if it grows past the room later (image, diagram) it parks too
   const park = () => { const el = scroller.current; if (!el) return; atBottom.current = false; setShowJump(true); parkedAt.current = el.scrollTop }
   const rowOf = (id: string) => scroller.current?.querySelector(`[id="entry-${id}"]`)?.closest<HTMLElement>('.transcript-col > *') ?? null // the col child, not #entry: the entrance animation transforms that
-  const onScroll = () => { const el = scroller.current!; atBottom.current = el.scrollTop !== parkedAt.current && nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current) }
+  // Whether the newest waiting card was in view; a window shrink re-reveals it only if so, so a reader who scrolled away stays put.
+  const cardWasVisible = useRef(false)
+  const seenHeight = useRef(0)
+  const pendingCard = () => Array.from(scroller.current?.querySelectorAll<HTMLElement>('.approval:not(.resolved)') ?? []).at(-1) ?? null
+  const trackCard = () => { const c = pendingCard(); cardWasVisible.current = !!c && cardInView(c) }
+  const onScroll = () => {
+    const el = scroller.current!; atBottom.current = el.scrollTop !== parkedAt.current && nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current)
+    if (el.clientHeight === seenHeight.current) trackCard() // a scroll fired mid-shrink, before the observer, reflects the new layout, not the reader
+  }
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
   const firstScroll = useRef(true)
   useEffect(() => { if (firstScroll.current) { firstScroll.current = false; return } atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
   const col = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const c = col.current
-    if (!c) return
-    const ro = new ResizeObserver(() => {
+    const c = col.current, sc = scroller.current
+    if (!c || !sc) return
+    // The scroller too: a height-only window shrink never resizes the content column.
+    const ro = new ResizeObserver((es) => {
       const el = scroller.current
+      if (!el) return
+      seenHeight.current = el.clientHeight
       if (!atBottom.current) landing.current = null
-      else if (el && !anchor.current) { const row = landing.current && rowOf(landing.current); if (row && openAtTop(row)) { landing.current = null; park() } else el.scrollTop = el.scrollHeight }
+      // Only a column resize can be late growth; a shrink resizes just the scroller, and a short reply must not read as "taller than the room" then.
+      else if (!anchor.current) { const row = landing.current && es.some((e) => e.target === c) ? rowOf(landing.current) : null; if (row && openAtTop(row)) { landing.current = null; park() } else el.scrollTop = el.scrollHeight }
+      const card = pendingCard()
+      if (card && cardWasVisible.current && !anchor.current && es.some((e) => e.target === sc)) revealCard(card)
+      trackCard()
     })
     ro.observe(c)
+    ro.observe(sc)
     return () => ro.disconnect()
   }, [])
   const prevNewest = useRef<Newest | null>(null)
@@ -291,6 +307,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       else { landing.current = next!.id; el.scrollTop = el.scrollHeight }
     }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
+    seenHeight.current = el.clientHeight
+    trackCard()
   }, [entries, live, agent?.status, floor?.thinking.length, tail])
 
   useEffect(() => {
@@ -333,7 +351,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     revealed.current = key
     const e = entries.filter((x) => x.body.kind === 'approval' && x.body.status === 'pending').at(-1)
     const card = e && scroller.current?.querySelector<HTMLElement>(`[id="entry-${e.entryId}"] .approval`)
-    if (card) revealCard(card)
+    if (card) { revealCard(card); trackCard() }
   }, [tail, loadGen, entries, agentId, sessionId])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
