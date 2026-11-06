@@ -39,8 +39,21 @@ const WHITE = 'rgb(255, 255, 255)'
 
 for (const theme of ['dark', 'light'] as const) {
   test.describe(`${theme} theme`, () => {
-    test.use({ theme })
     mkdirSync(SHOTS, { recursive: true })
+    // the worker-scoped theme option can't change inside a describe, so flip it through settings
+    test.beforeEach(async ({ page, env }) => {
+      const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+      const cur = await (await fetch(`${env.url}/api/settings`, { headers: h })).json() as Record<string, unknown>
+      await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: h, body: JSON.stringify({ ...cur, theme }) })
+      await page.reload()
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme)
+    })
+
+    test.afterEach(async ({ env }) => { // later specs in this worker expect the seeded dark theme
+      const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+      const cur = await (await fetch(`${env.url}/api/settings`, { headers: h })).json() as Record<string, unknown>
+      await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: h, body: JSON.stringify({ ...cur, theme: 'dark' }) })
+    })
 
     test('chat markdown sits on white paper, stays readable, chrome keeps the app theme', async ({ page, env }) => {
       const raw = readFileSync(env.fakeScript, 'utf8')
