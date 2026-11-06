@@ -39,10 +39,11 @@ export function layout<T>(sections: { label: string; items: T[] }[]): { label: s
 }
 
 /** Hands-free voice, templates, edit, resume setup and the like: typed search only. The empty palette stays bots, New bot/crew and Memory. */
-export function paletteCmds<T extends { label: string; run: string }>(all: T[], query: string, voiceOn: boolean): T[] {
+export function paletteCmds<T extends { label: string; run: string; keywords?: string }>(all: T[], query: string, voiceOn: boolean): T[] {
   const q = query.trim()
   if (!q) return []
-  return all.filter((c) => (voiceOn || c.run !== 'talk') && (c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0))
+  // keywords match as a substring, not fuzzy, so an alias word adds no noise to unrelated queries
+  return all.filter((c) => (voiceOn || c.run !== 'talk') && (c.run === 'start-task' || fuzzyMatch(query, c.label) >= 0 || !!c.keywords?.includes(q.toLowerCase())))
 }
 
 /** Stop all / Resume only on a deliberate prefix of its label (3+ chars), never a fuzzy hit: Enter on a stray query must not halt everything. */
