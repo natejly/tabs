@@ -69,7 +69,7 @@ const NAV_MAX = () => 320
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { settings, patchSettings, reloadSettings, devMode, setDevMode, page, setPage, waitingCount } = useApp()
+  const { settings, patchSettings, reloadSettings, devMode, setDevMode, page, setPage } = useApp()
   const interrupted = pending(useRecovery().items).length
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
@@ -104,7 +104,6 @@ export function Settings() {
         <Icon name={p.icon} size={15} />
         <span className="grow">{p.label}</span>
         {p.id === 'routines' && interrupted > 0 && <span className="badge warn" role="img" aria-label={`${interrupted} interrupted`}>{interrupted}</span>}
-        {p.id === 'activity' && waitingCount > 0 && <span className="rail-dot set-dot" role="img" aria-label={`${waitingCount} waiting for approval`} />}
       </button>
     )
   }

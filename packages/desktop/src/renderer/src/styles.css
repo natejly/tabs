@@ -1178,7 +1178,7 @@ button.sysline:hover { color: var(--text-2); }
 .slash-pop { list-style: none; margin: 0 0 var(--s-2); padding: var(--s-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-2); max-height: 260px; overflow-y: auto; }
 .slash-pop li { display: flex; align-items: baseline; gap: var(--s-3); padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm); font-size: var(--fs-1); cursor: pointer; }
 .slash-pop li.sel { background: var(--surface-hover); }
-.slash-hint { padding: var(--s-1) var(--s-3); align-self: flex-start; background: var(--bg); border-radius: var(--radius-sm); /* opaque: the strip is transparent and scrolled text would print through */ }
+.slash-hint { pointer-events: none; /* a floating note: never swallow a click meant for the card or text under it */ padding: var(--s-1) var(--s-3); align-self: flex-start; background: var(--bg); border-radius: var(--radius-sm); /* opaque: the strip is transparent and scrolled text would print through */ }
 
 /* Context bar (composer footer) */
 .ctx { position: relative; align-self: flex-end; margin-top: calc(var(--s-1) * -1); }
@@ -1207,7 +1207,6 @@ button.sysline:hover { color: var(--text-2); }
 .set-nav [role='tab']:hover { color: var(--text); }
 .set-nav [role='tab'][aria-selected='true'] { background: var(--surface-hover); color: var(--text); }
 .set-group { margin: var(--s-4) var(--s-3) var(--s-1); font-size: var(--fs-0); font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
-.set-dot { position: static; flex: none; box-shadow: none; }
 .settings-body { flex: 1; min-width: 0; overflow-y: auto; padding: var(--s-10) var(--s-8) var(--s-12); }
 .settings-page { max-width: 720px; margin-inline: auto; display: flex; flex-direction: column; gap: var(--s-6); container-type: inline-size; container-name: settings; }
 .set-select { display: none; }

@@ -70,7 +70,6 @@ interface AppState {
   halted: boolean
   stopAll(): Promise<void>
   resume(): Promise<void>
-  waitingCount: number
   /** False once the live stream has been down for 3 s after it first opened (server restart, network drop). */
   offline: boolean
   unread: Set<string>
@@ -411,7 +410,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
-    waitingCount: agents.filter((a) => a.status === 'waiting').length,
     offline,
     unread, previews, failedChats, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
