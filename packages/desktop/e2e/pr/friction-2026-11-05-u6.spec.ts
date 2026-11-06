@@ -14,6 +14,7 @@ const call = async (env: Env, method: string, path: string, body?: unknown) => {
   return r.json() as Promise<any>
 }
 const script = (env: Env, entries: Record<string, unknown>) => writeFileSync(env.fakeScript, JSON.stringify({ ...entries, ...JSON.parse(before) }, null, 2))
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
 let n = 0
 const newBot = async (env: Env, tag: string) => { const name = `U6 ${tag} ${n++}`; const a = await call(env, 'POST', '/api/agents', { name }); return { name, id: a.id as string } }
 async function openBot(page: Page, name: string) {
@@ -123,7 +124,7 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
 test('Enter while an upload runs says so, keeps the draft, and never auto-sends', async ({ page, env, boot }) => {
   const bot = await newBot(env, 'upload')
   // the sent message's card asks for a thumbnail a .md attachment never has (404 in the console, unrelated here): stub it
-  await page.route('**/api/thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }))
+  await page.route('**/api/thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }))
   await boot(); await openBot(page, bot.name)
   let release!: () => void
   const held = new Promise<void>((r) => { release = r })
@@ -152,6 +153,7 @@ test('Enter while an upload runs says so, keeps the draft, and never auto-sends'
 })
 
 test('palette: Go to Files by "files" or "library"', async ({ page }) => {
+  await page.route('**/api/thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG })) // canvases made by the lock tests above have no thumbnail yet: that 404 is not what this test is about
   const input = page.locator('.palette input')
   const row = page.locator('.palette-list li[role=option]')
   await page.keyboard.press('ControlOrMeta+k')
