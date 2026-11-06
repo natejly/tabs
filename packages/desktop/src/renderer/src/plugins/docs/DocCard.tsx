@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../../components/icons'
 
-/** Compact Claude-style chat card: page picture, title, type. The whole top is one button; version, History and the file menu sit in a row that shows on hover or focus (always on touch). */
+/** Compact Claude-style chat card: page picture, title, type. The whole top is one button; version, History and the file menu sit in a bar overlaid on the picture's top edge that shows on hover or focus (always visible, in flow, on touch). */
 export function DocCard({ name, label, icon, thumb, gone, flash, onOpen, actions }: { name: string; label: string; icon: IconName; thumb: ReactNode; gone?: boolean; flash?: boolean; onOpen(): void; actions?: ReactNode }) {
   return (
     <div className={`doc-card${flash ? ' flash' : ''}${gone ? ' gone' : ''}`}>
