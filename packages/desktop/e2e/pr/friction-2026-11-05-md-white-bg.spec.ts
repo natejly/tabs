@@ -92,6 +92,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     try {
       await put({ ...cur, messageBubbles: 'off' })
       await page.reload()
+      await openBot(page, 'Bot 05')
       const plain = page.locator('.transcript:not(.bubbles) .assistant .md').filter({ has: page.locator('h1') }).first()
       await expect(plain).toBeVisible({ timeout: 30_000 })
       expect(await bg(plain)).toBe(WHITE)
@@ -101,6 +102,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
 
     // bubbles on: the bubble itself is the paper
     await page.reload()
+    await openBot(page, 'Bot 05')
     const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
     await expect(bub).toBeVisible({ timeout: 30_000 })
     expect(await bg(bub)).toBe(WHITE)
