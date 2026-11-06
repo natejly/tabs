@@ -174,6 +174,7 @@ test('mermaid redraw after fixing a syntax error still uses paper colours', asyn
   const type = async (t: string) => { await full.locator('.editor-src .cm-content').click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.insertText(t) }
   await type('```mermaid\ngraph TD\n  A[[ -->\n```\n')
   await expect(prev.locator('.mermaid-err')).toBeVisible({ timeout: 30_000 })
+  await expect(prev.locator('.md > .codeblock'), 'the source fence stays a direct child of .md').toHaveCount(1)
   await type('```mermaid\ngraph TD\n  A[Fixed] --> B[Again]\n```\n')
   await expect(prev.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
   const last = await page.evaluate(async () => { const b = (window as any).__blobs as Blob[]; return b[b.length - 1].text() })

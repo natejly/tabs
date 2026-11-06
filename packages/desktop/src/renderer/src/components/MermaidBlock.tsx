@@ -65,8 +65,8 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
     return () => { dead = true; clearTimeout(t); if (made) URL.revokeObjectURL(made) }
   }, [code, pending, theme])
 
-  // display:contents keeps the ref (and so the paper's tokens) alive while showing source/error, so a redraw after a fix still themes right
-  if (pending || err) return <div ref={box} style={{ display: 'contents' }}>{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err}</div>}</div>
+  // hidden sentinel keeps the ref alive in source/error state (so a redraw after a fix reads paper tokens) without wrapping the fence
+  if (pending || err) return <><div ref={box} hidden />{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err}</div>}</>
   const copy = () => navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
   return (
     <div ref={box} className="codeblock mermaid">
