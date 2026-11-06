@@ -1,4 +1,4 @@
-import { noReplyHoldback, scrubSecrets, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
+import { noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 import { pluginDecisionWidgets } from '../plugins/registry'
@@ -48,8 +48,8 @@ export function dedupeEventLines(entries: Entry[]): Entry[] {
 
 export const PLAIN_ERROR = 'Something went wrong. Try again.'
 
-/** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses. Keep in step with Swift `Visibility.errorText`. */
-export const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b/i.test(raw)
+/** Raw-looking text: multi-line, JSON, stack frames, Error:/provider/snake_case codes, errno codes, runtime messages, SQLite, HTTP statuses, the bare "Something went wrong; try again" of claude.ts. Keep in step with Swift `Visibility.errorText`. */
+export const technicalError = (raw: string) => /^[{[]/.test(raw) || raw.length > 160 || /\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|^something went wrong; try again$|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b/i.test(raw)
 
 /** Error as shown: a plain sentence always; the raw message and code only in Dev mode. */
 export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean): { text: string; detail?: string; retry: boolean } {
@@ -62,6 +62,14 @@ export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean
 /** What a normal-mode banner shows. Dev mode keeps the raw message. */
 export function shownError(raw: string, dev: boolean): string {
   return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
+}
+
+/** A step's reason when it has none worth showing: the owner can't retry a step, so don't say "Try again". */
+export const STEP_ERROR = 'It hit an unexpected error.'
+/** A failed step in the failed form: toolLabel is past tense, as if it worked. stepPhrase carries safe args only. */
+const failedLabel = (name: string, input: unknown): string => {
+  const doing = stepPhrase(name, input)?.doing
+  return doing ? `Couldn't finish ${doing[0]!.toLowerCase()}${doing.slice(1)}` : `Couldn't finish: ${toolLabel(name, input)}`
 }
 
 export interface FailedStep { label: string; reason: string }
@@ -92,7 +100,7 @@ export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map
     if (!bad.size) return
     out.set(anchor.entryId, [...bad.values()].map((b) => {
       const raw = scrubSecrets((b.output ?? '').trim())
-      return { label: scrubSecrets(toolLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? PLAIN_ERROR : raw }
+      return { label: scrubSecrets(failedLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? STEP_ERROR : raw }
     }))
   })
   return out

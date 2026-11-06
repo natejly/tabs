@@ -22,12 +22,12 @@ export interface Sock {
 export class ChromeError extends Error {
   constructor(public code: 'not_connected' | 'stopped' | 'timeout' | 'failed', message: string) { super(message) }
 }
-export const NOT_CONNECTED = 'Your Chrome is not connected. Ask the owner to install the Boathouse extension in Chrome (Apps > Your Chrome has the steps), open its side panel and turn on "Let Boathouse use Chrome".'
+export const NOT_CONNECTED = 'Chrome isn\'t connected. To fix it, install the Boathouse extension (Apps > Your Chrome), open its side panel and turn on "Let Boathouse use Chrome".'
 /** The extension has been paired or seen on this server: it is installed, just not connected right now. */
-export const NOT_CONNECTED_PAIRED = 'Your Chrome is installed but not connected right now. Ask the owner to open Chrome (or its Boathouse side panel) so the extension reconnects, then try again.'
+export const NOT_CONNECTED_PAIRED = 'Chrome isn\'t connected right now. To fix it, open Chrome and its Boathouse side panel so the extension reconnects.'
 export const ACTIVE_MS = 15_000
-/** The extension is connected but the debugger permission is missing or inactive (Chrome can drop it): only these actions fail, so say so and what still works. */
-export const NEEDS_PERMISSION = 'Chrome is connected but the extension lacks permission, so clicking, typing, pressing keys, scrolling and screenshots are blocked. Opening pages and reading them (navigate, tabs, read_page, find, get_text) still work. Ask the owner to open the Boathouse side panel in Chrome and turn on "Let Boathouse use Chrome".'
+/** The extension is connected but the debugger permission is missing or inactive (Chrome can drop it): only these actions fail, so say so and what still works. All three strings stay under 160 chars: the owner's footer hides longer text (technicalError). */
+export const NEEDS_PERMISSION = 'Chrome needs permission to click, type and take screenshots. To fix it, turn on "Let Boathouse use Chrome" in its side panel. Reading pages still works.'
 export const DISCONNECT_NOTICE = 'chromectl-disconnected'
 /** How long a sitting socket gets to answer a ping before a newcomer replaces it as half-open. */
 export const PROBE_MS = 1_500

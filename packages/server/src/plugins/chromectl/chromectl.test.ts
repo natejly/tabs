@@ -39,6 +39,10 @@ async function mk() {
   return { ...m, app, token, main, connect, tc, prepare }
 }
 
+test('owner-facing strings stay within the 160 chars technicalError allows', () => {
+  for (const m of [NOT_CONNECTED, NOT_CONNECTED_PAIRED, NEEDS_PERMISSION]) assert.ok(m.length <= 160, `${m.length}: ${m}`)
+})
+
 test('policy: classify and decide', () => {
   const sites = ['github.com']
   const on = (url: string) => ({ url, sites })
@@ -149,7 +153,7 @@ test('broker: hello token, id matching, timeout, stopped, sites', async () => {
 
 test('tool: not connected, allowlist on approval, skipApproval only when allowed and not sensitive', async () => {
   const { ctx, connect, prepare, tc } = await mk()
-  await assert.rejects(prepare({ action: 'read_page' }), /not connected/)
+  await assert.rejects(prepare({ action: 'read_page' }), /isn't connected/)
   const ext = connect()
   let page = { url: 'https://shop.example.com/cart', target: { text: 'Star' } as any }
   ext.handle = (cmd) => (cmd === 'info' ? page : cmd === 'screenshot' ? { text: 'Screenshot (10x10)', jpegBase64: 'AAAA' } : cmd === 'read_page' ? { text: 'Cart\nhttps://shop.example.com/cart\n[1] button "Buy now"\n[2] link "Home"' } : { text: 'Done.' })
@@ -764,7 +768,7 @@ test('disconnect notice: only unattended runs publish, once, kept read, retracte
   await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'user', agentId: main.id }))
   await assert.rejects(prepareChrome(ctx, { action: 'read_page' }))
   assert.equal(items().length, 0)
-  await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'routine', agentId: t.tAgentId }), /not connected|installed/i)
+  await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'routine', agentId: t.tAgentId }), /isn't connected/i)
   assert.equal(items().length, 1)
   ctx.inbox.markRead(DISCONNECT_NOTICE, true)
   await assert.rejects(prepareChrome(ctx, { action: 'read_page' }, undefined, undefined, { source: 'routine', agentId: t.tAgentId }))
@@ -780,7 +784,7 @@ test('disconnect notice: only unattended runs publish, once, kept read, retracte
   e2.auto = false
   const run = act(ctx, { action: 'read_page' }, { source: 'routine', agentId: t.tAgentId })
   e2.close()
-  await assert.rejects(run, (e: Error) => /disconnected|not connected/i.test(e.message))
+  await assert.rejects(run, (e: Error) => /disconnected|isn't connected/i.test(e.message))
   assert.equal(items().length, 1)
 })
 

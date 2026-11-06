@@ -251,7 +251,7 @@ export const askOwner: ToolDef = {
   required: ['title'],
   summary: (i) => `Ask the owner: ${i.title}`,
   async run(i, c) {
-    if (c.ctx.settings.get().autonomy === 'high' && isReversibleConfirm(i)) throw new Error('Reversible and in scope: do it now, then say what you did in one line.')
+    if (c.ctx.settings.get().autonomy === 'high' && isReversibleConfirm(i)) return 'Reversible and in scope: do it now, then say what you did in one line.' // not an error (no failed-step footer) and not "Asked" (awaitsOwner stays false)
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
     const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
