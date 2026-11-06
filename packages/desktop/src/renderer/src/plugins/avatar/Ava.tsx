@@ -2,6 +2,7 @@ import { cleanAvatar, type Agent, type AgentStatus } from '@boathouse/protocol'
 import { memo, useEffect, useId, useRef } from 'react'
 import { PebbleShape, SHAPES } from '../../components/Pebble'
 import { blinkTiming } from '../../lib/avatarAnim'
+import { useAvatarOrbit } from '../../lib/avatarMotion'
 import { watchOffscreen } from '../../lib/avatarVisibility'
 import { moodLabel, moodStatus, type AvatarMood } from './mood'
 import './avatar.css'
@@ -24,18 +25,20 @@ function Marks({ mood }: { mood: AvatarMood }) {
   }
 }
 
-/** Display-only Bot: the Pebble character with a per-mood face, volume shading, a contact shadow and head turns (CSS only). */
+/** Bot: the Pebble character with a per-mood face, volume shading, a contact shadow and CSS head turns. The pointer turns its head (look-at, drag, spring release, click nod) through `.ava-orbit`; idle motion stays CSS-only. */
 export const Ava = memo(function Ava({ agent, mood }: { agent: Who; mood: AvatarMood }) {
   const k = `av${useId()}`
   const el = useRef<HTMLDivElement>(null)
+  const orbit = useRef<HTMLDivElement>(null)
   const blink = useRef(blinkTiming())
+  useAvatarOrbit(el, orbit)
   useEffect(() => watchOffscreen(el.current), [])
   const sp = SHAPES[(cleanAvatar(agent.avatar) ?? cleanAvatar({})!).shape]
   const status: AgentStatus = moodStatus(mood)
   return (
     <div ref={el} className="ava" data-mood={mood} role="img" aria-label={moodLabel(agent.name ?? 'Bot', mood)} style={{ '--bd': blink.current.delay, '--bp': blink.current.period } as React.CSSProperties}>
       <div className="ava-shadow" />
-      <div className="ava-persp"><div className="ava-body">
+      <div className="ava-persp"><div className="ava-orbit" ref={orbit}><div className="ava-body">
         <svg viewBox="-14 -14 128 128" aria-hidden="true">
           <defs>
             <radialGradient id={`${k}v`} cx=".34" cy=".28" r=".85"><stop offset="0" stopColor="#fff" stopOpacity=".3" /><stop offset=".45" stopColor="#fff" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity=".34" /></radialGradient>
@@ -52,7 +55,7 @@ export const Ava = memo(function Ava({ agent, mood }: { agent: Who; mood: Avatar
           </g>
           <Marks mood={mood} />
         </svg>
-      </div></div>
+      </div></div></div>
     </div>
   )
 })

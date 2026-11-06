@@ -15,7 +15,7 @@ export function RailAva({ agentId }: { agentId: string }) {
   return <span className="ava-rail"><Ava agent={agent} mood={chatMood(agent.status, failedChats[agent.id]?.sessionId === agent.currentSessionId)} /></span>
 }
 
-/** The small Bot in the chat's status row (slot chat-status). Display only; the status line beside it is what screen readers get. */
+/** The small Bot in the chat's status row (slot chat-status). Reacts to the pointer like any Ava; the status line beside it is what screen readers get. */
 export function MiniAva({ agentId }: { agentId: string }) {
   const agent = useApp().agents.find((a) => a.id === agentId)
   return useAvatarPref() && agent ? <span className="ava-mini" aria-hidden="true"><Ava agent={agent} mood={agent.status === 'working' ? 'working' : 'thinking'} /></span> : null
