@@ -1,7 +1,15 @@
-/* Bot avatar: display only. Everything is scoped under .ava (not the Pebble icon class); motion is transform/opacity keyframes. */
+/* Bot avatar: passive CSS motion plus a pointer orbit (see useAvatarOrbit). Everything is scoped under .ava (not the Pebble icon class); motion is transform/opacity keyframes. */
 .ava { position: relative; width: 84px; height: 84px; flex: none; pointer-events: none; color: var(--text); --ry: 7deg; --rx: 2deg; --t: 7s; }
 .ava svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .ava-persp { position: absolute; inset: 0; perspective: 260px; }
+.ava-orbit { position: absolute; inset: 0; transform-origin: 50% 75%; transform-style: preserve-3d; } /* preserve-3d keeps .ava-persp's perspective reaching .ava-body */
+/* The untransformed .ava box is the hit target so tilting never moves it from under the pointer. */
+.ava[data-orbit] { pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
+.ava[data-orbit] > * { pointer-events: none; }
+.ava[data-drag] { cursor: grabbing; }
+.ava[data-drag] :is(.ava-persp, .ava-body, .ava-shadow) { animation-play-state: paused !important; } /* hold the passive pose so the wobble doesn't add to the clamp */
+.ava-rail .ava[data-orbit] { touch-action: pan-y; }
+.rail-bot[draggable="true"] .ava[data-orbit] { cursor: inherit; touch-action: auto; } /* collapsed tiles stay reorderable */
 .ava-body { position: absolute; inset: 0; transform-origin: 50% 75%; transform: rotateX(var(--rx)); animation: ava-turn var(--t) ease-in-out infinite; }
 .ava-shadow { position: absolute; left: 20%; right: 20%; bottom: 9px; height: 9px; border-radius: 50%; background: radial-gradient(closest-side, rgb(0 0 0 / .34), transparent); }
 /* Face parallax repaints the whole SVG every frame (~2% of a core measured), so only the short, lively moods get it; idle, sleeping and the long waits stay on the compositor-only head turn. */
@@ -94,4 +102,4 @@
 .ava-rail .mk.err path { stroke-width: 7; }
 .ava-rail .mk.err circle { r: 4.5px; }
 
-@media (prefers-reduced-motion: reduce) { .ava, .ava * { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .ava, .ava * { animation: none !important; transition: none !important; } .ava[data-orbit] { pointer-events: none; cursor: auto; } }

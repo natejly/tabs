@@ -32,7 +32,7 @@ test('pref: default on, round trips, survives throwing storage', () => {
 
 test('css has the reduced-motion rule', () => {
   const css = readFileSync(join(dir, 'avatar.css'), 'utf8')
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.ava, \.ava \* \{ animation: none !important; transition: none !important; \} \}/)
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.ava, \.ava \* \{ animation: none !important; transition: none !important; \} \.ava\[data-orbit\] \{ pointer-events: none; cursor: auto; \} \}/)
   assert.doesNotMatch(css, /(^|[\s,])\.pb\b/m)
   assert.match(readFileSync(join(dir, '../../styles.css'), 'utf8'), /html\.blurred \*, html\.blurred \*::before/)
 })
