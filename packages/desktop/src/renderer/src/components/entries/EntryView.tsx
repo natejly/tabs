@@ -59,7 +59,7 @@ function SubagentResult({ title, result }: { title: string; result: string }) {
   const lines = result.split('\n'), long = lines.length > LONG
   return (
     <div className="subagent-result">
-      <div className="subagent-head">Subagent finished · <strong>{title}</strong></div>
+      <div className="subagent-head">Helper finished · <strong>{title}</strong></div>
       <Markdown text={long && !open ? lines.slice(0, LONG).join('\n') + '\n\n…' : result} />
       {long && <button type="button" className="btn sm ghost" onClick={() => setOpen((v) => !v)}>{open ? 'Show less' : 'Show more'}</button>}
     </div>
@@ -315,7 +315,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       if (b.taskKind === 'subagent' && b.event === 'finished' && b.result) return <SubagentResult title={b.title} result={b.result} />
       return (
         <div className={`quiet-card task-${b.event}`}>
-          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Subagent' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
+          <span className="quiet-label">{b.taskKind === 'subagent' ? 'Helper' : b.taskKind === 'cli' ? 'Coding' : b.taskKind === 'build' ? 'Build' : 'Shell task'} {b.event}</span>
           <strong className="truncate">{b.title}</strong>
           {b.result && <details className="quiet-more"><summary>Result</summary><pre>{b.result}</pre></details>}
           {b.event === 'failed' && <RetryTask id={b.taskId} />}

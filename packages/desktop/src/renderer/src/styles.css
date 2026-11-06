@@ -681,7 +681,7 @@ button.sysline:hover { color: var(--text-2); }
 .pres-line { display: block; margin: 0 calc(var(--s-3) * -1); padding: 0 var(--s-3); }
 .pres-line.add { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .pres-line.del { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
-.pres-more { align-self: flex-start; background: none; border: 0; padding: 0; color: var(--accent); font-size: var(--fs-1); cursor: pointer; }
+.pres-more { text-align: left; align-self: flex-start; background: none; border: 0; padding: 0; color: var(--accent); font-size: var(--fs-1); cursor: pointer; }
 .pres-details > summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-1); }
 .pres-details[open] > summary { margin-bottom: var(--s-1); }
 .pres-warning { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-2) var(--s-3); border-radius: var(--radius-md); background: var(--warn-soft); color: var(--warn); font-size: var(--fs-1); font-weight: 500; overflow-wrap: anywhere; }

@@ -2,7 +2,7 @@ import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { nearBottom, revealCard } from '../lib/talk/scroll'
+import { cardInView, nearBottom, revealCard } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
@@ -251,16 +251,34 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const scroller = useRef<HTMLDivElement>(null)
   const atBottom = useRef(!restoreTop.current && (cached?.atBottom ?? true))
   const [showJump, setShowJump] = useState(restoreTop.current !== null)
-  const onScroll = () => { const el = scroller.current!; atBottom.current = nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current) }
+  // Whether the newest waiting card was in view; a window shrink re-reveals it only if so, so a reader who scrolled away stays put.
+  const cardWasVisible = useRef(false)
+  const seenHeight = useRef(0)
+  const pendingCard = () => Array.from(scroller.current?.querySelectorAll<HTMLElement>('.approval:not(.resolved)') ?? []).at(-1) ?? null
+  const trackCard = () => { const c = pendingCard(); cardWasVisible.current = !!c && cardInView(c) }
+  const onScroll = () => {
+    const el = scroller.current!; atBottom.current = nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current)
+    if (el.clientHeight === seenHeight.current) trackCard() // a scroll fired mid-shrink, before the observer, reflects the new layout, not the reader
+  }
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
   const firstScroll = useRef(true)
   useEffect(() => { if (firstScroll.current) { firstScroll.current = false; return } atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
   const col = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const c = col.current
-    if (!c) return
-    const ro = new ResizeObserver(() => { const el = scroller.current; if (el && atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight })
+    const c = col.current, sc = scroller.current
+    if (!c || !sc) return
+    // The scroller too: a height-only window shrink never resizes the content column.
+    const ro = new ResizeObserver((es) => {
+      const el = scroller.current
+      if (!el) return
+      seenHeight.current = el.clientHeight
+      if (atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight
+      const card = pendingCard()
+      if (card && cardWasVisible.current && !anchor.current && es.some((e) => e.target === sc)) revealCard(card)
+      trackCard()
+    })
     ro.observe(c)
+    ro.observe(sc)
     return () => ro.disconnect()
   }, [])
   useLayoutEffect(() => {
@@ -269,6 +287,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     if (restoreTop.current !== null) { el.scrollTop = restoreTop.current; restoreTop.current = null }
     else if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
+    seenHeight.current = el.clientHeight
+    trackCard()
   }, [entries, live, agent?.status, floor?.thinking.length, tail])
 
   useEffect(() => {
@@ -311,7 +331,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     revealed.current = key
     const e = entries.filter((x) => x.body.kind === 'approval' && x.body.status === 'pending').at(-1)
     const card = e && scroller.current?.querySelector<HTMLElement>(`[id="entry-${e.entryId}"] .approval`)
-    if (card) revealCard(card)
+    if (card) { revealCard(card); trackCard() }
   }, [tail, loadGen, entries, agentId, sessionId])
 
   // Inbox "Open": scroll to and flash the linked entry once the transcript is in; clear the request either way.
