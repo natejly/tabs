@@ -193,4 +193,15 @@ test.describe('a reply taller than the room opens at its first line', () => {
     // Saved-scroll restore is only approximate in this app (a hand-scrolled 1200 also comes back near 1800 while older rows are still prepending): assert it is restored, not sent to the bottom.
     expect(w.jump && w.slack > 300, `restored off the bottom, not re-followed: saved ${st}, now ${w.st}, slack ${w.slack}`).toBe(true)
   })
+
+  test('l: a reply that fit stays at the bottom when the window shrinks in height only', async ({ page, env }) => {
+    await land(page, 'Bot 11', 'm4-cal10', 'Edge line 10') // ten lines: fits at 840, taller than the room at 460
+    await settle(page, (v) => v.slack < 80 && !v.jump, 'at the bottom')
+    const before = await view(page)
+    await resize(env, 1280, 460) // only the scroller resizes, not the column
+    await expect.poll(async () => (await view(page)).room).toBeLessThan(before.rowH)
+    await page.waitForTimeout(1000)
+    const v = await view(page)
+    expect(v.slack < 80 && !v.jump, `still following the bottom, not parked: ${JSON.stringify(v)}`).toBe(true)
+  })
 })
