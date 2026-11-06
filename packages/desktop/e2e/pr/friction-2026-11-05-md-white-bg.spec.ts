@@ -98,6 +98,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
       await expect(plain).toBeVisible({ timeout: 30_000 })
       expect(await bg(plain)).toBe(WHITE)
       expect(await contrast(plain.locator('> p').first())).toBeGreaterThanOrEqual(4.5)
+      await expect(plain.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 }) // shot must not catch 'Drawing diagram…'
       await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-plain.png` })
     } finally { await put(cur) }
 
@@ -119,6 +120,13 @@ test('md file viewer: paper fills the pane, live preview and side by side', asyn
   const agentId = bots.find((x) => x.name === 'Bot 01')!.id
   const name = `paper-${theme}.md`
   await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId, name, text: '# Short doc\n\nOne line and `code`.\n' }) })
+  await page.addInitScript(() => {
+    const w = window as any, make = URL.createObjectURL.bind(URL)
+    w.__blobs = []
+    URL.createObjectURL = (o: Blob | MediaSource) => { if (o instanceof Blob) w.__blobs.push(o); return make(o) }
+  })
+  await page.reload()
+  await page.locator('.rail').waitFor()
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   const f = tree.getByRole('button', { name, exact: true })
@@ -138,4 +146,35 @@ test('md file viewer: paper fills the pane, live preview and side by side', asyn
   const fill = await prev.evaluate((p) => { const d = p.querySelector('.viewer-doc')!.getBoundingClientRect(), r = p.getBoundingClientRect(); return r.bottom - d.bottom })
   expect(fill, 'short doc paper reaches the pane bottom').toBeLessThanOrEqual(2)
   await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-split.png` })
+})
+
+test('mermaid redraw after fixing a syntax error still uses paper colours', async ({ page, env, theme }) => {
+  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
+  const name = `mmd-${theme}.md`
+  await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: bots.find((x) => x.name === 'Bot 01')!.id, name, text: '# T\n\n```mermaid\ngraph TD\n  A --> B\n```\n' }) })
+  await page.addInitScript(() => {
+    const w = window as any, make = URL.createObjectURL.bind(URL)
+    w.__blobs = []
+    URL.createObjectURL = (o: Blob | MediaSource) => { if (o instanceof Blob) w.__blobs.push(o); return make(o) }
+  })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  const tree = page.getByRole('navigation', { name: 'All files' })
+  const f = tree.getByRole('button', { name, exact: true })
+  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
+  await f.click()
+  const full = page.locator('.fullview')
+  await full.getByRole('button', { name: 'Side by side' }).click()
+  const prev = full.locator('.editor-prev')
+  await expect(prev.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
+  const type = async (t: string) => { await full.locator('.editor-src .cm-content').click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.insertText(t) }
+  await type('```mermaid\ngraph TD\n  A[[ -->\n```\n')
+  await expect(prev.locator('.mermaid-err')).toBeVisible({ timeout: 30_000 })
+  await type('```mermaid\ngraph TD\n  A[Fixed] --> B[Again]\n```\n')
+  await expect(prev.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
+  const last = await page.evaluate(async () => { const b = (window as any).__blobs as Blob[]; return b[b.length - 1].text() })
+  expect(last).toContain('Fixed')
+  expect(last.toLowerCase()).not.toContain('#ececee')
 })
