@@ -23,6 +23,7 @@ test('Google owns its decision widgets', () => {
 test('decisionWidget keeps its truth table', () => {
   assert.equal(decisionWidget('google.event'), true)
   assert.equal(decisionWidget('google.draft'), true)
+  assert.equal(decisionWidget('computer.delivered'), true)
   assert.equal(decisionWidget('core.confirm'), true)
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('nope.unknown'), false)
