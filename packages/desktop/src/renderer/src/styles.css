@@ -2192,6 +2192,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .doc-card-actions { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-1); padding: var(--s-1) var(--s-2); font-size: var(--fs-00); background: var(--surface); border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0; border-bottom: 1px solid var(--border); opacity: 0; transition: opacity var(--dur, .12s); pointer-events: none; }
 /* Overlay on the thumbnail so the card keeps its height; the bar itself passes clicks through to the open button, only its controls catch them. */
 .doc-card-actions > * { pointer-events: auto; }
+.doc-card-actions .version-list { right: auto; left: 0; max-width: calc(100vw - 2 * var(--s-4)); } /* open rightward: the card sits at the left of the chat, so right-anchored popovers ran off the left edge or under the rail in a narrow window */
 .doc-card-actions .hint { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-card:hover .doc-card-actions, .doc-card:focus-within .doc-card-actions, .doc-card:has([aria-expanded="true"]) .doc-card-actions { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .doc-card-actions { position: static; opacity: 1; background: none; border-bottom: 0; padding: 0 var(--s-2) var(--s-2); } }

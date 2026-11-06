@@ -203,6 +203,8 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
 
 test('Enter while an upload runs says so, keeps the draft, and never auto-sends', async ({ page, env, boot }) => {
   const bot = await newBot(env, 'upload')
+  // The sent message's attachment card asks for a thumbnail a .md attachment never has: an existing 404 that can land inside this test and fail the console-error check. Not a path this PR changes.
+  await page.route('**/api/thumb/attachment/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') }))
   await boot(); await openBot(page, bot.name)
   let release!: () => void
   const held = new Promise<void>((r) => { release = r })
