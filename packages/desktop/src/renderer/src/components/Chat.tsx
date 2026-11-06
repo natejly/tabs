@@ -2,7 +2,7 @@ import { toolLabel, type Entry, type PlanItem } from '@boathouse/protocol'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { nearBottom, revealCard } from '../lib/talk/scroll'
+import { nearBottom, openAtTop, replyLanded, revealCard, type Newest } from '../lib/talk/scroll'
 import { maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { consumeDoc, consumePane, consumeSide, currentPane, emit, on, peekSide } from '../lib/bus'
@@ -251,7 +251,11 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const scroller = useRef<HTMLDivElement>(null)
   const atBottom = useRef(!restoreTop.current && (cached?.atBottom ?? true))
   const [showJump, setShowJump] = useState(restoreTop.current !== null)
-  const onScroll = () => { const el = scroller.current!; atBottom.current = nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current) }
+  const parkedAt = useRef<number | null>(null) // scrollTop where a long reply was parked: a reply barely taller than the room still reads as nearBottom there
+  const landing = useRef<string | null>(null) // a reply that landed but fit; if it grows past the room later (image, diagram) it parks too
+  const park = () => { const el = scroller.current; if (!el) return; atBottom.current = false; setShowJump(true); parkedAt.current = el.scrollTop }
+  const rowOf = (id: string) => scroller.current?.querySelector(`[id="entry-${id}"]`)?.closest<HTMLElement>('.transcript-col > *') ?? null // the col child, not #entry: the entrance animation transforms that
+  const onScroll = () => { const el = scroller.current!; atBottom.current = el.scrollTop !== parkedAt.current && nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current) }
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
   const firstScroll = useRef(true)
   useEffect(() => { if (firstScroll.current) { firstScroll.current = false; return } atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
@@ -259,15 +263,33 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   useEffect(() => {
     const c = col.current
     if (!c) return
-    const ro = new ResizeObserver(() => { const el = scroller.current; if (el && atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight })
+    const ro = new ResizeObserver(() => {
+      const el = scroller.current
+      if (!atBottom.current) landing.current = null
+      else if (el && !anchor.current) { const row = landing.current && rowOf(landing.current); if (row && openAtTop(row)) { landing.current = null; park() } else el.scrollTop = el.scrollHeight }
+    })
     ro.observe(c)
     return () => ro.disconnect()
   }, [])
+  const prevNewest = useRef<Newest | null>(null)
+  const prevGen = useRef('')
   useLayoutEffect(() => {
+    // Newest feed entry, tracked on every run (even before the scroller exists). A fresh load or a Dev mode flip is a baseline, not an arrival: reopening a chat keeps today's bottom.
+    const last = feed.at(-1)
+    const next: Newest | null = last ? { id: last.entryId, reply: last.body.kind === 'assistant_text', streaming: last.body.kind === 'assistant_text' && !!last.body.streaming } : null
+    const gen = `${loadGen}:${devMode}`
+    const landed = replyLanded(fetched.current && prevGen.current === gen ? prevNewest.current : null, next)
+    prevNewest.current = next; prevGen.current = gen
+    if (landing.current && landing.current !== next?.id) landing.current = null
     const el = scroller.current
     if (!el) return
     if (restoreTop.current !== null) { el.scrollTop = restoreTop.current; restoreTop.current = null }
     else if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
+    else if (atBottom.current && landed && !entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')) { // a long reply opens at its first line; revealCard owns waiting cards
+      const row = rowOf(next!.id)
+      if (row && openAtTop(row)) park()
+      else { landing.current = next!.id; el.scrollTop = el.scrollHeight }
+    }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
   }, [entries, live, agent?.status, floor?.thinking.length, tail])
 
