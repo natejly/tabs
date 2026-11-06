@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { api } from '../api'
-import { Markdown } from '../components/Markdown'
+import { Markdown, loadHighlight } from '../components/Markdown'
 import { embedIndex } from '../components/MdEmbed'
 import { embedNames, resolveEmbed } from './embeds'
 import { exportStem, inlineCssUrls, isAppUrl, standaloneHtml, type ExportFormat } from './exportDoc'
@@ -47,6 +47,8 @@ export async function markdownToHtml(title: string, text: string, agentId?: stri
   document.body.appendChild(host)
   const root = createRoot(host)
   try {
+    // the render below is synchronous and the export snapshots soon after, so have the grammars loaded first or fences export plain
+    if (/^\s*(```|~~~)/m.test(text)) await loadHighlight().catch(() => {})
     flushSync(() => root.render(<div className="viewer-doc"><Markdown text={text} embeds={{ agentId, ownerKind, html }} /></div>))
     await new Promise((r) => setTimeout(r, containsMath(text) || /```mermaid/.test(text) ? 1500 : 50))
     await Promise.race([Promise.all([document.fonts.ready, ...[...host.querySelectorAll('img')].map((i) => i.decode().catch(() => {}))]), new Promise((r) => setTimeout(r, 5000))])
