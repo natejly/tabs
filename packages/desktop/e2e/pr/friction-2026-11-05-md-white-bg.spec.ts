@@ -156,6 +156,8 @@ test('mermaid redraw after fixing a syntax error still uses paper colours', asyn
   await page.addInitScript(() => {
     const w = window as any, make = URL.createObjectURL.bind(URL)
     w.__blobs = []
+    const err = console.error.bind(console) // mermaid logs the deliberate parse error; the fixture fails on any console error
+    console.error = (...a: unknown[]) => { if (!String(a[0]).includes('Parse error')) err(...a) }
     URL.createObjectURL = (o: Blob | MediaSource) => { if (o instanceof Blob) w.__blobs.push(o); return make(o) }
   })
   await page.reload()
