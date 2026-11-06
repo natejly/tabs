@@ -4,7 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 // Files polish pack: never auto-open created files, card actions overlay, Enter during upload, Go to Files, empty states.
 let before = ''
-test.beforeEach(async ({ env }) => { before = readFileSync(env.fakeScript, 'utf8') })
+// Thumbnails of seed canvases and .md attachments 404 in the console until rendered: unrelated to what is tested here, so stub them.
+test.beforeEach(async ({ env, page }) => { before = readFileSync(env.fakeScript, 'utf8'); await page.route('**/api/thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG })) })
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 type Env = { url: string; token: string; fakeScript: string }
@@ -123,8 +124,6 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
 
 test('Enter while an upload runs says so, keeps the draft, and never auto-sends', async ({ page, env, boot }) => {
   const bot = await newBot(env, 'upload')
-  // the sent message's card asks for a thumbnail a .md attachment never has (404 in the console, unrelated here): stub it
-  await page.route('**/api/thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }))
   await boot(); await openBot(page, bot.name)
   let release!: () => void
   const held = new Promise<void>((r) => { release = r })
@@ -153,7 +152,6 @@ test('Enter while an upload runs says so, keeps the draft, and never auto-sends'
 })
 
 test('palette: Go to Files by "files" or "library"', async ({ page }) => {
-  await page.route('**/api/thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG })) // canvases made by the lock tests above have no thumbnail yet: that 404 is not what this test is about
   const input = page.locator('.palette input')
   const row = page.locator('.palette-list li[role=option]')
   await page.keyboard.press('ControlOrMeta+k')
