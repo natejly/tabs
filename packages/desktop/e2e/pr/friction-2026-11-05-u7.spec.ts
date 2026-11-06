@@ -12,6 +12,8 @@ async function say(page: Page, text: string, bot?: string) {
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
+  // Enter is ignored while the previous reply is still streaming; keep pressing until the composer empties.
+  await expect(async () => { if ((await box.textContent())?.includes(text)) { await box.press('Enter'); throw new Error('not sent') } }).toPass({ timeout: 20_000 })
 }
 
 type Env = Parameters<Parameters<typeof test>[2]>[0]['env']
@@ -36,7 +38,7 @@ async function withCards(env: Env, script: Record<string, unknown>, fn: (call: (
 
 const write = (key: string, content: string) => ({ [key]: { match: key, tool: 'box_write_file', input: { path: `${key.replace(/\W/g, '')}.txt`, content } } })
 const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
-const deny = (page: Page) => page.locator('.approval.pending').getByRole('button', { name: 'Decline' }).click()
+const deny = (page: Page) => page.locator('.approval.pending').getByRole('button', { name: /^Deny/ }).click()
 
 test('write card: Content keeps its line breaks, clamps, and Show more reveals the rest', async ({ page, env }) => {
   mkdirSync(SHOTS, { recursive: true })
@@ -53,10 +55,14 @@ test('write card: Content keeps its line breaks, clamps, and Show more reveals t
     const six = page.locator('.approval.pending .pres-field', { hasText: 'Content' }).locator('.pres-value')
     await expect(six).toBeVisible({ timeout: 30_000 })
     await expect(six).toHaveClass(/clamp/)
-    await expect(six).not.toContainText('Day 6')
+    const lh = await six.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight))
+    const clamped = (await six.boundingBox())!.height
+    expect(clamped).toBeLessThan(lh * 4.5) // 6 lines of text, 3 shown
     await page.screenshot({ path: `${SHOTS}/write-card.png` })
     await page.locator('.approval.pending .pres-more').click()
-    await expect(six).toContainText('Day 6')
+    await expect(six).not.toHaveClass(/clamp/)
+    expect((await six.boundingBox())!.height).toBeGreaterThan(lh * 5.5)
+    expect(await six.evaluate((e) => (e as HTMLElement).innerText)).toBe(DAYS)
     await deny(page)
   })
 })
@@ -64,13 +70,13 @@ test('write card: Content keeps its line breaks, clamps, and Show more reveals t
 async function pendingTall(page: Page, fillers: number) {
   for (let i = 0; i < fillers; i++) {
     await say(page, `u7 filler ${i}`, i === 0 ? BOT : undefined)
-    await expect(page.locator('.msg, .bubble, .entry').filter({ hasText: `Mock reply: u7 filler ${i}` }).first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(new RegExp(`Mock reply: .*u7 filler ${i}`)).first()).toBeVisible({ timeout: 30_000 })
   }
   await say(page, 'u7 tall')
   await expect(page.locator('.approval.pending')).toBeVisible({ timeout: 30_000 })
 }
 const approveClear = async (page: Page) => {
-  const ap = await page.getByRole('button', { name: 'Approve', exact: true }).boundingBox()
+  const ap = await page.locator('.approval.pending').getByRole('button', { name: /^Approve/ }).first().boundingBox()
   const co = await page.locator('.composer').boundingBox()
   const vp = await page.evaluate(() => innerHeight)
   expect(ap, 'Approve exists').not.toBeNull()
@@ -82,6 +88,7 @@ const approveClear = async (page: Page) => {
 test('shrinking the window keeps Approve clear of the composer, in one step or several', async ({ page, env }) => {
   mkdirSync(SHOTS, { recursive: true })
   await withCards(env, write('u7 tall', TALL), async () => {
+    const orig = await page.evaluate(() => [innerWidth, innerHeight] as const)
     try {
       await resize(env, 1300, 900)
       await pendingTall(page, 4)
@@ -92,12 +99,13 @@ test('shrinking the window keeps Approve clear of the composer, in one step or s
       await expect.poll(async () => { try { await approveClear(page); return true } catch { return false } }, { timeout: 5000 }).toBe(true)
       await page.screenshot({ path: `${SHOTS}/shrunk.png` })
       await deny(page)
-    } finally { await resize(env, env.size.width, env.size.height) }
+    } finally { await resize(env, orig[0], orig[1]) }
   })
 })
 
 test('a reader who scrolled away is not pulled back to the card by a shrink', async ({ page, env }) => {
   await withCards(env, write('u7 tall', TALL), async () => {
+    const orig = await page.evaluate(() => [innerWidth, innerHeight] as const)
     try {
       await resize(env, 1300, 900)
       await pendingTall(page, 4)
@@ -108,7 +116,7 @@ test('a reader who scrolled away is not pulled back to the card by a shrink', as
       await page.waitForTimeout(600)
       expect(await sc.evaluate((e) => e.scrollTop)).toBe(0)
       await deny(page)
-    } finally { await resize(env, env.size.width, env.size.height) }
+    } finally { await resize(env, orig[0], orig[1]) }
   })
 })
 
