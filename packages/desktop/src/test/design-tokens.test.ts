@@ -28,3 +28,8 @@ test('radius tokens are 4px and 8px', () => {
   assert.match(css, /--radius-sm:\s*4px/)
   assert.match(css, /--radius-lg:\s*8px/)
 })
+
+test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the light token block covers it', () => {
+  assert.match(css, /\.pdf-page,\s*\.md,\s*\.viewer-doc\s*\{\s*background:\s*#fff\s*\}/)
+  assert.match(css, /:is\(\.md, \.viewer-doc,[^{]*\),\s*\[data-theme='light'\]\s*\{\s*--bg:/)
+})
