@@ -44,6 +44,13 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
   script['md-paper'] = { match: 'md-paper-sample', tool: 'none', input: {}, reply: SAMPLE }
   writeFileSync(env.fakeScript, JSON.stringify(script))
   try {
+    await page.addInitScript(() => {
+      const w = window as any, make = URL.createObjectURL.bind(URL)
+      w.__blobs = []
+      URL.createObjectURL = (o: Blob | MediaSource) => { if (o instanceof Blob) w.__blobs.push(o); return make(o) }
+    })
+    await page.reload()
+    await page.locator('.rail').waitFor()
     await openBot(page, 'Bot 05')
     const box = page.locator('.composer textarea')
     await box.fill('md-paper-sample')
@@ -73,7 +80,9 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     }
 
     // mermaid labels must not be the dark theme's light text
-    const svg = await a.locator('.mermaid-img img').evaluate(async (i) => (await fetch((i as HTMLImageElement).src)).text())
+    // CSP blocks fetching the blob: URL, so read the blobs the app created
+    const svg = await page.evaluate(async () => (await Promise.all(((window as any).__blobs as Blob[]).map((b) => b.text()))).join('\n'))
+    expect(svg).toContain('<svg')
     expect(svg.toLowerCase()).not.toContain('#ececee')
     await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-chat-bubbles.png` })
 
