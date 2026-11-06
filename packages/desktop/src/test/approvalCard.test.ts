@@ -88,14 +88,28 @@ test('a click picture says when it is loading and when it failed', () => {
 test('resolved cards collapse to one muted line; denied reads as declined', () => {
   const f = mk({ title: 'Fetch a web page?', items: [{ icon: 'link', primary: 'https://jobs.ashbyhq.com/x/y' }] }, { summary: 'Fetch https://jobs.ashbyhq.com/x/y', status: 'approved' })
   const h = html(f)
-  assert.ok(h.includes('✓ Fetched jobs.ashbyhq.com') && h.includes('aria-expanded="false"'))
+  assert.ok(h.includes('✓ Approved: Fetch jobs.ashbyhq.com') && h.includes('aria-expanded="false"'))
   assert.ok(!h.includes('Approved by you') && !h.includes('approval-head'))
   assert.ok(html({ ...f, status: 'denied' }).includes('✕ Declined fetch jobs.ashbyhq.com'))
 })
 
+test('approved line states the decision, not a past-tense outcome', async () => {
+  const { resolvedLine } = await import('../renderer/src/components/entries/ApprovalCardView')
+  const l = resolvedLine(mk(undefined, { summary: 'Email x@y.com', status: 'approved' }), 'approved', 'Wren')
+  assert.equal(l, '✓ Approved: Email x@y.com')
+  assert.ok(!l.includes('Emailed'))
+})
+
+test('skipped and expired lines name the Bot\'s computer, not the raw gate title', async () => {
+  const { resolvedLine } = await import('../renderer/src/components/entries/ApprovalCardView')
+  const a = mk(undefined, { surface: 'box_shell', toolName: 'box_write_file', title: "Run a command on Boathouse's computer" })
+  assert.equal(resolvedLine({ ...a, status: 'skipped' }, 'skipped', 'Wren'), "Skipped. You replied in chat: Write a file on Wren's computer")
+  assert.equal(resolvedLine({ ...a, status: 'expired' }, 'expired', 'Wren'), "Expired: Write a file on Wren's computer")
+})
+
 test('a resolved calendar card keeps its time on the one muted line', () => {
   const c = mk({ title: 'Create event?', items: [{ icon: 'calendar', primary: 'Lunch', secondary: 'Wed Oct 21 · 12–1 PM' }] }, { summary: 'Create event "Lunch"', status: 'approved' })
-  assert.ok(html(c).includes('✓ Created “Lunch” · Wed Oct 21 · 12–1 PM'))
+  assert.ok(html(c).includes('✓ Approved: Create “Lunch” · Wed Oct 21 · 12–1 PM'))
 })
 
 test('intent shows above the raw command and leads the auto-review line', async () => {
@@ -103,7 +117,7 @@ test('intent shows above the raw command and leads the auto-review line', async 
   const a = mk(undefined, { surface: 'host_shell', detail: 'ls -la', intent: 'List files to find the settings code' })
   const h = html(a)
   assert.ok(h.indexOf('List files to find') > -1 && h.indexOf('List files to find') < h.indexOf('ls -la'))
-  assert.equal(resolvedLine({ ...a, status: 'auto_approved', reason: 'read-only' }, 'auto_approved'), 'Auto-approved: List files to find the settings code — read-only')
+  assert.equal(resolvedLine({ ...a, status: 'auto_approved', reason: 'read-only' }, 'auto_approved', 'Wren'), 'Auto-approved: List files to find the settings code — read-only')
   assert.ok(!html(mk(undefined, { detail: 'ls' })).includes('approval-intent'))
 })
 
