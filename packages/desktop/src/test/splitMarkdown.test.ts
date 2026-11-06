@@ -6,7 +6,6 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
-import rehypeHighlight from 'rehype-highlight'
 import { splitMarkdown, blockStartLine } from '../renderer/src/lib/splitMarkdown'
 import { normalizeMathBlocks } from '../renderer/src/lib/mathBlocks'
 
@@ -14,7 +13,7 @@ const whole = (s: string): void => assert.equal(splitMarkdown(s).join(''), s)
 
 // The same plugin set MarkdownPreview uses, so a cut that changes meaning shows up as different HTML.
 const REMARK = [remarkGfm, remarkMath]
-const REHYPE = [[rehypeKatex, { strict: false, throwOnError: false }], rehypeHighlight] as never
+const REHYPE = [[rehypeKatex, { strict: false, throwOnError: false }]] as never
 const render = (s: string): string =>
   renderToStaticMarkup(createElement(ReactMarkdown, { remarkPlugins: REMARK, rehypePlugins: REHYPE, children: s })).replace(/>\s+</g, '><').trim()
 

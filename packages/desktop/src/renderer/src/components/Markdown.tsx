@@ -4,7 +4,6 @@ import ReactMarkdown, { defaultUrlTransform, type Options } from 'react-markdown
 import remarkGfm from 'remark-gfm'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
-import rehypeHighlight from 'rehype-highlight'
 import { containsMath, mermaidClosed } from '../lib/md'
 import { normalizeMathBlocks } from '../lib/mathBlocks'
 import { repairStreamingMarkdown } from '../lib/streamRepair'
@@ -25,6 +24,13 @@ let mathLoad: Promise<{ remark: Plug; rehype: Plug }> | undefined
 // trust:false (no \href, \url...); unknown commands render as source instead of throwing
 const loadMath = () => (mathLoad ??= Promise.all([import('remark-math'), import('rehype-katex'), import('katex/dist/katex.min.css')])
   .then(([m, k]) => ({ remark: m.default, rehype: [k.default, { trust: false, strict: 'ignore', throwOnError: false }] as Plug })))
+
+// Syntax highlighting loads the first time a fence with a language is shown; until then (or if the chunk fails) code stays plain.
+let hlLoad: Promise<typeof import('../lib/highlight')> | undefined
+let hlMod: typeof import('../lib/highlight') | undefined
+export const loadHighlight = () => (hlLoad ??= import('../lib/highlight').then((m) => (hlMod = m)))
+// above this a fence stays plain: tokenising a huge paste would block the main thread
+const HL_MAX = 20000
 
 /** Rehype: top-level blocks carry their source start line, for the editor's synced scrolling. `startLine` is the block's first line in the whole reply. */
 type HNode = { type: string; properties?: Record<string, unknown>; position?: { start: { line: number } }; children?: HNode[] }
@@ -69,9 +75,9 @@ const taskInputsOnly = () => (tree: HNode) => {
   walk(tree, false)
 }
 
-/** Order matters: raw, then sanitize, then our own, then katex (its output must not be sanitized), then highlight (after katex so `language-math` is consumed first; its output is ours, so after sanitize on purpose). Without a tag-like `<` in the source, raw + sanitize are skipped. */
+/** Order matters: raw, then sanitize, then our own, then katex (its output must not be sanitized). Code is highlighted in CodeBlock, not here. Without a tag-like `<` in the source, raw + sanitize are skipped. */
 export const mdRehype = (html: boolean, math?: Plug, startLine = 1): NonNullable<Options['rehypePlugins']> =>
-  [keepMeta, ...(html ? [rehypeRaw, [rehypeSanitize, sanitizeSchema] as Plug, taskInputsOnly] : []), [lineAnchors, startLine] as Plug, ...(math ? [math] : []), rehypeHighlight]
+  [keepMeta, ...(html ? [rehypeRaw, [rehypeSanitize, sanitizeSchema] as Plug, taskInputsOnly] : []), [lineAnchors, startLine] as Plug, ...(math ? [math] : [])]
 
 const textOf = (n: ReactNode): string =>
   typeof n === 'string' || typeof n === 'number' ? String(n)
@@ -107,9 +113,14 @@ export function SaveButton({ agentId, get, format, lang, label = 'Save to Files'
 const csvCell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
 export const tableCsv = (t: HTMLTableElement): string => [...t.rows].map((r) => [...r.cells].map((c) => csvCell(c.textContent ?? '')).join(',')).join('\n')
 
-/** `code` is the plain text (Copy, Save); `cls`/`children` are the highlighted <code> from the pipeline. */
-function CodeBlock({ lang, code, saveTo, cls, children }: { lang: string; code: string; saveTo?: string; cls?: string; children?: ReactNode }) {
+/** `code` is the plain text (Copy, Save, and what shows until highlighting is ready). */
+function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?: string }) {
   const [copied, setCopied] = useState(false)
+  const [, bump] = useState(0)
+  // streaming blocks stay plain, and are not remounted when they finish (see MdBlock), so this flips in place
+  const want = !useContext(MdCtx).streaming && !!lang && code.length <= HL_MAX
+  useEffect(() => { if (want && !hlMod) void loadHighlight().then(() => bump((n) => n + 1)).catch(() => {}) }, [want])
+  const hl = useMemo(() => (want && hlMod ? hlMod.highlightCode(lang, code) : null), [want, lang, code, hlMod])
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(code)
@@ -126,7 +137,7 @@ function CodeBlock({ lang, code, saveTo, cls, children }: { lang: string; code: 
           <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      <pre tabIndex={0}><code className={cls}>{children ?? code}</code></pre>
+      <pre tabIndex={0}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>
     </div>
   )
 }
@@ -157,11 +168,11 @@ type HastEl = { position?: { end: { offset?: number } }; children?: { properties
 function Pre({ node, children }: { node?: HastEl; children?: ReactNode }) {
   const { streaming, saveTo, src, embedsOn } = useContext(MdCtx)
   const code = Children.toArray(children)[0]
-  const cp = isValidElement(code) ? (code.props as { className?: string; children?: ReactNode }) : {}
+  const cp = isValidElement(code) ? (code.props as { className?: string }) : {}
   const lang = /language-([\w+-]+)/.exec(cp.className ?? '')?.[1] ?? ''
   const body = textOf(children).replace(/\n$/, '')
   if (embedsOn && isHtmlPreview(lang, node?.children?.[0]?.properties?.dataMeta)) return <HtmlPreview code={body} />
-  const block = <CodeBlock lang={lang} code={body} saveTo={streaming ? undefined : saveTo} cls={cp.className}>{cp.children}</CodeBlock>
+  const block = <CodeBlock lang={lang} code={body} saveTo={streaming ? undefined : saveTo} />
   if (lang !== 'mermaid') return block
   // offsets are relative to this block's source
   return <MermaidBlock code={body} pending={streaming && !mermaidClosed(src, node?.position?.end.offset ?? src.length)} source={block} />
