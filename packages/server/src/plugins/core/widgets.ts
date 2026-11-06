@@ -6,7 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { targetOf } from '../../gateapi.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { HttpError, errMsg, uid } from '../../util.js'
-import type { WidgetAction, WidgetEntry, WidgetType } from '../types.js'
+import type { PluginManifest, WidgetAction, WidgetEntry, WidgetType } from '../types.js'
 import { createFile, freePath } from '../files/tools.js'
 
 const clip = (v: unknown, name: string, max: number): string => {
@@ -33,10 +33,13 @@ const parseChoice = (v: unknown): Choice => {
 }
 const parseConfirm = (v: unknown): Confirm => ({ ...head(rec(v)), label: clip(rec(v).label, 'label', 40) })
 
+const ENDED = { state: 'done', note: 'This conversation ended. Nothing was sent' } as const // closes the card instead of a 409 that leaves it stuck
+const SKIPPED = 'Skipped. You replied in chat'
+const live = (ctx: Ctx, w: WidgetEntry) => ctx.agents.get(w.agentId)?.currentSessionId === w.sessionId
+
 /** The owner's answer goes back to the Bot as a normal message in the conversation the question was asked in. */
 async function answer(ctx: Ctx, w: WidgetEntry, label: string, sep = ' '): Promise<{ state: 'done'; note: string }> {
-  const agent = ctx.agents.get(w.agentId)
-  if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
+  if (!live(ctx, w)) return ENDED
   const title = (w.body.data as { title: string }).title
   await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"]${sep}${label}`, replyTo: w.entryId, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
   return { state: 'done', note: label.replace(/\s+/g, ' ').slice(0, 200) }
@@ -175,12 +178,11 @@ export const coreWidgets: Record<string, WidgetType> = {
   'core.plan': {
     parse: parsePlan,
     actions: {
-      // Revise is client-only: any chat reply is feedback (skipCards closes the card).
+      // Revise is client-only: any chat reply is feedback, and a typed reply closes the card (skipCards / closeOnTypedReply).
       build: {
         async run(ctx, w, _input, runTool) {
           const agentId = w.authorAgentId ?? w.agentId
-          const agent = ctx.agents.get(agentId)
-          if (!agent || agent.currentSessionId !== w.sessionId) throw new HttpError(409, 'Conversation closed')
+          if (!live(ctx, w)) return ENDED
           ctx.agents.update(agentId, { planMode: false })
           const steps = (w.body.data as Plan).steps
           await runTool('todo_write', { todos: steps.map((content, i) => ({ id: `s${i + 1}`, content, status: 'pending' })) })
@@ -203,7 +205,15 @@ export const coreWidgets: Record<string, WidgetType> = {
 /** The owner answered in chat instead: open confirm/choice cards of the steered turn are closed (the reply is the answer; nothing is chosen for them). */
 export function skipCards(ctx: Ctx, t: { agentId: string; sessionId: string; since: number }): void {
   for (const e of ctx.tx.page(t.agentId, undefined, 100, t.sessionId))
-    if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: 'Skipped. You replied in chat' })
+    if (e.createdAt >= t.since && e.body.kind === 'widget' && e.body.pluginId === 'core' && e.body.state === 'active' && Object.hasOwn(coreWidgets, e.body.type)) ctx.tx.update(e.entryId, { state: 'done', note: SKIPPED })
+}
+
+/** An idle typed reply closes the open cards of its session: after ask_owner/submit_plan the turn has usually ended, so skipCards never ran. Queue excludes card taps, plan Build, genui and screen handback; hidden excludes reactions and voice handoff; a busy turn is skipCards' (onSteer). Never answers or messages anyone. */
+export const closeOnTypedReply: NonNullable<PluginManifest['turnRoute']> = (ctx, { agent, req, busy: turnLive }) => {
+  if (turnLive || req.queue || (req as { hidden?: boolean }).hidden || agent.kind !== 'bot') return undefined
+  for (const e of ctx.tx.activeWidgets('core', agent.id, agent.currentSessionId))
+    if (e.body.kind === 'widget' && Object.hasOwn(coreWidgets, e.body.type) && !busy.has(e.entryId)) ctx.tx.update(e.entryId, { state: 'done', note: SKIPPED })
+  return undefined
 }
 
 const REVERSIBLE_VERB = /^\s*(archive|trash|label|mark|move|clean|file|save|create|schedule|update|add|remove|delete)\b/i

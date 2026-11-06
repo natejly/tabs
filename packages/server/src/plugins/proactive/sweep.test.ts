@@ -110,7 +110,9 @@ test('Remind me creates a once routine ahead of the deadline; Draft reply asks t
     assert.equal(r!.reminderUntrusted, true)
     assert.ok(r!.trigger.kind === 'once' && r!.trigger.at > Date.now() + 2 * HOUR)
     const d = ctx.inbox.get('nudge:gmail:a:t1')!
+    const card = ctx.tx.add(main, ctx.agents.get(main)!.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title: 'Go?', label: 'Yes' }, fallback: 'f', state: 'active' })
     await proactive.inbox!.act!(ctx, d, d.actions!.find((a) => a.id === 'draft')!)
+    assert.equal((ctx.tx.get(card.entryId)!.body as { state: string }).state, 'active') // a button is not a typed reply: queue:true keeps it from closing cards
     const prompts = ctx.tx.page(main).flatMap((e) => (e.body.kind === 'user_message' ? [e.body.text] : []))
     await ctx.loop.idle(main)
     assert.match(prompts.join('\n'), /Gmail draft.*do not send/s)

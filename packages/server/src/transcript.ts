@@ -69,8 +69,9 @@ export class Transcript {
   }
 
   /** Widget entries of one plugin still waiting on the owner (boot reconcile). */
-  activeWidgets(pluginId: string): Entry[] {
-    return this.db.prepare("SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.state')='active' AND json_extract(data,'$.body.pluginId')=?").all(pluginId).map(row)
+  activeWidgets(pluginId: string, agentId?: string, sessionId?: string): Entry[] {
+    // Scoped to an agent/session it uses the agent_id index; page() caps at 500, which would miss old cards in a long session.
+    return this.db.prepare(`SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.state')='active' AND json_extract(data,'$.body.pluginId')=?${agentId ? ' AND agent_id=?' : ''}${sessionId ? ' AND session_id=?' : ''}`).all(pluginId, ...(agentId ? [agentId] : []), ...(sessionId ? [sessionId] : [])).map(row)
   }
 
   /** Newest `limit` entries with seq < before (optionally of one session), returned oldest first. */

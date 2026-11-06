@@ -194,16 +194,16 @@ test('ask_owner posts a choice; answering marks it done and sends one prompt; a 
   s.cleanup()
 })
 
-test('ask_owner answer: closed conversation is 409 and the card stays active; confirm declines', async () => {
+test('ask_owner answer: closed conversation closes the card calmly and sends nothing; confirm declines', async () => {
   const s = mk()
   const sent: string[] = []
   s.ctx.loop.sendPrompt = (async (r: { text: string }) => (sent.push(r.text), { dispatched: true, mode: 'queued' })) as never
   const stale = s.ctx.tx.add(s.main.id, 'old-session', { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title: 'Go?', label: 'Do it' }, fallback: 'f', state: 'active' })
   const r = await s.post(stale.entryId, 'confirm')
-  assert.equal(r.status, 409)
-  assert.match(((await r.json()) as { error: string }).error, /Conversation closed/)
+  assert.equal(r.status, 200)
   const w = s.ctx.tx.get(stale.entryId)!.body
-  assert.ok(w.kind === 'widget' && w.state === 'active')
+  assert.ok(w.kind === 'widget' && w.state === 'done' && w.note === 'This conversation ended. Nothing was sent')
+  assert.deepEqual(sent, [])
   const live = s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title: 'Go?', label: 'Do it' }, fallback: 'f', state: 'active' })
   assert.equal((await s.post(live.entryId, 'decline')).status, 200)
   assert.deepEqual(sent, ['[Answered "Go?"] No'])
