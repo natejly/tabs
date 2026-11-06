@@ -25,7 +25,6 @@ function badgeText(a: Approval, status: Approval['status']): string {
   }
 }
 
-const IRREGULAR: Record<string, string> = { run: 'ran', send: 'sent', write: 'wrote', read: 'read', make: 'made', set: 'set', get: 'got', find: 'found', put: 'put', show: 'showed', do: 'did' }
 /** Owner-facing text for a failed resolve: 409 = the card changed, 410 = it expired. */
 export function approvalErr(e: unknown): string {
   if (e instanceof ApiError && e.status === 409) return 'This card is out of date. Reopen it to see what will run.'
@@ -33,27 +32,27 @@ export function approvalErr(e: unknown): string {
   return errText(e)
 }
 
-/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Fetched a.b": past-tense verb from the summary/title, target from the first item or the rest of the summary. */
-export function resolvedLine(a: Approval, status: Approval['status']): string {
+/** "Fetch a web page?" + "Fetch https://a.b/c" becomes "Approved: Fetch a.b": the line is written at approval time, so it states the decision, not an outcome. Verb from the summary, target from the first item or the rest of the summary; `label` is the card title for the Bot. */
+export function resolvedLine(a: Approval, status: Approval['status'], bot: string): string {
   const pres = a.presentation
-  const label = (pres?.title || a.title).replace(/\?+$/, '')
+  const label = approvalTitle({ title: pres?.title || a.title, toolName: a.toolName, surface: a.surface }, bot).replace(/\?+$/, '')
   const [verb = '', ...rest] = (a.summary || label).split(/\s+/)
   const v = verb.toLowerCase()
-  const past = !/^[a-z]+$/i.test(verb) ? '' : IRREGULAR[v] ?? (v.endsWith('e') ? `${v}d` : /[^aeiou]y$/.test(v) ? `${v.slice(0, -1)}ied` : `${v}ed`)
+  const plain = /^[a-z]+$/i.test(verb)
   let target = (pres?.items?.[0]?.primary || rest.join(' ')).trim()
   try { if (/^https?:\/\//i.test(target)) target = new URL(target).host } catch { /* keep as is */ }
   if (target.length > 80) target = `${target.slice(0, 79)}…`
   // A calendar item carries its time in `secondary`: keep it on the one-liner.
   const when = pres?.items?.length === 1 && pres.items[0]!.icon === 'calendar' && pres.items[0]!.secondary ? ` \u00b7 ${pres.items[0]!.secondary}` : ''
   if (when) target = `\u201c${target}\u201d`
-  const done = past && target ? `${past[0]!.toUpperCase()}${past.slice(1)} ${target}${when}` : label
+  const done = plain && target ? `${v[0]!.toUpperCase()}${v.slice(1)} ${target}${when}` : label
   // Auto-review cards read as the decision and why: "Auto-approved: <intent> \u2014 <reason>".
   const byAuto = status === 'auto_blocked' && a.decidedBy === 'auto-mode'
   if (((status === 'auto_approved' || status === 'auto_blocked') && a.intent) || byAuto) return `${badgeText(a, status)}: ${a.intent || label}${a.reason ? ` \u2014 ${a.reason}` : ''}`
   switch (status) {
-    case 'approved': case 'auto_approved': return `\u2713 ${done}`
+    case 'approved': case 'auto_approved': return `\u2713 Approved: ${done}`
     case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
-    default: return `\u2715 Declined ${past && target ? `${v} ${target}` : label.toLowerCase()}`
+    default: return `\u2715 Declined ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
   }
 }
 
@@ -141,7 +140,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const { touchid, canAlways, remember, request } = approvalOf(approval)
   const pres = approval.presentation
   const botName = agents?.find((a) => a.id === agentId)?.name ?? 'your Bot'
-  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName }, botName)
+  const title = approvalTitle({ title: pres?.title || approval.title, toolName: approval.toolName, surface: approval.surface }, botName)
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -223,7 +222,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
       ref={ref} className={`approval ${tone}${resolved ? ' resolved' : ''}${resolved && open ? ' open' : ''}`} tabIndex={resolved ? undefined : 0} role="group" aria-label={`Approval: ${title}`}
       onKeyDown={onKeyDown}
     >
-      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status)}</button>}
+      {resolved && <button type="button" className="approval-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{resolvedLine(approval, status, botName)}</button>}
       {(!resolved || open) && <>
       <div className="approval-head">
         <span className="approval-title">{title}</span>
