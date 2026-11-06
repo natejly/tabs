@@ -35,11 +35,15 @@ const parseConfirm = (v: unknown): Confirm => ({ ...head(rec(v)), label: clip(re
 
 const ENDED = { state: 'done', note: 'This conversation ended. Nothing was sent' } as const // closes the card instead of a 409 that leaves it stuck
 const SKIPPED = 'Skipped. You replied in chat'
-const live = (ctx: Ctx, w: WidgetEntry) => ctx.agents.get(w.agentId)?.currentSessionId === w.sessionId
+// A crew thread isn't in ctx.agents, so the session check can't say it ended: it keeps its 409 rather than claiming so.
+const ended = (ctx: Ctx, w: WidgetEntry, agentId = w.agentId): boolean => {
+  if (ctx.plugins.threadDriver(w.agentId)) throw new HttpError(409, 'Conversation closed')
+  return ctx.agents.get(agentId)?.currentSessionId !== w.sessionId
+}
 
 /** The owner's answer goes back to the Bot as a normal message in the conversation the question was asked in. */
 async function answer(ctx: Ctx, w: WidgetEntry, label: string, sep = ' '): Promise<{ state: 'done'; note: string }> {
-  if (!live(ctx, w)) return ENDED
+  if (ended(ctx, w)) return ENDED
   const title = (w.body.data as { title: string }).title
   await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"]${sep}${label}`, replyTo: w.entryId, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
   return { state: 'done', note: label.replace(/\s+/g, ' ').slice(0, 200) }
@@ -182,7 +186,7 @@ export const coreWidgets: Record<string, WidgetType> = {
       build: {
         async run(ctx, w, _input, runTool) {
           const agentId = w.authorAgentId ?? w.agentId
-          if (!live(ctx, w)) return ENDED
+          if (ended(ctx, w, agentId)) return ENDED
           ctx.agents.update(agentId, { planMode: false })
           const steps = (w.body.data as Plan).steps
           await runTool('todo_write', { todos: steps.map((content, i) => ({ id: `s${i + 1}`, content, status: 'pending' })) })
