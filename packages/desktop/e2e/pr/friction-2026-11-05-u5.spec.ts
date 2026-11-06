@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { boxOf, expect, test, type Box } from '../fixtures'
 
-type Env = { url: string; token: string; fakeScript: string }
+type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
@@ -17,6 +17,8 @@ const openBot = async (page: Page, name: string) => {
 }
 const hit = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 const badge = (page: Page) => page.locator('.rail-bell .rail-badge, .rail-inbox .rail-badge')
+const FILLER = 'filler line\n\n'.repeat(40)
+const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
 const HINT = 'Replying will skip the pending card'
 
 test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () => {
@@ -35,6 +37,7 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     await call(env, 'POST', '/api/approvals/deny-all').catch(() => {})
     if (saved) await call(env, 'PUT', '/api/settings', { ...(await call(env, 'GET', '/api/settings')), ...saved })
     saved = undefined
+    await resize(env, 1600, 1000)
   })
   const askEverything = async (env: Env) => {
     const s = await call(env, 'GET', '/api/settings')
@@ -95,5 +98,41 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     await expect(page.locator('.set-dot')).toHaveCount(0)
     await expect(page.getByRole('tab', { name: 'Activity' }).locator('.rail-dot')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /^Approve/ })).toHaveCount(0)
+  })
+
+  test('long transcript, card pinned above the composer: the hint covers neither Approve nor its hint, and Approve stays clickable', async ({ page, env }) => {
+    await resize(env, 1100, 640)
+    await askEverything(env)
+    await openBot(page, 'Bot 22')
+    for (const t of ['u5 one', 'u5 two']) {
+      await composer(page).fill(`${t}\n${FILLER}`)
+      await composer(page).press('Enter')
+      await expect(page.locator('.assistant .md', { hasText: t }).last()).toBeVisible({ timeout: 20_000 })
+    }
+    const top0 = await compTop(page)
+    await composer(page).fill('u5 write')
+    await composer(page).press('Enter')
+    const card = page.locator('.approval.pending')
+    await expect(card).toBeVisible({ timeout: 20_000 })
+    const approve = card.getByRole('button', { name: /^Approve/ })
+    await expect.poll(async () => { const a = await boxOf(approve), c = await boxOf(page.locator('.composer')); return a.y + a.height <= c.y + 1 }, { message: 'card settled above the composer' }).toBe(true)
+
+    await composer(page).pressSequentially('one line')
+    const hint = page.locator('.slash-hint').filter({ hasText: HINT })
+    await expect(hint).toBeVisible()
+    expect(await compTop(page) - top0, 'composer top, hint shown').toBe(0)
+    const hb = await boxOf(hint), ab = await boxOf(approve)
+    console.log(`1100x640 one-line: Approve bottom ${ab.y + ab.height}, hint top ${hb.y}, gap ${hb.y - (ab.y + ab.height)}px, composer top ${await compTop(page)}`)
+    expect(hit(ab, hb), 'hint over Approve').toBe(false)
+    expect(hit(await boxOf(card.locator('.approval-hint').first()), hb), 'hint over the card hint').toBe(false)
+    await approve.click({ trial: true }) // fails if the hint or composer covers Approve's centre
+
+    // a tall draft grows the composer; composer-over-card is pre-existing, so only report it and keep the hint-specific checks
+    await composer(page).fill(Array.from({ length: 6 }, (_, i) => `draft line ${i}`).join('\n'))
+    await expect(hint).toBeVisible()
+    const tb = await boxOf(hint), ta = await boxOf(approve), tc = await boxOf(page.locator('.composer'))
+    console.log(`1100x640 six-line: composer top ${tc.y} (was ${top0}), Approve ${ta.y}-${ta.y + ta.height}, hint ${tb.y}-${tb.y + tb.height}, hint-Approve overlap ${hit(ta, tb)}`)
+    expect(hit(ta, tb), 'hint over Approve with a tall draft').toBe(false)
+    await composer(page).fill('')
   })
 })
