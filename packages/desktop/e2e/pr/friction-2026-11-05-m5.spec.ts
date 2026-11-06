@@ -3,10 +3,18 @@ import type { Page } from '@playwright/test'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 // Remote images in markdown can never load (CSP img-src 'self' data: blob:). They render as a link chip and never make a request.
 const SHOTS = '/tmp/bh-m5-shots'
-const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==' // a loadable local image: a missing file would log a console error
+// data: images are stripped by the url transform, so this is a real file. It is left in place: replies stay live across tests in the shared app, and out/renderer is gitignored and rebuilt.
+function localPng(page: Page): string {
+  if (!page.url().startsWith('file://')) throw new Error(`expected a file:// page to place the local image, got ${page.url()}`)
+  const p = join(dirname(fileURLToPath(page.url())), `m5-local.png`)
+  writeFileSync(p, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64'))
+  return p
+}
 async function say(page: Page, text: string) {
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
@@ -25,9 +33,10 @@ test('a remote image in a reply is a link chip: no <img>, no request, inline, cl
   const port = (srv.address() as AddressInfo).port, base = `http://127.0.0.1:${port}`
   const seen: string[] = []
   page.on('request', (q) => { if (q.url().includes(`:${port}`)) seen.push(q.url()) })
+  localPng(page)
   const before = readFileSync(env.fakeScript, 'utf8')
   const long = `${base}/secret.png?x=1`
-  writeFileSync(env.fakeScript, JSON.stringify({ m5: { match: 'm5 chip', tool: '', input: {}, reply: `Before ![chart](${long}) after\n\nAlso ![](${base}/noalt.png) tail\n\n![rel](${PNG})` }, ...JSON.parse(before) }, null, 2))
+  writeFileSync(env.fakeScript, JSON.stringify({ m5: { match: 'm5 chip', tool: '', input: {}, reply: `Before ![chart](${long}) after\n\nAlso ![](${base}/noalt.png) tail\n\n![rel](m5-local.png)` }, ...JSON.parse(before) }, null, 2))
   try {
     await env.app.evaluate(({ shell }) => {
       const g = globalThis as unknown as { __opened: string[]; __real?: unknown }
@@ -38,6 +47,7 @@ test('a remote image in a reply is a link chip: no <img>, no request, inline, cl
     const chips = page.locator('.md a.md-img-chip')
     await expect(chips).toHaveCount(2, { timeout: 30_000 })
     await expect(page.locator('.md img[alt="rel"]')).toHaveCount(1)
+    await expect.poll(() => page.locator('.md img[alt="rel"]').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
     await page.waitForTimeout(1500)
     // 1. nothing remote is requested or embedded
     await expect(page.locator('.md img[src*="127.0.0.1"]')).toHaveCount(0)
@@ -72,9 +82,10 @@ test('a remote image in a reply is a link chip: no <img>, no request, inline, cl
 
 test('live preview: html embed stays a frame, local image keeps its grip, remote image is a chip without one', async ({ page, env }) => {
   const api = call(env)
+  localPng(page)
   const bot = (await api('GET', '/api/agents') as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
   await api('POST', '/api/files', { agentId: bot.id, name: 'some.html', text: '<!doctype html><p>hi</p>' })
-  await api('POST', '/api/files', { agentId: bot.id, name: 'm5.md', text: `# M5\n\n![[some.html]]\n\n![local](${PNG})\n\n![remote](https://x.test/r.png)\n` })
+  await api('POST', '/api/files', { agentId: bot.id, name: 'm5.md', text: `# M5\n\n![[some.html]]\n\n![local](m5-local.png)\n\n![remote](https://x.test/r.png)\n` })
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
   await tree.getByRole('button', { name: 'Bot 01' }).click()
@@ -82,6 +93,7 @@ test('live preview: html embed stays a frame, local image keeps its grip, remote
   const doc = page.locator('.fullview')
   await expect(doc.locator('.md-embed iframe')).toBeVisible({ timeout: 30_000 })
   await expect(doc.locator('.md-img img[alt="local"] + .md-img-grip')).toHaveCount(1)
+  await expect.poll(() => doc.locator('.md-img img[alt="local"]').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0)
   await expect(doc.locator('a.md-img-chip')).toHaveText('remote')
   await expect(doc.locator('a.md-img-chip + .md-img-grip, .md-img:has(a.md-img-chip)')).toHaveCount(0)
   await expect(doc.locator('img[src*="x.test"]')).toHaveCount(0)
