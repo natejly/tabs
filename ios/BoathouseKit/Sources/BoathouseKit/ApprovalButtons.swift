@@ -50,7 +50,7 @@ public enum ApprovalRules {
         }
     }
 
-    /// One muted line for a resolved card (desktop `resolvedLine`): "✓ Fetched host", "✕ Declined fetch host".
+    /// One muted line for a resolved card (desktop `resolvedLine`): "✓ Approved: Fetch host", "✕ Declined fetch host".
     public static func resolvedLine(_ a: ApprovalBody, status: ApprovalStatus) -> String {
         let label = (a.presentation?.title ?? a.title).trimmingCharacters(in: CharacterSet(charactersIn: "?"))
         let words = (a.summary.isEmpty ? label : a.summary).split(separator: " ", omittingEmptySubsequences: true).map(String.init)
@@ -58,19 +58,17 @@ public enum ApprovalRules {
         var target = words.dropFirst().joined(separator: " ")
         if let u = URL(string: target), u.scheme?.hasPrefix("http") == true, let h = u.host { target = h }
         if target.count > 80 { target = String(target.prefix(79)) + "…" }
-        let irregular = ["run": "ran", "send": "sent", "write": "wrote", "read": "read", "make": "made", "set": "set", "get": "got", "find": "found", "put": "put"]
         let plain = !verb.isEmpty && verb.allSatisfy { $0.isLetter }
-        let past = irregular[verb] ?? (verb.hasSuffix("e") ? verb + "d" : verb + "ed")
         // A calendar item carries its time in `secondary`: keep it on the one-liner.
         var when = ""
         if let items = a.presentation?.items, items.count == 1, items[0].icon == "calendar", let s = items[0].secondary { when = " · " + s; target = "\u{201C}" + (items[0].primary.isEmpty ? target : items[0].primary) + "\u{201D}" }
-        let ok = plain && !target.isEmpty ? past.prefix(1).uppercased() + past.dropFirst() + " " + target + when : label
+        let what = plain && !target.isEmpty ? verb.prefix(1).uppercased() + verb.dropFirst() + " " + target + when : label
         let byAuto = status == .autoBlocked && a.decidedBy == "auto-mode"
         if status == .autoApproved || status == .autoBlocked, let i = a.intent.flatMap({ $0.isEmpty ? nil : $0 }) ?? (byAuto ? label : nil) {
             return badge(a, status: status) + ": " + i + (a.reason.map { $0.isEmpty ? "" : " — " + $0 } ?? "")
         }
         switch status {
-        case .approved, .autoApproved: return "✓ " + ok
+        case .approved, .autoApproved: return "✓ Approved: " + what
         case .denied, .autoBlocked: return "✕ Declined " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())
         default: return badge(a, status: status) + ": " + label
         }
