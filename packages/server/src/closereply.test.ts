@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { EntryBody } from '@boathouse/protocol'
 import { createApp } from './http.js'
+import { createCrew } from './plugins/crew/store.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 import { targetOf } from './toolpipeline.js'
 
@@ -24,7 +25,7 @@ const mk = () => {
   const rows = () => m.ctx.inbox.list().filter((i) => i.id.startsWith('widget:')).length
   const send = (id: string, extra: object = {}, agentId = main.id) => m.ctx.loop.sendPrompt({ agentId, messageId: id, text: 'typed', ...extra } as never)
   const texts = (agentId = main.id) => m.ctx.tx.page(agentId).flatMap((e) => (e.body.kind === 'user_message' ? [e.body.text] : []))
-  return { ...m, main, post, card, st, rows, send, texts }
+  return { ...m, main, app, post, card, st, rows, send, texts }
 }
 const run = (fn: (s: ReturnType<typeof mk>) => Promise<void>) => async () => { const s = mk(); try { await fn(s) } finally { await s.ctx.loop.idle(s.main.id); s.cleanup() } }
 
@@ -88,6 +89,46 @@ test('closed conversation: Build closes the card with no side effect', run(async
   assert.equal(s.ctx.agents.get(s.main.id)!.planMode, true)
   assert.deepEqual(sent, [])
   assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'tool_call'), false)
+}))
+
+test('crew thread: Answer and Build keep their 409, the card stays active, nothing is sent', run(async (s) => {
+  const sent: string[] = []
+  s.ctx.loop.sendPrompt = (async (r: { text: string }) => (sent.push(r.text), { dispatched: true, mode: 'queued' })) as never
+  const other = s.ctx.agents.create({ name: 'Other' })
+  const crew = createCrew(s.ctx, { name: 'Trip', memberIds: [other.id] }) // real crew: a thread id that is not in ctx.agents
+  s.ctx.agents.update(s.main.id, { planMode: true })
+  for (const [type, action] of [['core.confirm', 'confirm'], ['core.plan', 'build']] as const) {
+    const id = s.ctx.tx.add(crew.id, crew.threadSessionId, { kind: 'widget', pluginId: 'core', type, data: DATA[type], fallback: 'f', state: 'active' }, s.main.id).entryId
+    const r = await s.post(id, action)
+    assert.equal(r.status, 409)
+    assert.equal(s.st(id)[0], 'active')
+    assert.equal(s.st(id)[1], 'Conversation closed')
+  }
+  assert.equal(s.ctx.agents.get(s.main.id)!.planMode, true)
+  assert.deepEqual(sent, [])
+}))
+
+test('Build checks the author session: a stale author ends the card even when the thread session matches', run(async (s) => {
+  const sent: string[] = []
+  s.ctx.loop.sendPrompt = (async (r: { text: string }) => (sent.push(r.text), { dispatched: true, mode: 'queued' })) as never
+  const author = s.ctx.agents.create({ name: 'Author' })
+  s.ctx.agents.update(author.id, { planMode: true })
+  const id = s.ctx.tx.add(s.main.id, s.main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.plan', data: DATA['core.plan'], fallback: 'f', state: 'active' }, author.id).entryId
+  assert.equal((await s.post(id, 'build')).status, 200)
+  assert.deepEqual(s.st(id), ['done', 'This conversation ended. Nothing was sent'])
+  assert.equal(s.ctx.agents.get(author.id)!.planMode, true)
+  assert.deepEqual(sent, [])
+  assert.equal(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'tool_call'), false)
+}))
+
+test('stale session: a confirm card with an inbox row ends done, the row goes, nothing is sent', run(async (s) => {
+  const stale = s.card('core.confirm', s.main.id, 'old-session')
+  assert.equal(s.rows(), 1)
+  const r = await s.app.request(`/api/inbox/widget:${stale}/action`, { method: 'POST', headers: H, body: JSON.stringify({ action: 'confirm' }) })
+  assert.equal(r.status, 200)
+  assert.deepEqual(s.st(stale), ['done', 'This conversation ended. Nothing was sent'])
+  assert.equal(s.rows(), 0)
+  assert.deepEqual(s.texts(), [])
 }))
 
 test('inbox rows: only choice and confirm carry inline actions', run(async (s) => {
