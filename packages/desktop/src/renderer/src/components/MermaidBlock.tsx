@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
 import { Modal } from '../ui'
 import { Icon } from './icons'
@@ -20,10 +20,11 @@ let queue: Promise<unknown> = Promise.resolve() // mermaid keeps global state: o
 let seq = 0
 
 /** SVG -> blob URL for an <img>: no markup from the diagram ever enters the DOM, and nothing in an image can run. */
-function draw(code: string): Promise<Drawn> {
+function draw(code: string, host?: Element | null): Promise<Drawn> {
   const job = queue.then(async () => {
     const mermaid = (await import('mermaid')).default
-    const css = getComputedStyle(document.documentElement)
+    // read from the block itself: markdown paper is white in a dark app, so its inherited tokens differ from <html>'s
+    const css = getComputedStyle(host?.isConnected ? host : document.documentElement)
     const c = (v: string) => css.getPropertyValue(v).trim()
     // An <img> can't see CSS variables, so the theme's concrete colors go in.
     mermaid.initialize({
@@ -49,6 +50,7 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
   const theme = useTheme()
   const [drawn, setDrawn] = useState<Drawn | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
   const [showSource, setShowSource] = useState(false)
   const [big, setBig] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -58,15 +60,16 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
     let dead = false
     let made: string | undefined
     const t = setTimeout(() => {
-      draw(code).then((d) => { made = d.url; if (dead) URL.revokeObjectURL(d.url); else { setDrawn(d); setErr(null) } }).catch((e) => !dead && setErr(oneLine(e)))
+      draw(code, box.current).then((d) => { made = d.url; if (dead) URL.revokeObjectURL(d.url); else { setDrawn(d); setErr(null) } }).catch((e) => !dead && setErr(oneLine(e)))
     }, 300) // debounce while the text is still changing
     return () => { dead = true; clearTimeout(t); if (made) URL.revokeObjectURL(made) }
   }, [code, pending, theme])
 
-  if (pending || err) return <>{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err}</div>}</>
+  // hidden sentinel keeps the ref alive in source/error state (so a redraw after a fix reads paper tokens) without wrapping the fence
+  if (pending || err) return <><div ref={box} hidden />{source}{err && !pending && <div className="error-text mermaid-err" role="alert">{err}</div>}</>
   const copy = () => navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(() => {})
   return (
-    <div className="codeblock mermaid">
+    <div ref={box} className="codeblock mermaid">
       <div className="codeblock-head">
         <span className="codeblock-lang">mermaid</span>
         <span className="row gap">
