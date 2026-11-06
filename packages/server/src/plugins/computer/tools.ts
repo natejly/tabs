@@ -46,7 +46,7 @@ export const boxTools: ToolDef[] = [
     outboundWhenTainted: true, // after untrusted content, a command that can carry data out asks (Skip waives)
     taintGate: (i) => EGRESS.test(String(i.command ?? '')),
     vault: {},
-    present: presentShell('Run a command in the box?'),
+    present: (ctx, i, o) => presentShell(`Run a command on ${o.agent.name}'s computer?`)(ctx, i, o),
     destructive: (i) => isDestructive(String(i.command ?? '')),
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: (i) => String(i.command),

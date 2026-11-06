@@ -12,3 +12,13 @@ export function revealCard(card: HTMLElement, behavior: ScrollBehavior = 'auto')
   const target = card.offsetHeight > room ? card.querySelector<HTMLElement>('.approval-actions') ?? card : card
   target.scrollIntoView({ block: 'nearest', behavior })
 }
+
+/** True when the card's buttons (or the card) sit inside the transcript's clear area, the same band revealCard aims for. */
+export function cardInView(card: HTMLElement): boolean {
+  const sc = card.closest<HTMLElement>('.transcript')
+  if (!sc) return true
+  const cs = getComputedStyle(sc), r = sc.getBoundingClientRect()
+  const top = r.top + (parseFloat(cs.scrollPaddingTop) || 0), bottom = r.bottom - (parseFloat(cs.scrollPaddingBottom) || 0)
+  const b = (card.querySelector<HTMLElement>('.approval-actions') ?? card).getBoundingClientRect()
+  return b.top >= top - 1 && b.bottom <= bottom + 1
+}

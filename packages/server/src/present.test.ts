@@ -82,3 +82,15 @@ test('sanitizePresentation: Change field keeps newlines', () => {
   const p = sanitizePresentation({ title: 't', fields: [{ label: 'Change', value: '- a\n+ b' }] })
   assert.equal(p.fields![0].value, '- a\n+ b')
 })
+
+test('Content and other field values keep line breaks; only the cap differs by label', () => {
+  const fb = fallbackPresentation('box_write_file', { content: 'Day 1\nDay 2', instructions: 'a\nb', title: 'x\ny' })
+  assert.deepEqual(fb.fields!.map((f) => f.value), ['Day 1\nDay 2', 'a\nb', 'x\ny'])
+  const long = 'line\n'.repeat(500)
+  const p = sanitizePresentation({ title: 't', fields: [{ label: 'Content', value: long }, { label: 'Instructions', value: long }] })
+  assert.equal(p.fields![0].value.length, 2000)
+  assert.equal(p.fields![1].value.length, 200)
+  assert.ok(p.fields![1].value.includes('\n'))
+  assert.match(p.warning!, /Showing first 2000 of 2500/)
+  assert.equal(sanitizePresentation({ title: 'a\nb', summary: 's\nt', fields: [] }).title, 'a b')
+})

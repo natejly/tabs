@@ -43,7 +43,7 @@ export function SubagentThread({ agentId, task, sessionId, onBack }: { agentId: 
         <span className={`badge ${task.status}`}>{task.status}</span>
       </div>
       <div
-        ref={box} className="subagent-log" role="log" aria-live="polite" aria-label="Subagent conversation"
+        ref={box} className="subagent-log" role="log" aria-live="polite" aria-label="Helper conversation"
         onScroll={(e) => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}
       >
         <SubagentLog lines={lines} waiting={task.status === 'running'} />

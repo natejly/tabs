@@ -30,7 +30,7 @@ export const SURFACE_TITLES: Record<Surface, string> = {
   host_write: 'Write files on your local computer',
   box_shell: "Run a command on Boathouse's computer",
   automation_write: 'Create or change a routine',
-  subagent: 'Start a subagent',
+  subagent: 'Start a helper',
   outbound: 'Send or share something outside Boathouse',
   writes: 'Use a connected app',
   computer: "Operate the Bot's screen",
