@@ -746,7 +746,7 @@ button.sysline:hover { color: var(--text-2); }
 .md-table { overflow-x: auto; }
 .md-table-actions { display: flex; justify-content: flex-end; padding-top: var(--s-1); opacity: 0.75; }
 .md-table:hover .md-table-actions { opacity: 1; }
-.md table { border-collapse: collapse; font-size: var(--fs-1); width: max-content; min-width: 50%; }
+.md table { border-collapse: collapse; font-size: var(--fs-1); }
 .md th, .md td { border: 1px solid var(--border); padding: var(--s-1) var(--s-3); text-align: left; }
 .md th { background: var(--surface); font-weight: 600; }
 .md tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-hover) 45%, transparent); }
@@ -1905,7 +1905,7 @@ button.reaction-pill { cursor: pointer; }
 .reaction-bar button:hover:not(:disabled), .reaction-bar button[aria-pressed="true"], .reaction-bar button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
 .bar-pop { position: absolute; top: 100%; right: 0; margin-top: 2px; display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); }
 .bar-pop.menu { flex-direction: column; min-width: 96px; }
-.bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--fs-1); color: var(--text); }
+.bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--fs-1); color: var(--text); white-space: nowrap; }
 .selection-quote, .selection-quote:active { position: fixed; z-index: 200; transform: translateX(-50%); transition: none; box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); pointer-events: auto; }
 .turn-stop { position: absolute; top: 0; right: 0; }
 /* bubbles: the bar floats above the shell, pills straddle its bottom edge, the quote reads as a reply header */
@@ -1924,6 +1924,17 @@ button.reaction-pill { cursor: pointer; }
 .bubbles .msg-user > .reaction-bar::before { left: 100%; }
 .bubbles .msg-user > .reaction-bar .bar-pop { right: 0; }
 .bubbles .assistant.msg > .reaction-bar .bar-pop { right: 0; left: auto; }
+/* M1: ending in a block keeps the same gap as ending in text. */
+.md > .codeblock:last-child, .md > .md-table:last-child, .md > .katex-display:last-child, .md > section:last-child { margin-bottom: 0; }
+.md :is(li, blockquote, section, details) > :last-child { margin-bottom: 0; }
+/* M1: language left, actions right. */
+.codeblock-head { gap: var(--s-1); }
+.codeblock-lang { margin-right: auto; }
+/* M1: long cells wrap; only tables that truly cannot fit scroll. */
+.md table { width: auto; min-width: 0; max-width: 100%; }
+.md th, .md td { overflow-wrap: break-word; min-width: 8ch; }
+/* M1: a cue that more is off to the right (scrollbars are hidden app-wide). */
+.codeblock pre, .md-table { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
 .settings-page .page { padding: 0; overflow: visible; }
 .settings-page .page > * { max-width: none; }
 
