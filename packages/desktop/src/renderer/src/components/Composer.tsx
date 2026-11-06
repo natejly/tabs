@@ -337,6 +337,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
         </ul>
       )}
       {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
+      {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       <form
         className={`composer${dragging ? ' dragging' : ''}${mode !== 'normal' ? ` mode-${mode}` : ''}`}
         onSubmit={(e) => { e.preventDefault(); send() }}
@@ -434,7 +435,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           )}
         </div>
       </form>
-      {waiting && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
       {devMode && agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
     </div>
   )
