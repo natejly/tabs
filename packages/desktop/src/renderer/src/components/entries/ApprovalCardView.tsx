@@ -52,7 +52,7 @@ export function resolvedLine(a: Approval, status: Approval['status'], bot: strin
   switch (status) {
     case 'approved': case 'auto_approved': return `\u2713 Approved: ${done}`
     case 'expired': case 'skipped': return `${badgeText(a, status)}: ${label}`
-    default: return `\u2715 Declined ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
+    default: return `\u2715 Denied ${plain && target ? `${v} ${target}` : label.toLowerCase()}`
   }
 }
 

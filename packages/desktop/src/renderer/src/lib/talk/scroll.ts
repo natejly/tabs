@@ -29,3 +29,13 @@ export function openAtTop(row: HTMLElement): boolean {
   row.scrollIntoView({ block: 'start' })
   return true
 }
+
+/** True when the card's buttons (or the card) sit inside the transcript's clear area, the same band revealCard aims for. */
+export function cardInView(card: HTMLElement): boolean {
+  const sc = card.closest<HTMLElement>('.transcript')
+  if (!sc) return true
+  const cs = getComputedStyle(sc), r = sc.getBoundingClientRect()
+  const top = r.top + (parseFloat(cs.scrollPaddingTop) || 0), bottom = r.bottom - (parseFloat(cs.scrollPaddingBottom) || 0)
+  const b = (card.querySelector<HTMLElement>('.approval-actions') ?? card).getBoundingClientRect()
+  return b.top >= top - 1 && b.bottom <= bottom + 1
+}

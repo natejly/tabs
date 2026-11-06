@@ -50,7 +50,7 @@ public enum ApprovalRules {
         }
     }
 
-    /// One muted line for a resolved card (desktop `resolvedLine`): "✓ Approved: Fetch host", "✕ Declined fetch host".
+    /// One muted line for a resolved card (desktop `resolvedLine`): "✓ Approved: Fetch host", "✕ Denied fetch host".
     public static func resolvedLine(_ a: ApprovalBody, status: ApprovalStatus) -> String {
         let label = (a.presentation?.title ?? a.title).trimmingCharacters(in: CharacterSet(charactersIn: "?"))
         let words = (a.summary.isEmpty ? label : a.summary).split(separator: " ", omittingEmptySubsequences: true).map(String.init)
@@ -69,7 +69,7 @@ public enum ApprovalRules {
         }
         switch status {
         case .approved, .autoApproved: return "✓ Approved: " + what
-        case .denied, .autoBlocked: return "✕ Declined " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())
+        case .denied, .autoBlocked: return "✕ Denied " + (plain && !target.isEmpty ? verb + " " + target : label.lowercased())
         default: return badge(a, status: status) + ": " + label
         }
     }
@@ -90,7 +90,7 @@ public extension ApprovalRules {
         case "host_write": return "Write files on your local computer"
         case "box_shell": return "Run a command on Boathouse's computer"
         case "automation_write": return "Create or change a routine"
-        case "subagent": return "Start a subagent"
+        case "subagent": return "Start a helper"
         case "outbound": return "Send or share something outside Boathouse"
         case "writes": return "Use a connected app"
         case "computer": return "Operate the Bot's screen"

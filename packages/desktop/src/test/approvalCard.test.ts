@@ -90,7 +90,7 @@ test('resolved cards collapse to one muted line; denied reads as declined', () =
   const h = html(f)
   assert.ok(h.includes('✓ Approved: Fetch jobs.ashbyhq.com') && h.includes('aria-expanded="false"'))
   assert.ok(!h.includes('Approved by you') && !h.includes('approval-head'))
-  assert.ok(html({ ...f, status: 'denied' }).includes('✕ Declined fetch jobs.ashbyhq.com'))
+  assert.ok(html({ ...f, status: 'denied' }).includes('✕ Denied fetch jobs.ashbyhq.com'))
 })
 
 test('approved line states the decision, not a past-tense outcome', async () => {

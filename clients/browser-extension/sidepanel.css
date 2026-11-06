@@ -139,7 +139,7 @@ dialog a{color:var(--text);text-decoration:underline}
 .approval .actions button.primary{background:var(--accent);color:var(--accent-fg);border-color:transparent}
 .approval .fields{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:13px;line-height:18px}
 .approval .fields dt{color:var(--text-2)}
-.approval .fields dd{margin:0;overflow-wrap:anywhere}
+.approval .fields dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
 .card-row{align-self:stretch;display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-size:13px;line-height:18px}
 .card-title{overflow-wrap:anywhere}
 .card-row a{flex:none;color:var(--text);text-decoration:underline}

@@ -30,6 +30,8 @@ export function mergeEntry(list, e) {
 export const mergeAll = (list, entries) => entries.reduce(mergeEntry, list);
 export const maxUpdatedSeq = (list) => list.reduce((m, e) => Math.max(m, e.updatedSeq || 0), 0);
 
+// Field values keep their line breaks (the server already sanitized them); dd is pre-wrap.
+const lines = (s, n) => { const t = String(s ?? '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const short = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
 /** A bot's own emoji, or '' when unset. The old '🤖' default (stored on existing installs) counts as unset. */
@@ -73,7 +75,7 @@ export function toRows(entries, bot = '', now = Date.now()) {
       case 'approval': {
         const intent = short(b.intent, 400);
         const sum = short(b.presentation?.summary || b.summary, 400);
-        const fields = (b.presentation?.fields || []).slice(0, 6).map((f) => ({ label: short(f.label, 40), value: short(f.value, 300) }));
+        const fields = (b.presentation?.fields || []).slice(0, 6).map((f) => ({ label: short(f.label, 40), value: lines(f.value, 300) }));
         const detail = short(b.detail, 600);
         const st = b.status === 'pending' && b.expiresAt && b.expiresAt <= now ? 'expired' : b.status; // display only; the server is authoritative
         rows.push({

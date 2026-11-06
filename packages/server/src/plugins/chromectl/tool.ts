@@ -154,7 +154,7 @@ export async function act(ctx: Ctx, input: Record<string, unknown>, o: { signal?
 
 const note = (i: Record<string, unknown>): string | undefined => [
   i._sensitive && `This looks like a ${i._sensitive === 'password' ? 'password field' : `${i._sensitive as Sensitive} action`}; it always asks, even with Skip permissions or on a trusted site.`,
-  i._allowed === false && canTrust(i._site as string) && `Choose "Always allow" to trust exactly ${String(i._site)} in Chrome (web fetch and search also cover its subdomains). Remove it in Settings.`,
+  i._allowed === false && canTrust(i._site as string) && `Trusting ${String(i._site)} for good covers only that site in Chrome, plus its subdomains in web fetch and search. Remove it in Settings.`,
 ].filter(Boolean).join(' ') || undefined
 
 /** The approval card for a chrome step. `opens` words what a grant lets the run open, so a tool with narrower grants (browse) promises only what it will honour. */
@@ -163,7 +163,7 @@ export function presentChrome(i: Record<string, unknown>, o: { taskGrantable?: b
     title: 'Use your Chrome?',
     fields: [{ label: 'Action', value: label(i) }, ...(i._site ? [{ label: 'Site', value: String(i._site) }] : []),
       // Only when approving really mints a usable grant (not Ask, blocked, tainted, sensitive): never promise what the gate won't honour.
-      ...(o.taskGrantable && !i._sensitive && typeof i._host === 'string' && i._host ? [{ label: 'If approved', value: `For this task only, this Bot can also scroll, read, ${o.opens ?? 'open pages'} and press navigation keys on ${i._host} without asking. Clicks, sends, submits, purchases and typing into forms still ask every time. This ends when the task ends or you press Stop all.` }] : [])],
+      ...(o.taskGrantable && !i._sensitive && typeof i._host === 'string' && i._host ? [{ label: 'If approved', value: `For this task only, it can also scroll, read, ${o.opens ?? 'open pages'} and use navigation keys on ${i._host}. Clicks, sends, submits, purchases and form typing still ask. Ends with the task or Stop all.` }] : [])],
     warning: note(i),
   }
 }
