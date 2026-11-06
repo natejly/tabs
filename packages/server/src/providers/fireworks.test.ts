@@ -29,7 +29,7 @@ test('request: system, tool_calls grouped, tool messages ordered, image noted, d
   const r = toChatRequest(req(), 'accounts/fireworks/models/llama-v3p3-70b-instruct') as any
   assert.deepEqual(r.messages, [
     { role: 'system', content: 'Sys' },
-    { role: 'user', content: 'hi\n(image omitted: this model can\'t read images)' },
+    { role: 'user', content: 'hi\n(image omitted: this model can\'t read images. Tell the owner you could not see it, and do not guess what it showed.)' },
     { role: 'assistant', content: 'Looking.', tool_calls: [
       { id: 'call_1', type: 'function', function: { name: 'bash', arguments: '{"cmd":"ls"}' } },
       { id: 'call_2', type: 'function', function: { name: 'bash', arguments: '{"cmd":"pwd"}' } },
