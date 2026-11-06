@@ -2188,9 +2188,11 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .doc-card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-weight: 600; line-height: 1.3; }
 .doc-card.gone .doc-card-title { text-decoration: line-through; }
 .doc-card-type { display: inline-flex; align-items: center; gap: var(--s-1); color: var(--text-2); font-size: var(--fs-0); }
-.doc-card-actions { display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-2) var(--s-2); font-size: var(--fs-00); opacity: 0; transition: opacity var(--dur, .12s); }
+.doc-card-actions { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2); font-size: var(--fs-00); background: var(--surface); border-bottom: 1px solid var(--border); opacity: 0; transition: opacity var(--dur, .12s); pointer-events: none; }
+/* Overlay on the thumbnail so the card keeps its height; the bar itself passes clicks through to the open button, only its controls catch them. */
+.doc-card-actions > * { pointer-events: auto; }
 .doc-card:hover .doc-card-actions, .doc-card:focus-within .doc-card-actions, .doc-card:has([aria-expanded="true"]) .doc-card-actions { opacity: 1; }
-@media (hover: none), (pointer: coarse) { .doc-card-actions { opacity: 1; } }
+@media (hover: none), (pointer: coarse) { .doc-card-actions { position: static; opacity: 1; background: none; border-bottom: 0; padding: 0 var(--s-2) var(--s-2); } }
 
 /* Document diffs: add/remove tint with the status tokens (themes.test.ts checks each on its own soft tint); +/- gutter so hue never carries it alone. */
 .docdiff { font: 12px/1.5 var(--mono); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: auto; max-height: 360px; margin-top: var(--s-2); background: var(--bg); color: var(--text); }
