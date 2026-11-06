@@ -185,7 +185,7 @@ async function act(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void
     case 'draft': {
       if (!rec.threadId) throw new HttpError(400, 'Only email can be drafted')
       const from = clean(rec.waitingOn ?? 'the sender', 60)
-      await ctx.loop.sendPrompt({ agentId: rec.agentId, messageId: uid(), text: `Draft a reply to the Gmail thread ${rec.threadId}${rec.account ? ` (account ${rec.account})` : ''}, from ${from}. Read it, save your reply as a Gmail draft, and do not send it. Then tell me what the draft says.` })
+      await ctx.loop.sendPrompt({ agentId: rec.agentId, messageId: uid(), queue: true, text: `Draft a reply to the Gmail thread ${rec.threadId}${rec.account ? ` (account ${rec.account})` : ''}, from ${from}. Read it, save your reply as a Gmail draft, and do not send it. Then tell me what the draft says.` })
       return done('done')
     }
     case 'done': return done('done')
