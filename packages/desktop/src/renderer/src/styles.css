@@ -709,7 +709,7 @@ button.sysline:hover { color: var(--text-2); }
 .md > :last-child { margin-bottom: 0; }
 .md p, .md ul, .md ol, .md blockquote, .md .codeblock, .md .md-table { margin: 0 0 var(--s-3); }
 .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 16px 0 8px; font-weight: 600; line-height: 1.3; }
-.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3, .md h4 { font-size: var(--fs-3); } .md h5, .md h6 { font-size: 13px; } .md h6 { color: var(--text-2); }
+.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3, .md h4, .md h5, .md h6 { font-size: var(--fs-3); } .md h4, .md h5, .md h6 { color: var(--text-2); } /* h3..h6 never below body (15px) */
 .md ul, .md ol { padding-left: var(--s-6); }
 .md li { margin: 4px 0; }
 .md li::marker { color: var(--text-3); }
