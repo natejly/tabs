@@ -267,6 +267,20 @@ test('ask_owner widget: published, retracted when answered via the widget route 
   } finally { await s.ctx.loop.idle(s.main.id); s.cleanup() } // the answer wakes the Bot: let that turn end before the db closes
 })
 
+test('ask_owner guard: at high autonomy a reversible confirm returns a nudge and posts no card; others still post', async () => {
+  const s = mk()
+  try {
+    s.ctx.plugins.start()
+    s.ctx.settings.put({ autonomy: 'high', autonomyOverride: false } as never)
+    const ask = (title: string) => runOwnerTool(s.ctx, { t: s.t, plugin: 'core', tool: 'ask_owner', input: { title, confirm: { label: 'Go' } } })
+    const r = await ask('Archive these 14 emails?')
+    assert.match(String(typeof r === 'string' ? r : JSON.stringify(r)), /Reversible and in scope: do it now/)
+    assert.equal(s.ctx.inbox.list().length, 0)
+    await ask('Send the invoice to Sam?')
+    assert.equal(s.ctx.inbox.list().length, 1)
+  } finally { await s.ctx.loop.idle(s.main.id); s.cleanup() }
+})
+
 test('held send: published, retracted on cancel via the inbox and via the route', async () => {
   const s = mk()
   try {
