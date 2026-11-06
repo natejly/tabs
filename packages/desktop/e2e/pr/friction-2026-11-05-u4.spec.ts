@@ -45,9 +45,17 @@ test('chrome with no extension: the footer says why, in plain words', async ({ p
   await foot.screenshot({ path: '/tmp/bh-u4-shots/footer.png' })
 })
 
-test('ask_owner on a reversible change at high autonomy: no failed step, no card', async ({ page }) => {
+test('ask_owner on a reversible change at high autonomy: no failed step, no card', async ({ page, env }) => {
   await ask(page, 'Bot 10', 'u4 ask')
-  await expect(page.locator('.transcript')).toContainText('u4 ask', { timeout: 30_000 })
+  // Positive evidence the guard ran and the turn ended: the footer is hidden while a turn is live, so absence alone proves nothing.
+  const agents = (await api(env, 'GET', '/api/agents')) as unknown as { id: string; name: string }[] | { agents: { id: string; name: string }[] }
+  const id = (Array.isArray(agents) ? agents : agents.agents).find((a) => a.name === 'Bot 10')!.id
+  await expect.poll(async () => {
+    const t = (await api(env, 'GET', `/api/agents/${id}/transcript?limit=100`)) as unknown as { entries: { body: { kind: string; name?: string; status?: string; output?: string } }[] }
+    const bodies = t.entries.map((e) => e.body)
+    const at = bodies.findIndex((b) => b.kind === 'tool_call' && b.name === 'ask_owner' && b.status === 'done' && b.output?.startsWith('Reversible and in scope'))
+    return at >= 0 && bodies.slice(at + 1).some((b) => b.kind === 'assistant_text')
+  }, { timeout: 30_000 }).toBe(true)
   await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
   await expect(page.locator('.failed-steps')).toHaveCount(0)
   await expect(page.getByText('Archive these 14 emails?')).toHaveCount(0)
