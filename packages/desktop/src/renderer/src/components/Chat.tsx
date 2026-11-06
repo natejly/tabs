@@ -268,13 +268,13 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     const c = col.current, sc = scroller.current
     if (!c || !sc) return
     // The scroller too: a height-only window shrink never resizes the content column.
-    const ro = new ResizeObserver(() => {
+    const ro = new ResizeObserver((es) => {
       const el = scroller.current
       if (!el) return
       seenHeight.current = el.clientHeight
       if (atBottom.current && !anchor.current) el.scrollTop = el.scrollHeight
       const card = pendingCard()
-      if (card && cardWasVisible.current && !anchor.current) revealCard(card)
+      if (card && cardWasVisible.current && !anchor.current && es.some((e) => e.target === sc)) revealCard(card)
       trackCard()
     })
     ro.observe(c)
