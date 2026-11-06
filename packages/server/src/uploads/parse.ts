@@ -25,7 +25,8 @@ const pdfReady = () => (pdfjs ??= definePDFJSModule(() => import('pdfjs-dist/leg
 async function pdf(b: Buffer, max = MAX_EXTRACT_CHARS): Promise<Extracted> {
   await pdfReady()
   try {
-    const doc = await getDocumentProxy(new Uint8Array(b))
+    // PDFs can come from strangers and text extraction needs no compiled PostScript functions, so pdf.js may not call new Function.
+    const doc = await getDocumentProxy(new Uint8Array(b), { isEvalSupported: false })
     const { totalPages, text } = await extractText(doc, { mergePages: false })
     if (text.every((t) => !t.trim())) return { text: '', pages: totalPages, warnings: ['no text layer'] }
     // Whole pages only, up to the text budget; the rest of the pages stay in the original.

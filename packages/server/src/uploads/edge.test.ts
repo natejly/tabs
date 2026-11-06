@@ -151,3 +151,8 @@ test('blobs: no temp files left, missing dir is fine, strays that are not blobs 
   assert.equal(readBlob(root, `${id}/../${id}`), undefined)
   assert.equal(fs.statSync(path.join(root, 'blobs')).mode & 0o077, 0)
 })
+
+// Source-level on purpose: no cheap fixture makes pdf.js reach a PostScript function, so this pins the option instead.
+test('pdf.js is opened with eval disabled', () => {
+  assert.match(fs.readFileSync(new URL('./parse.ts', import.meta.url), 'utf8'), /getDocumentProxy\(new Uint8Array\(b\), \{ isEvalSupported: false \}\)/)
+})
