@@ -77,7 +77,7 @@ export interface Caps {
   documents: boolean
 }
 
-export const IMAGE_NOTE = "(image omitted: this model can't read images)"
+export const IMAGE_NOTE = "(image omitted: this model can't read images. Tell the owner you could not see it, and do not guess what it showed.)"
 export const sysText = (s: SystemBlock[]): string => s.map((b) => b.text).join('\n\n')
 
 /**
