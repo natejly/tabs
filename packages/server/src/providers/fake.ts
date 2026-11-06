@@ -7,7 +7,7 @@ const lastUserText = (ms: Msg[]): string => {
   return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
 }
 
-type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string }
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string }
 /** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
   const f = process.env.BOATHOUSE_FAKE_SCRIPT
@@ -45,7 +45,7 @@ export function createFakeClaude(): ClaudeClient {
         if (hit) {
           const [key, e] = hit
           if (e.failWith) throw new Error(e.failWith)
-          if (e.reply) { h.start('text'); h.delta('text', e.reply); return msg(req, [{ type: 'text', text: e.reply, citations: null }], 'end_turn', 1) }
+          if (e.reply) { if (e.holdMs) await hold(e.holdMs, req.signal); h.start('text'); h.delta('text', e.reply); return msg(req, [{ type: 'text', text: e.reply, citations: null }], 'end_turn', 1) }
           const id = `toolu_fake_${key.replace(/\W/g, '').slice(0, 24)}_${req.messages.length}`
           if (req.streamTools?.includes(e.tool)) {
             const j = JSON.stringify(e.input), step = Math.ceil(j.length / 4)
