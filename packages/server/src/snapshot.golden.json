@@ -1360,7 +1360,7 @@
       },
       {
         "name": "web_fetch",
-        "description": "Fetch a web page by URL and return its text. Only public http(s) pages.",
+        "description": "Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages.",
         "input_schema": {
           "type": "object",
           "properties": {
