@@ -490,7 +490,7 @@ test('steer: the widget hook closes only the steered turn\'s cards, not older on
     const card = (title: string) => ctx.tx.add(main.id, main.currentSessionId, { kind: 'widget', pluginId: 'core', type: 'core.confirm', data: { title, label: 'Yes' }, fallback: 'f', state: 'active' })
     const old = card('From an earlier turn')
     await new Promise((r) => setTimeout(r, 10))
-    await send(ctx, main.id, 'a', 'go')
+    await send(ctx, main.id, 'a', 'go', { queue: true }) // queue: an idle typed send would close `old` too
     await waitFor(() => pendingApprovals(ctx, main.id).length === 1)
     const mine = card('This turn')
     await send(ctx, main.id, 's1', 'nope')
