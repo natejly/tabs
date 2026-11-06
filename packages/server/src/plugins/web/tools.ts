@@ -6,11 +6,16 @@ import { cleanUrl, fetchNeedsAsk, getSites, searchChats, siteOfUrl, trustedUrl }
 import { urlItem } from './present.js'
 import { domainTrusted } from '../../trusted.js'
 import type { Ctx } from '../../ctx.js'
+import { extract } from '../../uploads/extract.js'
+import { MB, NATIVE_PDF_BYTES } from '../../uploads/limits.js'
 import { S, str, type Target, type ToolDef } from '../../tools/types.js'
 
 const MAX_BYTES = 1_000_000
 const MAX_CHARS = 20_000
 const MAX_REDIRECTS = 5
+/** Course notes and papers are PDFs of a few MB; a cut-off PDF cannot be parsed, so these get the same ceiling as native PDF attachments. */
+const PDF_MAX_BYTES = NATIVE_PDF_BYTES
+const isPdf = (type: string) => /^application\/pdf\b/i.test(type)
 
 /** Loopback, private, link-local, ULA, CGNAT, multicast, unspecified (v4, v6 and v4-mapped v6). */
 export function isBlockedIp(ip: string): boolean {
@@ -84,7 +89,7 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
     if (!addrs.length) throw new Error(`Could not resolve ${host}`)
     if (addrs.some((a) => isBlockedIp(a.address)) && !(o.allowPrivateForTest && hop === 0)) throw new Error('Blocked: that address is private or local')
     const pinned = addrs[0]!
-    const res = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }>((resolveP, reject) => {
+    const res = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer; cut: boolean }>((resolveP, reject) => {
       const lib = u.protocol === 'https:' ? https : http
       const req = lib.request(
         u,
@@ -95,8 +100,9 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
         (r) => {
           const chunks: Buffer[] = []
           let n = 0
-          r.on('data', (c: Buffer) => { n += c.length; if (n > MAX_BYTES) { r.destroy(); resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks) }) } else chunks.push(c) })
-          r.on('end', () => resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks) }))
+          const cap = isPdf(String(r.headers['content-type'] ?? '')) ? PDF_MAX_BYTES : MAX_BYTES
+          r.on('data', (c: Buffer) => { n += c.length; if (n > cap) { r.destroy(); resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks), cut: true }) } else chunks.push(c) })
+          r.on('end', () => resolveP({ status: r.statusCode ?? 0, headers: r.headers, body: Buffer.concat(chunks), cut: false }))
           r.on('error', reject)
         },
       )
@@ -109,11 +115,27 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
     if (res.status >= 300 && res.status < 400 && res.headers.location) { cur = new URL(res.headers.location, u).toString(); continue }
     if (res.status >= 400) throw new Error(`The page answered with error ${res.status}`)
     const type = String(res.headers['content-type'] ?? 'text/plain')
+    if (isPdf(type)) {
+      if (res.cut) throw new Error(`That PDF is too large to read here (over ${PDF_MAX_BYTES / MB} MB)`)
+      return pdfText(res.body, sig, stopped)
+    }
     if (!/^(text\/|application\/(json|xml|xhtml))/i.test(type)) throw new Error(`Can't read this kind of content (${type.split(';')[0]})`)
     const text = res.body.toString('utf8')
     return (/html/i.test(type) ? htmlToText(text) : text).slice(0, MAX_CHARS)
   }
   throw new Error('Too many redirects')
+}
+
+/** Text of a PDF via the upload extractor (worker thread, own timeout). The race only stops the wait at the fetch deadline; the worker is bounded by its own timeout. */
+async function pdfText(body: Buffer, sig: AbortSignal, stopped: () => Error): Promise<string> {
+  if (sig.aborted) throw stopped()
+  let onAbort!: () => void
+  const abort = new Promise<never>((_, no) => { onAbort = () => no(stopped()); sig.addEventListener('abort', onAbort, { once: true }) })
+  try {
+    const r = await Promise.race([extract('pdf', body, MAX_CHARS), abort])
+    if (!r.text.trim()) throw new Error('This PDF has no readable text; it may be a scan')
+    return r.text // the extractor's own errors (password, corrupt) already read as plain sentences
+  } finally { sig.removeEventListener('abort', onAbort); abort.catch(() => {}) }
 }
 
 export async function braveSearch(query: string, key: string, f: typeof fetch = fetch, signal?: AbortSignal): Promise<string> {
@@ -129,7 +151,7 @@ export const BRAVE_HOST = 'api.search.brave.com'
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
-  description: 'Fetch a web page by URL and return its text. Only public http(s) pages.',
+  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages.',
   properties: { url: S('Full http(s) URL') },
   required: ['url'],
   outboundWhenTainted: true,

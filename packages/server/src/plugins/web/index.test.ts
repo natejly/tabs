@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
+import { pdf } from '../../uploads/fixtures/make-fixtures.js'
 import { braveSearch, fetchPage, isBlockedIp, htmlToText } from './tools.js'
 
 test('isBlockedIp: private, loopback, link-local, ULA, mapped, CGNAT, unspecified', () => {
@@ -40,6 +41,29 @@ test('fetchPage reads text from an allowed address and strips html', async () =>
   try {
     assert.equal(await fetchPage(`http://good.test:${port}/`, { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }), 'Hello World & co')
   } finally { srv.close() }
+})
+
+const local = { resolve: async () => [{ address: '127.0.0.1', family: 4 }], allowPrivateForTest: true }
+async function serve(type: string, body: Buffer | string, check: (u: string) => Promise<void>) {
+  const srv = http.createServer((_q, r) => { r.setHeader('content-type', type); r.end(body) }).listen(0, '127.0.0.1')
+  await new Promise((r) => srv.once('listening', r))
+  try { await check(`http://good.test:${(srv.address() as { port: number }).port}/`) } finally { srv.close() }
+}
+
+test('fetchPage reads the text of a PDF', () => serve('application/pdf', pdf(['Hello page one', 'Second page text']), async (u) => {
+  const t = await fetchPage(u, local)
+  assert.match(t, /Hello page one/)
+  assert.match(t, /Second page text/)
+}))
+test('fetchPage: a corrupt, a scanned and a password-protected PDF give plain errors', async () => {
+  await serve('application/pdf', Buffer.from('%PDF-1.4\ngarbage'), (u) => assert.rejects(fetchPage(u, local), /Couldn't read that PDF/))
+  await serve('application/pdf', pdf([null]), (u) => assert.rejects(fetchPage(u, local), /no readable text; it may be a scan/))
+  await serve('application/pdf', pdf(['secret'], true), (u) => assert.rejects(fetchPage(u, local), /password-protected/))
+})
+test('fetchPage: a PDF over the ceiling is refused without parsing; other types keep the old cap', async () => {
+  await serve('application/pdf', Buffer.alloc(21 * 1_048_576, 1), (u) => assert.rejects(fetchPage(u, local), /too large to read here \(over 20 MB\)/))
+  await serve('image/png', Buffer.from('x'), (u) => assert.rejects(fetchPage(u, local), /Can't read this kind of content \(image\/png\)/))
+  await serve('text/plain', 'a'.repeat(1_500_000), async (u) => assert.equal((await fetchPage(u, local)).length, 20_000))
 })
 
 test('htmlToText', () => assert.equal(htmlToText('<b>a</b>\n\n  <i>b</i>'), 'a b'))

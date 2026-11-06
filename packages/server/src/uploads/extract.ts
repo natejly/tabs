@@ -61,9 +61,9 @@ const BOOT_MS = 60_000
 const QUEUE_MS = 150_000
 
 /** Text out of the original bytes. csv/text/image never need the worker. */
-export async function extract(kind: UploadKind, bytes: Buffer): Promise<Extracted> {
-  if (kind === 'csv' || kind === 'text' || kind === 'image') return (await import('./parse.js')).extractNow(kind, bytes)
-  return runWorker<Extracted>(BOOT, { entry: ENTRY, op: 'extract', kind, bytes: new Uint8Array(bytes) })
+export async function extract(kind: UploadKind, bytes: Buffer, max?: number): Promise<Extracted> {
+  if (kind === 'csv' || kind === 'text' || kind === 'image') return (await import('./parse.js')).extractNow(kind, bytes, max)
+  return runWorker<Extracted>(BOOT, { entry: ENTRY, op: 'extract', kind, bytes: new Uint8Array(bytes), max })
 }
 
 /** Values-only grid of one sheet (first sheet when `sheet` is missing or unknown). */
