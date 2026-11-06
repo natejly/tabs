@@ -59,6 +59,13 @@ test('write card: Content keeps its line breaks, clamps, and Show more reveals t
     const clamped = (await six.boundingBox())!.height
     expect(clamped).toBeLessThan(lh * 4.5) // 6 lines of text, 3 shown
     await page.screenshot({ path: `${SHOTS}/write-card.png` })
+    // The button box is full width; measure where its text starts, which must sit under the value, not mid-card.
+    const edges = await page.evaluate(() => {
+      const f = document.querySelector('.approval.pending .pres-field:has(.pres-more)')!
+      const r = document.createRange(); r.selectNodeContents(f.querySelector('.pres-more')!)
+      return { text: r.getBoundingClientRect().left, value: f.querySelector('.pres-value')!.getBoundingClientRect().left }
+    })
+    expect(Math.abs(edges.text - edges.value), `Show more text left ${edges.text} vs value left ${edges.value}`).toBeLessThanOrEqual(4)
     await page.locator('.approval.pending .pres-more').click()
     await expect(six).not.toHaveClass(/clamp/)
     expect((await six.boundingBox())!.height).toBeGreaterThan(lh * 5.5)
