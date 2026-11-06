@@ -1,11 +1,10 @@
-import { expect, test } from '../fixtures'
+import { boxOf, expect, inside, test, viewport } from '../fixtures'
 import type { Page } from '@playwright/test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 // Files polish pack: never auto-open created files, card actions overlay, Enter during upload, Go to Files, empty states.
 let before = ''
-// Thumbnails of seed canvases and .md attachments 404 in the console until rendered: unrelated to what is tested here, so stub them.
-test.beforeEach(async ({ env, page }) => { before = readFileSync(env.fakeScript, 'utf8'); await page.route('**/api/thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG })) })
+test.beforeEach(async ({ env }) => { before = readFileSync(env.fakeScript, 'utf8') })
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 type Env = { url: string; token: string; fakeScript: string }
@@ -15,7 +14,6 @@ const call = async (env: Env, method: string, path: string, body?: unknown) => {
   return r.json() as Promise<any>
 }
 const script = (env: Env, entries: Record<string, unknown>) => writeFileSync(env.fakeScript, JSON.stringify({ ...entries, ...JSON.parse(before) }, null, 2))
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
 let n = 0
 const newBot = async (env: Env, tag: string) => { const name = `U6 ${tag} ${n++}`; const a = await call(env, 'POST', '/api/agents', { name }); return { name, id: a.id as string } }
 async function openBot(page: Page, name: string) {
@@ -44,21 +42,28 @@ async function createdFile(page: Page, env: Env, boot: () => Promise<void>, tag:
   return bot
 }
 
-// Palette and empty-state tests run first: later tests leave canvases and attachments whose thumbnails 404 in the console when they show up as search hits.
-test('palette: Go to Files by "files" or "library"', async ({ page }) => {
+// Palette and empty-state tests run first: canvases and attachments left by later tests show up as search hits whose thumbnails 404 (console error, fails the fixture). That is existing search-hit behavior, not touched by this PR; page.route stubs did not reliably cover it, so order avoids it.
+test('palette: Go to Files sits above the Files app row, by "files" or "library", and Enter on "library" lands on Files', async ({ page }) => {
   const input = page.locator('.palette input')
   const row = page.locator('.palette-list li[role=option]')
+  const go = row.filter({ hasText: 'Go to Files' })
   await page.keyboard.press('ControlOrMeta+k')
   await input.fill('files')
-  await expect(row.filter({ hasText: 'Go to Files' })).toBeVisible()
-  const order = await row.locator('.truncate').allInnerTexts()
-  console.log('u6 palette rows for "files":', JSON.stringify(order), 'selected:', await page.locator('.palette-list li[aria-selected=true]').innerText())
-  await row.filter({ hasText: 'Go to Files' }).click()
+  await expect(go).toBeVisible()
+  const app = row.filter({ hasText: /^\s*Files\s*$/ }) // the Apps entry loads after /api/apps answers
+  await expect(app).toBeVisible()
+  const texts = (await row.allInnerTexts()).map((t) => t.trim())
+  expect(texts.indexOf('Go to Files'), `rows: ${JSON.stringify(texts)}`).toBeGreaterThanOrEqual(0)
+  expect(texts.indexOf('Go to Files')).toBeLessThan(texts.indexOf('Files'))
+  await go.click()
   await expect(page.locator('.files-page')).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
   await input.fill('library')
-  await expect(row.filter({ hasText: 'Go to Files' })).toBeVisible()
-  await row.filter({ hasText: 'Go to Files' }).click()
+  await expect(go).toBeVisible()
+  await expect(row.first()).toHaveAttribute('aria-selected', 'true')
+  await expect(row.first()).toContainText('Go to Files') // nothing outranks it, so plain Enter is safe
+  await page.waitForTimeout(500) // let the keyword and hybrid passes settle before Enter
+  await page.keyboard.press('Enter')
   await expect(page.locator('.files-page')).toBeVisible()
 })
 
@@ -123,12 +128,9 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
   await expect.poll(op).toBe('0')
   expect(await h()).toBeCloseTo((await openH()) + 2, 0) // the card's two 1px borders, nothing reserved for the bar
   const rest = await h()
-  mkdirSync('/tmp/bh-u6-shots', { recursive: true })
-  await card.screenshot({ path: '/tmp/bh-u6-shots/card-rest.png' })
   await card.hover()
   await expect.poll(op).toBe('1')
   expect(await h()).toBe(rest)
-  await card.screenshot({ path: '/tmp/bh-u6-shots/card-hover.png' })
   await page.mouse.move(0, 0)
   await expect.poll(op).toBe('0')
   await bar.getByRole('button').first().focus()
@@ -153,6 +155,50 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
   const sp = (await bar.locator('.spacer').boundingBox())!
   await page.mouse.click(sp.x + sp.width / 2, sp.y + sp.height / 2)
   await expect(page.locator('.right-pane, .side-panel').first()).toBeVisible()
+})
+
+test('overlay bar on a v3 card: controls stay inside, Changes, History and the file menu open unclipped', async ({ page, env, boot }) => {
+  const bot = await newBot(env, 'v3')
+  script(env, {
+    'u6-v3-a': { match: 'u6 v3 create', tool: 'file_create', input: { path: 'u6-v3.md', text: 'one\n' } },
+    'u6-v3-b': { match: 'u6 v3 edit1', tool: 'file_edit', input: { path: 'u6-v3.md', baseVersion: 1, ops: [{ op: 'str_replace', old: 'one', new: 'two' }] } },
+    'u6-v3-c': { match: 'u6 v3 edit2', tool: 'file_edit', input: { path: 'u6-v3.md', baseVersion: 2, ops: [{ op: 'str_replace', old: 'two', new: 'three' }] } },
+  })
+  await boot(); await openBot(page, bot.name)
+  for (const [i, p] of ['u6 v3 create', 'u6 v3 edit1', 'u6 v3 edit2'].entries()) {
+    await say(page, p)
+    await approveIfAsked(page)
+    await expect(page.locator('.transcript .doc-card:not(.gone)').filter({ hasText: 'u6-v3.md' }).last()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.transcript .bubble.user', { hasText: p })).toHaveCount(1)
+    if (i < 2) await page.waitForTimeout(500)
+  }
+  const card = page.locator('.transcript .doc-card:not(.gone)').last()
+  await expect(card.locator('.version-menu')).toHaveCount(2, { timeout: 15_000 }) // Changes and History
+  const bar = card.locator('.doc-card-actions')
+  await card.hover()
+  await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
+  const cb = await boxOf(card)
+  expect(cb.width).toBeLessThanOrEqual(181)
+  const [sw, cw] = await bar.evaluate((e) => [e.scrollWidth, e.clientWidth]); expect(sw, `bar scrollWidth vs clientWidth ${cw}`).toBeLessThanOrEqual(cw + 1)
+  for (const c of await bar.locator('summary, button').all()) expect(inside(await boxOf(c), cb), `control ${await c.innerText()} inside card`).toBe(true)
+  const vp = await viewport(page)
+  for (const name of ['Changes in this version', 'Version history']) {
+    const menu = card.locator('.version-menu', { has: page.locator(`summary[aria-label="${name}"]`) })
+    await menu.locator('summary').click()
+    const pop = menu.locator('.version-list')
+    await expect(pop).toBeVisible()
+    await page.waitForTimeout(400)
+    const pb = await boxOf(pop)
+    expect(inside(pb, vp), `${name} popover in viewport`).toBe(true)
+    // a popover clipped by an overflow:hidden ancestor leaves its far corners hit-testing as something else
+    for (const [x, y] of [[pb.x + 6, pb.y + 6], [pb.x + pb.width - 6, pb.y + pb.height - 6]] as const) {
+      expect(await pop.evaluate((e, [px, py]) => e.contains(document.elementFromPoint(px!, py!)), [x, y]), `${name} popover corner (${Math.round(x)},${Math.round(y)}) not clipped`).toBe(true)
+    }
+    await menu.locator('summary').click()
+    await expect(pop).toBeHidden()
+  }
+  await bar.getByRole('button', { name: /more|menu|actions/i }).last().click()
+  await expect(page.getByRole('menu').or(page.locator('.menu, [role=menu]')).first()).toBeVisible()
 })
 
 test('Enter while an upload runs says so, keeps the draft, and never auto-sends', async ({ page, env, boot }) => {
