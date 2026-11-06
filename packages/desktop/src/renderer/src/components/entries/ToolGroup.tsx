@@ -41,7 +41,7 @@ export function FailedSteps({ steps }: { steps: FailedStep[] }) {
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
         <span>{steps.length === 1 ? '1 step failed' : `${steps.length} steps failed`}</span>
       </button>
-      {open && <div className="tool-group-body">{steps.map((s, i) => <div key={i}><span>{s.label}</span> <span className="hint">{s.reason}</span></div>)}</div>}
+      {open && <div className="tool-group-body">{steps.map((s, i) => <div key={i}><span>{s.label}:</span> <span className="hint">{s.reason}</span></div>)}</div>}
     </div>
   )
 }
