@@ -257,7 +257,6 @@ public enum ChatParity {
 
     public static func wantsHaptic(_ entry: Entry) -> Bool {
         if case .approval(let a) = entry.body, a.status == .pending { return true }
-        if case .widget(let w) = entry.body, w.type == "computer.delivered" { return true }
         return false
     }
 }
