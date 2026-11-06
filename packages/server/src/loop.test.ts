@@ -63,6 +63,24 @@ test('loop: memory_note tool round trip produces the expected entries and histor
   }
 })
 
+test('loop: a thrown tool error is stored bare; only the model result carries the nudge', async () => {
+  const claude = new FakeClaude([[toolUse('tu_e', 'memory_note', {})], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'm1', 'remember')
+    await ctx.loop.idle(main.id)
+    const tool = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call')
+    assert.ok(tool && tool.kind === 'tool_call' && tool.status === 'error')
+    const out = tool.output ?? ''
+    assert.ok(out && !out.includes('\n'), out) // multi-line output makes the owner's failed-step footer fall back to the generic reason
+    const sent = ((claude.calls[1].messages.at(-1)!.content as { content: string }[])[0]!).content
+    assert.ok(sent.startsWith(out) && sent.length > out.length, sent) // the nudge still reaches the model
+  } finally {
+    cleanup()
+  }
+})
+
 test('loop: gated box_shell is auto-reviewed, executed, and denied calls come back as errors', async () => {
   const box = new FakeBox()
   const claude = new FakeClaude(
