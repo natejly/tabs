@@ -33,3 +33,7 @@ test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the li
   assert.match(css, /\.pdf-page,\s*\.md,\s*\.viewer-doc\s*\{\s*background:\s*#fff\s*\}/)
   assert.match(css, /:is\(\.md, \.viewer-doc,[^{]*\),\s*\[data-theme='light'\]\s*\{\s*--bg:/)
 })
+
+test('a long doc in the clipping .file-body can still shrink and scroll', () => {
+  assert.match(css, /\.file-body > \.viewer-doc\s*\{\s*flex-shrink:\s*1/)
+})
