@@ -163,7 +163,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
         // Turn boundary: an owner message clears "don't auto-open". Replays of old entries must not reopen anything.
         if (m.data.createdAt < mountedAt.current - 10_000) return
-        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; setShowJump(false); dispatch({ t: 'ownerMessage' }) } // sending jumps back to the newest, even when scrolled up to an old message
+        if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; setShowJump(false); } // sending jumps back to the newest, even when scrolled up to an old message
       },
     },
     [agentId, loaded, dispatch, sessionId],
