@@ -45,10 +45,10 @@ test('display and bracket delimiters render as maths with no raw delimiters left
   assert.ok(pipe('``$x``').includes('<code>$x</code>'))
 })
 
-test('a fence is highlighted; mermaid and unknown languages do not throw', () => {
-  assert.ok(pipe('```js\nconst a = 1\n```').includes('hljs-keyword'))
+test('a fence renders as plain text in the pipeline (highlighting is lazy, in CodeBlock); mermaid and unknown languages do not throw', () => {
+  assert.ok(!pipe('```js\nconst a = 1\n```').includes('hljs'))
   const h = md('```js\nconst a = 1\n```')
-  assert.ok(h.includes('hljs-keyword'), h)
+  assert.ok(h.includes('language-js') && !h.includes('hljs'), h)
   assert.ok(plain(h).includes('const a = 1') && !h.includes('[object Object]'), h) // Copy/Save use the flattened text
   assert.doesNotThrow(() => md('```mermaid\ngraph TD\nA-->B\n```'))
   assert.doesNotThrow(() => md('```nosuchlang\nx y z\n```'))
@@ -67,10 +67,10 @@ test('GFM: aligned cells, strikethrough, task boxes, autolinks, footnotes', () =
   assert.ok(h.includes('class="footnotes"') || h.includes('data-footnotes'), h)
 })
 
-test('script is stripped with maths, a fence and highlight on; meeting links survive', () => {
+test('script is stripped with maths and a fence; meeting links survive', () => {
   const h = pipe('<script>alert(1)</script>\n\n$x^2$ and $5 and $10\n\n```js\nlet a = 1\n```')
   assert.ok(!/<script/i.test(h) && !h.includes('alert(1)') , h)
-  assert.ok(h.includes('class="katex"') && h.includes('hljs-keyword'), h)
+  assert.ok(h.includes('class="katex"') && h.includes('language-js'), h)
   assert.ok(md('[m](meeting:abc?t=5)').includes('href="meeting:abc?t=5"'))
 })
 
@@ -108,5 +108,5 @@ test('streaming half-written markdown renders without stray markers', () => {
 
 test('a ```math fence renders as display maths, not a code block', () => {
   const h = pipe('```math\nx^2\n```')
-  assert.ok(h.includes('katex-display') && !h.includes('hljs'), h)
+  assert.ok(h.includes('katex-display') && !h.includes('language-math'), h)
 })
