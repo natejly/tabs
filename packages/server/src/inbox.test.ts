@@ -180,6 +180,21 @@ test('approval inbox item uses the card\'s presentation title and summary when t
   } finally { s.cleanup() }
 })
 
+test('approval inbox item names the tool and the Bot, not the generic gate title', async () => {
+  const s = mk()
+  try {
+    const toolEntry = s.ctx.tx.add(s.main.id, s.t.tSessionId, { kind: 'tool_call', toolUseId: 'tu3', name: 'x', input: {}, status: 'running', startedAt: 0 })
+    const p = s.ctx.approvals.gate({
+      t: s.t, surface: 'box_shell', toolName: 'box_write_file', toolUseId: 'tu3', toolEntryId: toolEntry.entryId, input: {}, summary: 'Write u3.txt', detail: 'u3.txt',
+      signal: new AbortController().signal, verify: () => true,
+    })
+    await waitFor(() => s.ctx.inbox.list().length > 0)
+    assert.equal(s.ctx.inbox.list()[0]!.title, `Write a file on ${s.main.name}'s computer`)
+    s.ctx.approvals.denyAll('done')
+    await p
+  } finally { s.cleanup() }
+})
+
 test('approval inbox item uses the tool presentation summary, not the acting model\'s own intent', async () => {
   const s = mk()
   try {

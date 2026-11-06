@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { ntfyNotifier } from './plugins/notify/push.js'
-import { APPROVAL_CHAT_LABEL, ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL, approvalTitle, ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -416,6 +416,7 @@ export class Approvals {
     let note: string | undefined
     for (const m of ctx.plugins.list()) { try { note = m.approvalNote?.(ctx, t.agent, p.toolName); if (note) break } catch { /* info only */ } }
     const base = { kind: 'approval' as const, toolUseId: p.toolUseId, surface: p.surface, title: p.title ?? SURFACE_TITLES[p.surface], summary: redactSecrets(p.summary), intent: redactSecrets(intent), detail: redactSecrets(p.detail), ...(p.presentation ? { presentation: redactValue(p.presentation) } : {}), ...(p.remember ? { remember: p.remember } : {}), ...(scope ? { chatScope: scope.label } : {}), ...(note ? { note } : {}), ...(autoV?.verdict === 'ask' && autoV.reason ? { autoReason: autoV.reason } : {}), toolName: p.toolName, ...(p.grant && !p.remember ? { grant: true, toolName: p.toolName } : {}), ...(p.card as object) }
+    const cardTitle = approvalTitle({ title: p.presentation?.title || base.title, toolName: p.toolName, surface: p.surface }, t.agent.name) // the card names the tool and Bot on the client; inbox, voice and /api/approvals get the same wording
     const touchid = p.strength === 'touchid'
     const nonce = touchid ? crypto.randomBytes(16).toString('hex') : undefined
     // An isolated routine run's tool cards live in a hidden `rt:` scope that is deleted when the run ends; its approval card goes in the Bot's real chat so Inbox/phone links resolve.
@@ -439,7 +440,7 @@ export class Approvals {
       ctx.audit.log(status === 'pending' ? 'approval_requested' : 'approval_decided', t.agent.id, {
         approvalId, toolName: p.toolName, surface: p.surface, intent: base.intent, input: p.auditInput ?? p.input, status, actionHash: hash, ...(p.presentation && !p.auditRedact?.length ? { presentation: p.presentation } : {}), ...extra, // a tool whose audit input is redacted (message bodies) keeps its card out of the audit log too
       })
-      if (status === 'pending') noteVoiceApproval(ctx, t.agent.id, base.title)
+      if (status === 'pending') noteVoiceApproval(ctx, t.agent.id, cardTitle)
       return approvalId
     }
 
@@ -475,7 +476,7 @@ export class Approvals {
     const approvalId = addEntry('pending', { expiresAt, ...(unattended ? { unattended: true, rule: ruleFor(p.toolName, p.auditInput ?? p.input) } : {}), ...(review ? { review: { type: review.type, data: review.data } } : {}) })
     p.onAsk?.(approvalId)
     const publish = () => ctx.inbox.publish({
-      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: p.presentation?.title || base.title, summary: ((refined ? intent : '') || reviewIntent || p.presentation?.summary || p.summary || intent).slice(0, 300), actionable: true, actionHash: hash, // the same human wording as the card
+      id: `approval:${approvalId}`, pluginId: 'core', agentId: t.agent.id, kind: 'approval', title: cardTitle, summary: ((refined ? intent : '') || reviewIntent || p.presentation?.summary || p.summary || intent).slice(0, 300), actionable: true, actionHash: hash, // the same human wording as the card
       href: `chat/${home.id}?entry=${this.coll.get(approvalId)!.entryId}`,
       ...(inlineOk({ surface: p.surface, forced: p.force || strict, strength: p.strength })
         ? { actions: [{ id: 'allow-once', label: 'Approve', style: 'primary' as const }, { id: 'deny', label: 'Deny', style: 'danger' as const }, ...(scope ? [{ id: 'always-chat', label: APPROVAL_CHAT_LABEL }] : [])] }
@@ -500,7 +501,7 @@ export class Approvals {
         resolve({ r, why, edited, always: w?.always, alwaysByOwner: w?.alwaysByOwner })
       }
       const onAbort = () => this.finish(approvalId, 'denied', 'interrupted', 'user')
-      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: base.title, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
+      this.waiters.set(approvalId, { agentId: t.tAgentId, homeId: home.id, session: t.mSessionId, botId: t.agent.id, surface: p.surface, forced: p.force || strict, remember: !!p.remember, grant: p.grant && !p.remember, scope, chat, toolName: p.toolName, title: cardTitle, summary: base.summary, intent: base.intent, entryId: this.coll.get(approvalId)!.entryId, createdAt: Date.now(), hash, hashOf, expiresAt, strength: p.strength, nonce, verify: p.verify, input: p.input, edit: review?.edit, recheck: p.recheck, audited: (i) => auditView(p.auditRedact, i), settle })
       if (!haveIntent && intentEnv.refine && !p.signal.aborted && !p.secret && !touchid) void this.refineIntent(p.toolName, p.auditInput ?? p.input, t.agent.id).then((x) => {
         const w = this.waiters.get(approvalId)
         if (!x || !w) return
