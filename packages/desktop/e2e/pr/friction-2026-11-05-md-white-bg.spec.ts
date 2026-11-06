@@ -37,111 +37,92 @@ const contrast = (el: Locator) => el.first().evaluate((e) => {
 const bg = (el: Locator) => el.first().evaluate((e) => getComputedStyle(e).backgroundColor)
 const WHITE = 'rgb(255, 255, 255)'
 
-for (const theme of ['dark', 'light'] as const) {
-  test.describe(`${theme} theme`, () => {
-    mkdirSync(SHOTS, { recursive: true })
-    // the worker-scoped theme option can't change inside a describe, so flip it through settings
-    test.beforeEach(async ({ page, env }) => {
-      const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-      const cur = await (await fetch(`${env.url}/api/settings`, { headers: h })).json() as Record<string, unknown>
-      await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: h, body: JSON.stringify({ ...cur, theme }) })
+mkdirSync(SHOTS, { recursive: true })
+test('chat markdown sits on white paper, stays readable, chrome keeps the app theme', async ({ page, env }) => {
+  const raw = readFileSync(env.fakeScript, 'utf8')
+  const script = JSON.parse(raw) as Record<string, unknown>
+  script['md-paper'] = { match: 'md-paper-sample', tool: 'none', input: {}, reply: SAMPLE }
+  writeFileSync(env.fakeScript, JSON.stringify(script))
+  try {
+    await openBot(page, 'Bot 05')
+    const box = page.locator('.composer textarea')
+    await box.fill('md-paper-sample')
+    await box.press('Enter')
+    const a = page.locator('.assistant').filter({ has: page.locator('.md h1') }).first()
+    await expect(a.locator('.katex-display').first()).toBeVisible({ timeout: 30_000 })
+    await expect(a.locator('.hljs-keyword').first()).toBeVisible()
+    await expect(a.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
+    const md = a.locator('.md').first()
+
+    expect(await bg(md)).toBe(WHITE)
+    const checks: Record<string, Locator> = {
+      paragraph: md.locator('> p').first(), heading: md.locator('h1'), link: md.locator('a').first(), inlineCode: md.locator(':not(pre) > code').first(),
+      blockquote: md.locator('blockquote'), th: md.locator('th').first(), td: md.locator('td').first(), keyword: md.locator('.hljs-keyword').first(),
+      string: md.locator('.hljs-string').first(), katex: md.locator('.katex').first(), lang: md.locator('.codeblock-lang').first(),
+    }
+    for (const [k, loc] of Object.entries(checks)) expect(await contrast(loc), `${env.theme} ${k} contrast on white`).toBeGreaterThanOrEqual(4.5)
+    const pre = await md.locator('.codeblock').first().evaluate((e) => getComputedStyle(e).backgroundColor)
+    const [r, g, b] = pre.match(/\d+/g)!.map(Number)
+    expect((r + g + b) / 3, `code block background is light: ${pre}`).toBeGreaterThan(200)
+
+    // chrome is not paper
+    if (env.theme === 'dark') {
+      expect(await bg(page.locator('body'))).not.toBe(WHITE)
+      expect(await bg(page.locator('.composer'))).not.toBe(WHITE)
+    }
+
+    // mermaid labels must not be the dark theme's light text
+    const svg = await a.locator('.mermaid-img img').evaluate(async (i) => (await fetch((i as HTMLImageElement).src)).text())
+    expect(svg.toLowerCase()).not.toContain('#ececee')
+    await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-chat-bubbles.png` })
+
+    // bubbles off: plain transcript
+    const put = (s: unknown) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify(s) })
+    const cur = await (await fetch(`${env.url}/api/settings`, { headers: { authorization: `Bearer ${env.token}` } })).json() as Record<string, unknown>
+    try {
+      await put({ ...cur, messageBubbles: 'off' })
       await page.reload()
-      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(theme)
-    })
+      const plain = page.locator('.transcript:not(.bubbles) .assistant .md').filter({ has: page.locator('h1') }).first()
+      await expect(plain).toBeVisible({ timeout: 30_000 })
+      expect(await bg(plain)).toBe(WHITE)
+      expect(await contrast(plain.locator('> p').first())).toBeGreaterThanOrEqual(4.5)
+      await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-chat-plain.png` })
+    } finally { await put(cur) }
 
-    test.afterEach(async ({ env }) => { // later specs in this worker expect the seeded dark theme
-      const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-      const cur = await (await fetch(`${env.url}/api/settings`, { headers: h })).json() as Record<string, unknown>
-      await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: h, body: JSON.stringify({ ...cur, theme: 'dark' }) })
-    })
+    // bubbles on: the bubble itself is the paper
+    await page.reload()
+    const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
+    await expect(bub).toBeVisible({ timeout: 30_000 })
+    expect(await bg(bub)).toBe(WHITE)
+  } finally {
+    writeFileSync(env.fakeScript, raw)
+  }
+})
 
-    test('chat markdown sits on white paper, stays readable, chrome keeps the app theme', async ({ page, env }) => {
-      const raw = readFileSync(env.fakeScript, 'utf8')
-      const script = JSON.parse(raw) as Record<string, unknown>
-      script['md-paper'] = { match: 'md-paper-sample', tool: 'none', input: {}, reply: SAMPLE }
-      writeFileSync(env.fakeScript, JSON.stringify(script))
-      try {
-        await openBot(page, 'Bot 05')
-        const box = page.locator('.composer textarea')
-        await box.fill('md-paper-sample')
-        await box.press('Enter')
-        const a = page.locator('.assistant').filter({ has: page.locator('.md h1') }).first()
-        await expect(a.locator('.katex-display').first()).toBeVisible({ timeout: 30_000 })
-        await expect(a.locator('.hljs-keyword').first()).toBeVisible()
-        await expect(a.locator('.mermaid-img img')).toBeVisible({ timeout: 30_000 })
-        await expect(page.locator('.md.streaming')).toHaveCount(0, { timeout: 15_000 })
-        const md = a.locator('.md').first()
-
-        expect(await bg(md)).toBe(WHITE)
-        const checks: Record<string, Locator> = {
-          paragraph: md.locator('> p').first(), heading: md.locator('h1'), link: md.locator('a').first(), inlineCode: md.locator(':not(pre) > code').first(),
-          blockquote: md.locator('blockquote'), th: md.locator('th').first(), td: md.locator('td').first(), keyword: md.locator('.hljs-keyword').first(),
-          string: md.locator('.hljs-string').first(), katex: md.locator('.katex').first(), lang: md.locator('.codeblock-lang').first(),
-        }
-        for (const [k, loc] of Object.entries(checks)) expect(await contrast(loc), `${theme} ${k} contrast on white`).toBeGreaterThanOrEqual(4.5)
-        const pre = await md.locator('.codeblock').first().evaluate((e) => getComputedStyle(e).backgroundColor)
-        const [r, g, b] = pre.match(/\d+/g)!.map(Number)
-        expect((r + g + b) / 3, `code block background is light: ${pre}`).toBeGreaterThan(200)
-
-        // chrome is not paper
-        if (theme === 'dark') {
-          expect(await bg(page.locator('body'))).not.toBe(WHITE)
-          expect(await bg(page.locator('.composer'))).not.toBe(WHITE)
-        }
-
-        // mermaid labels must not be the dark theme's light text
-        const svg = await a.locator('.mermaid-img img').evaluate(async (i) => (await fetch((i as HTMLImageElement).src)).text())
-        expect(svg.toLowerCase()).not.toContain('#ececee')
-        await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-bubbles.png` })
-
-        // bubbles off: plain transcript
-        const put = (s: unknown) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify(s) })
-        const cur = await (await fetch(`${env.url}/api/settings`, { headers: { authorization: `Bearer ${env.token}` } })).json() as Record<string, unknown>
-        try {
-          await put({ ...cur, messageBubbles: 'off' })
-          await page.reload()
-          const plain = page.locator('.transcript:not(.bubbles) .assistant .md').filter({ has: page.locator('h1') }).first()
-          await expect(plain).toBeVisible({ timeout: 30_000 })
-          expect(await bg(plain)).toBe(WHITE)
-          expect(await contrast(plain.locator('> p').first())).toBeGreaterThanOrEqual(4.5)
-          await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-plain.png` })
-        } finally { await put(cur) }
-
-        // bubbles on: the bubble itself is the paper
-        await page.reload()
-        const bub = page.locator('.transcript.bubbles .bub-agent .assistant').filter({ has: page.locator('.md h1') }).first()
-        await expect(bub).toBeVisible({ timeout: 30_000 })
-        expect(await bg(bub)).toBe(WHITE)
-      } finally {
-        writeFileSync(env.fakeScript, raw)
-      }
-    })
-
-    test('md file viewer: paper fills the pane, live preview and side by side', async ({ page, env }) => {
-      const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-      const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
-      const agentId = bots.find((x) => x.name === 'Bot 01')!.id
-      const name = `paper-${theme}.md`
-      await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId, name, text: '# Short doc\n\nOne line and `code`.\n' }) })
-      await page.getByRole('button', { name: 'Files', exact: true }).click()
-      const tree = page.getByRole('navigation', { name: 'All files' })
-      const f = tree.getByRole('button', { name, exact: true })
-      if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-      await f.click()
-      const full = page.locator('.fullview')
-      await full.waitFor()
-      const doc = full.locator('.viewer-doc').first()
-      await expect(doc).toBeVisible()
-      expect(await bg(doc)).toBe(WHITE)
-      await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-live.png` })
-      await full.getByRole('button', { name: 'Side by side' }).click()
-      const prev = full.locator('.editor-prev')
-      await expect(prev.locator('.viewer-doc')).toBeVisible()
-      expect(await bg(prev.locator('.viewer-doc'))).toBe(WHITE)
-      if (theme === 'dark') expect(await bg(full.locator('.editor-src .cm-editor'))).not.toBe(WHITE) // the source pane is not paper
-      const fill = await prev.evaluate((p) => { const d = p.querySelector('.viewer-doc')!.getBoundingClientRect(), r = p.getBoundingClientRect(); return r.bottom - d.bottom })
-      expect(fill, 'short doc paper reaches the pane bottom').toBeLessThanOrEqual(2)
-      await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-split.png` })
-    })
-  })
-}
+test('md file viewer: paper fills the pane, live preview and side by side', async ({ page, env }) => {
+  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
+  const agentId = bots.find((x) => x.name === 'Bot 01')!.id
+  const name = `paper-${env.theme}.md`
+  await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId, name, text: '# Short doc\n\nOne line and `code`.\n' }) })
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  const tree = page.getByRole('navigation', { name: 'All files' })
+  const f = tree.getByRole('button', { name, exact: true })
+  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
+  await f.click()
+  const full = page.locator('.fullview')
+  await full.waitFor()
+  const doc = full.locator('.viewer-doc').first()
+  await expect(doc).toBeVisible()
+  expect(await bg(doc)).toBe(WHITE)
+  await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-fullview-live.png` })
+  await full.getByRole('button', { name: 'Side by side' }).click()
+  const prev = full.locator('.editor-prev')
+  await expect(prev.locator('.viewer-doc')).toBeVisible()
+  expect(await bg(prev.locator('.viewer-doc'))).toBe(WHITE)
+  if (env.theme === 'dark') expect(await bg(full.locator('.editor-src .cm-editor'))).not.toBe(WHITE) // the source pane is not paper
+  const fill = await prev.evaluate((p) => { const d = p.querySelector('.viewer-doc')!.getBoundingClientRect(), r = p.getBoundingClientRect(); return r.bottom - d.bottom })
+  expect(fill, 'short doc paper reaches the pane bottom').toBeLessThanOrEqual(2)
+  await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-fullview-split.png` })
+})
