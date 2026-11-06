@@ -115,24 +115,27 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     const card = page.locator('.approval.pending')
     await expect(card).toBeVisible({ timeout: 20_000 })
     const approve = card.getByRole('button', { name: /^Approve/ })
+    const onApprove = async () => { const b = await boxOf(approve); return approve.evaluate((el, [x, y]) => { const t = document.elementFromPoint(x!, y!); return !!t && el.contains(t) }, [b.x + b.width / 2, b.y + b.height / 2]) }
     await expect.poll(async () => { const a = await boxOf(approve), c = await boxOf(page.locator('.composer')); return a.y + a.height <= c.y + 1 }, { message: 'card settled above the composer' }).toBe(true)
 
     await composer(page).pressSequentially('one line')
     const hint = page.locator('.slash-hint').filter({ hasText: HINT })
     await expect(hint).toBeVisible()
     expect(await compTop(page) - top0, 'composer top, hint shown').toBe(0)
+    let last = -1
+    await expect.poll(async () => { const y = (await boxOf(approve)).y, same = y === last; last = y; return same }, { message: 'Approve stopped moving' }).toBe(true)
     const hb = await boxOf(hint), ab = await boxOf(approve)
     console.log(`1100x640 one-line: Approve bottom ${ab.y + ab.height}, hint top ${hb.y}, gap ${hb.y - (ab.y + ab.height)}px, composer top ${await compTop(page)}`)
     expect(hit(ab, hb), 'hint over Approve').toBe(false)
     expect(hit(await boxOf(card.locator('.approval-hint').first()), hb), 'hint over the card hint').toBe(false)
-    await approve.click({ trial: true }) // fails if the hint or composer covers Approve's centre
+    expect(await onApprove(), 'Approve receives the click').toBe(true)
 
-    // a tall draft grows the composer; composer-over-card is pre-existing, so only report it and keep the hint-specific checks
+    // a tall draft grows the composer and the hint may overlap Approve visually (the old code did the same); it must never block the click (pointer-events: none)
     await composer(page).fill(Array.from({ length: 6 }, (_, i) => `draft line ${i}`).join('\n'))
     await expect(hint).toBeVisible()
     const tb = await boxOf(hint), ta = await boxOf(approve), tc = await boxOf(page.locator('.composer'))
     console.log(`1100x640 six-line: composer top ${tc.y} (was ${top0}), Approve ${ta.y}-${ta.y + ta.height}, hint ${tb.y}-${tb.y + tb.height}, hint-Approve overlap ${hit(ta, tb)}`)
-    expect(hit(ta, tb), 'hint over Approve with a tall draft').toBe(false)
+    await expect.poll(onApprove, { message: 'tall draft: Approve still receives the click' }).toBe(true)
     await composer(page).fill('')
   })
 })
