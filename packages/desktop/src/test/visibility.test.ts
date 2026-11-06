@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { decisionWidget, dedupeEventLines, errorView, failedSteps, PLAIN_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
+import { decisionWidget, dedupeEventLines, errorView, failedSteps, PLAIN_ERROR, STEP_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
@@ -238,8 +238,28 @@ test('failedSteps: live drops the newest turn only', () => {
 test('failedSteps: technical output is plain, secrets are scrubbed', () => {
   const a = A()
   const m = fs([U(), T('web_fetch', 'error', 'TypeError: x is not a function\n    at foo (a.ts:1:1)'), T('web_search', 'error', ''), T('host_shell', 'error', 'bad token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789'), a]).get(a.entryId)!
-  assert.deepEqual(m.slice(0, 2).map((x) => x.reason), [PLAIN_ERROR, PLAIN_ERROR])
+  assert.deepEqual(m.slice(0, 2).map((x) => x.reason), [STEP_ERROR, STEP_ERROR])
   assert.ok(!m[2]!.reason.includes('abcdefghijklmnop'))
   const leak = fs([U(), T('host_read_file', 'error', 'x', { path: '/tmp/sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789' }), A()])
   assert.ok(![...leak.values()].flat().some((x) => x.label.includes('abcdefghijklmnop')))
+})
+
+test('errorView: the bare "Something went wrong; try again" is generic, so retry is offered', () => {
+  assert.deepEqual(errorView({ kind: 'error', message: 'Something went wrong; try again', code: 'internal' }, false), { text: PLAIN_ERROR, retry: true })
+})
+
+test('failedSteps: labels use the failed form, unknown tools are worded, args stay safe', () => {
+  const label = (name: string, input: unknown = {}) => { const a = A(); return fs([U(), T(name, 'error', 'x', input), a]).get(a.entryId)![0]!.label }
+  assert.equal(label('chrome'), "Couldn't finish using the browser")
+  assert.equal(label('file_read', { path: 'a.md' }), "Couldn't finish reading a file")
+  assert.equal(label('some_new_tool'), "Couldn't finish: Some new tool")
+  assert.ok(!label('web_fetch', { url: 'https://x.io/p?token=1' }).includes('token'))
+})
+
+test('failedSteps: the real chrome messages fit the footer unchanged', () => {
+  for (const m of [
+    'Chrome isn\'t connected. To fix it, install the Boathouse extension (Apps > Your Chrome), open its side panel and turn on "Let Boathouse use Chrome".',
+    'Chrome isn\'t connected right now. To fix it, open Chrome and its Boathouse side panel so the extension reconnects.',
+    'Chrome needs permission to click, type and take screenshots. To fix it, turn on "Let Boathouse use Chrome" in its side panel. Reading pages still works.',
+  ]) { const a = A(); assert.equal(fs([U(), T('chrome', 'error', m), a]).get(a.entryId)![0]!.reason, m) }
 })
