@@ -38,7 +38,7 @@ const bg = (el: Locator) => el.first().evaluate((e) => getComputedStyle(e).backg
 const WHITE = 'rgb(255, 255, 255)'
 
 mkdirSync(SHOTS, { recursive: true })
-test('chat markdown sits on white paper, stays readable, chrome keeps the app theme', async ({ page, env }) => {
+test('chat markdown sits on white paper, stays readable, chrome keeps the app theme', async ({ page, env, theme }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
   const script = JSON.parse(raw) as Record<string, unknown>
   script['md-paper'] = { match: 'md-paper-sample', tool: 'none', input: {}, reply: SAMPLE }
@@ -68,13 +68,13 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
       blockquote: md.locator('blockquote'), th: md.locator('th').first(), td: md.locator('td').first(), keyword: md.locator('.hljs-keyword').first(),
       string: md.locator('.hljs-string').first(), katex: md.locator('.katex').first(), lang: md.locator('.codeblock-lang').first(),
     }
-    for (const [k, loc] of Object.entries(checks)) expect(await contrast(loc), `${env.theme} ${k} contrast on white`).toBeGreaterThanOrEqual(4.5)
+    for (const [k, loc] of Object.entries(checks)) expect(await contrast(loc), `${theme} ${k} contrast on white`).toBeGreaterThanOrEqual(4.5)
     const pre = await md.locator('.codeblock').first().evaluate((e) => getComputedStyle(e).backgroundColor)
     const [r, g, b] = pre.match(/\d+/g)!.map(Number)
     expect((r + g + b) / 3, `code block background is light: ${pre}`).toBeGreaterThan(200)
 
     // chrome is not paper
-    if (env.theme === 'dark') {
+    if (theme === 'dark') {
       expect(await bg(page.locator('body'))).not.toBe(WHITE)
       expect(await bg(page.locator('.composer'))).not.toBe(WHITE)
     }
@@ -84,7 +84,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
     const svg = await page.evaluate(async () => (await Promise.all(((window as any).__blobs as Blob[]).map((b) => b.text()))).join('\n'))
     expect(svg).toContain('<svg')
     expect(svg.toLowerCase()).not.toContain('#ececee')
-    await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-chat-bubbles.png` })
+    await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-bubbles.png` })
 
     // bubbles off: plain transcript
     const put = (s: unknown) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify(s) })
@@ -98,7 +98,7 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
       await expect(plain).toBeVisible({ timeout: 30_000 })
       expect(await bg(plain)).toBe(WHITE)
       expect(await contrast(plain.locator('> p').first())).toBeGreaterThanOrEqual(4.5)
-      await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-chat-plain.png` })
+      await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-chat-plain.png` })
     } finally { await put(cur) }
 
     // bubbles on: the bubble itself is the paper
@@ -113,11 +113,11 @@ test('chat markdown sits on white paper, stays readable, chrome keeps the app th
   }
 })
 
-test('md file viewer: paper fills the pane, live preview and side by side', async ({ page, env }) => {
+test('md file viewer: paper fills the pane, live preview and side by side', async ({ page, env, theme }) => {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
   const agentId = bots.find((x) => x.name === 'Bot 01')!.id
-  const name = `paper-${env.theme}.md`
+  const name = `paper-${theme}.md`
   await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId, name, text: '# Short doc\n\nOne line and `code`.\n' }) })
   await page.getByRole('button', { name: 'Files', exact: true }).click()
   const tree = page.getByRole('navigation', { name: 'All files' })
@@ -129,13 +129,13 @@ test('md file viewer: paper fills the pane, live preview and side by side', asyn
   const doc = full.locator('.viewer-doc').first()
   await expect(doc).toBeVisible()
   expect(await bg(doc)).toBe(WHITE)
-  await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-fullview-live.png` })
+  await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-live.png` })
   await full.getByRole('button', { name: 'Side by side' }).click()
   const prev = full.locator('.editor-prev')
   await expect(prev.locator('.viewer-doc')).toBeVisible()
   expect(await bg(prev.locator('.viewer-doc'))).toBe(WHITE)
-  if (env.theme === 'dark') expect(await bg(full.locator('.editor-src .cm-editor'))).not.toBe(WHITE) // the source pane is not paper
+  if (theme === 'dark') expect(await bg(full.locator('.editor-src .cm-editor'))).not.toBe(WHITE) // the source pane is not paper
   const fill = await prev.evaluate((p) => { const d = p.querySelector('.viewer-doc')!.getBoundingClientRect(), r = p.getBoundingClientRect(); return r.bottom - d.bottom })
   expect(fill, 'short doc paper reaches the pane bottom').toBeLessThanOrEqual(2)
-  await page.screenshot({ path: `${SHOTS}/md-paper-${env.theme}-fullview-split.png` })
+  await page.screenshot({ path: `${SHOTS}/md-paper-${theme}-fullview-split.png` })
 })
