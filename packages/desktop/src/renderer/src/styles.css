@@ -2191,6 +2191,7 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .doc-card-actions { position: absolute; inset: 0 0 auto 0; display: flex; align-items: center; gap: var(--s-1); padding: var(--s-1) var(--s-2); font-size: var(--fs-00); background: var(--surface); border-bottom: 1px solid var(--border); opacity: 0; transition: opacity var(--dur, .12s); pointer-events: none; }
 /* Overlay on the thumbnail so the card keeps its height; the bar itself passes clicks through to the open button, only its controls catch them. */
 .doc-card-actions > * { pointer-events: auto; }
+.doc-card-actions .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .doc-card:hover .doc-card-actions, .doc-card:focus-within .doc-card-actions, .doc-card:has([aria-expanded="true"]) .doc-card-actions { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .doc-card-actions { position: static; opacity: 1; background: none; border-bottom: 0; padding: 0 var(--s-2) var(--s-2); } }
 
