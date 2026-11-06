@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { highlightCode } from '../renderer/src/lib/highlight'
+import { Markdown, loadHighlight } from '../renderer/src/components/Markdown'
 
 const html = (n: ReactNode) => renderToStaticMarkup(createElement('code', null, n))
 const text = (h: string) => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&')
@@ -38,4 +39,21 @@ test('every fence name we promise resolves and round-trips its text', () => {
     assert.ok(out, l)
     assert.equal(text(html(out)), src, l)
   }
+})
+
+// Effects do not run in static markup, but once the module is loaded CodeBlock highlights on first render, so the rules show in the output.
+test('CodeBlock: streaming, oversize and unknown-language fences stay plain; a finished ts fence highlights', async () => {
+  await loadHighlight()
+  const F = '```'
+  const md = (text: string, streaming?: boolean) => renderToStaticMarkup(createElement(Markdown, { text, streaming }))
+  const src = 'const a = 1 // c'
+  const ts = `${F}ts\n${src}\n${F}`
+  const live = md(ts, true)
+  assert.ok(!live.includes('hljs-') && live.includes(src), live)
+  assert.ok(md(ts).includes('hljs-keyword'))
+  assert.ok(md(ts, false).includes('hljs-keyword'))
+  const big = md(`${F}ts\n${'const a = 1;\n'.repeat(1600)}${F}`)
+  assert.ok(big.includes('const a = 1;') && !big.includes('hljs-'))
+  const unk = md(`${F}nosuchlang\n${src}\n${F}`)
+  assert.ok(unk.includes(src) && !unk.includes('hljs-'), unk)
 })

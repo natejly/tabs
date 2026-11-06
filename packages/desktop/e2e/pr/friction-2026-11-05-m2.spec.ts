@@ -131,7 +131,7 @@ test('a fence over 20000 characters stays plain while a small one highlights', a
   })
 })
 
-// Streaming-stays-plain is not asserted here: the fake provider's deltas reach the page in one step (a probe never saw `.md.streaming` with a fence), so the window cannot be observed deterministically.
+// Streaming-stays-plain is not asserted here: the fake provider's deltas reach the page in one step (a probe never saw `.md.streaming` with a fence), so the window cannot be observed deterministically. The rule is covered by the CodeBlock test in src/test/highlight.test.ts.
 
 test('every token class from all twelve grammars is readable', async ({ page, env, theme }) => {
   await reply(page, env, 'hl-langs', 'hl-langs-ask', SAMPLES_REPLY, async () => {
