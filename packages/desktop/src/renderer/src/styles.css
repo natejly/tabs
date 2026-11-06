@@ -734,8 +734,8 @@ button.sysline:hover { color: var(--text-2); }
 .subagent-log .codeblock pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden; }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 /* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
-:root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #768390; }
-:root:not([data-theme='light']) :is(.md, .viewer-doc, .bubbles .bub-agent .assistant:has(> .md)), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #8250df; --hl-builtin: #953800; --hl-comment: #6a737d; }
+:root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #8b949e; }
+:root:not([data-theme='light']) :is(.md, .viewer-doc, .bubbles .bub-agent .assistant:has(> .md)), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #8250df; --hl-builtin: #953800; --hl-comment: #636c76; }
 .md .hljs-comment, .md .hljs-quote { color: var(--hl-comment); }
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-type { color: var(--hl-kw); }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-addition { color: var(--hl-str); }
