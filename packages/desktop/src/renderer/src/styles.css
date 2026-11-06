@@ -120,6 +120,8 @@
   --shadow-2: 0 12px 40px rgba(20, 22, 26, 0.18), 0 0 0 1px rgba(20, 22, 26, 0.06);
   --scroll-thumb: rgba(20, 22, 26, 0.18);
   --scroll-thumb-hover: rgba(20, 22, 26, 0.32);
+  --code-bg: initial; /* a dark theme's inline code bg / syntax colours would land on paper; (<html>'s own inline values still win) */
+  --syn-keyword: var(--hl-kw); --syn-string: var(--hl-str); --syn-comment: var(--hl-comment); --syn-number: var(--hl-num);
   color-scheme: light;
 }
 /* ---------- base ---------- */
