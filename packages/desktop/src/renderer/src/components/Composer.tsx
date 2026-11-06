@@ -282,7 +282,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
-    if ((!t && images.length === 0 && ready.length === 0) || sending || halted || uploading || failed) return
+    if (uploading) return setToast('Still uploading. Press Enter when it finishes') // before the empty guard, which would drop a file-only Enter silently
+    if ((!t && images.length === 0 && ready.length === 0) || sending || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)

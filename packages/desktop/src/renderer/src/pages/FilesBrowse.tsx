@@ -106,9 +106,9 @@ function OwnerTree({ owner, open, onToggle, selected, onSelect, rev, q }: {
           <span className="truncate item-title grow">{owner.name}</span>
         </button>
       </div>
-      {open && (err ? <p className="hint pad">{err}</p> : tree && rows.length > 0 && (
+      {open && (err ? <p className="hint pad">{err}</p> : tree && (rows.length > 0 ? (
         <ul className="ftree">{rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth + 1) : fileRow(node, depth + 1)))}</ul>
-      ))}
+      ) : <p className="hint pad">No files yet</p>))}
     </li>
   )
 }

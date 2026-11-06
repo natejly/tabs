@@ -203,7 +203,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            viewOnly ? null : <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
+            viewOnly ? <p className="hint">No files yet</p> : <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}
