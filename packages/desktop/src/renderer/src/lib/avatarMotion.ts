@@ -107,8 +107,13 @@ export function useAvatarOrbit(el: RefObject<HTMLElement | null>, orbit: RefObje
       ['click', onClick as EventListener], ['mousedown', onMouse as EventListener],
     ]
     for (const [t, f] of on) a.addEventListener(t, f)
+    // reduce-motion turning on mid-hover/drag sets pointer-events:none, so no event would ever drop the pose: do it here
+    const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null
+    const onMotion = (e: Event) => { if (allowed()) return; end(e); rest() }
+    mq?.addEventListener('change', onMotion)
     return () => {
       for (const [t, f] of on) a.removeEventListener(t, f)
+      mq?.removeEventListener('change', onMotion)
       stop(); a.removeAttribute('data-orbit'); a.removeAttribute('data-drag'); o.style.removeProperty('transform')
     }
   }, [el, orbit])
