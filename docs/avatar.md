@@ -30,7 +30,7 @@ While a Bot works, a ~24 px copy sits left of the status text (the `chat-status`
 - Release: a damped spring returns it (inherits the drag velocity, so a flick overshoots a little).
 - Nod: a click without a drag (mouse or touch, not keyboard activation) dips the face and still selects the row. Ctrl-click (the Mac context menu) and right-click are ignored.
 - Collapsed sidebar tiles are draggable for reordering, so there the avatar only looks and nods; the native drag keeps working. Wide rows and the main tile orbit.
-- Reduced motion: the avatar ignores the pointer entirely.
+- Reduced motion: the avatar ignores the pointer entirely, and turning it on mid-hover or mid-drag drops the avatar to rest.
 - No rAF while idle: the loop starts on input and stops once settled (`data-live` marks a running one).
 
 ## CPU rules

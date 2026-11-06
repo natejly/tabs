@@ -56,12 +56,13 @@ test('gallery: hover turns the face toward the pointer by a few degrees, and lea
   const ava = await gallery(page)
   const c = await centre(ava)
   await page.mouse.move(c.x + 30, c.y - 30, { steps: 4 })
-  await expect.poll(async () => { const q = await pose(ava); return !!q && q.yaw > 3 && q.pitch > 2 }).toBe(true) // right and above centre look right and up
+  // a stray OS pointer event on the real window can drop the hover, so these look-at polls re-assert the position each iteration
+  await expect.poll(async () => { await page.mouse.move(c.x + 30, c.y - 30); const q = await pose(ava); return !!q && q.yaw > 3 && q.pitch > 2 }).toBe(true) // right and above centre look right and up
   const p = (await pose(ava))!
   expect(p.yaw).toBeLessThanOrEqual(10.01)
   expect(p.pitch).toBeLessThanOrEqual(6.01)
   await page.mouse.move(c.x - 30, c.y + 30, { steps: 4 })
-  await expect.poll(async () => { const q = await pose(ava); return !!q && q.yaw < -3 && q.pitch < -2 }).toBe(true)
+  await expect.poll(async () => { await page.mouse.move(c.x - 30, c.y + 30); const q = await pose(ava); return !!q && q.yaw < -3 && q.pitch < -2 }).toBe(true)
   await page.mouse.move(c.x + 300, c.y + 200, { steps: 4 })
   await expect.poll(() => pose(ava)).toBeNull()
 })
@@ -83,7 +84,7 @@ test('gallery: no rAF while idle: a settled pointer leaves no live avatar and no
   const base = await rate(1000)
   const c = await centre(ava)
   await page.mouse.move(c.x + 20, c.y, { steps: 4 })
-  await expect.poll(async () => (await pose(ava))?.yaw ?? 0).toBeGreaterThan(2)
+  await expect.poll(async () => { await page.mouse.move(c.x + 20, c.y); return (await pose(ava))?.yaw ?? 0 }).toBeGreaterThan(2)
   await expect(page.locator('.ava[data-live]')).toHaveCount(0) // settled on the look-at target with a still pointer
   const after = await rate(1000)
   expect(after).toBeLessThanOrEqual(base + 5)
@@ -143,6 +144,25 @@ test('reduced motion: the avatar ignores the pointer', async ({ page }) => {
   await page.waitForTimeout(200) // a negative: give a wrongly attached handler time to act
   expect(await pose(ava)).toBeNull()
   await expect(page.locator('.ava[data-live], .ava[data-drag]')).toHaveCount(0)
+  await page.mouse.up()
+})
+
+test('reduced motion turned on mid-hover or mid-drag drops the avatar to rest', async ({ page }) => {
+  const ava = await gallery(page)
+  await ava.scrollIntoViewIfNeeded()
+  const c = await centre(ava)
+  await page.mouse.move(c.x + 20, c.y - 20, { steps: 4 })
+  await expect.poll(async () => (await pose(ava))?.yaw ?? 0).toBeGreaterThan(2)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(() => pose(ava)).toBeNull()
+  await expect(page.locator('.ava[data-live]')).toHaveCount(0)
+  await page.emulateMedia({ reducedMotion: null })
+  await page.mouse.move(c.x, c.y, { steps: 4 })
+  await page.mouse.down(); await page.mouse.move(c.x + 120, c.y, { steps: 8 })
+  await expect(ava).toHaveAttribute('data-drag', '')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(ava).not.toHaveAttribute('data-drag')
+  await expect.poll(() => pose(ava)).toBeNull()
   await page.mouse.up()
 })
 
