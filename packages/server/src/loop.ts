@@ -1787,7 +1787,8 @@ export class Loop {
       guard.toolFails++
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind: 'error', round: guard.round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
-      return finish('error', `${err}${invalid ? `\n${invalid}` : ''}\n${note}`, true)
+      // The nudge is for the model only: on the stored entry it made every failure multi-line, so the owner's footer fell back to the generic reason.
+      return finish('error', err, true, `${err}${invalid ? `\n${invalid}` : ''}\n${note}`)
     }
   }
 
