@@ -18,7 +18,10 @@ import { estimateUsd, isPriced, tokensOf } from './usage.js'
 import { QUICK_SURE, quickChecksActive, triageChoice } from './decisions.js'
 import { abortJobs } from './plugins/jobs.js'
 import { ownerCtx } from './plugins/scope.js'
-import { FAST, providerOf, warmable } from './providers/models.js'
+import { FAST, providerOf, splitModel, warmable } from './providers/models.js'
+import { fireworksCaps } from './providers/fireworks.js'
+
+const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 import { pruneImages } from './transcript.js'
 import { guardContext, isContextOverflow } from './contextguard.js'
 import { contextWindow } from './context.js'
@@ -1052,6 +1055,11 @@ export class Loop {
           this.attachmentContent(t, m.attachments),
         ])
         system = await buildSystem(ctx, view, this.snapshotFor(view, t.mSessionId, { hint, extra: o.extraTools }), o.thread)
+        // The wire swaps an image for a text note only the model sees; without this the owner never learns the model was blind to it. Once per turn, owner turns only.
+        if (source === 'user' && !m.from && !m.wrapAs && (m.images?.length || att?.native.some((b) => b.type === 'image'))) {
+          const { provider, id } = splitModel(ctx.settings.modelFor(t.agent))
+          if (provider === 'fireworks' && !fireworksCaps(id).images) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
+        }
         const recalled = await recallP
         const noted: { text: string }[] = []
         for (const n of notes) if (n) { noted.push({ text: n.text }); noteItems.push(...(n.items ?? [])) }

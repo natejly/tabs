@@ -680,3 +680,23 @@ test('F1: interruptAll calls every plugin halt hook, sums its count and survives
     assert.equal(ctx.loop.interruptAll(), 5)
   } finally { cleanup() }
 })
+
+test('loop: an image sent to a model that cannot read images posts one notice per turn, none on a vision model or an unattended run', async () => {
+  const png = [{ mediaType: 'image/png', dataBase64: 'AAAA' }]
+  const run = async (model: string, initiator?: 'routine') => {
+    const claude = new FakeClaude([[text('a'), toolUse('t1', 'memory_note', { text: 'x' })], [text('b'), toolUse('t2', 'memory_note', { text: 'y' })], [text('done')]])
+    const { ctx, cleanup } = makeCtx(claude)
+    try {
+      const main = ctx.agents.ensureMain()
+      ctx.agents.update(main.id, { model })
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'i1', text: 'solve this', images: png, ...(initiator ? { initiator } : {}) })
+      await ctx.loop.idle(main.id)
+      assert.equal(claude.calls.length, 3)
+      return ctx.tx.page(main.id).filter((e) => e.body.kind === 'notice' && /can't read images/.test((e.body as { text: string }).text)).length
+    } finally { cleanup() }
+  }
+  assert.equal(await run('fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct'), 1)
+  assert.equal(await run('fireworks:accounts/fireworks/models/llama-v3p2-11b-vision-instruct'), 0)
+  assert.equal(await run('anthropic:claude-sonnet-5-5'), 0)
+  assert.equal(await run('fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', 'routine'), 0)
+})
