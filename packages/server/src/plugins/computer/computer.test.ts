@@ -160,7 +160,7 @@ test('deliver: text becomes a versioned Bot file; pdf and png keep their origina
     assert.equal(s.cards[0]!.type, 'computer.delivered')
     assert.deepEqual(s.cards[0]!.data.files.map((f: any) => f.name), ['notes.md', 'report.pdf', 'chart.png', 'bundle.zip'])
     assert.equal(s.cards[0]!.data.note, 'Q3')
-    assert.equal(s.ctx.inbox.list({ includeArchived: true }).filter((i) => i.kind === 'file').length, 0) // the card is the only trace: no Inbox row, so no phone buzz
+    assert.equal(s.ctx.inbox.list({ includeArchived: true }).filter((i) => i.kind === 'file').length, 0) // the card is the owner's only signal: no Inbox row (pingReason covers the phone)
     s.box.files.set('/home/box/notes.md', Buffer.from('# hi 2'))
     await s.run({ paths: ['notes.md'] })
     assert.equal(s.rows().find((f) => f.name === 'notes.md')!.version, 2) // same name: a new version
