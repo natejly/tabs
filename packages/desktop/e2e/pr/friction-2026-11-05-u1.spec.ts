@@ -1,5 +1,6 @@
 import { expect, test } from '../fixtures'
 
+// state is 'active' because that is what widgetPoster writes for deliver (it has no actions to close it); a 'done' card would render disabled.
 // A Bot's `deliver` shows the Delivered card in chat with Dev mode off (default); nothing opens by itself.
 test('computer.delivered is a card with Open, Save as, Reveal; Open shows the file in the side panel', async ({ page, env }) => {
   const api = (method: string, path: string, body?: unknown) =>
@@ -10,7 +11,7 @@ test('computer.delivered is a card with Open, Save as, Reveal; Open shows the fi
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
   const entries = [{
     seq: 1, updatedSeq: 1, entryId: 'u1d', agentId: env.throwaway, sessionId, createdAt: Date.now(),
-    body: { kind: 'widget', pluginId: 'computer', type: 'computer.delivered', state: 'done', fallback: 'fallback delivered u1', data: { files: [{ id: file.id, name, size: 36, kind: 'md', version: file.version }] } },
+    body: { kind: 'widget', pluginId: 'computer', type: 'computer.delivered', state: 'active', fallback: 'fallback delivered u1', data: { files: [{ id: file.id, name, size: 36, kind: 'md', version: file.version }] } },
   }]
   await page.addInitScript(({ id, entries }) => {
     const orig = window.fetch.bind(window)
