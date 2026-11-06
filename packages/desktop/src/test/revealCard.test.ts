@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { revealCard } from '../renderer/src/lib/talk/scroll'
+import { openAtTop, replyLanded, revealCard, type Newest } from '../renderer/src/lib/talk/scroll'
 
 type Sc = { block?: string; behavior?: string }
 /** A card in a scroller `client` px tall with 168px of bottom and 48px of top scroll padding. */
@@ -17,4 +17,24 @@ test('revealCard: a card that fits scrolls whole; a taller one scrolls its butto
   const a = fake(700, 300); revealCard(a.card, 'smooth'); assert.deepEqual(a.hits, ['card:nearest:smooth'])
   const b = fake(700, 600); revealCard(b.card); assert.deepEqual(b.hits, ['actions:nearest:auto']) // 700 - 216 = 484 < 600
   const c = fake(700, 600, false); revealCard(c.card); assert.deepEqual(c.hits, ['card:nearest:auto'])
+})
+
+const N = (id: string, reply = true, streaming = false): Newest => ({ id, reply, streaming })
+test('replyLanded: only a finished reply that is new, or just stopped streaming, after a baseline', () => {
+  assert.equal(replyLanded(null, N('a')), false) // load / reload
+  assert.equal(replyLanded(N('a'), N('b')), true)
+  assert.equal(replyLanded(N('a', true, true), N('a')), true) // streaming -> finished
+  assert.equal(replyLanded(N('a'), N('b', true, true)), false) // still streaming
+  assert.equal(replyLanded(N('a'), N('a')), false) // re-render
+  assert.equal(replyLanded(N('a'), N('b', false)), false) // user message, tool row
+  assert.equal(replyLanded(N('a'), null), false)
+})
+
+test('openAtTop: a row taller than the room aligns its top; one that fits is left alone', () => {
+  const hits: string[] = []
+  const row = (h: number) => ({ offsetHeight: h, scrollIntoView: (o: Sc) => hits.push(String(o.block)), closest: () => ({ clientHeight: 700 }) }) as unknown as HTMLElement
+  ;(globalThis as { getComputedStyle?: unknown }).getComputedStyle = () => ({ scrollPaddingTop: '48px', scrollPaddingBottom: '168px' })
+  assert.equal(openAtTop(row(484)), false) // exactly the room
+  assert.equal(openAtTop(row(485)), true)
+  assert.deepEqual(hits, ['start'])
 })
