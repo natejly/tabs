@@ -25,7 +25,7 @@ export function Presence({ agent, stop, turnStart, entryAt }: { agent: { id: str
   return (
     <div className={`presence${out && !busy ? ' out' : ''}`}>
       <BeanRower agent={agent} status={agent.status} size={64} fx={false} live />
-      {line && <div className="activity-line shimmer" role="status" aria-label={clock.spoken && !clock.replace ? `${line}. ${clock.spoken}` : line}>{line}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div>}
+      {line && <div className={`activity-line${clock.replace ? ' status-offline' : ' shimmer'}`} role="status" aria-label={clock.spoken && !clock.replace ? `${line}. ${clock.spoken}` : line}>{line}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div>}
       {stop}
     </div>
   )

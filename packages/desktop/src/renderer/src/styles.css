@@ -628,6 +628,8 @@ button.sysline:hover { color: var(--text-2); }
 .status-wrap { perspective: 240px; min-width: 0; max-width: 100%; }
 .status-flip { transform-origin: 50% 100%; animation: status-flip .2s ease-out, shimmer-text 2.2s linear infinite; }
 @keyframes status-flip { from { transform: rotateX(-60deg); opacity: 0; } }
+/* Offline is not work in progress: static, readable text, no sweep. */
+.activity-line.status-offline { color: var(--text-2); animation: none; }
 @media (prefers-reduced-motion: reduce) { .shimmer { animation: none; background: none; -webkit-text-fill-color: currentColor; } }
 @media (prefers-reduced-motion: reduce) { .status-flip { animation: none; } }
 .presence.out { opacity: 0; }

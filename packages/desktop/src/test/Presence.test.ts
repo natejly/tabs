@@ -31,3 +31,9 @@ test('StatusIndicator with onClick is a status-link button that keeps the shimme
   assert.match(html, /Working in the background/)
   assert.match(html, /<i class="lead-x"><\/i>/)
 })
+
+test('StatusIndicator on a wake with old entries and no owner turn shows no elapsed time and no No update', () => {
+  const html = renderToStaticMarkup(createElement(StatusIndicator, { agent: agent('a'), entryAt: Date.now() - 3 * 3600_000 }))
+  assert.match(html, />Thinking</)
+  assert.doesNotMatch(html, /·|No update/)
+})
