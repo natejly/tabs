@@ -15,6 +15,7 @@ import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { kvSet } from './db.js'
 import { systemBlocks } from './prompt.js'
 import { buildSnapshot } from './snapshot.js'
+import { outputTools } from './tools/output.js'
 
 type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 
@@ -252,6 +253,86 @@ test('L3: long results spill to a 0600 file; the model gets head+tail and output
     assert.ok((toolOut(ctx, main.id, 't1')!.output ?? '').length > 1000)
   })
 })
+
+test('L3: output_read query finds literal text in a spilled output, with line numbers and context, capped; a regex-looking query is just text', async () => {
+  await withCtx([[text('hi')]], async ({ ctx, main }) => {
+    const lines = Array.from({ length: 5000 }, (_, i) => (i === 1234 ? 'the NEEDLE is here' : i === 4000 ? 'a.*b (x+)+$ literal' : `filler line ${i} ${'y'.repeat(40)}`))
+    const { id } = ctx.outputs.put(main.id, lines.join('\n'))
+    const read = (i: Record<string, unknown>, agent = main) => outputTools[0].run({ id, ...i }, { ctx, t: { agent } } as never)
+    const hit = await read({ query: 'needle' })
+    assert.match(hit, /1235: the NEEDLE is here/)
+    assert.match(hit, /1233- filler line 1232 /)
+    assert.match(hit, /1237- filler line 1236 /)
+    assert.ok(hit.length < 1000, `${hit.length} chars`)
+    assert.match(await read({ query: '(x+)+$' }), /4001: a\.\*b \(x\+\)\+\$ literal/)
+    assert.match(await read({ query: '^filler.*$' }), /^\[no lines contain/)
+    const many = await read({ query: 'filler' })
+    assert.match(many, /showing the first 20/)
+    assert.ok(many.length < 9000, `${many.length} chars`)
+    assert.equal(await read({}), await read({ query: '' }) , 'an empty query is a normal paged read')
+    await assert.rejects(read({ query: 'x' }, ctx.agents.create({ name: 'Other' })), /unknown or has expired/)
+  })
+})
+
+test('L3: output_read query leaves the turn tainted by an untrusted source, same as a paged read', async () => {
+  for (const how of [{ query: 'needle' }, { offset: 0, limit: 50 }]) {
+    const script: Script = [
+      [toolUse('r1', 'read_big', {})],
+      (req) => [toolUse('r2', 'output_read', { id: JSON.stringify(req.messages).match(/id ([0-9a-f-]{36})/)![1], ...how })],
+      [toolUse('s1', 'send_thing', {})],
+      [text('done')],
+    ]
+    await withCtx(script, async ({ ctx, main }) => {
+      ctx.plugins.register({
+        id: 'mcp:reader', name: 'Reader', icon: 'mail', version: '1', description: 'reads', hot: ['read_big', 'send_thing'], outbound: ['send_thing'], untrusted: ['read_big'], defaultEnabled: false,
+        tools: [
+          { name: 'read_big', description: 'read', properties: {}, required: [], summary: () => 'Read', run: async () => `${'x'.repeat(2000)}\nneedle line` },
+          { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send', run: async () => 'sent' },
+        ],
+      })
+      ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
+      ctx.settings.put({ loop: { spillChars: 300 } })
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+      await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+      assert.ok(ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'), JSON.stringify(how))
+      const out = toolOut(ctx, main.id, 'r2')!.output ?? ''
+      if ('query' in how) assert.match(out, /needle line/)
+      ctx.approvals.resolve((entries(ctx, main.id, 'approval')[0].body as { approvalId: string }).approvalId, 'deny')
+      await ctx.loop.idle(main.id)
+    })
+  }
+})
+
+for (const src of ['read_big', 'plain_big'] as const)
+  for (const how of [{ query: 'needle' }, { offset: 0 }])
+    test(`L3: a later clean turn reading a spilled ${src === 'read_big' ? 'untrusted' : 'clean'} output by ${Object.keys(how)[0]} ${src === 'read_big' ? 'is tainted' : 'stays clean'}`, async () => {
+      let ctxRef!: Ctx
+      const script: Script = [
+        [toolUse('r1', src, {})], [text('read it')],
+        () => [toolUse('r2', 'output_read', { id: ctxRef.outputs.list(ctxRef.agents.ensureMain().id)[0]!.id, ...how })],
+        [toolUse('s1', 'send_thing', {})], [text('done')],
+      ]
+      await withCtx(script, async ({ ctx, main }) => {
+        ctxRef = ctx
+        ctx.plugins.register({
+          id: 'mcp:reader', name: 'Reader', icon: 'mail', version: '1', description: 'reads', hot: ['read_big', 'plain_big', 'send_thing'], outbound: ['send_thing'], untrusted: ['read_big'], defaultEnabled: false,
+          tools: [
+            ...['read_big', 'plain_big'].map((name) => ({ name, description: 'read', properties: {}, required: [] as string[], summary: () => 'Read', run: async () => `${'x'.repeat(2000)}\nneedle line` })),
+            { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send', run: async () => 'sent' },
+          ],
+        })
+        ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
+        ctx.settings.put({ loop: { spillChars: 300 } })
+        await run(ctx, main.id, 'm1', 'read')
+        assert.ok(!ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'))
+        ctx.agents.fresh(main.id) // a clean chat: nothing from turn 1 carries by itself
+        await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'now send' })
+        await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+        assert.equal(ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'), src === 'read_big')
+        ctx.approvals.resolve((entries(ctx, main.id, 'approval')[0].body as { approvalId: string }).approvalId, 'deny')
+        await ctx.loop.idle(main.id)
+      })
+    })
 
 // ---- L5 plan / L6 final step ----
 
