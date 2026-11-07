@@ -18,9 +18,9 @@ export function shownPaneTab(current: string, tabs: readonly PaneTab[]): PaneTab
 
 const CODING_RECENT_MS = 7 * 86_400_000
 
-/** A live session, or one from the last week: a Bot that never coded, or not lately, keeps the quiet pane. */
-export function codingActive(rows: { open: boolean; status: string | null; at: number }[], now = Date.now()): boolean {
-  return rows.some((r) => r.open || r.status === 'Running' || r.status === 'Waiting' || now - r.at < CODING_RECENT_MS)
+/** A live session, one a restart cut that Resume can continue, or one active in the last week: a Bot that never coded, or not lately, keeps the quiet pane. */
+export function codingActive(rows: { open: boolean; status: string | null; at: number; interrupted?: boolean }[], now = Date.now()): boolean {
+  return rows.some((r) => r.open || r.interrupted || r.status === 'Running' || r.status === 'Waiting' || now - r.at < CODING_RECENT_MS)
 }
 
 export function subagentsRunning(tasks: { agentId: string; kind: string; status: string }[], agentId: string): boolean {
