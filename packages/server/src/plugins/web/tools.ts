@@ -7,8 +7,9 @@ import { urlItem } from './present.js'
 import { domainTrusted } from '../../trusted.js'
 import type { Ctx } from '../../ctx.js'
 import { extract } from '../../uploads/extract.js'
-import { MB, NATIVE_PDF_BYTES } from '../../uploads/limits.js'
-import { S, str, type Target, type ToolDef } from '../../tools/types.js'
+import { FULL_TEXT_CHARS, MB, NATIVE_PDF_BYTES } from '../../uploads/limits.js'
+import { pageRange } from '../../tools/range.js'
+import { optNum, S, str, type Target, type ToolDef } from '../../tools/types.js'
 
 const MAX_BYTES = 1_000_000
 const MAX_CHARS = 20_000
@@ -69,6 +70,8 @@ interface FetchOpts {
   signal?: AbortSignal
   /** Total time for all hops and the body (default 45 s); the per-socket idle timeout alone lets a trickling server hold a turn. */
   deadlineMs?: number
+  /** PDF pages to return, 1-based inclusive [from, to] (without it, the first pages that fit). Other content ignores it, with a note. */
+  pages?: [number, number]
 }
 
 /**
@@ -117,24 +120,37 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
     const type = String(res.headers['content-type'] ?? 'text/plain')
     if (isPdf(type)) {
       if (res.cut) throw new Error(`That PDF is too large to read here (over ${PDF_MAX_BYTES / MB} MB)`)
-      return pdfText(res.body, sig, stopped)
+      return pdfText(res.body, sig, stopped, o.pages)
     }
     if (!/^(text\/|application\/(json|xml|xhtml))/i.test(type)) throw new Error(`Can't read this kind of content (${type.split(';')[0]})`)
     const text = res.body.toString('utf8')
-    return (/html/i.test(type) ? htmlToText(text) : text).slice(0, MAX_CHARS)
+    return (/html/i.test(type) ? htmlToText(text) : text).slice(0, MAX_CHARS) + (o.pages ? '\n\n[page and pages only apply to PDFs; this is not a PDF.]' : '')
   }
   throw new Error('Too many redirects')
 }
 
-/** Text of a PDF via the upload extractor (worker thread, own timeout). The race only stops the wait at the fetch deadline; the worker is bounded by its own timeout. */
-async function pdfText(body: Buffer, sig: AbortSignal, stopped: () => Error): Promise<string> {
+/** Text of a PDF via the upload extractor (worker thread, own timeout). The race only stops the wait at the fetch deadline; the worker is bounded by its own timeout. Whole pages from `want` (default the start) up to MAX_CHARS, with a note on the page count and how to continue. */
+async function pdfText(body: Buffer, sig: AbortSignal, stopped: () => Error, want?: [number, number]): Promise<string> {
   if (sig.aborted) throw stopped()
   let onAbort!: () => void
   const abort = new Promise<never>((_, no) => { onAbort = () => no(stopped()); sig.addEventListener('abort', onAbort, { once: true }) })
   try {
-    const r = await Promise.race([extract('pdf', body, MAX_CHARS), abort])
-    if (!r.text.trim()) throw new Error('This PDF has no readable text; it may be a scan')
-    return r.text // the extractor's own errors (password, corrupt) already read as plain sentences
+    const r = await Promise.race([extract('pdf', body, FULL_TEXT_CHARS), abort])
+    if (!r.text.trim()) throw new Error('This PDF has no readable text; it may be a scan') // the extractor's own errors (password, corrupt) already read as plain sentences
+    const text = r.text.split(/^--- page \d+ ---\n\n/m).slice(1)
+    const total = r.pages ?? text.length, from = want?.[0] ?? 1, to = Math.min(want?.[1] ?? total, total)
+    if (from > total) throw new Error(`This PDF has ${total} pages`)
+    const out: string[] = []
+    let chars = 0, p = from
+    for (; p <= to; p++) {
+      const t = `--- page ${p} ---\n\n${(text[p - 1] ?? '').trimEnd()}`
+      if (out.length && chars + t.length > MAX_CHARS) break
+      out.push(t.slice(0, MAX_CHARS))
+      chars += t.length
+    }
+    const last = p - 1
+    const more = last < total ? `. For more, call web_fetch again with the same url and pages "${last + 1}-${Math.min(total, last + out.length)}" (or page ${last + 1})` : ''
+    return out.join('\n\n') + (want || more ? `\n\n[${out.length === 1 ? `Page ${from}` : `Pages ${from}-${last}`} of ${total}${more}]` : '')
   } finally { sig.removeEventListener('abort', onAbort); abort.catch(() => {}) }
 }
 
@@ -152,7 +168,7 @@ export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
   description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages.',
-  properties: { url: S('Full http(s) URL') },
+  properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"') },
   required: ['url'],
   outboundWhenTainted: true,
   taintGate: (i, c) => !(c && trustedUrl(String(i.url ?? ''), getSites(c.ctx))) && fetchNeedsAsk(String(i.url ?? ''), { seen: c?.turn.seen }), // a trusted host never asks; see fetchNeedsAsk for the ceiling
@@ -161,7 +177,15 @@ export const webFetchTool: ToolDef = {
   alwaysSite: (i) => siteOfUrl(String(i.url ?? '')), // the kernel adds it via the owner-only trusted-sites path
   summary: (i) => `Fetch ${String(i.url ?? '')}`,
   present: async (_c, i) => ({ title: 'Fetch a web page?', items: [urlItem(String(i.url ?? ''))] }),
-  run: async (i, c) => fetchPage(cleanUrl(str(i.url, 'url')), { signal: c.signal }),
+  run: async (i, c) => fetchPage(cleanUrl(str(i.url, 'url')), { signal: c.signal, pages: pagesOf(i) }),
+}
+/** `pages` ("3", "1-4") wins over `page`, as attachment_read; undefined when neither is given. */
+export function pagesOf(i: Record<string, unknown>): [number, number] | undefined {
+  if (typeof i.pages === 'string' && i.pages) return pageRange(i.pages)
+  const p = optNum(i.page)
+  if (p === undefined) return undefined
+  if (!Number.isInteger(p) || p < 1) throw new Error('page is a PDF page number, 1 or more')
+  return [p, p]
 }
 /** The host the configured search provider calls (undefined when it has none, or no provider). */
 const providerHost = (c: { ctx: Ctx; t: Target }): string | undefined => { try { return c.ctx.slots.get('search', { agent: c.t.agent }).host } catch { return undefined } }
