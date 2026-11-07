@@ -27,12 +27,13 @@ export function zip(entries: Record<string, string | Buffer>, declare?: number):
 }
 
 /** One page per string; null = no text layer. `encrypt` adds a Standard handler pdf.js cannot open without a password. */
-export function pdf(pages: (string | null)[], encrypt = false): Buffer {
+/** `leading` is the line step in points; a tiny one packs a whole book page of text on one sheet. */
+export function pdf(pages: (string | null)[], encrypt = false, leading = 14): Buffer {
   const objs: string[] = []
   const kids = pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')
   objs.push('<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
   pages.forEach((t, i) => {
-    const body = t === null ? '0 0 m 10 10 l S' : `BT /F1 12 Tf 72 700 Td ${t.split('\n').map((l) => `(${l.replace(/[()\\]/g, '\\$&')}) Tj 0 -14 Td`).join(' ')} ET`
+    const body = t === null ? '0 0 m 10 10 l S' : `BT /F1 12 Tf 72 700 Td ${t.split('\n').map((l) => `(${l.replace(/[()\\]/g, '\\$&')}) Tj 0 -${leading} Td`).join(' ')} ET`
     objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`, `<< /Length ${body.length} >>\nstream\n${body}\nendstream`)
   })
   if (encrypt) objs.push(`<< /Filter /Standard /V 1 /R 2 /O <${'ab'.repeat(32)}> /U <${'cd'.repeat(32)}> /P -4 >>`)
