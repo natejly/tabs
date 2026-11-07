@@ -61,10 +61,14 @@ test('palette: type-to-filter keeps every match visible', async ({ page }) => {
 
 test('palette: ArrowUp from the top wraps to the last item, scrolled into view', async ({ page }) => {
   await open(page)
+  // Sections run Bots, Actions (… Routines, New routine), Apps (Memory). Apps arrive from /api/apps after the palette opens, and the selection is an index, so wait for the final list before wrapping.
+  await expect(page.locator('.palette-list li', { hasText: 'Memory' })).toBeVisible()
   await page.keyboard.press('ArrowUp')
   const sel = page.locator('.palette-list li[aria-selected=true]')
-  await expect(sel).toContainText('New routine') // the last action since #126 is New routine; New crew is two before it (after Routines)
+  await expect(sel).toContainText('Memory')
   await expectInside(sel, page.locator('.palette-list'), 'last row scrolled into view')
+  await page.keyboard.press('ArrowUp')
+  await expect(sel).toContainText('New routine')
   await page.keyboard.press('ArrowUp')
   await page.keyboard.press('ArrowUp')
   await expect(sel).toContainText('New crew')
