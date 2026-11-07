@@ -13,6 +13,8 @@ import { optNum, S, str, type Target, type ToolDef } from '../../tools/types.js'
 
 const MAX_BYTES = 1_000_000
 const MAX_CHARS = 20_000
+/** One PDF page is returned whole up to this (the loop spills a long result so output_read reaches the rest); longer than this is cut, with a note. Well inside the extractor's budget, which only stops between pages. */
+const PAGE_CEILING = 200_000
 const MAX_REDIRECTS = 5
 /** Course notes and papers are PDFs of a few MB; a cut-off PDF cannot be parsed, so these get the same ceiling as native PDF attachments. */
 const PDF_MAX_BYTES = NATIVE_PDF_BYTES
@@ -140,16 +142,18 @@ async function pdfText(body: Buffer, sig: AbortSignal, stopped: () => Error, wan
     const text = r.pageTexts ?? [], total = r.pages ?? 0, from = want?.[0] ?? 1, to = Math.min(want?.[1] ?? total, total)
     if (from > total) throw new Error(`This PDF has ${total} pages`)
     const out: string[] = []
-    let chars = 0, p = from
+    let chars = 0, p = from, cutPage = 0
     for (; p <= to; p++) {
       const t = `--- page ${p} ---\n\n${(text[p - from] ?? '').trimEnd()}`
       if (out.length && chars + t.length > MAX_CHARS) break
-      out.push(t.slice(0, MAX_CHARS))
+      out.push(t.slice(0, PAGE_CEILING)) // only the first page can exceed MAX_CHARS; a later one that does ends the loop above
+      if (t.length > PAGE_CEILING) cutPage = p
       chars += t.length
     }
     const last = p - 1
     const more = last < total ? `. For more, call web_fetch again with the same url and pages "${last + 1}-${Math.min(total, last + out.length)}" (or page ${last + 1})` : ''
-    return out.join('\n\n') + (want || more ? `\n\n[${out.length === 1 ? `Page ${from}` : `Pages ${from}-${last}`} of ${total}${more}]` : '')
+    const cutNote = cutPage ? `\n\n[Page ${cutPage} was cut at ${PAGE_CEILING.toLocaleString('en-US')} characters; the rest of that page is not shown.]` : ''
+    return out.join('\n\n') + cutNote + (want || more ? `\n\n[${out.length === 1 ? `Page ${from}` : `Pages ${from}-${last}`} of ${total}${more}]` : '')
   } finally { sig.removeEventListener('abort', onAbort); abort.catch(() => {}) }
 }
 

@@ -611,6 +611,19 @@ test('tools: a changed tool set between turns spawns a new process and seeds; an
   } finally { r.cleanup() }
 })
 
+test('memory: a note that makes a compression due, and the nap it asks for, run in one turn on one process', async () => {
+  const counts: Record<string, number> = {}
+  const r = loopRig({ turns: [[{ blocks: [U('n1', 'memory_note', { text: 'fact one' })] }, { blocks: [U('n2', 'memory_note', { text: 'fact two' })] }, { blocks: [U('n3', 'memory_nap', { range: '0-1', text: 'facts one and two' })] }, T('done')]] }, counts)
+  try {
+    r.ctx.agents.update(r.main.id, { plugins: ['core', 'gp', 'memory'] })
+    await r.ask('remember two things')
+    await r.ctx.loop.idle(r.main.id)
+    assert.equal(r.of('start').filter((e) => e.argv.includes('--input-format')).length, 1, 'the tool list did not change, so the long-lived process was not restarted') // the other start is memory_note's one-shot check
+    assert.deepEqual(r.of('call').map((c) => [c.id, c.isError]), [['n1', false], ['n2', false], ['n3', false]])
+    assert.match(r.of('call')[2]!.text, /0-1 saved/)
+  } finally { r.cleanup() }
+})
+
 // Seeds keep pictures and files ----------------------------------------------------------------------------------------------------
 
 const img = (data: string) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data } })

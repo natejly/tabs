@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { offline } from '../../offline.js'
 
 export interface CliDeps { shell: () => string | undefined; bundled: () => string | undefined; home: string; ok: (p: string) => boolean
   /** Try the owner's installed CLI before the SDK's bundled binary (the one whose login `claude auth status` reports). */
@@ -16,7 +17,7 @@ function bundledBinary(): string | undefined {
 }
 const defaults: CliDeps = {
   // packaged GUI apps get a minimal PATH, so ask the user's login shell
-  shell: () => { try { return execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', 'command -v claude'], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n').pop() || undefined } catch { return undefined } },
+  shell: () => { if (offline()) return undefined; try { return execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', 'command -v claude'], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n').pop() || undefined } catch { return undefined } },
   bundled: bundledBinary,
   home: os.homedir(),
   ok: (p) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile() } catch { return false } },

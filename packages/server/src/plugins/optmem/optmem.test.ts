@@ -122,28 +122,18 @@ test('nap: a line over the limit is cut to fit, not refused, and the reply says 
   })
 })
 
-test('memory_nap is in the tool list only while a compression is due (own or shared), so it needs no tool_search', async () => {
+test('memory_nap is always in the tool list, so the nap a memory_note asks for works in that same turn and the list never flips', async () => {
   await withCtx([], async ({ ctx, a }) => {
     const agent = ctx.agents.get(a)!
-    const has = () => buildSnapshot(ctx, agent).owner.has('memory_nap')
-    assert.equal(has(), false)
-    fill(ctx, a, 1)
-    assert.equal(has(), false)
-    fill(ctx, a, 1)
-    assert.equal(has(), true)
-    for (const p of ['claude-cli', 'openai', 'anthropic']) {
-      const s = buildSnapshot(ctx, agent, { provider: p as never })
-      assert.ok(s.defs.some((d) => d.name === 'memory_nap') && s.params.some((t) => (t as { name?: string }).name === 'memory_nap'), p) // sent to the model and callable now, not behind tool_search
-    }
+    const listed = (p?: string) => { const s = buildSnapshot(ctx, agent, p ? { provider: p as never } : {}); return s.owner.has('memory_nap') && s.defs.some((d) => d.name === 'memory_nap') && s.params.some((t) => (t as { name?: string }).name === 'memory_nap') }
+    const seen: boolean[] = []
+    for (const p of ['claude-cli', 'openai', 'anthropic']) assert.ok(listed(p), `${p}: not due`) // sent to the model and callable, not behind tool_search
+    seen.push(listed())
+    fill(ctx, a, 2) // a second note makes a block due: the snapshot built before it must already hold the tool
+    seen.push(listed())
     await nap(ctx, a)
-    assert.equal(has(), false)
-    const pin = { session: agent.currentSessionId, blocks: ['Your memory, oldest first (2 memories).\nCall memory_nap {range: "0-1", text: "<your line>"}'] }
-    kvSet(ctx.db, `optmem.wake:${a}`, JSON.stringify(pin))
-    assert.equal(has(), true, 'a chat whose pinned wake asked for a nap keeps the tool, so a stale nap line never points at a missing tool')
-    kvSet(ctx.db, `optmem.wake:${a}`, JSON.stringify({ ...pin, session: 'other-chat' }))
-    assert.equal(has(), false)
-    mem(ctx).append(OWNER, 'o1'); mem(ctx).append(OWNER, 'o2')
-    assert.equal(has(), true, 'a due shared compression counts')
+    seen.push(listed())
+    assert.deepEqual(seen, [true, true, true])
   })
 })
 

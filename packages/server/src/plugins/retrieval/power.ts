@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { offline } from '../../offline.js'
 
 export type Policy = 'full' | 'trickle' | 'paused'
 
@@ -8,7 +9,7 @@ export function parsePower(out: string): { ac: boolean; pct?: number } {
 }
 /** Mains vs battery. Anything but macOS, or any failure, counts as plugged in. */
 export function readPower(): { ac: boolean; pct?: number } {
-  if (process.platform !== 'darwin') return { ac: true }
+  if (process.platform !== 'darwin' || offline()) return { ac: true }
   try { return parsePower(execFileSync('pmset', ['-g', 'batt'], { encoding: 'utf8', timeout: 3000 })) } catch { return { ac: true } }
 }
 
