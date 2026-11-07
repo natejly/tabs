@@ -390,7 +390,7 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
   await expect(head).not.toHaveAttribute('aria-expanded', /.*/)
   await shot('tasks-folded')
   await head.click()
-  const log = pane.getByRole('log', { name: 'Subagent conversation' })
+  const log = pane.getByRole('log', { name: 'Helper conversation' })
   await expect(log).toBeVisible()
   await expect(log.locator('h1, h2').first()).toBeVisible()
   await expect(log.locator('pre').first()).toBeVisible()

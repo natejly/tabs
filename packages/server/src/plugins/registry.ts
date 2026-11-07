@@ -201,9 +201,12 @@ export class Plugins {
   }
 
   /** Settings > Plugins: the owner turned this plugin off for the whole app. */
-  isOff(id: string): boolean {
-    if (id === CORE_PLUGIN || this.map.get(id)?.partOfCore) return false // a stale disabledPlugins entry must not turn off a folded plugin
-    return this.ctx.settings.get().disabledPlugins.includes(id)
+  isOff(id: string): boolean { return this.offTest()(id) }
+
+  /** `isOff` for a loop over many plugins: settings are read (and parsed) once, not once per plugin. */
+  offTest(): (id: string) => boolean {
+    const off = this.ctx.settings.get().disabledPlugins
+    return (id) => id !== CORE_PLUGIN && !this.map.get(id)?.partOfCore && off.includes(id) // a stale disabledPlugins entry must not turn off a folded plugin
   }
 
   /** A skill that a plugin manages (source `pkg:<id>`) is usable only while that plugin is ready. */
