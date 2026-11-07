@@ -6,7 +6,8 @@ export const OUTPUT_TTL_MS = 7 * 86_400_000
 const ID = /^[0-9a-f-]{36}$/
 const STORE_MAX = 5_000_000 // chars kept per spilled output
 
-interface Meta { agentId: string; source?: string; chars: number; createdAt: number }
+/** `taint`: the turn that stored this had read untrusted content (these sources); reading it back taints the reader. Absent on outputs stored before this existed (7-day TTL): read as clean. */
+interface Meta { agentId: string; source?: string; taint?: string[]; chars: number; createdAt: number }
 
 /** L3: spilled tool results. `outputs/<id>.txt` (0600) + `<id>.json` metadata; deleted after 7 days or when their source plugin is revoked (P6). */
 export class Outputs {
@@ -17,24 +18,24 @@ export class Outputs {
     fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 })
   }
 
-  put(agentId: string, text: string, source?: string): { id: string; chars: number } {
+  put(agentId: string, text: string, source?: string, taint?: string[]): { id: string; chars: number } {
     this.maybeSweep()
     const id = uid()
     const body = text.slice(0, STORE_MAX)
-    const meta: Meta = { agentId, chars: body.length, createdAt: Date.now(), ...(source ? { source } : {}) }
+    const meta: Meta = { agentId, chars: body.length, createdAt: Date.now(), ...(source ? { source } : {}), ...(taint ? { taint } : {}) }
     fs.writeFileSync(path.join(this.dir, `${id}.txt`), body, { mode: 0o600 })
     fs.writeFileSync(path.join(this.dir, `${id}.json`), JSON.stringify(meta), { mode: 0o600 })
     return { id, chars: body.length }
   }
 
   /** undefined when the id is unknown, expired or belongs to another Bot. */
-  read(agentId: string, id: string, offset: number, limit: number): { text: string; total: number } | undefined {
+  read(agentId: string, id: string, offset: number, limit: number): { text: string; total: number; taint?: string[] } | undefined {
     if (!ID.test(id)) return undefined
     try {
       const meta = JSON.parse(fs.readFileSync(path.join(this.dir, `${id}.json`), 'utf8')) as Meta
       if (meta.agentId !== agentId) return undefined
       const all = fs.readFileSync(path.join(this.dir, `${id}.txt`), 'utf8')
-      return { text: all.slice(offset, offset + limit), total: all.length }
+      return { text: all.slice(offset, offset + limit), total: all.length, ...(meta.taint ? { taint: meta.taint } : {}) }
     } catch {
       return undefined
     }

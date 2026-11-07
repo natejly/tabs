@@ -1825,7 +1825,7 @@ export class Loop {
       // L3: long results are stored server-side; the model gets head + tail and reads the rest with output_read.
       const spill = ctx.settings.contextFor(t.agent).spillChars
       if (!bridged && u.name !== 'output_read' && out.length > spill) {
-        const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name))
+        const { id } = ctx.outputs.put(t.agent.id, out, snap.owner.get(u.name), turn.tainted ? [...turn.sources] : undefined) // a spill from a tainted turn taints whoever reads it back
         return finish('done', out, false, spillView(out, id, spill) + undoNote)
       }
       return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
