@@ -123,6 +123,8 @@ interface Queued {
   plain?: boolean
   /** A.2: the plan checkpoint and card from before this message stay open for it (Build after submit_plan). */
   keepPlan?: boolean
+  /** The chat an owner message was sent in: it runs and is answered there, even after New chat. */
+  sid?: string
   /** A preempted task wake running again: its text is already in the history, so it is not appended a second time. */
   rerun?: boolean
 }
@@ -344,6 +346,7 @@ export class BlockStreams implements StreamHandlers {
       const kind = fb.type === 'text' ? 'text' : 'thinking'
       const b = this.blocks.find((x) => x.kind === kind && !used.has(x)) ?? (this.blocks[this.blocks.push({ kind, buf: '', last: 0 }) - 1]!)
       used.add(b)
+      if (b.entryId && fb.type === 'text' && isNoReply(fb.text)) { this.flush(b, false); return } // streamed, then the final said NO_REPLY: close what the owner already saw, no alarm, no blank row
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.hold) {
         if (b.kind === 'text' && stripNoReply(b.buf).trim()) this.hold(stripNoReply(b.buf))
@@ -458,7 +461,7 @@ export class Loop {
       ...(preface ? { preface } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
-      ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
+      ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' ? { sid: agent.currentSessionId } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
     if (initiator !== 'heartbeat' && !req.hidden)
       ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
@@ -728,7 +731,7 @@ export class Loop {
     if (m) this.unsteer(m)
     if (m?.initiator === 'user') {
       let prev = m
-      while (run.queue[0]?.initiator === 'user' && run.queue[0].at - prev.at < this.batchMs) {
+      while (run.queue[0]?.initiator === 'user' && run.queue[0].sid === m.sid && run.queue[0].at - prev.at < this.batchMs) { // one chat per merged turn
         const n = run.queue.shift() as Queued
         this.unsteer(n)
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
@@ -792,7 +795,10 @@ export class Loop {
     this.ctx.approvals.clearSteers(agentId)
     // A worker result dropped here is not replayed (L6), but the owner is told it arrived and where it is.
     const agent = this.ctx.agents.get(agentId)
-    if (agent) for (const q of run.queue) if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. The full result is in Tasks.` })
+    if (agent) for (const q of run.queue) {
+      if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. The full result is in Tasks.` })
+      else if (q.initiator === 'agent' && q.why && !q.from) this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A report arrived while the Bot was stopped and was not passed on: ${q.why}. The session and its last message are in the Coding tab.` }) // a Claude Code report (the only hidden agent hand-off that carries a why)
+    }
     run.queue.length = 0
     this.save(agentId, run)
     run.abort.abort()
@@ -981,16 +987,17 @@ export class Loop {
         const link = () => ac.abort()
         if (run.abort.signal.aborted) ac.abort()
         else run.abort.signal.addEventListener('abort', link, { once: true })
+        const sid = m.initiator === 'user' && m.sid ? m.sid : agent.currentSessionId // an owner message runs in the chat it was sent in
         if (m.initiator === 'user') {
-          run.turn = { messageId: m.messageId, text: m.text, ac, sid: agent.currentSessionId }
-          run.turnStartLen = ctx.msgs.load(agent.currentSessionId).length
+          run.turn = { messageId: m.messageId, text: m.text, ac, sid }
+          run.turnStartLen = ctx.msgs.load(sid).length
           this.answering(agentId, m.messageId, true)
         }
         try {
           if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel, m.turnModelBy)
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, ac.signal, m.why ?? 'Heartbeat check')
           else {
-            const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+            const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
             const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) })
             if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId))
           }
@@ -1275,6 +1282,7 @@ export class Loop {
     }
     const chat = this.chatTaint.get(t.mSessionId) ?? this.chatTaint.set(t.mSessionId, new Set()).get(t.mSessionId)!
     turn.chat = chat
+    for (const s of o.inheritSources ?? []) chat.add(s) // a hand-off from a tainted worker taints the chat like a read does
     turn.chatPrior = chat.size > 0
     seen.turn = turn
     if (o.continuePlan) {

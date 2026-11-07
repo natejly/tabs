@@ -3,7 +3,10 @@ import { test } from 'node:test'
 import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { newRec } from './plugins/claude-code/fakesdk.js'
+import { report } from './plugins/claude-code/runner.js'
 import { createApp } from './http.js'
+import { BlockStreams } from './loop.js'
 import { loadCheckpoint, saveCheckpoint } from './checkpoint.js'
 import { floorIdle } from './plugins/crew/driver.js'
 import { createCrew } from './plugins/crew/store.js'
@@ -725,9 +728,11 @@ test('A: a SQLite failure in the post-reply bookkeeping logs and the finished re
 })
 
 test('B: when a turn ends, no streamed block is left open; a leak is closed and logged as an invariant', async () => {
-  // The stream shows "Hello" but the final message is NO_REPLY: finish() skips the entry it already opened (repro D).
+  // finish() never ran for the streamed block (stubbed): the terminal sweep closes it and logs the alarm.
   const claude = new FakeClaude([[text('NO_REPLY')]])
   claude.stream = async (req, h) => { claude.calls.push(req); h.start('text'); h.delta('text', 'Hello there'); return { id: 'm', type: 'message', role: 'assistant', model: req.model, content: [text('NO_REPLY')], stop_reason: 'end_turn' } as never }
+  const finish = BlockStreams.prototype.finish
+  BlockStreams.prototype.finish = function () {}
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
@@ -737,6 +742,22 @@ test('B: when a turn ends, no streamed block is left open; a leak is closed and 
     const rows = (ctx.db.prepare("SELECT data FROM audit WHERE kind='invariant'").all() as { data: string }[]).map((r) => JSON.parse(r.data))
     assert.ok(rows.length >= 1) // an owner turn is nudged once, so each round leaks
     assert.match(rows[0].what, /open/)
+  } finally { BlockStreams.prototype.finish = finish; cleanup() }
+})
+
+test('B: streamed text followed by a final NO_REPLY closes as intended: no alarm, no blank row, what the owner saw stays', async () => {
+  const claude = new FakeClaude([[text('NO_REPLY')]])
+  claude.stream = async (req, h) => { claude.calls.push(req); h.start('text'); h.delta('text', 'Hello there'); return { id: 'm', type: 'message', role: 'assistant', model: req.model, content: [text('NO_REPLY')], stop_reason: 'end_turn' } as never }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(open(ctx, main.id), [])
+    assert.equal((ctx.db.prepare("SELECT 1 FROM audit WHERE kind='invariant'").all() as unknown[]).length, 0)
+    const texts = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : []))
+    assert.ok(texts.every((t) => t.trim()), `blank row: ${JSON.stringify(texts)}`)
+    assert.ok(texts.includes('Hello there'))
   } finally { cleanup() }
 })
 
@@ -780,6 +801,39 @@ test('C: a message sent after New chat is not steered into the old chat\'s turn;
     assert.deepEqual(inSession(newSid), ['user_message:NEWCHATQUESTION', 'assistant_text:new answer'])
     assert.equal(JSON.stringify(claude.calls[0].messages).includes('NEWCHATQUESTION'), false)
     assert.equal(JSON.stringify(claude.calls[1].messages).includes('old question'), false)
+  } finally { cleanup() }
+})
+
+test('C2: a message queued in the old chat (Alt+Enter) is answered in the old chat after New chat, and the new chat stays empty', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let began = 0
+  const claude = new FakeClaude([[text('first answer')], [text('queued answer')], [text('new chat answer')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (!began++) { began = 1; await gate }
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const oldSid = main.currentSessionId
+    await send(ctx, main.id, 'a', 'first question')
+    await waitFor(() => began === 1)
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'QUEUED-IN-OLD-CHAT', queue: true })).mode, 'queued')
+    const newSid = ctx.agents.fresh(main.id).currentSessionId
+    release()
+    await ctx.loop.idle(main.id)
+    const inSession = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'assistant_text' || e.body.kind === 'user_message' ? [`${e.body.kind}:${e.body.text}`] : []))
+    assert.equal(inSession(oldSid).length, 4)
+    assert.ok(inSession(oldSid).includes('assistant_text:queued answer'), 'the queued message is answered where it was asked')
+    assert.deepEqual(inSession(newSid), [], 'nothing leaks into the new chat')
+    assert.equal(JSON.stringify(ctx.msgs.load(newSid)).includes('QUEUED-IN-OLD-CHAT'), false)
+    // and the new chat still works on its own
+    await send(ctx, main.id, 'c', 'fresh question')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(inSession(newSid), ['user_message:fresh question', 'assistant_text:new chat answer'])
+    assert.equal(JSON.stringify(claude.calls[2].messages).includes('QUEUED-IN-OLD-CHAT'), false)
   } finally { cleanup() }
 })
 
@@ -865,5 +919,31 @@ test('G: a full Stop that drops a queued worker result posts a notice saying whe
     assert.match(ns[0], /Subagent "Scan" finished/)
     assert.match(ns[0], /Tasks/)
     assert.equal(claude.calls.length, 0) // the hung call never recorded, and nothing was replayed
+  } finally { cleanup() }
+})
+
+test('G2: a full Stop that drops a queued Claude Code report names the session and says where it is, and replays nothing', async () => {
+  const claude = new FakeClaude([[], [text('replayed?')]])
+  const orig = claude.stream.bind(claude)
+  let hung = 0
+  claude.stream = async (req, h) => {
+    if (hung++ === 0) return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'u1', 'work on it')
+    await waitFor(() => hung === 1)
+    report(ctx, newRec(main.id, '/w', { id: 'sess-42', title: 'Fix login', lastText: 'done' }), 'finished its turn')
+    await waitFor(() => (ctx.loop as unknown as { runs: Map<string, { queue: unknown[] }> }).runs.get(main.id)!.queue.length === 1)
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(ns.length, 1)
+    assert.match(ns[0], /Fix login/)
+    assert.match(ns[0], /sess-42/)
+    assert.match(ns[0], /Coding tab/)
+    assert.equal(claude.calls.length, 0)
   } finally { cleanup() }
 })

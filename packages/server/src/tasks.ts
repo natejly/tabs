@@ -168,7 +168,7 @@ export class Tasks {
       if (t.watchPid && t.pid && t.where === 'box') continue
       if (t.watchPid && t.pid && pidAlive(t.pid)) continue
       if (t.watchPid && t.pid) this.close(t, 'failed', readExit(t.logPath), 'process was gone after restart')
-      else this.finish(t.id, 'failed', 'server restarted')
+      else this.finish(t.id, 'failed', 'server restarted', !t.handle?.startsWith('claude-code:')) // a Claude Code session already got its restart notice (recoverSessions); a wake here would start a model turn at boot
     }
   }
 
