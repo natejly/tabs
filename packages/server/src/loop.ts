@@ -147,6 +147,8 @@ class Run {
   turnAt = 0
   lastUserAt = 0
   resume?: { source: Initiator }
+  /** The old-chat turn the "waiting" notice was already posted for. */
+  waitNoted?: string
   /** The queued message whose turn is executing now (a preempted routine/task is re-queued). */
   turnQ?: Queued
 }
@@ -481,7 +483,15 @@ export class Loop {
       this.onSteer(agent, active!.turnAt, q)
       return { dispatched: true, mode: 'steered' }
     }
-    if (active) return { dispatched: true, mode: 'queued' }
+    if (active) {
+      // New chat while the old chat's reply is still running: say why this message waits, once per wait. The transcript only; the model never sees it.
+      const t = active.turn
+      if (q.initiator === 'user' && t && !t.ac.signal.aborted && t.sid !== agent.currentSessionId && active.waitNoted !== t.messageId) {
+        active.waitNoted = t.messageId
+        ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'Your message is waiting for a reply that is still running in the previous chat. It will start when that reply ends. To end it now, press "Stop this reply".' })
+      }
+      return { dispatched: true, mode: 'queued' }
+    }
     this.runs.set(agent.id, run)
     if (q.initiator === 'user') ctx.agents.setStatus(agent.id, 'thinking') // before the batch wait, so the chat shows working as soon as the send lands
     run.done = this.drain(agent.id, run)
