@@ -81,7 +81,7 @@ test('a Bot that never coded, or not lately, keeps the quiet pane', async ({ pag
   await expect(codingTab(page)).toHaveCount(0)
   await page.getByRole('tab', { name: 'Details' }).click()
   await expect(page.getByText('Nothing here yet')).toBeVisible()
-  await load(page, { sessions: [session(env.throwaway, { createdAt: Date.now() - 30 * DAY })], tasks: [] })
+  await load(page, { sessions: [session(env.throwaway, { createdAt: Date.now() - 30 * DAY, endedAt: Date.now() - 30 * DAY + 60_000 })], tasks: [] })
   await openBot(page, env.throwaway)
   await page.waitForTimeout(1500)
   await expect(codingTab(page)).toHaveCount(0)
