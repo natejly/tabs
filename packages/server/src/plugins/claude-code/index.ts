@@ -1,4 +1,5 @@
 import { CODE_SESSION_STATES, type CodeCardData } from '@boathouse/protocol'
+import { wakeRuns } from '../../errors.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
@@ -49,6 +50,10 @@ const plugin: PluginManifest = {
   app: true,
   description: 'Claude Code sessions your Bot runs in your repos, with approvals',
   tools: codeTools,
+  // Where a finished session only posts a notice (wakeRuns false), the Bot must not promise to report back: it never gets the turn.
+  context: (ctx, agent, has) => has('claude_code_status') && !wakeRuns(ctx, agent.id)
+    ? "On this plan, a finished Claude Code session won't start a turn for you. Don't promise to report back on your own; tell the owner to ask, or check with claude_code_status when they do."
+    : undefined,
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / pick_repo via WidgetCards.custom: no `cards` here
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
