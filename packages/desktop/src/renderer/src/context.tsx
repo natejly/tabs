@@ -72,6 +72,8 @@ interface AppState {
   resume(): Promise<void>
   /** False once the live stream has been down for 3 s after it first opened (server restart, network drop). */
   offline: boolean
+  /** When this Bot last had any entry, delta or activity event on the live stream (client clock). Read it on a timer; it never re-renders. */
+  eventAt(agentId: string): number | undefined
   unread: Set<string>
   /** Raw newest owner/assistant text per Bot (expanded sidebar preview); live from 'entry' events. */
   previews: Record<string, string>
@@ -355,6 +357,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [ready])
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
+  const seenAt = useRef<Record<string, number>>({})
   const connected = useEvents({
     activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
@@ -362,6 +365,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
+        seenAt.current[e.agentId] = seenAt.current[e.authorAgentId ?? e.agentId] = Date.now()
         const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
         setFailedChats((m) => failedAfter(m, e))
@@ -371,7 +375,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
       } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
-      else if (m.channel === 'activity') setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } })
+      else if (m.channel === 'activity') { seenAt.current[m.data.agentId] = Date.now(); setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } }) }
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
@@ -410,7 +414,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
-    offline,
+    offline, eventAt: (id) => seenAt.current[id],
     unread, previews, failedChats, markRead, switcherOpen, setSwitcherOpen, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
