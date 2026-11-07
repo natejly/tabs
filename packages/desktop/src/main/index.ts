@@ -1,3 +1,4 @@
+import { quitOnSignal } from './signalQuit'
 import { existsSync, readdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -253,6 +254,8 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     quitTimer = setTimeout(() => { lifecycle.isQuitting = false }, 10_000)
     quitTimer.unref()
   })
+  // Electron skips before-quit/will-quit on a signal; route SIGTERM/SIGINT through a normal quit so children are stopped.
+  for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => quitOnSignal({ quit: () => app.quit(), exit: (c) => app.exit(c) })(sig))
   app.on('will-quit', () => {
     clearTimeout(quitTimer)
     desktopPlugins.release()
