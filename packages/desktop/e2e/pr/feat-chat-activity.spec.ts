@@ -33,7 +33,7 @@ async function ask(page: Page, text: string, name = bot()) {
 }
 const row = (page: Page) => page.locator('.typing-row')
 // Our turn's row, not a first-open setup turn's that may end under us.
-const ourTurn = (page: Page) => expect.poll(() => row(page).innerText(), { timeout: 20_000 }).toContain('Reading your calendar')
+const ourTurn = (page: Page) => expect.poll(() => row(page).innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/) // the phrase clears 1.5 s after its tool ends
 const shot = async (page: Page, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await row(page).screenshot({ path: `${SHOTS}/${name}-row.png` }); await page.screenshot({ path: `${SHOTS}/${name}-window.png` }) } }
 const prefOff = (page: Page) => page.evaluate(() => localStorage.setItem('boathouse.avatarPresence', '0'))
 
