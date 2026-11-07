@@ -121,6 +121,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     const testId = testInfo.testId
     await page.evaluate((t) => localStorage.setItem('__e2e_test', t), testId)
     const addInitScript = page.addInitScript
+    rawAddInitScript.set(page, addInitScript)
     page.addInitScript = (async (script: unknown, arg?: unknown) => {
       if (typeof script !== 'function') return addInitScript.call(page, script as never, arg)
       return addInitScript.call(page, { content: `(() => { try { if (localStorage.getItem('__e2e_test') !== ${JSON.stringify(testId)}) return } catch { return } (${script.toString()})(${JSON.stringify(arg)}) })()` })
@@ -169,6 +170,8 @@ export const expectInside = (inner: ReturnType<Page['locator']>, outer: ReturnTy
 
 type StubReply = { status?: number; json: unknown } | undefined
 type StubHandler = (req: { method: string; path: string; body: any }) => Promise<StubReply> | StubReply
+/** The page's own addInitScript, before the fixture scopes it to one test (stubApi wires once per page and gates itself on a localStorage flag). */
+const rawAddInitScript = new WeakMap<Page, Page['addInitScript']>()
 const stubs = new WeakMap<Page, { pattern: RegExp; handler: StubHandler }[]>()
 const wired = new WeakSet<Page>()
 
@@ -185,7 +188,7 @@ export async function stubApi(page: Page, pattern: RegExp, handler: StubHandler)
       const s = stubs.get(page)?.find((x) => x.pattern.test(path))
       return (await s?.handler({ method, path, body: body ? JSON.parse(body) : undefined })) ?? null
     })
-    await page.addInitScript(() => {
+    await (rawAddInitScript.get(page) ?? page.addInitScript).call(page, () => {
       const real = window.fetch.bind(window)
       window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => { // the flag lives in localStorage, which the page fixture clears per test
         let on = false
