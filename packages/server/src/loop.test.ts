@@ -700,3 +700,26 @@ test('loop: an image sent to a model that cannot read images posts one notice pe
   assert.equal(await run('anthropic:claude-sonnet-5-5'), 0)
   assert.equal(await run('fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', 'routine'), 0)
 })
+
+// ---- loop-close hardening (friction 2026-11-07) ----
+const withUsage = (claude: FakeClaude) => {
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => ({ ...(await orig(req, h)), usage: { input_tokens: 10, output_tokens: 5 } }) as never
+  return claude
+}
+const open = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string) => ctx.tx.page(id).filter((e) => (e.body.kind === 'assistant_text' || e.body.kind === 'thinking') && e.body.streaming)
+
+test('A: a SQLite failure in the post-reply bookkeeping logs and the finished reply still closes', async () => {
+  const { ctx, cleanup } = makeCtx(withUsage(new FakeClaude([[text('All done.')]])))
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.usage.setLast = () => { throw new Error('SQLITE_FULL') }
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    const es = ctx.tx.page(main.id)
+    assert.deepEqual(open(ctx, main.id), [])
+    assert.ok(es.some((e) => e.body.kind === 'assistant_text' && e.body.text === 'All done.' && !e.body.streaming))
+    assert.ok(!es.some((e) => e.body.kind === 'error'))
+    assert.equal(ctx.agents.get(main.id)!.status, 'idle')
+  } finally { cleanup() }
+})
