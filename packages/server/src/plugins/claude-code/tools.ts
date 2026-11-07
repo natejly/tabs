@@ -7,7 +7,7 @@ import { HttpError } from '../../util.js'
 import { enqueue, qaReview } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
 import { addRepo, matchRepo, pickChoices } from './repos.js'
-import { create, evidenceOf, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
+import { create, evidenceOfAsync, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
@@ -18,6 +18,8 @@ const own = (c: ToolCtx, id: unknown): Rec => {
 }
 /** A call from a tainted turn marks the session: its Bash always asks the owner and its reports keep the parent tainted. */
 const mark = (c: ToolCtx, s: Rec): void => { if (!c.turn.tainted) return; const r = liveRec(c.ctx, s.id) ?? s; r.tainted = true; save(c.ctx, r) }
+/** Worker text from a tainted session taints this turn and the chat, like a web read: an outbound call here or in the next owner turn needs its card. Clean sessions add nothing. */
+const readTainted = (c: ToolCtx, s: Rec): void => { if (!s.tainted) return; c.turn.tainted = true; c.turn.sources.add('claude-code'); c.turn.chat?.add('claude-code') }
 const GATED = { parentOnly: true, outboundWhenTainted: true } as const // ponytail: gated only once tainted (an always-outbound listing would card every owner start)
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const usd = (n: number): string => `$${n.toFixed(2)}`
@@ -92,13 +94,13 @@ export const codeTools: ToolDef[] = [
         return sessions(c.ctx).list(c.t.agent.id).sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.'
       }
       const s = own(c, i.id)
-      if (s.tainted) (c.turn.tainted = true, c.turn.sources.add('claude-code')) // the whole final text (16 KB) is worker output: reading it taints this turn like its report does
+      readTainted(c, s) // the whole final text (16 KB) is worker output
       const recent = events(c.ctx, s.id, 0, 5000).slice(-20).map(oneLine)
       return [
         row(s), `Repo: ${s.repoId} · ${s.cwd}${s.branch ? ` · ${s.branch}` : ''} · turns ${s.turns} · live ${s.live}`,
         ...(s.error ? [`Error: ${s.error}`] : []), ...(s.merge ? [`Merge: ${s.merge.state} (${s.merge.jobId})`] : []),
         `Files (${s.files.length}): ${s.files.slice(0, 30).join(', ') || 'none'}`, `Last message: ${s.lastText ?? '(none yet)'}`,
-        ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [evidenceOf(s)] : []),
+        ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [await evidenceOfAsync(s)] : []),
         'Recent activity:', ...recent,
       ].join('\n')
     },
@@ -186,6 +188,7 @@ export const codeTools: ToolDef[] = [
         })
         if (steered) return 'interrupted by owner message; answer them, then wait again if you still need to'
       }
+      for (const id of ids) readTainted(c, cur(id)) // error and step lines are worker output
       const line = (id: string) => { const s = cur(id); return `${s.id} · ${s.title} · ${s.state} · turn ${s.turnId ?? '-'}${s.step ? ` · ${s.step}` : ''}${s.error ? ` · error: ${s.error.slice(-200)}` : ''}` }
       return [news.length ? `News: ${news.join(', ')}` : 'timed out', ...ids.map(line)].join('\n')
     },
@@ -221,6 +224,7 @@ export const codeTools: ToolDef[] = [
     summary: (i) => `Read logs of coding session ${String(i.id)}`,
     async run(i, c) {
       const s = own(c, i.id)
+      readTainted(c, s)
       const n = Math.min(Math.max(Math.floor(Number(i.limit)) || 50, 1), 200)
       return [row(s), ...events(c.ctx, s.id, 0, 5000).slice(-n).map(oneLine)].join('\n')
     },
