@@ -10,8 +10,8 @@ import { createCrew } from './plugins/crew/store.js'
 import { Cast } from './plugins/crew/testcast.js'
 import { addMac, FakeBox, FakeClaude, makeCtx, redacted, text, thinking, toolUse, waitFor } from './testutil.js'
 
-const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string) =>
-  ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg })
+const send = (ctxLike: ReturnType<typeof makeCtx>['ctx'], agentId: string, id: string, msg: string, extra: { initiator?: 'task' } = {}) =>
+  ctxLike.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })
 const kinds = (es: Entry[]) => es.map((e) => e.body.kind)
 
 test('loop: memory_note tool round trip produces the expected entries and history', async () => {
@@ -819,4 +819,27 @@ test('D: an owner turn whose nudged retry answers shows no notice; a task wake e
       assert.equal(notices(m.ctx, main.id).length, 0)
     } finally { m.cleanup() }
   }
+})
+
+test('E: a task wake preempted by the owner and re-run keeps ONE copy of its text in history, plus a short resume note', async () => {
+  const claude = new FakeClaude([[], [text('hi')], [text('worker result noted')]])
+  const orig = claude.stream.bind(claude)
+  let hung = 0
+  claude.stream = async (req, h) => {
+    if (hung++ === 0) { claude.calls.push(req); return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted')))) }
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'k1', 'WORKER-RESULT-XYZ', { initiator: 'task' })
+    await waitFor(() => hung === 1)
+    await send(ctx, main.id, 'u1', 'hello')
+    await ctx.loop.idle(main.id)
+    const last = JSON.stringify(claude.calls.at(-1)!.messages)
+    assert.equal(claude.calls.at(-1)!.source, 'task')
+    assert.equal(last.split('WORKER-RESULT-XYZ').length - 1, 1) // not appended twice
+    assert.match(last, /interrupted/)
+    assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'worker result noted'))
+  } finally { cleanup() }
 })
