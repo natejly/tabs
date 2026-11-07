@@ -7,7 +7,7 @@ import { askOwner } from './plugins/core/widgets.js'
 import { mem } from './plugins/optmem/optmem.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import {
-  CHECKIN_MS, forceOrReset, claimsDone, clearCheckin, dangerHit, feedbackLine, GAP_MS, isNarration, loadMemo, openerOf,
+  CHECKIN_MS, forceOrReset, clearCheckin, dangerHit, feedbackLine, GAP_MS, isNarration, loadMemo, openerOf,
 planBlocked, planNudge, promisesAction, repeatedStockOpeners, resumeBlock, rollMemo, remindAt, routineIntent, pointerOnlyPrompt, saveMemo, scheduleCheckin,
 } from './feel.js'
 
@@ -65,15 +65,10 @@ test('danger list: force push, outside delete, send, payment, secrets, system; s
   assert.equal(dangerHit('devices_revoke', {}, on.filter((id) => id !== 'account-security')), undefined)
 })
 
-test('narration, done-claims, recovery, feedback lines', () => {
+test('narration, recovery, feedback lines', () => {
   assert.equal(isNarration("Let me check the other file."), true)
   assert.equal(isNarration('Found the invoice.'), false)
   assert.equal(isNarration('Blocked: the tests failed.'), false)
-  assert.equal(claimsDone('Done.'), false)
-  assert.equal(claimsDone('All set, merged.'), true)
-  assert.equal(claimsDone('Not done, waiting on the tests.'), false)
-  for (const yes of ['All set.', 'I merged it.', 'Merged the PR into build.', 'Tests pass.', "All tests pass and it's committed.", "It's done.", 'Committed and pushed.', 'Shipped.', "It's merged.", 'Status below.\nAll set.']) assert.equal(claimsDone(yes), true, yes)
-  for (const no of ["The changes aren't committed.", 'Nothing is committed.', "Both are ready in the worktree, but haven't been merged yet.", '**No metrics or A/B logic is merged.**', 'They want an engineer who has already shipped models to edge hardware.', "You'll need a shipped project to show.", 'In stock, shipped by Amazon.', 'Not merged yet.', "It isn't committed.", 'It was never shipped.', "Check it before it's merged.", 'Once this is merged we move on.', 'Fine if tests pass.', 'It has been shipped by the vendor.']) assert.equal(claimsDone(no), false, no)
   assert.equal(feedbackLine('down', '', 'hi'), undefined)
   assert.equal(feedbackLine('down', 'use short replies', 'hi'), 'Correction: use short replies')
   assert.equal(feedbackLine('up', '', 'Ship it.'), 'Confirmed: Ship it.')
@@ -140,14 +135,13 @@ test('resume block after a long gap or a restart, not while the chat is warm', (
   assert.ok(resumeBlock(m, 1_000, true))
 })
 
-test('loop: narration is dropped; an unverified done-claim is replaced', async () => {
+test('loop: narration is dropped; a done-claim after a tool run is kept and not nudged', async () => {
   const claude = new FakeClaude([
     [text('On it.'), toolUse('t1', 'memory_note', { text: 'x' })],
     [text('Let me look at the next bit.'), toolUse('t2', 'memory_note', { text: 'y' })],
     [text('Found the note.')],
     [toolUse('t3', 'memory_note', { text: 'z' })],
-    [text('All set, merged.')],
-    [text('Waiting on the test run.')],
+    [text('Merged and shipped.')],
   ])
   const { ctx, cleanup } = makeCtx(claude)
   try {
@@ -161,9 +155,8 @@ test('loop: narration is dropped; an unverified done-claim is replaced', async (
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'ship it' })
     await ctx.loop.idle(main.id)
     const later = ctx.tx.page(main.id).flatMap((e) => e.body.kind === 'assistant_text' ? [e.body.text] : [])
-    assert.ok(later.includes('Waiting on the test run.'))
-    assert.equal(later.includes('All set, merged.'), false)
-    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Verify it/)
+    assert.ok(later.includes('Merged and shipped.'))
+    assert.equal(claude.calls.length, 5) // no nudge round
   } finally { cleanup() }
 })
 

@@ -275,27 +275,6 @@ test('give-up nudge: both replies stay when the retry succeeds', async () => {
   assert.deepEqual(shown(r), ["I can't do that.", 'Found another way.'])
 })
 
-test('done nudge: the claim stays when the retry throws', async () => {
-  const r = await cutTurn(new CutClaude([shell('t1'), [text('All set, merged.')], [text('unused')]], [], { 2: 'partial' }))
-  assert.deepEqual(kinds(r.events), ['done'])
-  assert.ok(shown(r).includes('All set, merged.'))
-  assert.equal(r.entries.some((e) => e.body.kind === 'error'), true)
-})
-
-test('done nudge: a plain-text follow-up replaces the claim', async () => {
-  const r = await cutTurn(new CutClaude([shell('t1'), [text('All set, merged.')], [text('I have not run the tests.')]]))
-  assert.deepEqual(kinds(r.events), ['done'])
-  assert.equal(shown(r).includes('All set, merged.'), false)
-  assert.ok(shown(r).includes('I have not run the tests.'))
-})
-
-test('done nudge: a tool-call follow-up keeps the claim, a failure after it too', async () => {
-  const r = await cutTurn(new CutClaude([shell('t1'), [text('All set, merged.')], shell('t2'), [text('unused')]], [], { 3: 'partial' }))
-  assert.deepEqual(kinds(r.events), ['done'])
-  assert.ok(shown(r).includes('All set, merged.'))
-  assert.equal(r.entries.some((e) => e.body.kind === 'error'), true)
-})
-
 test('plan nudge: a one-line reply stays when the retry throws, and is blanked once a follow-up lands', async () => {
   const failed = await cutTurn(new CutClaude([plan('p1', 'pending'), [text('Finished.')], [text('unused')]], [], { 2: 'partial' }))
   assert.deepEqual(kinds(failed.events), ['plan'])
