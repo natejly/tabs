@@ -16,8 +16,9 @@ const each = <T>(ctx: Ctx, agent: Agent | undefined, fn: (m: ReturnType<Ctx['plu
 
 /** The Bot as this chat sees it (per-chat overrides). Plugins need not be enabled for the Bot: a chat setting is not a capability. */
 export function agentForTurn(ctx: Ctx, agent: Agent, sessionId: string): Agent {
+  const off = ctx.plugins.offTest()
   return ctx.plugins.list().reduce((a, m) => {
-    try { return ctx.plugins.isOff(m.id) ? a : m.turnAgent?.(ctx, a, sessionId) ?? a } catch (e) { log.error('plugin', `[plugin ${m.id}] turnAgent failed: ${errMsg(e)}`); return a }
+    try { return off(m.id) ? a : m.turnAgent?.(ctx, a, sessionId) ?? a } catch (e) { log.error('plugin', `[plugin ${m.id}] turnAgent failed: ${errMsg(e)}`); return a }
   }, agent)
 }
 

@@ -1657,7 +1657,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .lp-block:hover:not(.editing) { background: color-mix(in srgb, var(--accent-soft) 40%, transparent); }
 .lp-block.editing { cursor: auto; background: var(--accent-soft); box-shadow: -3px 0 0 var(--accent); padding-left: var(--s-2); }
 .lp-edit .cm-editor { height: auto; }
-.md a.md-img-chip, .bubble.user.tinted a.md-img-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px; vertical-align: bottom; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 0.92em; text-decoration: none; }
+.md a.md-img-chip, .bubble.user.tinted a.md-img-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 var(--s-2); vertical-align: bottom; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-2); font-size: 0.92em; text-decoration: none; }
 .md a.md-img-chip:hover, .bubble.user.tinted a.md-img-chip:hover { color: var(--text); border-color: var(--border-strong); }
 .md-img-chip svg { flex: none; }
 .md-img-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

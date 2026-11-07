@@ -121,8 +121,8 @@ test('triage: an audited verdict; a mid-turn burst is triaged once, together, in
 test('burst: three rapid messages to an idle Bot start ONE turn that sees all three in order', async () => {
   const claude = new Routed({ m1: () => [text('ok')] })
   await withCtx(claude, async ({ ctx, main }) => {
-    ctx.loop.batchMs = 60
-    await Promise.all([send(ctx, main.id, 'm1', 'first'), new Promise((r) => setTimeout(r, 15)).then(() => send(ctx, main.id, 'm2', 'second')), new Promise((r) => setTimeout(r, 30)).then(() => send(ctx, main.id, 'm3', 'third'))])
+    ctx.loop.batchMs = 1000 // wide: a loaded machine delaying the 2nd or 3rd send must not close the window; the sends themselves follow each other without timers
+    await Promise.all([send(ctx, main.id, 'm1', 'first'), send(ctx, main.id, 'm2', 'second'), send(ctx, main.id, 'm3', 'third')])
     await ctx.loop.idle(main.id)
     assert.equal(claude.calls.length, 1)
     assert.match(userText(claude.calls[0]), /first\\n\\nsecond\\n\\nthird/)

@@ -1,11 +1,12 @@
 import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMainUrl } from './mainWindow'
+import { spawnServer } from './serverProc'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 
 export type Env = { size: { width: number; height: number }; theme: 'light' | 'dark' }
@@ -69,10 +70,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     mkdirSync(root, { recursive: true })
     const fakeScript = join(root, 'fake-script.json')
     writeFakeScript(fakeScript) // the scripted model answers the genui golden prompts with ui_render; any other prompt gets the usual echo
-    const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
-      cwd: serverDir, stdio: 'ignore',
-      env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' },
-    })
+    const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_E2E_CLEANUP: root, BOATHOUSE_DATA_ROOT: join(root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' })
     let app: ElectronApplication | undefined
     try {
       for (let i = 0; ; i++) {
@@ -101,8 +99,8 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       }, [size.width, size.height, process.env.BOATHOUSE_NO_FOCUS ? 1 : 0])
       await use({ url, token, app, throwaway, errors: [], root, fakeScript })
     } finally {
-      await app?.close().catch(() => {})
-      server.kill()
+      server.kill() // first: a hung app.close() must not keep the server alive (dieWithParent covers a killed worker)
+      await Promise.race([app?.close().catch(() => {}), new Promise((r) => setTimeout(r, 15_000))])
       rmSync(root, { recursive: true, force: true })
     }
   }, { scope: 'worker', timeout: 120_000 }],
