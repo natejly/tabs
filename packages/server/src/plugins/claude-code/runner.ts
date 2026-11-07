@@ -3,7 +3,8 @@ import { postInstead, wakeFailed, wakeRuns } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { killPid, pidAlive } from '../../jobs.js'
+import { commitsSince, killPid, pidAlive } from '../../jobs.js'
+import { ntfyNotifier } from '../notify/push.js'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { scrubSecrets, stepPhrase, type CodeConfig, type CodeNeedsConfirm, type Initiator } from '@boathouse/protocol'
@@ -27,6 +28,8 @@ import { CtxWeakMap } from '../../rawctx.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
 // Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
+/** The last message kept per session, for claude_code_status (the UI gets 2 KB of it). */
+const LAST = 16_384
 const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
 export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
   /** Is this pid a `claude` process (guards pid reuse after a restart)? */
@@ -231,7 +234,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'text' && b.text?.trim()) {
-        s.lastText = redactSecrets(b.text.slice(0, 2048))
+        s.lastText = redactSecrets(b.text.slice(0, LAST))
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
@@ -277,16 +280,28 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
   if (Object.keys(mu).length) s.tokens = tot
 }
 
+/** Git facts for an ended session: commits since it started and whether files are uncommitted. Read-only; says so when the folder is not a repo. */
+export function evidenceOf(s: Rec): string {
+  let dirty: boolean
+  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return 'Git: not in a git repo, so there is no commit count; judge the work from the files themselves. A check not shown in its output was not run.' }
+  const c = commitsSince(s.cwd, s.startedAt ?? s.createdAt)
+  return redactSecrets(`Git: ${c.length ? `${c.length} commit${c.length > 1 ? 's' : ''} since it started (${c.slice(0, 3).join('; ')}); ` : 'no commits since it started; '}${dirty ? 'uncommitted changes remain' : 'working tree clean'}.${c.length ? '' : ' Work on files outside this repo does not show here.'} A check not shown in its output was not run.`)
+}
+
 /** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
 export function report(ctx: Ctx, s: Rec, what: string): void {
   try {
+    const ended = !/^is waiting/.test(what)
+    const ev = ended ? evidenceOf(s) : ''
+    if (ended) void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: 'Claude Code', message: `"${s.title}" ${what.split(':')[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {}) // the notice and unread dot are silent on the phone
     if (!wakeRuns(ctx, s.agentId)) { // this Bot's model refuses unattended turns: show the report, make no model call
       const say = (n: number) => redactSecrets(`Claude Code session "${s.title}" ${what}.${s.lastText ? ` ${s.lastText.slice(0, n)}` : ''}`)
       // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
-      postInstead(ctx, s.agentId, say(2000), s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : say(600))
+      postInstead(ctx, s.agentId, say(2000) + (ev ? `\n${ev}` : ''), s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : say(600) + (ev ? ` ${ev}` : ''))
       return
     }
-    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets((s.lastText ?? '(none)').slice(0, 600))}. Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
+    const last = s.lastText ?? '(none)'
+    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets(last.slice(0, 600))}${last.length > 600 ? ` (cut; claude_code_status ${s.id} has the whole text)` : ''}. ${ev ? `${ev} ` : ''}Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
     void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
   } catch { /* no loop (tests) */ }
 }
@@ -324,7 +339,7 @@ const oneLine = (t?: string): string => t?.split('\n').map((x) => x.trim()).find
 /** A turn ended cleanly (SDK result, Stop hook, or the watchdog saw it finish). An agent-run session is closed (Resume continues it); an owner-opened one stays live. */
 function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   const s = l.rec
-  if (text?.trim()) s.lastText = redactSecrets(text.slice(0, 2048))
+  if (text?.trim()) s.lastText = redactSecrets(text.slice(0, LAST))
   delete s.step
   delete l.toolSince
   l.idleAt = clock.now()
@@ -527,14 +542,14 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
   } else if (ev === 'Stop') {
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
-      s.lastText = redactSecrets(h.last_assistant_message.slice(0, 2048))
+      s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
     turnEnded(ctx, l)
   } else if (ev === 'StopFailure') {
     const err = typeof h.error === 'string' ? h.error : 'unknown error'
     const detail = (typeof h.error_details === 'string' && h.error_details) || err
-    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = redactSecrets(h.last_assistant_message.slice(0, 2048))
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
     s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
     note(ctx, s, s.error)
     delete s.step
@@ -804,11 +819,13 @@ export function recoverSessions(ctx: Ctx): void {
     s.live = false
     if (s.pid && pidAlive(s.pid) && env.isClaude(s.pid)) { env.kill(s.pid); note(ctx, s, 'Stopped the Claude Code process left over from before the restart') }
     delete s.pid
-    if (s.state === 'running' || s.state === 'waiting' || s.state === 'idle') s.state = 'idle'
+    const cut = s.state === 'running' || s.state === 'waiting'
+    if (cut || s.state === 'idle') s.state = 'idle'
     restoreWaiting(ctx, s)
     delete s.step
     note(ctx, s, 'Server restarted; Resume continues it')
     save(ctx, s, true)
+    if (cut) env.report(ctx, s, `was interrupted by a server restart; claude_code_resume ${s.id} continues it`)
   }
 }
 
