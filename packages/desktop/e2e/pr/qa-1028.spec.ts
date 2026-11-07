@@ -54,7 +54,7 @@ test.describe('approval card', () => {
       await expect(raw).toContainText('qa1028.txt')
       expect((await intent.boundingBox())!.y).toBeLessThan((await raw.boundingBox())!.y)
       await expect(card.getByRole('button', { name: 'Allow for this chat' })).toBeVisible()
-      await expect(card.locator('.approval-hint')).toBeVisible()
+      await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toBeVisible() // other hints can show too (the sealed rig has no Auto classifier: "Auto check unavailable")
       await card.getByRole('button', { name: /^Deny/ }).click()
       await expect(card).toHaveCount(0)
       // box_shell never offers it today (its tool def carries `vault`, which loop.ts excludes from chat rules): see the report.
@@ -63,7 +63,7 @@ test.describe('approval card', () => {
         await expect(card).toBeVisible({ timeout: 20_000 })
         await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
         await expect(card.getByRole('button', { name: 'Allow for this chat' })).toHaveCount(0)
-        await expect(card.locator('.approval-hint')).toHaveCount(0)
+        await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toHaveCount(0)
         await card.getByRole('button', { name: /^Deny/ }).click()
         await expect(card).toHaveCount(0)
       }
