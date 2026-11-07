@@ -947,3 +947,32 @@ test('G2: a full Stop that drops a queued Claude Code report names the session a
     assert.equal(claude.calls.length, 0)
   } finally { cleanup() }
 })
+
+test('G3: a full Stop that drops a queued owner message says so in that message\'s chat, once, and replays nothing', async () => {
+  const claude = new FakeClaude([[], [text('replayed?')]])
+  const orig = claude.stream.bind(claude)
+  let hung = 0
+  claude.stream = async (req, h) => {
+    if (hung++ === 0) return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const oldSid = main.currentSessionId
+    await send(ctx, main.id, 'u1', 'long job')
+    await waitFor(() => hung === 1)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'u2', text: 'queued in the old chat', queue: true })
+    const newSid = ctx.agents.fresh(main.id).currentSessionId
+    await send(ctx, main.id, 'u3', 'asked in the new chat')
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const ns = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(ns(oldSid).filter((t) => /not sent to the Bot/.test(t)).length, 1, 'the old chat\'s queued message')
+    const fresh = ns(newSid)
+    assert.equal(fresh.filter((t) => /not sent to the Bot/.test(t)).length, 1, 'the new chat\'s message, in the new chat')
+    assert.match(fresh.join('\n'), /Send it again/)
+    assert.equal(fresh.filter((t) => /waiting for a reply/.test(t)).length, 1, 'the earlier waiting notice is not duplicated')
+    assert.equal(claude.calls.length, 0)
+  } finally { cleanup() }
+})
