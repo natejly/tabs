@@ -132,3 +132,10 @@ test('fetchPage aborts on the signal and on the total deadline (a server that tr
     await assert.rejects(fetchPage(url, { ...o, signal: pre.signal }), /Cancelled/)
   } finally { srv.closeAllConnections(); srv.close() }
 })
+
+test('fetchPage: a literal "--- page N ---" line ending a PDF page does not shift the pages', () => serve('application/pdf', pdf(['one', 'two', 'Heading\n--- page 99 ---', 'four']), async (u) => {
+  const t = await fetchPage(u, { ...local, pages: [3, 4] })
+  assert.match(t, /--- page 3 ---\n\nHeading\n--- page 99 ---\n\n--- page 4 ---\n\nfour/)
+  assert.match(await fetchPage(u, { ...local, pages: [4, 4] }), /--- page 4 ---\n\nfour/)
+  assert.match(await fetchPage(u, local), /--- page 4 ---\n\nfour/)
+}))
