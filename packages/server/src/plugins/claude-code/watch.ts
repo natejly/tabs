@@ -3,11 +3,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { Ctx } from '../../ctx.js'
+import { offline } from '../../offline.js'
 import { config, type Rec } from './store.js'
 import { env as runnerEnv } from './runner.js'
 
 /** `claude agents --json` states by session id and agent id; undefined = could not ask (unknown, never "dead"). */
 export const agentStates = (ctx: Ctx): Promise<Map<string, string> | undefined> => new Promise((resolve) => {
+  if (offline() || process.env.NODE_TEST_CONTEXT !== undefined) return resolve(undefined) // a sealed or test server never asks the real CLI
   let bin = 'claude'
   try { bin = runnerEnv.resolveCli(config(ctx).cliPath) ?? 'claude' } catch { /* fall back to PATH */ }
   execFile(bin, ['agents', '--json'], { timeout: 5000, maxBuffer: 4 << 20 }, (err, out) => {
