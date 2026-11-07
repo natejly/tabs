@@ -7,7 +7,7 @@ import { HttpError } from '../../util.js'
 import { enqueue, qaReview } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
 import { addRepo, matchRepo, pickChoices } from './repos.js'
-import { create, evidenceOf, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
+import { create, evidenceOfAsync, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
@@ -100,7 +100,7 @@ export const codeTools: ToolDef[] = [
         row(s), `Repo: ${s.repoId} · ${s.cwd}${s.branch ? ` · ${s.branch}` : ''} · turns ${s.turns} · live ${s.live}`,
         ...(s.error ? [`Error: ${s.error}`] : []), ...(s.merge ? [`Merge: ${s.merge.state} (${s.merge.jobId})`] : []),
         `Files (${s.files.length}): ${s.files.slice(0, 30).join(', ') || 'none'}`, `Last message: ${s.lastText ?? '(none yet)'}`,
-        ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [evidenceOf(s)] : []),
+        ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [await evidenceOfAsync(s)] : []),
         'Recent activity:', ...recent,
       ].join('\n')
     },

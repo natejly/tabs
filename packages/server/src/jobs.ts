@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import type { Task, TaskKind } from '@boathouse/protocol'
 
@@ -101,6 +101,12 @@ export function commitsSince(cwd: string, sinceMs: number): string[] {
     return []
   }
 }
+
+/** `commitsSince` without holding the event loop: a hung git costs this caller its 5 s, nothing else. */
+export const commitsSinceAsync = (cwd: string, sinceMs: number): Promise<string[]> => new Promise((resolve) => {
+  if (!cwd || !fs.existsSync(cwd)) return resolve([])
+  execFile('git', ['-C', cwd, 'log', `--since=${new Date(sinceMs).toISOString()}`, '--pretty=format:%h %s'], { timeout: 5000, encoding: 'utf8' }, (err, out) => resolve(err ? [] : out.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 20)))
+})
 
 /** Runs of identical lines (a per-step 'working' heartbeat) become `line (×N)`. */
 const collapseRuns = (s: string): string => s.split('\n').reduce<{ l: string; n: number }[]>((a, l) => (a.at(-1)?.l === l ? a.at(-1)!.n++ : a.push({ l, n: 1 }), a), []).map(({ l, n }) => (n > 1 ? `${l} (×${n})` : l)).join('\n')
