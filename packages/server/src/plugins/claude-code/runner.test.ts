@@ -81,7 +81,7 @@ test('report sends a hidden queued prompt from the agent and never throws', () =
   report(ctx, s, 'finished its turn')
   assert.equal(sent.length, 1)
   assert.deepEqual([sent[0]!.agentId, sent[0]!.hidden, sent[0]!.queue, sent[0]!.initiator], ['a1', true, true, 'agent'])
-  assert.match(String(sent[0]!.text), /^\[Claude Code\] Session "Add route" \(.+\) finished its turn\. Last message: x{600} \(cut; claude_code_status .+ has the whole text\)\. Git: not in a git repo.*A check not shown in its output was not run\. Tell the owner.*unless they asked\.$/)
+  assert.match(String(sent[0]!.text), /^\[Claude Code\] Session "Add route" \(.+\) finished its turn\. Last message: x{600} \(cut; claude_code_status .+ has the whole text\)\. Git: couldn't be read.*A check not shown in its output was not run\. Tell the owner.*unless they asked\.$/)
   report({} as Ctx, s, 'failed: boom')
   report({ loop: { sendPrompt: () => Promise.reject(new Error('x')) } } as unknown as Ctx, s, 'failed: boom')
 })
@@ -132,11 +132,11 @@ test('report posts the last text capped at 2000 and the note capped at 600; no l
     report(r.ctx, r.s, 'finished its turn')
     assert.match(r.notices()[0]!, /y{2000}\nGit: /)
     assert.doesNotMatch(r.notices()[0]!, /y{2001}/)
-    assert.match(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /y{600} Git: not in a git repo/)
+    assert.match(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /y{600} Git: couldn't be read/)
     assert.doesNotMatch(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /y{601}/)
     delete r.s.lastText
     report(r.ctx, r.s, 'failed: boom')
-    assert.match(r.notices()[1]!, /^Claude Code session "Add route" failed: boom\.\nGit: not in a git repo/)
+    assert.match(r.notices()[1]!, /^Claude Code session "Add route" failed: boom\.\nGit: couldn't be read/)
   } finally { r.cleanup() }
 })
 
@@ -1236,6 +1236,11 @@ test('evidenceOf: says when the folder is not a repo; counts commits and uncommi
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ev-'))
   try {
     assert.match(evidenceOf(newRec('a', dir)), /not in a git repo.*no commit count/)
+    assert.match(evidenceOf(newRec('a', path.join(dir, 'gone'))), /Git: couldn't be read \(the folder is gone\)/)
+    assert.doesNotMatch(evidenceOf(newRec('a', path.join(dir, 'gone'))), /not in a git repo/)
+    const was = timing.gitMs
+    timing.gitMs = 1
+    try { assert.match(evidenceOf(newRec('a', dir)), /Git: couldn't be read \(it timed out\).*no claim either way/) } finally { timing.gitMs = was }
     const g = (...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'ignore' })
     g('init', '-q', '-b', 'main')
     assert.match(evidenceOf(newRec('a', dir, { startedAt: Date.now() - 5000 })), /no commits since it started; working tree clean.*outside this repo/)
@@ -1248,34 +1253,49 @@ test('evidenceOf: says when the folder is not a repo; counts commits and uncommi
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('report pushes the phone on an ended session only, from the existing notify path', async () => {
-  const r = refusing()
+/** Run fn with ntfyNotifier.push recorded. */
+async function pushed(fn: (pushes: { agentId: string; title?: string; message: string; click?: string }[]) => void) {
   const pushes: { agentId: string; title?: string; message: string; click?: string }[] = []
   const orig = ntfyNotifier.push
   ntfyNotifier.push = (async (_c: Ctx, id: string, m: { title?: string; message: string; click?: string }) => (pushes.push({ agentId: id, ...m }), 'sent')) as never
+  try { fn(pushes) } finally { ntfyNotifier.push = orig }
+}
+
+test('plan Bot (no wake) + agent-run session: an ended report pushes once, with phone copy free of tool names; waiting does not push', () => pushed((pushes) => {
+  const r = refusing({ origin: 'agent' })
+  try {
+    report(r.ctx, r.s, 'finished and was closed; claude_code_resume continues it')
+    report(r.ctx, r.s, 'is waiting for the owner to approve a step in its terminal')
+    assert.equal(pushes.length, 1)
+    assert.equal(pushes[0]!.agentId, r.agentId)
+    assert.equal(pushes[0]!.message, '"Add route" finished and was closed')
+    assert.equal(pushes[0]!.click, `boathouse://chat/${r.agentId}`)
+  } finally { r.cleanup() }
+}))
+
+test('no push for an owner-opened session turn, or for a Bot that gets a wake', () => pushed((pushes) => {
+  const r = refusing({ origin: 'user' })
+  const w = refusing({ origin: 'agent' }, true)
   try {
     report(r.ctx, r.s, 'finished its turn')
-    report(r.ctx, r.s, 'failed: boom')
-    report(r.ctx, r.s, 'is waiting for the owner to approve a step in its terminal')
-    assert.equal(pushes.length, 2)
-    assert.equal(pushes[0]!.agentId, r.agentId)
-    assert.match(pushes[0]!.message, /Add route.*finished/)
-    assert.doesNotMatch(pushes[0]!.message, /sk-abc|done, key/)
-    assert.equal(pushes[0]!.click, `boathouse://chat/${r.agentId}`)
-  } finally { ntfyNotifier.push = orig; r.cleanup() }
-})
+    report(w.ctx, w.s, 'finished its turn')
+    assert.equal(pushes.length, 0)
+  } finally { r.cleanup(); w.cleanup() }
+}))
 
-t('boot recovery reports a session cut off mid-turn, with its id, and not one that was only idle', [[]], async (x) => {
-  const o = runnerEnv.report
-  const got: { id: string; what: string }[] = []
-  runnerEnv.report = (_c, s, what) => void got.push({ id: s.id, what })
-  try {
-    const run = newRec(x.agentId, x.root, { state: 'running', live: true })
+t('boot recovery posts one notice (and one push) for a session cut off mid-turn, never wakes a Bot, skips idle ones', [[]], async (x) => {
+  const sent: unknown[] = []
+  x.ctx.loop.sendPrompt = (async (r: unknown) => void sent.push(r)) as never
+  await pushed((pushes) => {
+    const run = newRec(x.agentId, x.root, { state: 'running', live: true, title: 'Fix login' })
     const idl = newRec(x.agentId, x.root, { state: 'idle', live: true })
     for (const s of [run, idl]) sessions(x.ctx).put(s)
     recoverSessions(x.ctx)
-    assert.equal(got.length, 1)
-    assert.equal(got[0]!.id, run.id)
-    assert.match(got[0]!.what, new RegExp(`interrupted by a server restart; claude_code_resume ${run.id} continues it`))
-  } finally { runnerEnv.report = o }
+    const notices = x.ctx.tx.page(x.agentId, undefined, 50, x.ctx.agents.get(x.agentId)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(notices.length, 1)
+    assert.match(notices[0]!, new RegExp(`"Fix login" \\(${run.id}\\).*interrupted by a server restart.*claude_code_resume ${run.id}`))
+    assert.equal(sent.length, 0)
+    assert.equal(pushes.length, 1)
+    assert.equal(pushes[0]!.message, '"Fix login" was interrupted by a server restart')
+  })
 })
