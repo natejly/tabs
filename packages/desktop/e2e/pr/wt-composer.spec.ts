@@ -18,6 +18,8 @@ async function row(page: Page, _dev: boolean) {
   const mic = composer.getByRole('button', { name: 'Hands-free voice' })
   const send = composer.getByRole('button', { name: 'Send' })
   await input.fill('one\ntwo\nthree\nfour\nfive\nsix')
+  let prev = -1 // the field grows with the draft: measure once the send button stopped moving
+  await expect.poll(async () => { const y = (await boxOf(send)).y; const still = y === prev; prev = y; return still }).toBe(true)
   await expect(page.getByText('Hold fn to talk')).toHaveCount(0)
   const [p, t, m, s] = await Promise.all([boxOf(plus), boxOf(input), boxOf(mic), boxOf(send)])
   expect(t.height).toBeGreaterThan(p.height + 8)
@@ -33,7 +35,7 @@ async function row(page: Page, _dev: boolean) {
   // The model picker is shown in plain mode too since 915c344c; `dev` only changes what else the row holds.
   await expect(composer.getByLabel('Model')).toBeVisible() // it mounts once the model list has loaded
   const model = await boxOf(composer.getByLabel('Model'))
-  expect(model.x).toBeGreaterThan(t.x + t.width - 1)
+  expect(model.x).toBeGreaterThan(p.x + p.width) // right of the plus; the field box runs under the model, mic and send
   expect(model.x + model.width).toBeLessThanOrEqual(m.x + 1)
   const wrap = await boxOf(page.locator('.composer-wrap'))
   const view = await viewport(page)
