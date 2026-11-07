@@ -1,4 +1,4 @@
-import { wakeFailed } from './errors.js'
+import { postInstead, wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync, type ChildProcess } from 'node:child_process'
@@ -162,7 +162,8 @@ export class Tasks {
       if (t.status !== 'running') continue
       if (/^(codex|cursor):/.test(t.handle ?? '')) { // the run's sink and queue died with the old server: no reattach, so stop the orphan and close the task
         if (t.pid && t.where !== 'box' && pidAlive(t.pid) && recoverEnv.isCoder(t.pid)) killPid(t.pid)
-        this.finish(t.id, 'failed', 'server restarted')
+        this.finish(t.id, 'failed', 'server restarted', false) // a notice, never a wake: boot must not start a model turn, and the worker's log tail is untrusted
+        try { postInstead(this.ctx, t.agentId, `The ${t.handle!.split(':')[0]} job "${t.title}" was interrupted by a server restart. Ask the Bot to run it again.`, 'A coding job was interrupted by a server restart; the owner was told in this chat.') } catch { /* agents or transcript not ready: the task stays failed */ }
         continue
       }
       if (t.watchPid && t.pid && t.where === 'box') continue

@@ -12,13 +12,17 @@ test('recover kills a codex/cursor pid left by the old server and fails its task
     const a = ctx.agents.ensureMain()
     const { task } = ctx.tasks.start(a.id, 'cli', 'Fix', undefined, { where: 'host', watchPid: true, pid: child.pid, handle: 'codex:t1' })
     recoverEnv.isCoder = () => true
-    ;(ctx as unknown as { loop: unknown }).loop = { sendPrompt: async () => {} }
+    const sent: unknown[] = []
+    ;(ctx as unknown as { loop: unknown }).loop = { sendPrompt: async (p: unknown) => { sent.push(p) } }
     const exited = new Promise((r) => child.on('exit', r))
     ctx.tasks.recover()
     await exited // SIGTERM reached the pid
     const t = ctx.tasks.get(task.id)!
     assert.equal(t.status, 'failed')
     assert.match(String(t.result ?? ''), /server restarted/)
+    assert.equal(sent.length, 0, 'boot starts no model turn')
+    const notice = ctx.tx.page(a.id).find((m) => (m.body as { kind?: string }).kind === "notice")
+    assert.match(String((notice?.body as { text?: string } | undefined)?.text), /codex job "Fix" was interrupted by a server restart/)
   } finally { recoverEnv.isCoder = orig; child.kill(); cleanup() }
 })
 
