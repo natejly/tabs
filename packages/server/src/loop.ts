@@ -1275,6 +1275,7 @@ export class Loop {
     }
     const chat = this.chatTaint.get(t.mSessionId) ?? this.chatTaint.set(t.mSessionId, new Set()).get(t.mSessionId)!
     turn.chat = chat
+    for (const s of o.inheritSources ?? []) chat.add(s) // a hand-off from a tainted worker taints the chat like a read does
     turn.chatPrior = chat.size > 0
     seen.turn = turn
     if (o.continuePlan) {
