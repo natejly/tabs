@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { test } from 'node:test'
 import { pdf } from '../../uploads/fixtures/make-fixtures.js'
-import { braveSearch, fetchPage, isBlockedIp, htmlToText } from './tools.js'
+import { braveSearch, fetchPage, isBlockedIp, htmlToText, pagesOf, webFetchTool } from './tools.js'
 
 test('isBlockedIp: private, loopback, link-local, ULA, mapped, CGNAT, unspecified', () => {
   for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '0.0.0.0', '100.64.0.1', '224.0.0.1', '::1', '::', 'fe80::1', 'fc00::1', 'fd12::1', '::ffff:127.0.0.1', '::ffff:10.0.0.1', '::ffff:7f00:1', '::ffff:a9fe:a9fe', '::7f00:1', '64:ff9b::7f00:1', '64:ff9b::a9fe:a9fe', '2002:7f00:1::', '0:0:0:0:0:ffff:7f00:1'])
@@ -64,6 +64,44 @@ test('fetchPage: a PDF over the ceiling is refused without parsing; other types 
   await serve('application/pdf', Buffer.alloc(21 * 1_048_576, 1), (u) => assert.rejects(fetchPage(u, local), /too large to read here \(over 20 MB\)/))
   await serve('image/png', Buffer.from('x'), (u) => assert.rejects(fetchPage(u, local), /Can't read this kind of content \(image\/png\)/))
   await serve('text/plain', 'a'.repeat(1_500_000), async (u) => assert.equal((await fetchPage(u, local)).length, 20_000))
+})
+
+const book = pdf(Array.from({ length: 400 }, (_, i) => `Chapter note on page ${i + 1} ${'lorem ipsum '.repeat(10)}`))
+test('fetchPage: a long PDF without a range says the page count and how to ask for more', () => serve('application/pdf', book, async (u) => {
+  const t = await fetchPage(u, local)
+  assert.match(t, /--- page 1 ---/)
+  assert.doesNotMatch(t, /full file is attached/)
+  const n = /\[Pages 1-(\d+) of 400\..*pages "(\d+)-(\d+)"/.exec(t)
+  assert.ok(n, t.slice(-300))
+  assert.equal(Number(n[2]), Number(n[1]) + 1)
+}))
+test('fetchPage: pages picks a range, page 339 of 400 in one call', () => serve('application/pdf', book, async (u) => {
+  const t = await fetchPage(u, { ...local, pages: [339, 339] })
+  assert.match(t, /--- page 339 ---\n\nChapter note on page 339 /)
+  assert.doesNotMatch(t, /page 1 ---|page 338 ---|page 340 ---/)
+  const r = await fetchPage(u, { ...local, pages: [338, 340] })
+  for (const p of [338, 339, 340]) assert.match(r, new RegExp(`--- page ${p} ---`))
+  assert.match(r, /Pages 338-340 of 400/)
+  assert.match(await fetchPage(u, { ...local, pages: [399, 410] }), /--- page 400 ---[\s\S]*Pages 399-400 of 400/) // the end is clamped
+}))
+test('fetchPage: a page past the end names the page count', () => serve('application/pdf', book, async (u) => {
+  await assert.rejects(fetchPage(u, { ...local, pages: [401, 401] }), /This PDF has 400 pages/)
+}))
+test('fetchPage: pages on a page that is not a PDF is ignored with a note', () => serve('text/plain', 'hello', async (u) => {
+  assert.match(await fetchPage(u, { ...local, pages: [2, 3] }), /^hello\n\n\[page and pages only apply to PDFs/)
+  assert.equal(await fetchPage(u, local), 'hello')
+}))
+test('web_fetch page/pages: same forms as attachment_read, bad ones refused before any fetch', async () => {
+  assert.equal(pagesOf({}), undefined)
+  assert.deepEqual(pagesOf({ page: 339 }), [339, 339])
+  assert.deepEqual(pagesOf({ pages: '3' }), [3, 3])
+  assert.deepEqual(pagesOf({ pages: '338-340' }), [338, 340])
+  assert.deepEqual(pagesOf({ page: 2, pages: '5-6' }), [5, 6])
+  assert.throws(() => pagesOf({ pages: 'abc' }), /pages looks like "3" or "1-5"/)
+  assert.throws(() => pagesOf({ page: 0 }), /page is a PDF page number/)
+  await assert.rejects(webFetchTool.run({ url: 'http://example.test/x.pdf', pages: '9-2' }, { signal: new AbortController().signal } as never), /pages looks like/)
+  assert.deepEqual(Object.keys(webFetchTool.properties), ['url', 'page', 'pages'])
+  assert.deepEqual(webFetchTool.required, ['url'])
 })
 
 test('htmlToText', () => assert.equal(htmlToText('<b>a</b>\n\n  <i>b</i>'), 'a b'))
