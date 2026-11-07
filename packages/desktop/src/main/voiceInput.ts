@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { app, type BrowserWindow } from 'electron'
 import { getVoice } from './local-settings'
-import { createPttController } from './ptt'
+import { createPttController, PTT_STDIO } from './ptt'
 import { createBinaryResolver } from './sck'
 import { parseWakeLine } from './wake'
 import type { ShortcutApi } from './voice'
@@ -90,7 +90,7 @@ export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shor
     if (pttChild) return
     let bin: string
     try { bin = await pttBins.resolve() } catch { ptt.armShortcut(getVoice().pttShortcut); return }
-    const child = spawn(bin, [], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(bin, [], { stdio: PTT_STDIO }) // open stdin pipe: the helper exits on EOF when we die
     pttChild = child
     lines(child.stderr, (line) => {
       ptt.line(line)
