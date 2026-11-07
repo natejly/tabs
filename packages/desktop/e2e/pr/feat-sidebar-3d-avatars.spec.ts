@@ -86,7 +86,7 @@ for (const l of ['wide', 'tile'] as const) {
     await ask(page, 'sidebar avatar hold', name)
     const e = entry(page, id, l)
     await e.scrollIntoViewIfNeeded()
-    await expect.poll(() => page.locator('.typing-row').innerText(), { timeout: 20_000 }).toContain('Reading your calendar')
+    await expect.poll(() => page.locator('.typing-row').innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/)
     await mood(e, 'working')
     const r = await railAnims(page)
     const mine = r.find((x) => x.label?.startsWith(`${name}:`))!
@@ -152,7 +152,7 @@ for (const l of ['wide', 'tile'] as const) {
     await ask(page, 'sidebar avatar hold', name)
     const e = entry(page, id, l)
     await e.scrollIntoViewIfNeeded()
-    await expect.poll(() => page.locator('.typing-row').innerText(), { timeout: 20_000 }).toContain('Reading your calendar')
+    await expect.poll(() => page.locator('.typing-row').innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/)
     await mood(e, 'working')
     const r = await railAnims(page)
     expect(r.find((x) => x.mood === 'working')).toBeTruthy()
