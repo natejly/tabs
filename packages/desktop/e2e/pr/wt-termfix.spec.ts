@@ -48,7 +48,7 @@ test('an agent-started coding session takes owner text and adds no controls', as
     await send(page, 'please start a coding session')
     await page.getByRole('button', { name: 'Show side panel' }).click()
     await page.getByRole('tab', { name: 'Coding' }).click()
-    const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
+    const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting.*termfix-repo/ })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.click()
     const panel = page.locator('.side-panel')
