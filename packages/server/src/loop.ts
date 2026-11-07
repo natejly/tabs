@@ -1553,14 +1553,15 @@ export class Loop {
   }
 
   /** Run `fn` after earlier holders of `key` finish (one at a time per key); no key = no lock. The key is dropped once its chain drains. */
-  private async locked<T>(key: string | undefined, fn: () => Promise<T>): Promise<T> {
+  private async locked<T>(key: string | undefined, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (!key) return fn()
     const prev = this.locks.get(key) ?? Promise.resolve()
     let release!: () => void
     const tail = prev.then(() => new Promise<void>((r) => (release = r)))
     this.locks.set(key, tail)
-    await prev
-    try { return await fn() } finally { release(); if (this.locks.get(key) === tail) this.locks.delete(key) }
+    const done = () => { release(); if (this.locks.get(key) === tail) this.locks.delete(key) }
+    try { await (signal ? raceRun(prev, signal, Infinity) : prev) } catch (e) { void prev.then(done); throw e } // Stop while queued: leave the line, the lock passes on
+    try { return await fn() } finally { done() }
   }
 
   /** P5: reading a tool whose results are untrusted taints the rest of the turn. */
@@ -1593,6 +1594,7 @@ export class Loop {
     const surface = surfaceOf(def, outbound, policy, input)
     const entryId = openCall(ctx, o.child && t.sideSessionId && !t.via ? { ...t, tSessionId: t.sideSessionId } : t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
+    let began = false // def.run was entered: tells an interrupted call that may have partly run from one that never started
     let full: Snapshot | undefined
     let used: string[] = []
     const scrub = (s: string) => {
@@ -1753,6 +1755,8 @@ export class Loop {
       const res = ['path', 'file', 'id', 'documentId', 'canvasId', 'routineId', 'to'].map((k) => input[k]).find((v) => v !== undefined && v !== null)
       const lock = (def.write || surface) && !def.callsTools ? `${t.agent.id}:${snap.owner.get(u.name)}:${res === undefined ? '*' : String(res)}` : undefined
       const call = () => {
+        if (signal.aborted) throw new Error('Cancelled') // a call queued behind a lock must not start after Stop
+        began = true
         const sac = new AbortController()
         const sset = this.steerAcs.get(t.mSessionId) ?? this.steerAcs.set(t.mSessionId, new Set()).get(t.mSessionId)!
         sset.add(sac)
@@ -1781,7 +1785,7 @@ export class Loop {
       }
       let out: string
       try {
-        out = scrub(await this.locked(lock, call))
+        out = scrub(await this.locked(lock, call, signal))
       } catch (e) {
         // L12: one retry, never of an irreversible call (the approval covered one run) or after a timeout (the first may still be running).
         if (signal.aborted || !(planned || turn.planEntryId || planOpen(ctx.db, t.agent.id, t.mSessionId, true)) || hard || TIMEOUT.test(errMsg(e))) throw e
@@ -1793,7 +1797,7 @@ export class Loop {
         await new Promise((r) => setTimeout(r, PLAN_RETRY_MS))
         if (signal.aborted) throw e
         try {
-          out = scrub(await this.locked(lock, call))
+          out = scrub(await this.locked(lock, call, signal))
         } catch (e2) {
           const why = scrub(errMsg(e2)) // the stored plan note and the thrown text both reach the model
           const blocked = this.failStep(t, turn, why)
@@ -1813,7 +1817,7 @@ export class Loop {
       }
       return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
     } catch (e) {
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_RAN)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, began ? INTERRUPTED_RAN : INTERRUPTED_NOT_RUN)
       const err = scrub(errMsg(e))
       const note = errorNudge(u.name, err.split('\n')[0], guard.failsBy.get(u.name) ?? 0, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used), guard.toolFails)
       guard.failsBy.set(u.name, (guard.failsBy.get(u.name) ?? 0) + 1)
