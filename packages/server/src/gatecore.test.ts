@@ -66,6 +66,19 @@ test('E6: one untrusted read latches outboundWhenTainted tools and owner memory 
   } finally { cleanup() }
 })
 
+test('E6: a chat-latched taint-forced approval logs the chat as the reason, with the chat\'s sources', async () => {
+  const { ctx, main, cleanup } = setup([
+    [toolUse('r', 'acme_read', {})], [text('read')], // turn 1 taints the chat
+    [toolUse('s', 'acme_start', {})], [text('x')], // turn 2: clean turn, forced by the chat
+  ])
+  try {
+    await turn(ctx, main.id)
+    assert.equal(await turn(ctx, main.id), 1)
+    const row = ctx.audit.list({ limit: 100 }).find((a) => a.kind === 'taint_forced_approval')!
+    assert.deepEqual(row.data, { tool: 'acme_start', sources: [], reason: 'chat', chatSources: ['acme'] })
+  } finally { cleanup() }
+})
+
 test('E6: the latch does not gate a plain GET web_fetch', () => {
   assert.equal(webFetchTool.taintGate?.({ url: 'https://example.com/' }, undefined), false)
 })
