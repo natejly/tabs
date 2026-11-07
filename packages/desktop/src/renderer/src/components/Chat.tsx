@@ -261,8 +261,11 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const seenHeight = useRef(0)
   const pendingCard = () => Array.from(scroller.current?.querySelectorAll<HTMLElement>('.approval:not(.resolved)') ?? []).at(-1) ?? null
   const trackCard = () => { const c = pendingCard(); cardWasVisible.current = !!c && cardInView(c) }
+  const seenScrollH = useRef(0) // scrollHeight when we last pinned or parked
   const onScroll = () => {
-    const el = scroller.current!; atBottom.current = el.scrollTop !== parkedAt.current && nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current)
+    const el = scroller.current!
+    if (landing.current && el.scrollHeight !== seenScrollH.current) return // a landed reply that just grew: this scroll is layout settling (content-visibility rows resizing), not the reader; the observer decides
+    atBottom.current = el.scrollTop !== parkedAt.current && nearBottom(el); setShowJump(!atBottom.current); saveScroll(chatKey(agentId, sessionId), el.scrollTop, atBottom.current)
     if (el.clientHeight === seenHeight.current) trackCard() // a scroll fired mid-shrink, before the observer, reflects the new layout, not the reader
   }
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
@@ -283,6 +286,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
       const card = pendingCard()
       if (card && cardWasVisible.current && !anchor.current && es.some((e) => e.target === sc)) revealCard(card)
       trackCard()
+      seenScrollH.current = el.scrollHeight
     })
     ro.observe(c)
     ro.observe(sc)
@@ -309,6 +313,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
     }
     else if (atBottom.current) el.scrollTop = el.scrollHeight
     seenHeight.current = el.clientHeight
+    seenScrollH.current = el.scrollHeight
     trackCard()
   }, [entries, live, agent?.status, floor?.thinking.length, tail])
 
