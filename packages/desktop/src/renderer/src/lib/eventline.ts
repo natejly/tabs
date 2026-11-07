@@ -15,7 +15,7 @@ export function revealId(id: string): void {
 }
 
 /** Click target for an event line: Settings, or the side panel when that is where the thing lives. */
-export function openEventLine(open: Open, go: (target: string) => void, reveal: (id: string) => void = revealId): void {
+export function openEventLine(open: Open, go: (target: string) => void, reveal: (id: string) => void = revealId, openCode?: (id: string) => void): void {
   switch (open.kind) {
     case 'routine':
       go('settings:routines')
@@ -31,6 +31,7 @@ export function openEventLine(open: Open, go: (target: string) => void, reveal: 
       requestPane('Subagents', open.id)
       return
     case 'code':
+      if (openCode && open.id) return openCode(open.id) // an ended session has no tab to focus: open the session itself
       requestPane('Coding', open.id)
       return
   }
