@@ -202,8 +202,14 @@ test.describe('bubble colors', () => {
     expect(bg).not.toBe('rgba(0, 0, 0, 0)')
     const reply = page.locator('.assistant .md', { hasText: 'tint check' }).last()
     await expect(reply).toBeVisible({ timeout: 20_000 })
-    const text = await page.evaluate(() => { const p = document.createElement('i'); p.style.color = 'var(--text)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })
-    expect(await reply.evaluate((el) => getComputedStyle(el).color)).toBe(text)
+    // Replies sit on white paper in both themes (md white paper), so in dark the text is not --text: it must read against the paper it is on.
+    const [fgL, bgL] = await reply.evaluate((el) => {
+      const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.map(Number).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
+      let bg = el as Element | null
+      while (bg && /rgba\(.*, 0\)$|transparent/.test(getComputedStyle(bg).backgroundColor)) bg = bg.parentElement
+      return [lum(getComputedStyle(el).color), lum(bg ? getComputedStyle(bg).backgroundColor : 'rgb(255, 255, 255)')]
+    })
+    expect((Math.max(fgL!, bgL!) + 0.05) / (Math.min(fgL!, bgL!) + 0.05), 'reply text contrast on its own background').toBeGreaterThan(7)
   })
 })
 
