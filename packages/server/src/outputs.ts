@@ -91,5 +91,5 @@ export class Outputs {
 export function spillView(text: string, id: string, spillChars: number): string {
   const head = Math.min(4000, Math.floor(spillChars / 2))
   const tail = Math.min(2000, Math.floor(spillChars / 4))
-  return `${text.slice(0, head)}\n...\n${text.slice(-tail)}\n[full output: ${text.length} chars, id ${id}; read more with output_read {id, offset, limit}]`
+  return `${text.slice(0, head)}\n...\n${text.slice(-tail)}\n[full output: ${text.length} chars, id ${id}; read more with output_read {id, offset} or {id, query}]`
 }
