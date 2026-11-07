@@ -93,6 +93,7 @@ test('stepPhrase: corrected families', () => {
   assert.equal(d('file_delete'), 'Deleted a file'); assert.equal(d('file_move'), 'Moved a file')
   assert.equal(d('routine_list'), 'Checked your routines'); assert.equal(d('routine_delete'), 'Removed a routine'); assert.equal(d('routine_report'), 'Reported back')
   assert.equal(d('claude_code_stop'), 'Stopped Claude Code'); assert.equal(d('claude_code_merge'), "Merged Claude Code's changes")
+  assert.deepEqual([stepPhrase('claude_code_wait')?.doing, d('claude_code_wait'), d('claude_code_status')], ['Waiting on Claude Code', 'Waited on Claude Code', 'Checked on Claude Code'])
   assert.equal(d('conversation_read'), 'Read a past conversation'); assert.equal(d('reply_to'), 'Replied to a message'); assert.equal(d('request_handoff'), 'Asked you to take over')
 })
 

@@ -18,7 +18,8 @@ export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges'
 const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_code_config')
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
-export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s) })
+/** lastText is kept to 16 KB for the Bot (claude_code_status); the UI keeps its 2 KB. */
+export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}) })
 
 export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */

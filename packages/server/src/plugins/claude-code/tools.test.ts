@@ -11,7 +11,7 @@ import { createApp } from '../../http.js'
 import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
-import { done, Gate, init, installFake, newRec } from './fakesdk.js'
+import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
 import { mem } from './memory.js'
 import { idle } from './merge.js'
 import { runWidgetAction } from '../core/widgets.js'
@@ -32,7 +32,7 @@ const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encodin
 
 interface X {
   ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']
-  call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean }): Promise<string>
+  call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean; turn?: { tainted: boolean; sources: Set<string> } }): Promise<string>
   http(p: string, method?: string, body?: unknown, token?: string): Promise<Response>
 }
 function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (x: X) => Promise<void>): void {
@@ -52,7 +52,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     try {
       await fn({
         ctx, repo, agentId, other, fakes: fake.fakes,
-        call: (id, tool, input, o) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', signal: o?.signal ?? new AbortController().signal, widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: !!o?.tainted, sources: new Set<string>(), source: 'user' as const } } as never),
+        call: (id, tool, input, o) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', signal: o?.signal ?? new AbortController().signal, widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: o?.turn ?? { quiet: false, tainted: !!o?.tainted, sources: new Set<string>(), source: 'user' as const } } as never),
         http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
       })
     } finally {
@@ -586,4 +586,34 @@ t('wait ends at once when the signal aborts mid-wait or is already aborted', () 
   ac.abort()
   assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 300_000 }, { signal: ac.signal }), /^timed out/)
   assert.ok(Date.now() - t1 < 100)
+})
+
+t('wait returns at once on an ended session (closed after its turn, failed or stopped) instead of sleeping to the cap', () => [[init(), say('all done'), done()], [init(), { wait: new Gate().promise }]], async (x) => {
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
+  await waitFor(() => !sessions(x.ctx).get(a)!.live)
+  const t0 = Date.now()
+  const out = await x.call(x.agentId, 'claude_code_wait', { ids: [a], timeoutMs: 20_000 })
+  assert.match(out, new RegExp(`^News: ${a}`))
+  assert.ok(Date.now() - t0 < 1000)
+  const b = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'b', worktree: 'none' }))
+  await waitFor(() => !!liveRec(x.ctx, b))
+  liveRec(x.ctx, b)!.state = 'failed'
+  const t1 = Date.now()
+  assert.match(await x.call(x.agentId, 'claude_code_wait', { ids: [b], timeoutMs: 20_000 }), new RegExp(`^News: ${b}`))
+  assert.ok(Date.now() - t1 < 1000)
+})
+
+t('status of an ended session returns the whole final text (to 16 KB) and a git evidence line; a tainted session taints the turn', () => [[init(), say('z'.repeat(9000)), done()]], async (x) => {
+  const a = idOf(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'a', worktree: 'none' }))
+  await waitFor(() => !sessions(x.ctx).get(a)!.live)
+  const turn = { tainted: false, sources: new Set<string>() }
+  const out = await x.call(x.agentId, 'claude_code_status', { id: a }, { turn })
+  assert.match(out, /Last message: z{9000}\n/)
+  assert.match(out, /Git: (no commits|1 commit) since it started.*working tree clean\./)
+  assert.match(out, /A check not shown in its output was not run\./)
+  assert.equal(turn.tainted, false)
+  sessions(x.ctx).put({ ...sessions(x.ctx).get(a)!, tainted: true })
+  const t2 = { tainted: false, sources: new Set<string>() }
+  assert.match(await x.call(x.agentId, 'claude_code_status', { id: a }, { turn: t2 }), /Last message: z{9000}\n/)
+  assert.deepEqual([t2.tainted, [...t2.sources]], [true, ['claude-code']])
 })
