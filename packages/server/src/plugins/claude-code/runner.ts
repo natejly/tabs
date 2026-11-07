@@ -313,7 +313,7 @@ export function report(ctx: Ctx, s: Rec, what: string): void {
     }
     const last = s.lastText ?? '(none)'
     const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets(last.slice(0, 600))}${last.length > 600 ? ` (cut; claude_code_status ${s.id} has the whole text)` : ''}. ${ev ? `${ev} ` : ''}Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
-    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
+    void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', why: `Claude Code session "${s.title}" (${s.id}) ${what}`, hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
   } catch { /* no loop (tests) */ }
 }
 
