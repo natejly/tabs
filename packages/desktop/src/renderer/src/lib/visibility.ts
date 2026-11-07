@@ -204,3 +204,10 @@ export function routineMeta(b: { proactive?: Proactive; held?: boolean; done?: b
   const parts = ['Routine', ...(b.held ? ['Held'] : []), ...(b.done ? ['Watch finished'] : [])]
   return { text: parts.join(' · '), why: b.proactive?.why }
 }
+
+/** A short one-line notice keeps the divider look; a multi-line or long one (a Claude Code report) becomes a header plus a body. Plain text only. */
+export function noticeBlock(text: string): { head: string; body: string } | null {
+  const i = text.indexOf('\n')
+  if (i < 0 && text.length <= 200) return null
+  return i < 0 ? { head: text.slice(0, 120).trimEnd() + '…', body: text } : { head: text.slice(0, i), body: text.slice(i + 1) }
+}

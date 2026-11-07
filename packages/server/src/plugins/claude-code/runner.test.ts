@@ -116,7 +116,7 @@ test('report on a model that refuses unattended turns posts the report instead o
     assert.equal(r.sent.length, 0)
     assert.equal(r.ctx.claude && (r.ctx.claude as never as FakeClaude).calls?.length, undefined)
     const [n] = r.notices()
-    assert.match(n!, /^Claude Code session "Add route" finished its turn\. done, key /)
+    assert.match(n!, /^Claude Code session "Add route" finished its turn\.\ndone, key /)
     assert.doesNotMatch(n!, /sk-abcdefgh/)
     assert.doesNotMatch(n!, /Tell the owner/)
     assert.equal(r.ctx.agents.get(r.agentId)!.markedUnread, true)
@@ -126,17 +126,31 @@ test('report on a model that refuses unattended turns posts the report instead o
   } finally { r.cleanup() }
 })
 
-test('report posts the last text capped at 2000 and the note capped at 600; no last text omits it', () => {
-  const r = refusing({ lastText: 'y'.repeat(3000) })
+test('report posts the whole last text under a one-sentence header; the note is capped at 600 with a cut marker; no last text omits it', () => {
+  const r = refusing({ lastText: 'y'.repeat(12_000) })
   try {
-    report(r.ctx, r.s, 'finished its turn')
-    assert.match(r.notices()[0]!, /y{2000}\nGit: /)
-    assert.doesNotMatch(r.notices()[0]!, /y{2001}/)
-    assert.match(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /y{600} Git: couldn't be read/)
-    assert.doesNotMatch(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /y{601}/)
+    report(r.ctx, r.s, 'finished and was closed; claude_code_resume continues it')
+    const n = r.notices()[0]!
+    assert.match(n, /^Claude Code session "Add route" finished and was closed\.\ny{12000}\nGit: /)
+    assert.doesNotMatch(n, /claude_code_resume|cut at/)
+    const [note] = r.ctx.suggestions.pendingNotices(r.agentId)
+    assert.match(note!, new RegExp(`y{600} \\(cut; claude_code_status ${r.s.id} has the whole text\\) Git: couldn't be read`))
+    assert.doesNotMatch(note!, /y{601}/)
     delete r.s.lastText
     report(r.ctx, r.s, 'failed: boom')
     assert.match(r.notices()[1]!, /^Claude Code session "Add route" failed: boom\.\nGit: couldn't be read/)
+  } finally { r.cleanup() }
+})
+
+test('report: short text carries no cut marker; text at the stored cap says the rest is in the Coding tab', () => {
+  const r = refusing({ lastText: 'short result' })
+  try {
+    report(r.ctx, r.s, 'finished its turn')
+    assert.doesNotMatch(r.notices()[0]!, /cut/)
+    assert.doesNotMatch(r.ctx.suggestions.pendingNotices(r.agentId)[0]!, /cut/)
+    r.s.lastText = 'z'.repeat(16_384)
+    report(r.ctx, r.s, 'finished its turn')
+    assert.match(r.notices()[1]!, /z{16384}\nThis report was cut at 16,384 characters; the rest is in the Coding tab\.\nGit: /)
   } finally { r.cleanup() }
 })
 
@@ -1234,7 +1248,7 @@ test('a 16 KB report from a tainted session is held to the same limits: the Bot 
     assert.equal(r.sent.length, 0)
     const [note] = r.ctx.suggestions.pendingNotices(r.agentId)
     assert.doesNotMatch(note!, /ignore|evil|vault/)
-    assert.ok(r.notices()[0]!.length < 2300)
+    assert.ok(r.notices()[0]!.includes(big.slice(0, 16_000)) && r.notices()[0]!.includes('cut at 16,384'))
   } finally { r.cleanup() }
   const sent: Record<string, unknown>[] = []
   const ctx = { loop: { sendPrompt: async (q: Record<string, unknown>) => void sent.push(q) } } as unknown as Ctx
