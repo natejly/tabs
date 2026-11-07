@@ -379,3 +379,25 @@ test('burst: Stop inside the batch window cancels the waiting message; a later m
     assert.ok(claude.seen.has('c'))
   })
 })
+
+test('stop: a write queued behind a lock never starts after Stop, and its card says it did not run', async () => {
+  const events: string[] = []
+  const g = gate()
+  const plugin = writer(events)
+  plugin.tools[0].run = async (input: Record<string, unknown>) => { events.push(`s:${input.n}`); await g.p; events.push(`e:${input.n}`); return 'ok' } // ignores the signal, like a signal-blind tool
+  const claude = new Routed({ a: (_req, n) => (n === 0 ? [toolUse('t1', 'wr_write', { path: '/x', n: 1 }), toolUse('t2', 'wr_write', { path: '/x', n: 2 })] : [text('done')]) })
+  await withCtx(claude, async ({ ctx, main }) => {
+    ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:wr'], approvalModes: { writes: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'two writes')
+    await waitFor(() => events.includes('s:1'))
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    await new Promise((r) => setTimeout(r, 30))
+    g.open()
+    await new Promise((r) => setTimeout(r, 30))
+    assert.deepEqual(events.filter((e) => e[0] === 's'), ['s:1']) // the queued write never started
+    const result = ctx.msgs.load(main.currentSessionId).flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === 'tool_result')
+    const second = result.find((b) => (b as { tool_use_id: string }).tool_use_id === 't2')
+    assert.match(JSON.stringify(second), /before the call started/)
+  }, [plugin as never])
+})
