@@ -135,15 +135,14 @@ async function pdfText(body: Buffer, sig: AbortSignal, stopped: () => Error, wan
   let onAbort!: () => void
   const abort = new Promise<never>((_, no) => { onAbort = () => no(stopped()); sig.addEventListener('abort', onAbort, { once: true }) })
   try {
-    const r = await Promise.race([extract('pdf', body, FULL_TEXT_CHARS), abort])
-    if (!r.text.trim()) throw new Error('This PDF has no readable text; it may be a scan') // the extractor's own errors (password, corrupt) already read as plain sentences
-    const text = r.text.split(/^--- page \d+ ---\n\n/m).slice(1)
-    const total = r.pages ?? text.length, from = want?.[0] ?? 1, to = Math.min(want?.[1] ?? total, total)
+    const r = await Promise.race([extract('pdf', body, FULL_TEXT_CHARS, { from: want?.[0] ?? 1, to: want?.[1], budget: MAX_CHARS, signal: sig }), abort])
+    if (!r.pageTexts) throw new Error('This PDF has no readable text; it may be a scan') // the extractor's own errors (password, corrupt) already read as plain sentences
+    const text = r.pageTexts ?? [], total = r.pages ?? 0, from = want?.[0] ?? 1, to = Math.min(want?.[1] ?? total, total)
     if (from > total) throw new Error(`This PDF has ${total} pages`)
     const out: string[] = []
     let chars = 0, p = from
     for (; p <= to; p++) {
-      const t = `--- page ${p} ---\n\n${(text[p - 1] ?? '').trimEnd()}`
+      const t = `--- page ${p} ---\n\n${(text[p - from] ?? '').trimEnd()}`
       if (out.length && chars + t.length > MAX_CHARS) break
       out.push(t.slice(0, MAX_CHARS))
       chars += t.length
