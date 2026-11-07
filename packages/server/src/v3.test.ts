@@ -303,6 +303,37 @@ test('L3: output_read query leaves the turn tainted by an untrusted source, same
   }
 })
 
+for (const src of ['read_big', 'plain_big'] as const)
+  for (const how of [{ query: 'needle' }, { offset: 0 }])
+    test(`L3: a later clean turn reading a spilled ${src === 'read_big' ? 'untrusted' : 'clean'} output by ${Object.keys(how)[0]} ${src === 'read_big' ? 'is tainted' : 'stays clean'}`, async () => {
+      let ctxRef!: Ctx
+      const script: Script = [
+        [toolUse('r1', src, {})], [text('read it')],
+        () => [toolUse('r2', 'output_read', { id: ctxRef.outputs.list(ctxRef.agents.ensureMain().id)[0]!.id, ...how })],
+        [toolUse('s1', 'send_thing', {})], [text('done')],
+      ]
+      await withCtx(script, async ({ ctx, main }) => {
+        ctxRef = ctx
+        ctx.plugins.register({
+          id: 'mcp:reader', name: 'Reader', icon: 'mail', version: '1', description: 'reads', hot: ['read_big', 'plain_big', 'send_thing'], outbound: ['send_thing'], untrusted: ['read_big'], defaultEnabled: false,
+          tools: [
+            ...['read_big', 'plain_big'].map((name) => ({ name, description: 'read', properties: {}, required: [] as string[], summary: () => 'Read', run: async () => `${'x'.repeat(2000)}\nneedle line` })),
+            { name: 'send_thing', description: 'send', properties: {}, required: [], summary: () => 'Send', run: async () => 'sent' },
+          ],
+        })
+        ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
+        ctx.settings.put({ loop: { spillChars: 300 } })
+        await run(ctx, main.id, 'm1', 'read')
+        assert.ok(!ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'))
+        ctx.agents.fresh(main.id) // a clean chat: nothing from turn 1 carries by itself
+        await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm2', text: 'now send' })
+        await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
+        assert.equal(ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'), src === 'read_big')
+        ctx.approvals.resolve((entries(ctx, main.id, 'approval')[0].body as { approvalId: string }).approvalId, 'deny')
+        await ctx.loop.idle(main.id)
+      })
+    })
+
 // ---- L5 plan / L6 final step ----
 
 test('L5: todo_write updates one plan entry in place per turn', async () => {

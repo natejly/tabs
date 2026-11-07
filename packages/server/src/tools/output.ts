@@ -36,6 +36,7 @@ export const outputTools: ToolDef[] = [
       const q = typeof i.query === 'string' ? i.query.slice(0, 200) : ''
       const r = c.ctx.outputs.read(c.t.agent.id, str(i.id, 'id'), q ? 0 : offset, q ? Infinity : limit)
       if (!r) throw new Error('output_read failed because that output id is unknown or has expired (outputs are kept 7 days). Run the original tool again.')
+      if (r.taint) (c.turn.tainted = true, r.taint.forEach((x) => (c.turn.sources.add(x), c.turn.chat?.add(x)))) // what was stored under taint is untrusted wherever it is read again
       if (q) return find(r.text, q)
       if (offset >= r.total) return `(offset ${offset} is past the end; the output has ${r.total} chars)`
       return `${r.text}\n[chars ${offset}-${offset + r.text.length} of ${r.total}]`
