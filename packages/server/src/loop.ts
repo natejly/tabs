@@ -344,6 +344,7 @@ export class BlockStreams implements StreamHandlers {
       const kind = fb.type === 'text' ? 'text' : 'thinking'
       const b = this.blocks.find((x) => x.kind === kind && !used.has(x)) ?? (this.blocks[this.blocks.push({ kind, buf: '', last: 0 }) - 1]!)
       used.add(b)
+      if (b.entryId && fb.type === 'text' && isNoReply(fb.text)) { this.flush(b, false); return } // streamed, then the final said NO_REPLY: close what the owner already saw, no alarm, no blank row
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.hold) {
         if (b.kind === 'text' && stripNoReply(b.buf).trim()) this.hold(stripNoReply(b.buf))

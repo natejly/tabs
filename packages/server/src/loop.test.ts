@@ -6,6 +6,7 @@ import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { newRec } from './plugins/claude-code/fakesdk.js'
 import { report } from './plugins/claude-code/runner.js'
 import { createApp } from './http.js'
+import { BlockStreams } from './loop.js'
 import { loadCheckpoint, saveCheckpoint } from './checkpoint.js'
 import { floorIdle } from './plugins/crew/driver.js'
 import { createCrew } from './plugins/crew/store.js'
@@ -727,9 +728,11 @@ test('A: a SQLite failure in the post-reply bookkeeping logs and the finished re
 })
 
 test('B: when a turn ends, no streamed block is left open; a leak is closed and logged as an invariant', async () => {
-  // The stream shows "Hello" but the final message is NO_REPLY: finish() skips the entry it already opened (repro D).
+  // finish() never ran for the streamed block (stubbed): the terminal sweep closes it and logs the alarm.
   const claude = new FakeClaude([[text('NO_REPLY')]])
   claude.stream = async (req, h) => { claude.calls.push(req); h.start('text'); h.delta('text', 'Hello there'); return { id: 'm', type: 'message', role: 'assistant', model: req.model, content: [text('NO_REPLY')], stop_reason: 'end_turn' } as never }
+  const finish = BlockStreams.prototype.finish
+  BlockStreams.prototype.finish = function () {}
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
@@ -739,6 +742,22 @@ test('B: when a turn ends, no streamed block is left open; a leak is closed and 
     const rows = (ctx.db.prepare("SELECT data FROM audit WHERE kind='invariant'").all() as { data: string }[]).map((r) => JSON.parse(r.data))
     assert.ok(rows.length >= 1) // an owner turn is nudged once, so each round leaks
     assert.match(rows[0].what, /open/)
+  } finally { BlockStreams.prototype.finish = finish; cleanup() }
+})
+
+test('B: streamed text followed by a final NO_REPLY closes as intended: no alarm, no blank row, what the owner saw stays', async () => {
+  const claude = new FakeClaude([[text('NO_REPLY')]])
+  claude.stream = async (req, h) => { claude.calls.push(req); h.start('text'); h.delta('text', 'Hello there'); return { id: 'm', type: 'message', role: 'assistant', model: req.model, content: [text('NO_REPLY')], stop_reason: 'end_turn' } as never }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(open(ctx, main.id), [])
+    assert.equal((ctx.db.prepare("SELECT 1 FROM audit WHERE kind='invariant'").all() as unknown[]).length, 0)
+    const texts = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : []))
+    assert.ok(texts.every((t) => t.trim()), `blank row: ${JSON.stringify(texts)}`)
+    assert.ok(texts.includes('Hello there'))
   } finally { cleanup() }
 })
 
