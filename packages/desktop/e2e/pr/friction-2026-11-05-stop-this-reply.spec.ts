@@ -25,7 +25,7 @@ const stop = (page: Page) => row(page).getByRole('button', { name: 'Stop this re
 
 test('Stop this reply: on the working row, stops only that reply, the queue still runs, gone after', async ({ page }) => {
   await ask(page, 'stop reply hold', 'Bot 03')
-  await expect(row(page)).toContainText('Reading your calendar', { timeout: 20_000 })
+  await expect(row(page)).toContainText(/Reading your calendar|Thinking/, { timeout: 20_000 }) // the phrase now clears 1.5 s after its tool ends
 
   await test.step('a. findable, composer has no Stop, steady position', async () => {
     await expect(stop(page)).toBeVisible()
@@ -44,7 +44,7 @@ test('Stop this reply: on the working row, stops only that reply, the queue stil
     const t0 = Date.now()
     await stop(page).click()
     // the held turn ends (hold is 60 s); the queued message's own turn then shows its row
-    await expect.poll(() => row(page).innerText().catch(() => ''), { timeout: 15_000 }).toContain('Reading your calendar')
+    await expect.poll(() => row(page).innerText().catch(() => ''), { timeout: 15_000 }).toMatch(/Reading your calendar|Thinking/)
     expect(Date.now() - t0).toBeLessThan(15_000)
   })
 

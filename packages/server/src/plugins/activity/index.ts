@@ -46,7 +46,7 @@ const activity: PluginManifest = {
       if (ch !== 'entry' || !ctx.settings.get().activity.enabled || !ctx.hub.activityViewers) return
       const e = p as Entry, b = e.body
       if (b.kind === 'thinking') n.thinking(e.agentId, b.summary)
-      else if (b.kind === 'tool_call') n.tool(e.agentId, e.entryId, b.name, b.input)
+      else if (b.kind === 'tool_call') n.tool(e.agentId, e.entryId, b.name, b.input, b.status)
       else if (b.kind === 'approval') n.approval(e.agentId, b.approvalId, b.status === 'pending')
     })
     return () => (off(), n.stop())
