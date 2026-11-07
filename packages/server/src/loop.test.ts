@@ -735,7 +735,7 @@ test('B: when a turn ends, no streamed block is left open; a leak is closed and 
     await ctx.loop.idle(main.id)
     assert.deepEqual(open(ctx, main.id), [])
     const rows = (ctx.db.prepare("SELECT data FROM audit WHERE kind='invariant'").all() as { data: string }[]).map((r) => JSON.parse(r.data))
-    assert.equal(rows.length, 1)
+    assert.ok(rows.length >= 1) // an owner turn is nudged once, so each round leaks
     assert.match(rows[0].what, /open/)
   } finally { cleanup() }
 })
@@ -781,4 +781,42 @@ test('C: a message sent after New chat is not steered into the old chat\'s turn;
     assert.equal(JSON.stringify(claude.calls[0].messages).includes('NEWCHATQUESTION'), false)
     assert.equal(JSON.stringify(claude.calls[1].messages).includes('old question'), false)
   } finally { cleanup() }
+})
+
+const notices = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string) => ctx.tx.page(id).filter((e) => e.body.kind === 'notice' && /without a reply/.test(e.body.text))
+for (const [name, silent] of [['thinking only', [thinking('pondering')]], ['empty content', []]] as const) {
+  test(`D: an owner turn that ends with no reply and no tool calls (${name}) is nudged once, then gets the notice`, async () => {
+    const claude = new FakeClaude([[...silent], [...silent]])
+    const { ctx, cleanup } = makeCtx(claude)
+    try {
+      const main = ctx.agents.ensureMain()
+      await send(ctx, main.id, 'a', 'hello?')
+      await ctx.loop.idle(main.id)
+      assert.equal(claude.calls.length, 2)
+      assert.equal(notices(ctx, main.id).length, 1)
+    } finally { cleanup() }
+  })
+}
+
+test('D: an owner turn whose nudged retry answers shows no notice; a task wake ending in NO_REPLY is not nudged', async () => {
+  const claude = new FakeClaude([[], [text('Here I am.')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'hello?')
+    await ctx.loop.idle(main.id)
+    assert.equal(notices(ctx, main.id).length, 0)
+    assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'Here I am.'))
+  } finally { cleanup() }
+  for (const out of [[text('NO_REPLY')], []]) {
+    const c2 = new FakeClaude([out, [text('extra')]])
+    const m = makeCtx(c2)
+    try {
+      const main = m.ctx.agents.ensureMain()
+      await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'k', text: 'worker finished', initiator: 'task' })
+      await m.ctx.loop.idle(main.id)
+      assert.equal(c2.calls.length, 1)
+      assert.equal(notices(m.ctx, main.id).length, 0)
+    } finally { m.cleanup() }
+  }
 })
