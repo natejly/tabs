@@ -43,7 +43,7 @@ export function useLocalFallbacks(): LocalFallback[] {
   return list
 }
 
-const openModels = () => emit('navigate', 'models')
+const openModels = () => emit('navigate', 'settings:models')
 
 /** The note for one feature, with a way to fix it. Nothing when a key is saved. */
 export function LocalFallbackHint({ feature }: { feature: LocalFallback['feature'] }) {
