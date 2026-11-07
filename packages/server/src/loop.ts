@@ -1412,14 +1412,14 @@ export class Loop {
       }
 
       // L2: an owner/task turn that ends on nothing after tool calls. NO_REPLY is silent only for proactive turns, which `pro` marks.
-      const empty = !uses.length && guard.toolCalls > 0 && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
+      const empty = !uses.length && (guard.toolCalls > 0 || source === 'user') && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       ctx.msgs.append(t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: '(no reply)' }] : msg.content }) // an empty assistant message is invalid history
       this.serverToolEntries(t, msg.content, snap, turn)
       if (msg.stop_reason === 'pause_turn') continue
       if (empty) {
         if (awaiting) return carry + finalText // the card is the reply; the answer arrives as the next message
         if (!guard.emptied) { guard.emptied = true; nudge('empty', EMPTY_NUDGE, round); continue }
-        ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: 'The Bot finished without a reply. What it did is in the cards above; ask it to summarize.' }, t.author)
+        ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: guard.toolCalls ? 'The Bot finished without a reply. What it did is in the cards above; ask it to summarize.' : 'The Bot finished without a reply. Try sending your message again.' }, t.author)
         return carry + finalText
       }
       if (!uses.length) {
