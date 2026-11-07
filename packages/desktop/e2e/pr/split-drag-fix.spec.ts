@@ -59,7 +59,12 @@ for (const dev of [false, true]) {
   })
 }
 
-test('menu actions: unread, pin, replace, hide, two-step delete', async ({ page }) => {
+test('menu actions: unread, pin, replace, hide, two-step delete', async ({ page, env }) => {
+  // The worker shares its Bots with every later spec, so this one deletes a Bot of its own (not env.throwaway) and puts the others back.
+  const api = (method: string, path: string, body?: unknown) => fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => r.json() as Promise<any>)
+  const doomed = (await api('POST', '/api/agents', { name: 'Doomed' })).id as string
+  const named = async (n: string) => ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === n)!.id
+  try {
   await wide(page, false)
   await rowOf(page, 'Bot 01').click()
   await rowOf(page, 'Bot 11').click({ button: 'right' })
@@ -77,9 +82,14 @@ test('menu actions: unread, pin, replace, hide, two-step delete', async ({ page 
   await rowOf(page, 'Bot 13').click({ button: 'right' })
   await item(page, 'Hide from sidebar').click()
   await expect(rowOf(page, 'Bot 13')).toHaveCount(0)
-  await rowOf(page, 'Throwaway').click({ button: 'right' })
+  await rowOf(page, 'Doomed').click({ button: 'right' })
   await item(page, 'Delete').click()
-  await expect(item(page, /^Delete Throwaway\? Click to confirm/)).toBeVisible()
-  await item(page, /^Delete Throwaway\?/).click()
-  await expect(rowOf(page, 'Throwaway')).toHaveCount(0)
+  await expect(item(page, /^Delete Doomed\? Click to confirm/)).toBeVisible()
+  await item(page, /^Delete Doomed\?/).click()
+  await expect(rowOf(page, 'Doomed')).toHaveCount(0)
+  } finally {
+    await api('DELETE', `/api/agents/${doomed}`).catch(() => {})
+    await api('PATCH', `/api/agents/${await named('Bot 13')}`, { hidden: false })
+    await api('PATCH', `/api/agents/${await named('Bot 11')}`, { markedUnread: false })
+  }
 })
