@@ -7,7 +7,7 @@ import { HttpError } from '../../util.js'
 import { enqueue, qaReview } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
 import { addRepo, matchRepo, pickChoices } from './repos.js'
-import { create, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
+import { create, evidenceOf, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
@@ -92,11 +92,13 @@ export const codeTools: ToolDef[] = [
         return sessions(c.ctx).list(c.t.agent.id).sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.'
       }
       const s = own(c, i.id)
+      if (s.tainted) (c.turn.tainted = true, c.turn.sources.add('claude-code')) // the whole final text (16 KB) is worker output: reading it taints this turn like its report does
       const recent = events(c.ctx, s.id, 0, 5000).slice(-20).map(oneLine)
       return [
         row(s), `Repo: ${s.repoId} · ${s.cwd}${s.branch ? ` · ${s.branch}` : ''} · turns ${s.turns} · live ${s.live}`,
         ...(s.error ? [`Error: ${s.error}`] : []), ...(s.merge ? [`Merge: ${s.merge.state} (${s.merge.jobId})`] : []),
         `Files (${s.files.length}): ${s.files.slice(0, 30).join(', ') || 'none'}`, `Last message: ${s.lastText ?? '(none yet)'}`,
+        ...(s.state === 'idle' || s.state === 'failed' || s.state === 'stopped' ? [evidenceOf(s)] : []),
         'Recent activity:', ...recent,
       ].join('\n')
     },
@@ -164,7 +166,8 @@ export const codeTools: ToolDef[] = [
       if (!ids.length) throw new Error('ids is required')
       const ms = Math.min(Math.max(Math.floor(Number(i.timeoutMs)) || 60_000, 1000), 300_000)
       const cur = (id: string): Rec => liveRec(c.ctx, id) ?? sessions(c.ctx).get(id)!
-      let news = ids.filter((id) => cur(id).state === 'waiting')
+      const ended = (id: string): boolean => { const s = cur(id); return s.state === 'failed' || s.state === 'stopped' || (s.state === 'idle' && !liveRec(c.ctx, id)) } // a live idle session (owner-opened) is not news: it may take a steer
+      let news = ids.filter((id) => cur(id).state === 'waiting' || ended(id))
       let steered = false
       if (!news.length) {
         let h!: (sid: string, e: CodeEvent) => void
