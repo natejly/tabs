@@ -6,6 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { blobPath } from '../../uploads/blobs.js'
 import { ExtractError, extractFile, gridFile } from '../../uploads/extract.js'
 import { EXTRACT_READ_MAX, MB, READ_CHARS } from '../../uploads/limits.js'
+import { pageRange } from '../../tools/range.js'
 import { optNum, S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { renderPdfPage } from '../../uploads/render.js'
 import { attachments, materialize, type Attachment } from './attach.js'
@@ -81,14 +82,6 @@ async function showImage(c: ToolCtx, a: Attachment, range: [number, number] | un
   }
   const more = to < want && (!a.pages || to < a.pages) ? ` (at most ${MAX_SHOWN} pages per call; continue with pages "${to + 1}-${Math.min(want, to + MAX_SHOWN)}")` : ''
   return `"${a.name}" (pdf, ${pages ?? '?'} pages): ${n === 1 ? `page ${from}` : `pages ${from}-${to}`} as ${n === 1 ? 'an image' : 'images'} (attached below)${more}`
-}
-
-/** `pages` like "3" or "1-5" (1-based), as host_read_pdf. */
-const pageRange = (v: string): [number, number] => {
-  const m = /^\s*(\d+)\s*(?:-\s*(\d+))?\s*$/.exec(v)
-  const from = Number(m?.[1]), to = Number(m?.[2] ?? m?.[1])
-  if (!m || from < 1 || to < from) throw new Error('pages looks like "3" or "1-5"')
-  return [from, to]
 }
 
 interface Want { from?: number; to?: number; page?: number; query?: string }
