@@ -35,7 +35,9 @@ const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending }: {
+export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+  /** Rendered first in the floating wrap, so it sits above the composer instead of under it. */
+  above?: ReactNode
   agentId: string
   /** The crew whose thread this is (@everyone is offered there). */
   crewId?: string
@@ -312,6 +314,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   return (
     <div className="composer-wrap">
+      {above}
       {error && (
         <Banner
           kind={stoppedMsg ? 'warn' : 'error'}

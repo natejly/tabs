@@ -115,7 +115,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   expect(inbox!.x - rail!.x).toBeCloseTo(row!.x - rail!.x, 0)
   await expect(page.locator('.rail-sec-head', { hasText: 'Crews' })).toBeVisible()
   await expect(page.locator('.rail-row-crew').first()).toBeVisible()
-  await expect(page.locator('.rail-row', { hasText: 'Bot 06' })).toHaveCount(0)
+  await expect(page.locator('.rail-row', { has: page.locator('b', { hasText: /^Bot 06$/ }) })).toHaveCount(0) // by title: a crew row's preview line can name Bot 06 once an earlier spec has posted in the crew
   await shot(page, 'sidebar-crews')
 
   await page.getByRole('button', { name: 'Inbox', exact: true }).click()

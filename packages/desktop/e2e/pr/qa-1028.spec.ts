@@ -72,9 +72,11 @@ test.describe('approval card', () => {
 
   test('Allow for this chat adds a chip, skips the repeat, and the chip revokes it', async ({ page, env }) => {
     const restore = script(env.fakeScript, { safe: { match: 'qa1028 chip write', tool: 'box_write_file', input: { path: 'qa1028.txt', content: 'hello' } } })
+    // The test counts 'Done.' replies, so it needs a Bot with no history: Bot 06 also hosts fix-routine-no-reask's report.
+    const bot = (await call(env, 'POST', '/api/agents', { name: 'Chip Bot' })).id as string
     try {
       await askEverything(env)
-      await openBot(page, 'Bot 06')
+      await openBot(page, 'Chip Bot')
       await send(page, 'qa1028 chip write')
       const card = page.locator('.approval.pending')
       await expect(card).toBeVisible({ timeout: 20_000 })
@@ -91,7 +93,7 @@ test.describe('approval card', () => {
       await send(page, 'qa1028 chip write')
       await expect(card).toBeVisible({ timeout: 20_000 }) // revoked: asks again
       await card.getByRole('button', { name: /^Deny/ }).click()
-    } finally { restore() }
+    } finally { restore(); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}) }
   })
 })
 

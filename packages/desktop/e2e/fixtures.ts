@@ -117,9 +117,30 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     await page.evaluate(async () => { try { localStorage.clear(); sessionStorage.clear() } catch { /* */ } try { await (window as any).desktop?.setDevMode?.(false) } catch { /* */ } })
     await page.reload()
     await page.locator('.rail').waitFor()
+    // The page lives for the whole worker and Playwright cannot remove an init script, so a spec's page.addInitScript (a transcript or fetch stub) would stay live for every later spec: u1's stub of the Throwaway's transcript broke Z3's "Show previous conversation". Gate each script on a marker only this test sets; the clear above removed the last test's marker, so stale scripts are inert from here on.
+    const testId = testInfo.testId
+    await page.evaluate((t) => localStorage.setItem('__e2e_test', t), testId)
+    const addInitScript = page.addInitScript
+    rawAddInitScript.set(page, addInitScript)
+    page.addInitScript = (async (script: unknown, arg?: unknown) => {
+      if (typeof script !== 'function') return addInitScript.call(page, script as never, arg)
+      return addInitScript.call(page, { content: `(() => { try { if (localStorage.getItem('__e2e_test') !== ${JSON.stringify(testId)}) return } catch { return } (${script.toString()})(${JSON.stringify(arg)}) })()` })
+    }) as typeof page.addInitScript
     const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
     expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
+    const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+    const modes = new Map<string, { planMode: boolean; skipPermissions: boolean; autoMode: boolean }>()
+    for (const b of await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }[]) modes.set(b.id, { planMode: !!b.planMode, skipPermissions: !!b.skipPermissions, autoMode: !!b.autoMode })
     await use(page)
+    page.addInitScript = addInitScript
+    // Composer mode (Auto / Plan / Skip / Normal) is per Bot on the server and every spec shares the seeded Bots: fix-design-qa left Bot 01 in Normal, and fix-qa-1026 then found no "Auto" label. Put back what this test changed.
+    try {
+      const bots = await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }[]
+      for (const b of bots) {
+        const was = modes.get(b.id)
+        if (was && (!!b.planMode !== was.planMode || !!b.skipPermissions !== was.skipPermissions || !!b.autoMode !== was.autoMode)) await fetch(`${env.url}/api/agents/${b.id}`, { method: 'PATCH', headers: auth, body: JSON.stringify(was) })
+      }
+    } catch { /* the server may be gone when a spec killed it on purpose */ }
     stubs.delete(page)
     await page.unrouteAll({ behavior: 'ignoreErrors' }) // the page is shared by the worker: a spec's route stubs must not slow or break the next spec
     page.off('console', onConsole)
@@ -149,6 +170,8 @@ export const expectInside = (inner: ReturnType<Page['locator']>, outer: ReturnTy
 
 type StubReply = { status?: number; json: unknown } | undefined
 type StubHandler = (req: { method: string; path: string; body: any }) => Promise<StubReply> | StubReply
+/** The page's own addInitScript, before the fixture scopes it to one test (stubApi wires once per page and gates itself on a localStorage flag). */
+const rawAddInitScript = new WeakMap<Page, Page['addInitScript']>()
 const stubs = new WeakMap<Page, { pattern: RegExp; handler: StubHandler }[]>()
 const wired = new WeakSet<Page>()
 
@@ -165,7 +188,7 @@ export async function stubApi(page: Page, pattern: RegExp, handler: StubHandler)
       const s = stubs.get(page)?.find((x) => x.pattern.test(path))
       return (await s?.handler({ method, path, body: body ? JSON.parse(body) : undefined })) ?? null
     })
-    await page.addInitScript(() => {
+    await (rawAddInitScript.get(page) ?? page.addInitScript).call(page, () => {
       const real = window.fetch.bind(window)
       window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => { // the flag lives in localStorage, which the page fixture clears per test
         let on = false
