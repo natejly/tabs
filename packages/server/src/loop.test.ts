@@ -749,3 +749,36 @@ test('B: a clean turn logs no invariant', async () => {
     assert.equal((ctx.db.prepare("SELECT 1 FROM audit WHERE kind='invariant'").all() as unknown[]).length, 0)
   } finally { cleanup() }
 })
+
+test('C: a message sent after New chat is not steered into the old chat\'s turn; it queues and is answered once, in the new chat', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let began = 0
+  const claude = new FakeClaude([[text('old answer')], [text('new answer')], [text('unexpected')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (!began++) { began = 1; await gate }
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.loop.triage = async () => ({ verdict: 'steer' })
+    ctx.loop.batchMs = 20
+    const oldSid = main.currentSessionId
+    await send(ctx, main.id, 'a', 'old question')
+    await waitFor(() => began === 1)
+    const newSid = ctx.agents.fresh(main.id).currentSessionId
+    assert.notEqual(newSid, oldSid)
+    const r = await send(ctx, main.id, 'b', 'NEWCHATQUESTION')
+    assert.equal(r.mode, 'queued')
+    release()
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 2) // one call per message: b was delivered exactly once
+    const inSession = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'assistant_text' || e.body.kind === 'user_message' ? [`${e.body.kind}:${e.body.text}`] : []))
+    assert.deepEqual(inSession(oldSid), ['user_message:old question', 'assistant_text:old answer'])
+    assert.deepEqual(inSession(newSid), ['user_message:NEWCHATQUESTION', 'assistant_text:new answer'])
+    assert.equal(JSON.stringify(claude.calls[0].messages).includes('NEWCHATQUESTION'), false)
+    assert.equal(JSON.stringify(claude.calls[1].messages).includes('old question'), false)
+  } finally { cleanup() }
+})

@@ -131,7 +131,7 @@ interface Side { messageId: string; text: string; sid: string; ac: AbortControll
 class Run {
   abort = new AbortController()
   /** The executing owner turn: Stop on its message aborts just this (linked to `abort`). */
-  turn?: { messageId: string; text: string; ac: AbortController }
+  turn?: { messageId: string; text: string; ac: AbortController; sid: string }
   /** Main history length before the executing owner turn appended its message: side turns start from this prefix. */
   turnStartLen?: number
   /** Finished side-turn exchanges waiting for the executing turn to end, so the main history stays alternating. */
@@ -509,12 +509,13 @@ export class Loop {
     }
   }
 
-  /** The owner turns running now: the main one, then side turns by start. */
+  /** The owner turns running now in the Bot's current chat: the main one, then side turns by start. A turn on an older chat (New chat during a run) is not one to steer. */
   private liveTurns(agentId: string, replyTo?: string): TriageInput['live'] {
     const run = this.runs.get(agentId)
     const out: TriageInput['live'] = []
-    if (run?.current === 'user' && !run.abort.signal.aborted && !run.turn?.ac.signal.aborted) out.push({ messageId: run.turn?.messageId ?? '', text: run.turn?.text ?? '(request before the restart)' })
-    for (const s of this.sides.get(agentId) ?? []) if (!s.ac.signal.aborted) out.push({ messageId: s.messageId, text: s.text })
+    const cur = this.ctx.agents.get(agentId)?.currentSessionId
+    if (run?.current === 'user' && !run.abort.signal.aborted && !run.turn?.ac.signal.aborted && (!run.turn || run.turn.sid === cur)) out.push({ messageId: run.turn?.messageId ?? '', text: run.turn?.text ?? '(request before the restart)' })
+    for (const s of this.sides.get(agentId) ?? []) if (!s.ac.signal.aborted && s.sid.startsWith(`${cur}~`)) out.push({ messageId: s.messageId, text: s.text })
     if (replyTo) {
       const entries = this.ctx.tx.page(agentId, undefined, 200, this.ctx.agents.get(agentId)?.currentSessionId)
       for (const l of out) l.replyEntryIds = entries.filter((e) => e.body.kind === 'assistant_text' && e.body.replyTo === l.messageId).map((e) => e.entryId)
@@ -965,7 +966,7 @@ export class Loop {
         if (run.abort.signal.aborted) ac.abort()
         else run.abort.signal.addEventListener('abort', link, { once: true })
         if (m.initiator === 'user') {
-          run.turn = { messageId: m.messageId, text: m.text, ac }
+          run.turn = { messageId: m.messageId, text: m.text, ac, sid: agent.currentSessionId }
           run.turnStartLen = ctx.msgs.load(agent.currentSessionId).length
           this.answering(agentId, m.messageId, true)
         }
