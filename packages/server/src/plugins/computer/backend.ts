@@ -39,7 +39,7 @@ const seen = new Map<string, { at: number; path: string; found?: string }>()
 /** Absolute path of executable `name` on PATH, else in `binDirs()`. Cached for 30s per PATH value. Status is read on every render and turn. */
 export function findCli(name: string, dirs?: string[]): string | undefined {
   if (name.includes('/')) return name
-  if (offline()) return undefined // sealed server: no container runtime is installed as far as it knows
+  if (offline()) return name === 'docker' ? name : undefined // sealed server: docker only *looks* installed so box tools and their approval cards stay offered; spawnCli refuses to run it
   const pathEnv = `${process.env.PATH ?? ''}${delimiter}${binDirs().join(delimiter)}`
   const hit = !dirs && seen.get(name)
   if (hit && hit.path === pathEnv && Date.now() - hit.at < 30_000) return hit.found
@@ -55,7 +55,10 @@ export const cliOnPath = (name: string): boolean => !!findCli(name)
 export const cliEnv = (): NodeJS.ProcessEnv => ({ ...process.env, PATH: [process.env.PATH, ...binDirs()].filter(Boolean).join(delimiter) })
 
 /** Spawn a CLI by its resolved absolute path (falls back to the bare name) with `cliEnv()`. */
-export const spawnCli = (bin: string, args: string[], o: SpawnOptions = {}): ChildProcessWithoutNullStreams => spawn(findCli(bin) ?? bin, args, { ...o, env: cliEnv() }) as ChildProcessWithoutNullStreams // ponytail: typed for the usual all-pipes call; a caller that ignores stdin must not touch child.stdin
+export const spawnCli = (bin: string, args: string[], o: SpawnOptions = {}): ChildProcessWithoutNullStreams => {
+  if (offline()) throw new Error(`Can't run ${bin}: this server is sealed (BOATHOUSE_FAKE_PROVIDER=1) and starts no container runtime.`)
+  return spawn(findCli(bin) ?? bin, args, { ...o, env: cliEnv() }) as ChildProcessWithoutNullStreams // ponytail: typed for the usual all-pipes call; a caller that ignores stdin must not touch child.stdin
+}
 
 export const containerInstalled = (): boolean => cliOnPath('container')
 
