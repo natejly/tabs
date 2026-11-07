@@ -330,8 +330,12 @@ export class BlockStreams implements StreamHandlers {
   /** Replace streamed text with the authoritative final blocks; creates entries a non-streaming client never opened. */
   finish(content: Block[]): void {
     this.endInputs()
-    content.filter((b) => b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking').forEach((fb, i) => {
-      const b = (this.blocks[i] ??= { kind: fb.type === 'text' ? 'text' : 'thinking', buf: '', last: 0 })
+    const used = new Set<(typeof this.blocks)[number]>()
+    content.filter((b) => b.type === 'text' || b.type === 'thinking' || b.type === 'redacted_thinking').forEach((fb) => {
+      // Pair by kind, not index: a client that drops thinking from the final message would shift every text block onto the wrong entry.
+      const kind = fb.type === 'text' ? 'text' : 'thinking'
+      const b = this.blocks.find((x) => x.kind === kind && !used.has(x)) ?? (this.blocks[this.blocks.push({ kind, buf: '', last: 0 }) - 1]!)
+      used.add(b)
       b.buf = fb.type === 'text' ? fb.text : fb.type === 'thinking' ? fb.thinking : ''
       if (this.hold) {
         if (b.kind === 'text' && stripNoReply(b.buf).trim()) this.hold(stripNoReply(b.buf))
@@ -345,6 +349,7 @@ export class BlockStreams implements StreamHandlers {
       if (b.entryId) this.flush(b, false)
       else if ((b.kind === 'text' ? stripNoReply(b.buf) : b.buf).trim() || b.kind === 'thinking') b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, false), this.t.author).entryId
     })
+    for (const b of this.blocks) if (!used.has(b)) this.flush(b, false) // streamed but not in the final message: never left open
   }
   private flush(b: (typeof this.blocks)[number], streaming: boolean): void {
     clearTimeout(b.timer)

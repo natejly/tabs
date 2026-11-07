@@ -744,3 +744,54 @@ test('stopAll right after stream() starts: the half-started session is counted a
     await waitFor(() => bootDirs() <= dirs)
   } finally { r.cleanup() }
 })
+
+// Streamed [thinking, text] but a final message of [text] (the CLI client never keeps thinking): the text must land in its own entry, and nothing may stay open.
+const streamed = async (blocks: { type: string; text: string }[]) => {
+  const r = loopRig({ turns: [[{ blocks }]] }, {})
+  try {
+    await r.ask('go')
+    await r.ctx.loop.idle(r.main.id)
+    await new Promise((d) => setTimeout(d, 250)) // past FLUSH_MS: no late timer may reopen an entry
+    const es = r.ctx.tx.since(0, r.main.id).map((e) => e.body).filter((b) => b.kind === 'assistant_text' || b.kind === 'thinking') as any[]
+    assert.ok(es.every((e) => e.streaming === false), 'nothing stays streaming')
+    return es.map((e) => ({ kind: e.kind as string, text: (e.text ?? e.summary) as string }))
+  } finally { r.cleanup() }
+}
+
+test('stream final: thinking with no deltas, then text: the reply is the visible assistant_text, not a thinking row', async () => {
+  const es = await streamed([{ type: 'thinking', text: '' }, { type: 'text', text: 'the full reply' }])
+  assert.deepEqual(es.filter((e) => e.kind === 'assistant_text').map((e) => e.text), ['the full reply'])
+  assert.ok(es.every((e) => e.kind !== 'thinking' || e.text !== 'the full reply'))
+})
+
+test('stream final: thinking with deltas, then text: each entry closes with its own text', async () => {
+  const es = await streamed([{ type: 'thinking', text: 'pondering' }, { type: 'text', text: 'the full reply' }])
+  assert.deepEqual(es.filter((e) => e.kind === 'assistant_text').map((e) => e.text), ['the full reply'])
+  assert.deepEqual(es.filter((e) => e.kind === 'thinking').map((e) => e.text), ['pondering'])
+})
+
+test('stream final: text, thinking, text: each text entry keeps its own text', async () => {
+  const es = await streamed([{ type: 'text', text: 'one' }, { type: 'thinking', text: 'hm' }, { type: 'text', text: 'two' }])
+  assert.deepEqual(es.filter((e) => e.kind === 'assistant_text').map((e) => e.text), ['one', 'two'])
+  assert.deepEqual(es.filter((e) => e.kind === 'thinking').map((e) => e.text), ['hm'])
+})
+
+test('BlockStreams.finish: an aligned [thinking, text] pair is unchanged; a late flush timer cannot reopen a closed block', async () => {
+  const { BlockStreams } = await import('../../loop.js')
+  const m = makeCtx(new FakeClaude([]))
+  try {
+    const main = m.ctx.agents.ensureMain()
+    const s = new BlockStreams(m.ctx, { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, false)
+    s.start('thinking'); s.delta('thinking', 'a'); s.delta('thinking', 'b')
+    s.start('text'); s.delta('text', 'hel'); s.delta('text', 'lo'); s.delta('text', ' wor') // later deltas arm a timer
+    s.finish([{ type: 'text', text: 'hello world' }] as never)
+    await new Promise((d) => setTimeout(d, 250))
+    const es = m.ctx.tx.since(0, main.id).map((e) => e.body).filter((b) => b.kind === 'assistant_text' || b.kind === 'thinking') as any[]
+    assert.deepEqual(es.map((e) => [e.kind, e.streaming, e.text ?? e.summary]).sort(), [['assistant_text', false, 'hello world'], ['thinking', false, 'ab']])
+    const t = new BlockStreams(m.ctx, { agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, false)
+    t.start('thinking'); t.delta('thinking', 'why'); t.start('text'); t.delta('text', 'ok')
+    t.finish([{ type: 'thinking', thinking: 'why', signature: '' }, { type: 'text', text: 'ok!' }] as never)
+    const last = m.ctx.tx.since(0, main.id).map((e) => e.body).slice(-2) as any[]
+    assert.deepEqual(last.map((e) => [e.kind, e.streaming, e.text ?? e.summary]).sort(), [['assistant_text', false, 'ok!'], ['thinking', false, 'why']])
+  } finally { m.cleanup() }
+})
