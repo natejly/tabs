@@ -125,3 +125,12 @@ test('extract pdf with a page range reads only those pages and reports the total
   assert.equal(head.pages, 400)
   assert.ok(head.pageTexts!.length < 40, `stopped once the budget was full, read ${head.pageTexts!.length}`)
 })
+
+test('extract pdf: blank trailing pages asked for by number are blank, not a scan, when earlier pages have text', async () => {
+  const doc = pdf(['one', 'two', 'three', null, null])
+  const r = await extract('pdf', doc, 50_000_000, { from: 5, to: 5, budget: 20_000 })
+  assert.equal(r.pages, 5)
+  assert.deepEqual(r.pageTexts?.map((t) => t.trim()), [''])
+  assert.ok(!r.warnings.some((w) => /no text layer/.test(w)))
+  assert.ok((await extract('pdf', pdf([null, null]), 50_000_000, { from: 2, to: 2, budget: 20_000 })).warnings.some((w) => /no text layer/.test(w)), 'all blank is still a scan')
+})

@@ -152,8 +152,17 @@ class Run {
   resume?: { source: Initiator }
   /** The old-chat turn the "waiting" notice was already posted for. */
   waitNoted?: string
+  /** The old chat whose finished reply the current chat was already pointed to. */
+  lateNoted?: string
   /** The queued message whose turn is executing now (a preempted routine/task is re-queued). */
   turnQ?: Queued
+}
+
+/** Where the owner can look for a worker result the Stop dropped. Only the Coding tab is there outside Dev mode (Cursor and Codex runs, last line); the Bot cannot fetch a finished job's result, so the notice does not promise that. */
+function droppedResultPlace(why = ''): string {
+  if (/^(Cursor|Codex) run /.test(why)) return 'The run is listed in the Coding tab with its last line of output.'
+  if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under Settings > Routines.'
+  return 'With Dev mode on, the full result is listed under Tasks in the Bot\'s side panel.'
 }
 
 /** A reply cut off at the output limit is continued at most this often per run, then the old error card applies. */
@@ -492,7 +501,7 @@ export class Loop {
       const t = active.turn
       if (q.initiator === 'user' && t && !t.ac.signal.aborted && t.sid !== agent.currentSessionId && active.waitNoted !== t.messageId) {
         active.waitNoted = t.messageId
-        ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'Your message is waiting for a reply that is still running in the previous chat. It will start when that reply ends. To end it now, press "Stop this reply".' })
+        ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'Your message is waiting for a reply that is still running in the previous conversation. It will start when that reply ends. To end it now, press "Stop this reply".' })
       }
       return { dispatched: true, mode: 'queued' }
     }
@@ -797,8 +806,9 @@ export class Loop {
     // A worker result dropped here is not replayed (L6), but the owner is told it arrived and where it is.
     const agent = this.ctx.agents.get(agentId)
     if (agent) for (const q of run.queue) {
-      if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. The full result is in Tasks.` })
+      if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. ${droppedResultPlace(q.why)}` })
       else if (q.initiator === 'agent' && q.why && !q.from) this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A report arrived while the Bot was stopped and was not passed on: ${q.why}. The session and its last message are in the Coding tab.` }) // a Claude Code report (the only hidden agent hand-off that carries a why)
+      else if (q.initiator === 'user') this.ctx.tx.add(agentId, q.sid ?? agent.currentSessionId, { kind: 'notice', text: 'You stopped the Bot before it got to this message, so it was not sent to the Bot. Send it again if you still want it.' }) // the chat the message was sent in
     }
     run.queue.length = 0
     this.save(agentId, run)
@@ -1001,6 +1011,12 @@ export class Loop {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
             const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) })
             if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId))
+            // An owner message answered in an older chat (New chat came first): the reply is out of sight, so say where it is, once per chat.
+            const here = ctx.agents.get(agentId)?.currentSessionId
+            if (m.initiator === 'user' && !ac.signal.aborted && text.trim() && here && sid !== here && run.lateNoted !== sid) {
+              run.lateNoted = sid
+              ctx.tx.add(agentId, here, { kind: 'notice', text: 'The answer to your earlier message is in the previous conversation. Scroll to the top of this chat and press "Show previous conversation" to read it.' })
+            }
           }
         } finally {
           run.abort.signal.removeEventListener('abort', link)

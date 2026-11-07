@@ -49,7 +49,7 @@ async function pdf(b: Buffer, max = MAX_EXTRACT_CHARS, want?: PdfRead): Promise<
 
 type Doc = Awaited<ReturnType<typeof getDocumentProxy>>
 const pageText = async (doc: Doc, n: number) => ((await (await doc.getPage(n)).getTextContent()).items as { str?: string; hasEOL?: boolean }[]).filter((i) => i.str != null).map((i) => i.str! + (i.hasEOL ? '\n' : '')).join('') // as unpdf's extractText
-/** Pages one at a time (same text as extractText), so a page read costs that page, not the book. Blank pages alone say nothing about the file: keep looking past `to` for any text before calling it a scan. */
+/** Pages one at a time (same text as extractText), so a page read costs that page, not the book. Blank pages alone say nothing about the file: keep looking past `to` and before `from` for any text before calling it a scan. */
 async function pdfPages(doc: Doc, { from = 1, to = doc.numPages, budget = Infinity }: PdfRead): Promise<Extracted> {
   const total = doc.numPages, end = Math.min(to, total), pageTexts: string[] = []
   let chars = 0
@@ -59,6 +59,7 @@ async function pdfPages(doc: Doc, { from = 1, to = doc.numPages, budget = Infini
   }
   let seen = from > total || pageTexts.some((t) => t.trim()) // past the end: the caller names the page count
   for (let n = end + 1; !seen && n <= total; n++) seen = !!(await pageText(doc, n)).trim()
+  for (let n = 1; !seen && n < from; n++) seen = !!(await pageText(doc, n)).trim() // text before the range counts too: the last pages of a book are often blank
   if (!seen) return { text: '', pages: total, warnings: ['no text layer'] }
   return { text: pageTexts.join('\n\n'), pages: total, pageTexts, pageFrom: from, warnings: [] }
 }

@@ -84,6 +84,23 @@ test('fetchPage: pages picks a range, page 339 of 400 in one call', () => serve(
   assert.match(r, /Pages 338-340 of 400/)
   assert.match(await fetchPage(u, { ...local, pages: [399, 410] }), /--- page 400 ---[\s\S]*Pages 399-400 of 400/) // the end is clamped
 }))
+test('fetchPage: one PDF page over the 20,000-character reading size comes back whole; past the ceiling it is cut and says so', async () => {
+  const lines = (n: number) => `${'lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum lorem ipsum\n'.repeat(n)}THE-END`
+  const big = pdf([lines(900), 'page two'], false, 0.01)
+  await serve('application/pdf', big, async (u) => {
+    const t = await fetchPage(u, local)
+    assert.ok(t.length > 60_000, `got ${t.length}: ${t.slice(0, 200)}`)
+    assert.match(t, /ipsum\s*THE-END/, 'the tail of the page is there')
+    assert.doesNotMatch(t, /--- page 2 ---/)
+    assert.match(t, /\[Page 1 of 2\. For more, call web_fetch again with the same url and pages "2-2"/)
+    assert.match(await fetchPage(u, { ...local, pages: [1, 1] }), /THE-END/)
+  })
+  await serve('application/pdf', pdf([lines(3000)], false, 0.001), async (u) => {
+    const t = await fetchPage(u, local)
+    assert.doesNotMatch(t, /THE-END/)
+    assert.match(t, /Page 1 was cut at 200,000 characters/)
+  })
+})
 test('fetchPage: a page past the end names the page count', () => serve('application/pdf', book, async (u) => {
   await assert.rejects(fetchPage(u, { ...local, pages: [401, 401] }), /This PDF has 400 pages/)
 }))
