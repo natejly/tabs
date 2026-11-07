@@ -61,6 +61,7 @@ const TOOL_DEADLINE_MS = 10 * 60_000 // T2: no tool call holds a turn longer tha
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
+const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
@@ -122,6 +123,8 @@ interface Queued {
   plain?: boolean
   /** A.2: the plan checkpoint and card from before this message stay open for it (Build after submit_plan). */
   keepPlan?: boolean
+  /** A preempted task wake running again: its text is already in the history, so it is not appended a second time. */
+  rerun?: boolean
 }
 /** The owner turns running now, as triage sees them. */
 export interface TriageInput { agentId?: string; text: string; replyTo?: string; live: { messageId: string; text: string; replyEntryIds?: string[] }[] }
@@ -426,7 +429,7 @@ export class Loop {
     if (initiator === 'user' && cur?.current && PRIORITY[cur.current] < PRIORITY.user && !cur.abort.signal.aborted) {
       // L7: the preempted routine/task turn runs again after the owner's (its trigger already fired; nothing else would re-run it)
       const pre = cur.turnQ
-      carry = [...(pre && (pre.initiator === 'routine' || pre.initiator === 'task') ? [pre] : []), ...cur.queue.splice(0)]
+      carry = [...(pre && (pre.initiator === 'routine' || pre.initiator === 'task') ? [pre.initiator === 'task' ? { ...pre, rerun: true } : pre] : []), ...cur.queue.splice(0)]
       ctx.audit.log('preempted', agent.id, { running: cur.current })
       cur.abort.abort()
     }
@@ -1020,7 +1023,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[]; keepPlan?: boolean } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -1046,7 +1049,8 @@ export class Loop {
       if (!side) kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
       if (m) {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
-        const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
+        const again = m.rerun && ctx.msgs.load(t.mSessionId).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === `<msg id="${m.messageId}"/>`))
+        const body = again ? RERUN_NOTE : m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
         // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
@@ -1411,8 +1415,8 @@ export class Loop {
         return carry + finalText
       }
 
-      // L2: an owner/task turn that ends on nothing after tool calls. NO_REPLY is silent only for proactive turns, which `pro` marks.
-      const empty = !uses.length && (guard.toolCalls > 0 || source === 'user') && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
+      // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too, unless the model said NO_REPLY on purpose. NO_REPLY is silent only for proactive turns, which `pro` marks.
+      const empty = !uses.length && (guard.toolCalls > 0 || (source === 'user' && !isNoReply(finalText))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       ctx.msgs.append(t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: '(no reply)' }] : msg.content }) // an empty assistant message is invalid history
       this.serverToolEntries(t, msg.content, snap, turn)
       if (msg.stop_reason === 'pause_turn') continue
