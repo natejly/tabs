@@ -160,7 +160,7 @@ const PARTIAL_FAILED = '[This reply was cut off here by a model connection error
 
 type TurnEndReason = 'text' | 'round_limit' | 'loop_detected' | 'denials_stop' | 'max_tokens' | 'refusal' | 'aborted' | 'ends_turn' | 'error'
 /** What converse() leaves behind for runConversation: the turn, and how the run ended (traced once). */
-interface Seen { turn?: TurnState; end?: { guard: Guard; reason: TurnEndReason; rounds: number } }
+interface Seen { turn?: TurnState; streams?: BlockStreams[]; end?: { guard: Guard; reason: TurnEndReason; rounds: number } }
 
 /** E30: a turn nobody asked to resume runs unattended (no Skip, no grants); only the owner's Resume click keeps the owner source. */
 export const resumeSource = (s: Initiator, owner: boolean): Initiator => (s === 'user' && !owner ? 'task' : s)
@@ -266,7 +266,7 @@ const HOLD_TEXT = /^The owner is controlling the screen/
 export class BlockStreams implements StreamHandlers {
   /** Set before finish(): stamped on final text blocks. */
   turn?: TurnStats
-  private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout }[] = []
+  private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout; live?: boolean }[] = []
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
   constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }, private hold?: (text: string) => void, private replyTo?: () => string | undefined) {}
 
@@ -286,6 +286,7 @@ export class BlockStreams implements StreamHandlers {
       // NO_REPLY never streams: text that could still become it is held back.
       if ((kind === 'text' ? noReplyHoldback(b.buf) : b.buf).trim()) {
         b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, true), this.t.author).entryId
+        b.live = true
         b.last = Date.now()
       }
       return
@@ -322,10 +323,12 @@ export class BlockStreams implements StreamHandlers {
   seen(): string {
     return this.blocks.flatMap((b) => (b.kind === 'text' && b.buf ? [stripNoReply(b.buf)] : [])).join('').trim()
   }
-  /** Stop streaming flags (error/abort path). */
+  /** Entries still flagged streaming. */
+  openCount(): number { return this.blocks.filter((b) => b.live).length }
+  /** Stop streaming flags (error/abort path, and the turn-end sweep). Idempotent: only entries still open are written. */
   close(): void {
     this.endInputs()
-    for (const b of this.blocks) this.flush(b, false)
+    for (const b of this.blocks) if (b.live) this.flush(b, false)
   }
   /** Replace streamed text with the authoritative final blocks; creates entries a non-streaming client never opened. */
   finish(content: Block[]): void {
@@ -355,7 +358,7 @@ export class BlockStreams implements StreamHandlers {
     clearTimeout(b.timer)
     b.timer = undefined
     b.last = Date.now()
-    if (b.entryId) this.ctx.tx.update(b.entryId, this.body(b, streaming))
+    if (b.entryId) { this.ctx.tx.update(b.entryId, this.body(b, streaming)); b.live = streaming }
   }
   private body(b: (typeof this.blocks)[number], streaming: boolean) {
     if (b.kind === 'thinking') return { kind: 'thinking', summary: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming } as const
@@ -1202,6 +1205,16 @@ export class Loop {
       if (seen.end) seen.end.reason = o.signal.aborted ? 'aborted' : 'error'
       throw e
     } finally {
+      // One terminal sweep, whatever path ended the turn: nothing this turn streamed stays open (a missing log line hid the last leak).
+      for (const s of seen.streams ?? []) {
+        try {
+          const n = s.openCount()
+          if (!n) continue
+          log.error('loop', `[loop] ${n} streaming entr${n === 1 ? 'y' : 'ies'} still open at turn end (agent ${o.t.agent.id}); closing`)
+          this.ctx.audit.log('invariant', o.t.agent.id, { what: 'open streaming entry at turn end', entries: n, source: o.source ?? 'user' })
+          s.close()
+        } catch (e) { log.error('loop', `[loop] close sweep failed: ${errMsg(e)}`) }
+      }
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child })
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
@@ -1304,6 +1317,7 @@ export class Loop {
       const cx = ctx.settings.contextFor(t.agent)
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
       const streams = new BlockStreams(ctx, t, quiet, pro, o.hold, () => turn.replyTo ?? answers)
+      ;(seen.streams ??= []).push(streams)
       let msg: BetaMessage
       let paid: TurnRequest['paid']
       try {
