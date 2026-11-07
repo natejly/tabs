@@ -723,3 +723,29 @@ test('A: a SQLite failure in the post-reply bookkeeping logs and the finished re
     assert.equal(ctx.agents.get(main.id)!.status, 'idle')
   } finally { cleanup() }
 })
+
+test('B: when a turn ends, no streamed block is left open; a leak is closed and logged as an invariant', async () => {
+  // The stream shows "Hello" but the final message is NO_REPLY: finish() skips the entry it already opened (repro D).
+  const claude = new FakeClaude([[text('NO_REPLY')]])
+  claude.stream = async (req, h) => { claude.calls.push(req); h.start('text'); h.delta('text', 'Hello there'); return { id: 'm', type: 'message', role: 'assistant', model: req.model, content: [text('NO_REPLY')], stop_reason: 'end_turn' } as never }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(open(ctx, main.id), [])
+    const rows = (ctx.db.prepare("SELECT data FROM audit WHERE kind='invariant'").all() as { data: string }[]).map((r) => JSON.parse(r.data))
+    assert.equal(rows.length, 1)
+    assert.match(rows[0].what, /open/)
+  } finally { cleanup() }
+})
+
+test('B: a clean turn logs no invariant', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([[text('fine')]]))
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    assert.equal((ctx.db.prepare("SELECT 1 FROM audit WHERE kind='invariant'").all() as unknown[]).length, 0)
+  } finally { cleanup() }
+})
