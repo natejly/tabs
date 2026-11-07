@@ -66,8 +66,11 @@ export function isNarration(text: string): boolean {
 /** A claim that work finished, not a bare "Done." */
 export function claimsDone(text: string): boolean {
   if (/\b(not done|isn't done|is not done|waiting on|failed because)\b/i.test(text)) return false
-  return /\b(all set|merged|committed|tests pass|shipped|it's done|it is done)\b/i.test(text)
+  return text.split(/[.!?\n]+/).some((s) => CLAIM.test(s) && !NOT_CLAIM.test(s))
 }
+const CLAIM = /\b(all set|merged|committed|tests pass|shipped|it's done|it is done)\b/i
+/** Negated, conditional, or third-party uses: "isn't committed", "once it's merged", "a shipped project", "shipped by the vendor". */
+const NOT_CLAIM = /\b(no|not|nothing|never|yet|if|once|until|unless|before|when|who|already)\b|n't|\b(a|an|the) (shipped|merged|committed)\b|\b(shipped|merged|committed) by\b/i
 
 const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
 

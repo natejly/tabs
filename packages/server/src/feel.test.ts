@@ -72,6 +72,8 @@ test('narration, done-claims, recovery, feedback lines', () => {
   assert.equal(claimsDone('Done.'), false)
   assert.equal(claimsDone('All set, merged.'), true)
   assert.equal(claimsDone('Not done, waiting on the tests.'), false)
+  for (const yes of ['All set.', 'I merged it.', 'Merged the PR into build.', 'Tests pass.', "All tests pass and it's committed.", "It's done.", 'Committed and pushed.', 'Shipped.', "It's merged.", 'Status below.\nAll set.']) assert.equal(claimsDone(yes), true, yes)
+  for (const no of ["The changes aren't committed.", 'Nothing is committed.', "Both are ready in the worktree, but haven't been merged yet.", '**No metrics or A/B logic is merged.**', 'They want an engineer who has already shipped models to edge hardware.', "You'll need a shipped project to show.", 'In stock, shipped by Amazon.', 'Not merged yet.', "It isn't committed.", 'It was never shipped.', "Check it before it's merged.", 'Once this is merged we move on.', 'Fine if tests pass.', 'It has been shipped by the vendor.']) assert.equal(claimsDone(no), false, no)
   assert.equal(feedbackLine('down', '', 'hi'), undefined)
   assert.equal(feedbackLine('down', 'use short replies', 'hi'), 'Correction: use short replies')
   assert.equal(feedbackLine('up', '', 'Ship it.'), 'Confirmed: Ship it.')

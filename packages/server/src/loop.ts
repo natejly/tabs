@@ -52,6 +52,7 @@ const START_MS = 40 // a lone owner message starts once this grace passes; a sec
 const BATCH_CAP_MS = 5000 // a burst is read together for at most this long after its first message
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
+const SUPERSEDE_MAX = 400 // a nudged done-claim this short is blanked once the correction lands; a longer report stays on screen
 const FLOOD_MAX = 5
 const FLOOD_WINDOW_MS = 60_000
 const FLOOD_PAUSE_MS = 300_000
@@ -1450,7 +1451,7 @@ export class Loop {
       if (!uses.length) {
         if (!nudged && !quiet && !o.child && source === 'user' && claimsDone(finalText) && guard.ran && !guard.verified) {
           nudged = true
-          superseded = finalText
+          superseded = finalText.length < SUPERSEDE_MAX ? finalText : undefined
           nudge('done', DONE_NUDGE, round)
           continue
         }
