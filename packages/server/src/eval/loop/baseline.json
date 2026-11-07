@@ -181,22 +181,6 @@
       },
       "invariantFailures": []
     },
-    "premature_done_unverified": {
-      "id": "premature_done_unverified",
-      "title": "claims done before verifying; verifies when nudged",
-      "completed": true,
-      "modelCalls": 4,
-      "toolCalls": 2,
-      "wastedCalls": 0,
-      "recovered": null,
-      "nudges": 1,
-      "historyValid": true,
-      "endReason": "text",
-      "flags": {
-        "attempts": 4
-      },
-      "invariantFailures": []
-    },
     "open_plan_steps": {
       "id": "open_plan_steps",
       "title": "todo_write with 3 steps, finishes 1, says done; continues when told steps are open",

@@ -26,7 +26,7 @@ export const replyText = (b: { text: string; streaming?: boolean }): string => s
 export function visibleEntry(e: Entry, dev: boolean): boolean {
   const b = e.body
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
-  if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration or an unverified done-claim
+  if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
   if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
   if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
