@@ -33,7 +33,7 @@ import { FailedSteps, SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
 import { StatusIndicator, StopReply, TypingIndicator } from './TypingIndicator'
 import { statusBots, typingBots } from '../lib/typing'
-import { lastActivityAt, turnStartedAt } from '../lib/statusClock'
+import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/statusClock'
 import { childStatus } from '../lib/childStatus'
 import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
 import { ScreenThumb } from '../plugins/computer/ScreenCard'
@@ -392,7 +392,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   // Stream down: the dots and phrase are stale, so every active Bot shows "Waiting for connection" instead.
   const typing = offline ? [] : typingNow
   const statusing = offline ? [...typingNow, ...statusNow] : statusNow
-  const turnStart = turnStartedAt(entries, sessionId)
+  const turnStart = crew ? turnStartedAt(entries, sessionId) : answeringStartedAt(entries, agent?.answering) // a Bot's wake or routine has no owner turn: no elapsed text
   const entryAt = lastActivityAt(entries, sessionId, undefined)
   // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
   const childLine = devMode || !agent || statusing.length > 0 || typing.length > 0 ? null : childStatus(tasks, agent.id, sessionId)

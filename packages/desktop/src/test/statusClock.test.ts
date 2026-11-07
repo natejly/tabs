@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lastActivityAt, statusClock, turnStartedAt } from '../renderer/src/lib/statusClock'
+import { answeringStartedAt, lastActivityAt, statusClock, turnStartedAt } from '../renderer/src/lib/statusClock'
 
 const S = 1000
 const at = (turn: number, last: number, now: number, offline = false) => statusClock({ now, turnStart: turn, lastActivity: last, offline })
@@ -50,4 +50,19 @@ test('lastActivityAt: newest of the live event time and the turn entries', () =>
   assert.equal(lastActivityAt(es, 's', undefined), 8)
   assert.equal(lastActivityAt(es, 's', 12), 12)
   assert.equal(lastActivityAt(es, 's', 3), 8)
+})
+
+test('answeringStartedAt: the live owner turn only; a wake with no owner message has no start', () => {
+  const es = [{ ...e('user_message', 5, { initiator: 'user' }), entryId: 'm1' }, { ...e('user_message', 90, { initiator: 'user' }), entryId: 'm2' }, { ...e('assistant_text', 100), entryId: 'r1' }]
+  assert.equal(answeringStartedAt(es, ['m1']), 5)
+  assert.equal(answeringStartedAt(es, ['m1', 'm2']), 5) // steered or two live turns: the oldest, so the clock keeps counting the work on screen
+  assert.equal(answeringStartedAt(es, []), undefined)
+  assert.equal(answeringStartedAt(es, undefined), undefined)
+  assert.equal(answeringStartedAt(es, ['gone']), undefined)
+})
+test('statusClock: quiet cannot exceed the time the line has been on screen (a wake hours after the last entry)', () => {
+  const H3 = 3 * 3600 * S
+  assert.deepEqual(statusClock({ now: H3, lastActivity: 0, shownAt: H3 - 2 * S }), { suffix: '', spoken: '' })
+  assert.equal(statusClock({ now: H3 + 61 * S, lastActivity: 0, shownAt: H3 }).suffix, ' · No update for 1m')
+  assert.equal(statusClock({ now: H3 + 61 * S, lastActivity: H3 + 30 * S, shownAt: H3 }).suffix, '')
 })

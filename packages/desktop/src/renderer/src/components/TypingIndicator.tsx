@@ -1,5 +1,5 @@
 import type { Agent } from '@boathouse/protocol'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { useAppOptional } from '../context'
 import { reportChatError } from '../lib/bus'
@@ -38,7 +38,8 @@ export function TypingIndicator({ agent, showAvatar, lead, stop }: { agent: Agen
 export function useStatusClock(agentId: string, turnStart?: number, entryAt?: number): ClockOut {
   const app = useAppOptional()
   const offline = app?.offline, eventAt = app?.eventAt
-  const read = (): ClockOut => { const live = eventAt?.(agentId); return statusClock({ now: Date.now(), turnStart, lastActivity: live === undefined ? entryAt : Math.max(live, entryAt ?? 0), offline }) }
+  const read = (): ClockOut => { const live = eventAt?.(agentId); return statusClock({ now: Date.now(), turnStart, lastActivity: live === undefined ? entryAt : Math.max(live, entryAt ?? 0), shownAt: shownAt.current, offline }) }
+  const shownAt = useRef(Date.now()) // first mount: the floor for "No update"
   const [out, setOut] = useState(read)
   useEffect(() => {
     const tick = () => setOut((cur) => { const n = read(); return n.suffix === cur.suffix && n.spoken === cur.spoken && n.replace === cur.replace ? cur : n })
@@ -60,7 +61,7 @@ export function StatusIndicator({ agent, activity, label: given, onClick, showAv
   // The clock suffix is aria-hidden and the label holds the spoken text, so a tick announces nothing; only "No update" and "Waiting for connection" change what is read.
   const content = onClick
     ? <button type="button" className="activity-line shimmer status-link" aria-label={`${agent.name}: ${label}. Open tasks`} onClick={onClick}>{label}</button>
-    : <div className="status-wrap" role="status" aria-label={`${agent.name}: ${spoken}`}><div key={label} className="activity-line shimmer status-flip">{label}{suffix && <span aria-hidden="true">{suffix}</span>}</div></div>
+    : <div className="status-wrap" role="status" aria-label={`${agent.name}: ${spoken}`}><div key={label} className={`activity-line ${clock.replace && own ? 'status-offline' : 'shimmer'} status-flip`}>{label}{suffix && <span aria-hidden="true">{suffix}</span>}</div></div>
   if (showAvatar) {
     return (
       <div className="sender-run" data-bot={agent.id}>
