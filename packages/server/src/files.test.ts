@@ -54,9 +54,9 @@ test('validation: extension, caps, 50 per Bot, unknown id, other Bot', () => wit
   assert.equal(files(ctx).get(id)!.version, 1)
   for (let i = 0; i < 49; i++) await mk(ctx, a, 't', `f${i}.txt`)
   await assert.rejects(mk(ctx, a, 't', 'over.txt'), /At most 50 files/)
-  await assert.rejects(call(ctx, a, 'file_read', { id: 'nope' }), /No such file/)
+  await assert.rejects(call(ctx, a, 'file_read', { id: 'nope' }), /No such file.*canvas_read/)
   const b = ctx.agents.create({ name: 'B' }).id
-  await assert.rejects(call(ctx, b, 'file_read', { id }), /No such file/)
+  await assert.rejects(call(ctx, b, 'file_read', { id }), /No such file.*canvas_read/)
 }))
 
 test('taint: a file created in a tainted turn records source and reading it taints', () => withCtx(async ({ ctx, a }) => {
