@@ -108,8 +108,8 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   page: async ({ env, theme }, use, testInfo) => {
     const page = await mainWindow(env.app)
     const errors: string[] = []
-    // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault.
-    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(m.location().url.endsWith('/api/voice') && m.text().includes('404'))) errors.push(m.text()) }
+    // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault. Same for /api/thumb/: a 404 means "no picture, keep the icon" (thumb.ts), which a text or csv attachment always gets.
+    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(/\/api\/(voice$|thumb\/)/.test(m.location().url) && m.text().includes('404'))) errors.push(m.text()) }
     const onErr = (e: Error) => errors.push(String(e))
     page.on('console', onConsole)
     page.on('pageerror', onErr)
