@@ -684,6 +684,35 @@
         }
       },
       {
+        "name": "memory_nap",
+        "description": "Store the one-line summary of a due block (max 280 bytes; longer is cut).",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "range": {
+              "type": "string",
+              "description": "Block id like 16-31"
+            },
+            "text": {
+              "type": "string",
+              "description": "The summary, one line"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "bot",
+                "owner"
+              ],
+              "description": "owner = shared owner memory; default bot"
+            }
+          },
+          "required": [
+            "range",
+            "text"
+          ]
+        }
+      },
+      {
         "type": "web_fetch_20260209",
         "name": "web_fetch"
       },
@@ -1355,6 +1384,35 @@
           },
           "required": [
             "query"
+          ]
+        }
+      },
+      {
+        "name": "memory_nap",
+        "description": "Store the one-line summary of a due block (max 280 bytes; longer is cut).",
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "range": {
+              "type": "string",
+              "description": "Block id like 16-31"
+            },
+            "text": {
+              "type": "string",
+              "description": "The summary, one line"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "bot",
+                "owner"
+              ],
+              "description": "owner = shared owner memory; default bot"
+            }
+          },
+          "required": [
+            "range",
+            "text"
           ]
         }
       },
