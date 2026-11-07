@@ -15,6 +15,7 @@ import { S, type ToolDef } from '../../tools/types.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import type { PluginManifest } from '../types.js'
 import { buildArgs, cliEnv, flatten, fp, reviewArgs } from './client.js'
+import { initLog } from '../../log.js'
 import { handlers, req, rig, T, U } from './rig.js'
 import { noteAuth, resetStatus, claudeStatus } from './status.js'
 import { FAKE } from './rig.js'
@@ -794,4 +795,33 @@ test('BlockStreams.finish: an aligned [thinking, text] pair is unchanged; a late
     const last = m.ctx.tx.since(0, main.id).map((e) => e.body).slice(-2) as any[]
     assert.deepEqual(last.map((e) => [e.kind, e.streaming, e.text ?? e.summary]).sort(), [['assistant_text', false, 'ok!'], ['thinking', false, 'why']])
   } finally { m.cleanup() }
+})
+
+// A respawn mid-turn keeps what the Bot just read --------------------------------------------------------------------------------------
+
+test('a seed keeps the current turn\'s tool results whole up to 100k, caps older turns at 8k, and logs why with counts only', async () => {
+  const r = rig({ turns: [[T('one')], [T('two')]] })
+  const tool = (name: string) => ({ name, description: name, input_schema: { type: 'object', properties: {} } }) as never
+  const res = (id: string, content: string): Msg => ({ role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] as never })
+  const use = (id: string): Msg => ({ role: 'assistant', content: [U(id, 'a')] as never })
+  const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'respawn-log-'))
+  initLog(logDir)
+  try {
+    const a1 = await r.client.stream(req({ messages: [{ role: 'user', content: 'q0' }], tools: [tool('a')] }), handlers().h)
+    const h: Msg[] = [{ role: 'user', content: 'q1' }, use('old'), res('old', `OLD${'o'.repeat(20_000)}`), { role: 'assistant', content: [{ type: 'text', text: 'ok' }] as never },
+      { role: 'user', content: 'q2 SECRET-QUESTION' }, use('new'), res('new', `NEW${'n'.repeat(20_000)}`), use('huge'), res('huge', `HUGE${'h'.repeat(150_000)}`)]
+    void a1
+    await r.client.stream(req({ messages: h, tools: [tool('a'), tool('b')] }), handlers().h)
+    const seed = r.of('stdin').at(-1)!.content[0].text as string
+    assert.ok(seed.includes(`NEW${'n'.repeat(20_000)}`), 'current turn result is whole')
+    assert.ok(!seed.includes(`OLD${'o'.repeat(20_000)}`), 'older turn result is capped')
+    assert.ok(seed.includes(`OLD${'o'.repeat(7_997)}`), 'older turn keeps 8000')
+    assert.ok(seed.includes('h'.repeat(99_000)) && !seed.includes('h'.repeat(100_000)), 'one current result is capped at 100k')
+    const lines = fs.readFileSync(path.join(logDir, 'logs', 'server.log'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.scope === 'claude-plan' && e.msg === 'respawn')
+    assert.deepEqual(lines.map((l) => l.fields.reason), ['tools'])
+    const { chars, ...rest } = lines[0].fields
+    assert.deepEqual(rest, { reason: 'tools', toolsBefore: 1, toolsAfter: 2, messages: 9 })
+    assert.ok(chars > 100_000)
+    assert.ok(!JSON.stringify(lines).includes('SECRET-QUESTION'), 'no content in the log')
+  } finally { initLog(''); fs.rmSync(logDir, { recursive: true, force: true }); r.cleanup() }
 })
