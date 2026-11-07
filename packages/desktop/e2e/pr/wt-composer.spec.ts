@@ -31,6 +31,7 @@ async function row(page: Page, _dev: boolean) {
   expect(Math.abs(mid(m) - mid(s))).toBeLessThan(2)
   expect(Math.abs(mid(m) - mid(t))).toBeLessThan(8)
   // The model picker is shown in plain mode too since 915c344c; `dev` only changes what else the row holds.
+  await expect(composer.getByLabel('Model')).toBeVisible() // it mounts once the model list has loaded
   const model = await boxOf(composer.getByLabel('Model'))
   expect(model.x).toBeGreaterThan(t.x + t.width - 1)
   expect(model.x + model.width).toBeLessThanOrEqual(m.x + 1)
