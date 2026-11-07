@@ -401,3 +401,31 @@ test('stop: a write queued behind a lock never starts after Stop, and its card s
     assert.match(JSON.stringify(second), /before the call started/)
   }, [plugin as never])
 })
+
+test('new chat wait: one notice in the new chat while an old-chat turn runs; none for a same-chat queue; not in model history; Stop on the old turn runs the waiting messages once', async () => {
+  const g = gate()
+  const claude = new Routed({ a: (req) => hold(g.p, req).then(() => [text('A done')]), q: () => [text('Q done')], z: () => [text('Z done')], b: () => [text('B done')], c: () => [text('C done')] })
+  await withCtx(claude, async ({ ctx, main }) => {
+    const waits = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).filter((e: Entry) => e.body.kind === 'notice' && /waiting for a reply/.test(e.body.text))
+    await send(ctx, main.id, 'a', 'alpha task')
+    await started(claude, 'a')
+    await send(ctx, main.id, 'q', 'same chat', { queue: true })
+    assert.equal(waits(main.currentSessionId).length, 0, 'a same-chat queue says nothing')
+    const old = main.currentSessionId
+    const fresh = ctx.agents.fresh(main.id)
+    assert.equal((await send(ctx, main.id, 'b', 'new chat one')).mode, 'queued')
+    await send(ctx, main.id, 'c', 'new chat two')
+    assert.equal(waits(fresh.currentSessionId).length, 1, 'exactly one notice per wait')
+    assert.equal(waits(old).length, 0)
+    assert.ok(!JSON.stringify(ctx.msgs.load(fresh.currentSessionId)).includes('waiting for a reply'), 'not in model history')
+    assert.equal(ctx.loop.interrupt(main.id, 'a'), true)
+    await ctx.loop.idle(main.id)
+    assert.deepEqual([claude.seen.get('b'), claude.seen.get('c')], [1, 1])
+    assert.equal(waits(fresh.currentSessionId).length, 1)
+    // no old-chat turn running: a new message is simply answered, with no notice
+    const again = ctx.agents.fresh(main.id)
+    await send(ctx, main.id, 'z', 'idle send')
+    await ctx.loop.idle(main.id)
+    assert.equal(waits(again.currentSessionId).length, 0)
+  })
+})

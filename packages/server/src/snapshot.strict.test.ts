@@ -66,3 +66,15 @@ test('Anthropic snapshot: strict tools stay within the API optional-parameter an
     check('all plugins')
   } finally { cleanup() }
 })
+
+test('Anthropic snapshot: the tools that are not strict are exactly these; a new optional parameter that evicts another tool fails here', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
+  try {
+    const a = ctx.agents.ensureMain()
+    const loose = () => (buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any).params as any[]).filter((p) => p.input_schema && !p.defer_loading && !p.strict).map((p) => p.name)
+    const KNOWN = ['load_tools', 'ask_owner', 'todo_write', 'file_edit', 'file_read', 'memory_note', 'memory_recall'] // over budget or not closable already; free a slot (drop an optional parameter) rather than add to this list
+    assert.deepEqual(loose(), KNOWN, 'default plugins')
+    ctx.agents.update(a.id, { plugins: ctx.plugins.list().map((p) => p.id) })
+    assert.deepEqual(loose(), KNOWN, 'all plugins')
+  } finally { cleanup() }
+})
