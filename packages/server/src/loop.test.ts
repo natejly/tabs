@@ -976,3 +976,34 @@ test('G3: a full Stop that drops a queued owner message says so in that message\
     assert.equal(claude.calls.length, 0)
   } finally { cleanup() }
 })
+
+test('G4: an old chat\'s reply finishing after New chat leaves one notice in the current chat saying where the answer is; a normal reply leaves none', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let began = 0
+  const claude = new FakeClaude([[text('first answer')], [text('queued answer')], [text('plain answer')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (!began++) { began = 1; await gate }
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const oldSid = main.currentSessionId
+    await send(ctx, main.id, 'a', 'first question')
+    await waitFor(() => began === 1)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'queued in the old chat', queue: true })
+    const newSid = ctx.agents.fresh(main.id).currentSessionId
+    release()
+    await ctx.loop.idle(main.id)
+    const ns = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    const pointers = ns(newSid).filter((t) => /previous conversation/.test(t))
+    assert.equal(pointers.length, 1, 'two replies in the old chat, one notice')
+    assert.match(pointers[0], /Show previous conversation/)
+    assert.equal(ns(oldSid).filter((t) => /previous conversation/.test(t)).length, 0)
+    await send(ctx, main.id, 'c', 'plain question')
+    await ctx.loop.idle(main.id)
+    assert.equal(ns(newSid).filter((t) => /previous conversation/.test(t)).length, 1, 'a reply in the current chat adds none')
+  } finally { cleanup() }
+})
