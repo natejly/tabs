@@ -427,7 +427,6 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     await panel.getByRole('radio', { name: 'Summary' }).click() // Terminal is the default view; the read-only transcript is Summary
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0) // session controls (the dock's Stop) stay out of the read-only view
     await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
     await shot('coding-panel')

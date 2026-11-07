@@ -69,7 +69,7 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
     crew: !!crew,
     meeting: !!(rec.meeting && rec.meeting.agentId === id && rec.phase !== 'idle'),
     subagents: subagentsRunning(tasks, id),
-    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], id) : []),
+    coding: codingOn && codingActive(sessions ? codingRows(sessions, tasks, [], id) : []), // a live or last-week session
   }), [devMode, crew, rec.meeting, rec.phase, id, tasks, sessions, codingOn])
   const [tab, setTab] = useState<Tab>(() => shownPaneTab(loadTab(id, PANE_TABS), TABS))
   const [focus, setFocus] = useState<string | undefined>()

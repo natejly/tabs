@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { isWidgetUrl, type Agent, type AppRow, type Crew, type SearchHit } from '@boathouse/protocol'
 import { api, req } from '../api'
 import { notifyError, useApp } from '../context'
-import { emit } from '../lib/bus'
+import { emit, requestPane } from '../lib/bus'
 import { plural } from '../lib/crew'
 import { agentStatusLabel, fuzzyMatch, rankAgents } from '../lib/groupEntries'
 import { desktopPlugins } from '../lib/pluginHost'
@@ -46,7 +46,7 @@ function reveal(id: string) {
 
 /** ⌘K palette: crews and Bots, or a typed search across chats, files, tasks and routines. */
 export function Switcher() {
-  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents, halted, stopAll, resume } = useApp()
+  const { switcherOpen, setSwitcherOpen, agents, crews, routines, select, navigate, setEditor, openBeside, selected, devMode, refreshAgents, halted, stopAll, resume, tasks, view, selectedId } = useApp()
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<{ q: string; hits: SearchHit[]; error: boolean }>({ q: '', hits: [], error: false })
   const [idx, setIdx] = useState(0)
@@ -135,9 +135,13 @@ export function Switcher() {
   const close = () => setSwitcherOpen(false)
   const openHit = (h: SearchHit) => {
     close()
-    const t = hitTarget(h)
+    const t = hitTarget(h, tasks)
     if (!t) return
-    if (t.to === 'chat') { select(t.agentId); if (t.entryId) reveal(`entry-${t.entryId}`) }
+    if (t.to === 'chat') {
+      if (t.pane) requestPane(t.pane, t.focus, view === 'chat' && selectedId === t.agentId) // same pattern as the sidebar's Details click
+      select(t.agentId)
+      if (t.entryId) reveal(`entry-${t.entryId}`)
+    }
     else if (t.to === 'panel') openBeside(t.item, t.agentId)
     else if (t.to === 'external') { if (isWidgetUrl(t.url)) void window.desktop.openWidgetUrl(t.url).catch(() => {}) }
     else { if (t.agentId) select(t.agentId); navigate(t.page); if (t.reveal) reveal(t.reveal) }

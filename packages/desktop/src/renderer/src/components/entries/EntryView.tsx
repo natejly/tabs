@@ -213,7 +213,7 @@ function Sources({ items, agentId }: { items?: ManifestItem[]; agentId: string }
 
 /** `noByline`: the group-chat sender run already shows the name and avatar. */
 export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showAuthor: boolean; noByline?: boolean }) {
-  const { agents, openInLibrary, devMode, navigate } = useApp()
+  const { agents, openInLibrary, devMode, navigate, openBeside, tasks } = useApp()
   const { entries, stopIds } = useContext(ChatEntries)
   const names = useMentionNames()
   const b = entry.body
@@ -344,7 +344,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
         )
       }
       return b.open
-        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate)}>{b.text}</button>
+        ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text, kind: tasks.find((t) => t.id === id)?.handle?.startsWith('codex:') ? 'codex' : undefined }, entry.agentId))}>{b.text}</button>
         : <div className="sysline">{b.text}</div>
     case 'notice':
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
