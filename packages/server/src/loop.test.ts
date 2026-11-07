@@ -917,7 +917,8 @@ test('G: a full Stop that drops a queued worker result posts a notice saying whe
     const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
     assert.equal(ns.length, 1)
     assert.match(ns[0], /Subagent "Scan" finished/)
-    assert.match(ns[0], /Tasks/)
+    assert.match(ns[0], /Dev mode/, 'a subagent result is listed only in Dev mode, under Settings > Routines')
+    assert.doesNotMatch(ns[0], /Coding tab/)
     assert.equal(claude.calls.length, 0) // the hung call never recorded, and nothing was replayed
   } finally { cleanup() }
 })
@@ -1005,5 +1006,23 @@ test('G4: an old chat\'s reply finishing after New chat leaves one notice in the
     await send(ctx, main.id, 'c', 'plain question')
     await ctx.loop.idle(main.id)
     assert.equal(ns(newSid).filter((t) => /previous conversation/.test(t)).length, 1, 'a reply in the current chat adds none')
+  } finally { cleanup() }
+})
+
+test('G5: the Stop notice for a dropped job or Cursor/Codex result names the place the owner can really look', async () => {
+  const claude = new FakeClaude([[]])
+  claude.stream = async (req) => new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'u1', 'work on it')
+    await waitFor(() => claude.calls.length === 0 && (ctx.loop as unknown as { runs: Map<string, unknown> }).runs.has(main.id))
+    for (const [i, why] of ['Background job "Build" finished', 'Cursor run "Fix" finished', 'Codex run "Fix" failed'].entries()) await ctx.loop.sendPrompt({ agentId: main.id, messageId: `k${i}`, text: 'R', initiator: 'task', why, hidden: true, plain: true })
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(ns.length, 3)
+    assert.match(ns[0], /Dev mode.*Tasks/)
+    for (const n of ns.slice(1)) assert.match(n, /Coding tab/)
   } finally { cleanup() }
 })

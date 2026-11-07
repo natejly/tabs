@@ -157,6 +157,13 @@ class Run {
   turnQ?: Queued
 }
 
+/** Where the owner can look for a worker result the Stop dropped. Only the Coding tab is there outside Dev mode (Cursor and Codex runs, last line); the Bot cannot fetch a finished job's result, so the notice does not promise that. */
+function droppedResultPlace(why = ''): string {
+  if (/^(Cursor|Codex) run /.test(why)) return 'The run is listed in the Coding tab with its last line of output.'
+  if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under Settings > Routines.'
+  return 'With Dev mode on, the full result is listed under Tasks in the Bot\'s side panel.'
+}
+
 /** A reply cut off at the output limit is continued at most this often per run, then the old error card applies. */
 const MAX_CUTOFFS = 2
 const CUTOFF_NOTE = 'Your reply hit the output length limit and was cut off. Continue exactly where it stopped; do not repeat what you already wrote.'
@@ -798,7 +805,7 @@ export class Loop {
     // A worker result dropped here is not replayed (L6), but the owner is told it arrived and where it is.
     const agent = this.ctx.agents.get(agentId)
     if (agent) for (const q of run.queue) {
-      if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. The full result is in Tasks.` })
+      if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. ${droppedResultPlace(q.why)}` })
       else if (q.initiator === 'agent' && q.why && !q.from) this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A report arrived while the Bot was stopped and was not passed on: ${q.why}. The session and its last message are in the Coding tab.` }) // a Claude Code report (the only hidden agent hand-off that carries a why)
       else if (q.initiator === 'user') this.ctx.tx.add(agentId, q.sid ?? agent.currentSessionId, { kind: 'notice', text: 'You stopped the Bot before it got to this message, so it was not sent to the Bot. Send it again if you still want it.' }) // the chat the message was sent in
     }
