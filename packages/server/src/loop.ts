@@ -123,6 +123,8 @@ interface Queued {
   plain?: boolean
   /** A.2: the plan checkpoint and card from before this message stay open for it (Build after submit_plan). */
   keepPlan?: boolean
+  /** The chat an owner message was sent in: it runs and is answered there, even after New chat. */
+  sid?: string
   /** A preempted task wake running again: its text is already in the history, so it is not appended a second time. */
   rerun?: boolean
 }
@@ -459,7 +461,7 @@ export class Loop {
       ...(preface ? { preface } : {}),
       messageId: req.messageId, text: req.text, images: req.images?.length ? req.images : undefined, ...(attachments ? { attachments } : {}), initiator, at: Date.now(),
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
-      ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
+      ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' ? { sid: agent.currentSessionId } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
     if (initiator !== 'heartbeat' && !req.hidden)
       ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(q.attachments ? { attachments: q.attachments } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
@@ -729,7 +731,7 @@ export class Loop {
     if (m) this.unsteer(m)
     if (m?.initiator === 'user') {
       let prev = m
-      while (run.queue[0]?.initiator === 'user' && run.queue[0].at - prev.at < this.batchMs) {
+      while (run.queue[0]?.initiator === 'user' && run.queue[0].sid === m.sid && run.queue[0].at - prev.at < this.batchMs) { // one chat per merged turn
         const n = run.queue.shift() as Queued
         this.unsteer(n)
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
@@ -985,16 +987,17 @@ export class Loop {
         const link = () => ac.abort()
         if (run.abort.signal.aborted) ac.abort()
         else run.abort.signal.addEventListener('abort', link, { once: true })
+        const sid = m.initiator === 'user' && m.sid ? m.sid : agent.currentSessionId // an owner message runs in the chat it was sent in
         if (m.initiator === 'user') {
-          run.turn = { messageId: m.messageId, text: m.text, ac, sid: agent.currentSessionId }
-          run.turnStartLen = ctx.msgs.load(agent.currentSessionId).length
+          run.turn = { messageId: m.messageId, text: m.text, ac, sid }
+          run.turnStartLen = ctx.msgs.load(sid).length
           this.answering(agentId, m.messageId, true)
         }
         try {
           if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel, m.turnModelBy)
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, ac.signal, m.why ?? 'Heartbeat check')
           else {
-            const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
+            const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
             const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) })
             if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId))
           }
