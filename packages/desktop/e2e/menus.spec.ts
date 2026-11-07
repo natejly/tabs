@@ -164,7 +164,7 @@ test.describe('select-like controls', () => {
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
     await page.locator('.set-nav [role=tab]', { hasText: 'Models' }).click().catch(() => {})
-    const model = page.locator('.settings-body select:not(.set-select)').filter({ has: page.locator('optgroup') }).first()
+    const model = page.locator('.settings-body').getByLabel('Default model', { exact: true }) // not .first() of the optgroup selects: Quick check model renders before the provider list loads and has 4 options
     await expect(model).toBeVisible()
     expect(await model.locator('option').count()).toBeGreaterThan(30)
     await sweepSelects(page, page.locator('.settings-body'))

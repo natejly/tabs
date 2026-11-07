@@ -108,8 +108,8 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   page: async ({ env, theme }, use, testInfo) => {
     const page = await mainWindow(env.app)
     const errors: string[] = []
-    // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault.
-    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(m.location().url.endsWith('/api/voice') && m.text().includes('404'))) errors.push(m.text()) }
+    // /api/voice 404s by design while the voice plugin is off (the app polls it until it learns the plugin was disabled): not a renderer fault. Same for /api/thumb/: a 404 means "no picture, keep the icon" (thumb.ts), which a text or csv attachment always gets.
+    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(/\/api\/(voice$|thumb\/)/.test(m.location().url) && m.text().includes('404'))) errors.push(m.text()) }
     const onErr = (e: Error) => errors.push(String(e))
     page.on('console', onConsole)
     page.on('pageerror', onErr)
@@ -120,6 +120,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
     expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
     await use(page)
+    stubs.delete(page)
     await page.unrouteAll({ behavior: 'ignoreErrors' }) // the page is shared by the worker: a spec's route stubs must not slow or break the next spec
     page.off('console', onConsole)
     page.off('pageerror', onErr)
@@ -145,3 +146,42 @@ export const expectInside = (inner: ReturnType<Page['locator']>, outer: ReturnTy
     const o = 'viewportSize' in outer ? await viewport(outer) : await boxOf(outer)
     return inside(await boxOf(inner), o)
   }, { message: msg }).toBe(true)
+
+type StubReply = { status?: number; json: unknown } | undefined
+type StubHandler = (req: { method: string; path: string; body: any }) => Promise<StubReply> | StubReply
+const stubs = new WeakMap<Page, { pattern: RegExp; handler: StubHandler }[]>()
+const wired = new WeakSet<Page>()
+
+/**
+ * Stub renderer fetches to the server. page.route fulfils cross-origin fetches as opaque (status 0, ok false) in this Electron,
+ * so the app's api() throws on a stubbed body. This wraps window.fetch instead: `handler` runs in Node and returns a reply,
+ * or undefined to let the request through. Call before boot(); the page fixture clears stubs after each test.
+ */
+export async function stubApi(page: Page, pattern: RegExp, handler: StubHandler): Promise<void> {
+  stubs.set(page, [...(stubs.get(page) ?? []), { pattern, handler }])
+  if (!wired.has(page)) {
+    wired.add(page)
+    await page.exposeFunction('__stubApi', async (method: string, path: string, body: string | null) => {
+      const s = stubs.get(page)?.find((x) => x.pattern.test(path))
+      return (await s?.handler({ method, path, body: body ? JSON.parse(body) : undefined })) ?? null
+    })
+    await page.addInitScript(() => {
+      const real = window.fetch.bind(window)
+      window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => { // the flag lives in localStorage, which the page fixture clears per test
+        let on = false
+        try { on = !!localStorage.getItem('__stubApi') } catch { /* */ }
+        if (!on) return real(input, init)
+        const u = new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url)
+        const reply = await (window as any).__stubApi((init?.method ?? 'GET').toUpperCase(), u.pathname, typeof init?.body === 'string' ? init.body : null)
+        return reply ? new Response(JSON.stringify(reply.json), { status: reply.status ?? 200, headers: { 'content-type': 'application/json' } }) : real(input, init)
+      }
+    })
+  }
+  await page.evaluate(() => localStorage.setItem('__stubApi', '1'))
+}
+
+/** Resize the main window. BrowserWindow.getAllWindows()[0] is sometimes the Quick panel (see mainWindow.ts), so ask Playwright for the page's own window. */
+export const setMainSize = async (app: ElectronApplication, page: Page, w: number, h: number): Promise<void> => {
+  const win = await app.browserWindow(page)
+  await win.evaluate((b, [cw, ch]) => b.setContentSize(cw!, ch!), [w, h])
+}

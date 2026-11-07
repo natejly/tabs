@@ -97,9 +97,9 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     const dotOf = (t: string) => page.locator('.field').filter({ hasText: t }).locator('.dot').first()
     const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
     const reference = (cls: string) => page.evaluate((c) => { const d = document.createElement('span'); d.className = `dot ${c}`; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, cls)
-    const reopen = async () => { await page.getByRole('tab', { name: 'General', exact: true }).click(); await page.getByRole('tab', { name: 'System', exact: true }).click() }
+    const reopen = async () => { await page.getByRole('tab', { name: 'General', exact: true }).click(); await page.getByRole('tab', { name: 'Health', exact: true }).click() }
     await setTs(ts); await setBox(status())
-    await openSettings(page, 'System')
+    await openSettings(page, 'Health') // the System page became Health in f61ea6a0
     const idle = await reference('idle'), bad = await reference('bad')
     expect(idle).not.toBe(bad)
 
@@ -126,7 +126,7 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     expect(await color(dotOf('Bot computer image'))).toBe(bad)
 
     // Stop all (throwaway server): Stopped is gray, then Resume
-    const sys = page.getByRole('region', { name: 'System', exact: true }), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
+    const sys = page.getByRole('region', { name: 'Health', exact: true }), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
     await stop.click()
     try {
       await expect(sys.getByText('Stopped', { exact: true })).toBeVisible()
