@@ -1326,3 +1326,21 @@ t('boot recovery posts one notice (and one push) for a session cut off mid-turn,
     assert.equal(pushes[0]!.message, '"Fix login" was interrupted by a server restart')
   })
 })
+
+test('the evidence line is built off the event path: a slow git leaves the event loop responsive, and the report still carries the line', async () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'))
+  fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nsleep 1\nexit 0\n', { mode: 0o755 })
+  const sent: { text: string }[] = []
+  const ctx = { loop: { sendPrompt: async (q: { text: string }) => void sent.push(q) } } as unknown as Ctx
+  const PATH = process.env.PATH
+  process.env.PATH = `${bin}${path.delimiter}${PATH}`
+  let worst = 0, last = Date.now()
+  const tick = setInterval(() => { const n = Date.now(); worst = Math.max(worst, n - last); last = n }, 20)
+  try {
+    runnerEnv.report(ctx, newRec('a1', bin, { title: 'T' }), 'finished its turn')
+    await new Promise((r) => setTimeout(r, 100)) // let the loop run again: a blocked loop shows up as one long gap
+    await waitFor(() => sent.length === 1, 10_000)
+    assert.match(sent[0]!.text, /Git: .*working tree clean/)
+    assert.ok(worst < 400, `the event loop stalled for ${worst} ms`)
+  } finally { clearInterval(tick); process.env.PATH = PATH; fs.rmSync(bin, { recursive: true, force: true }) }
+})

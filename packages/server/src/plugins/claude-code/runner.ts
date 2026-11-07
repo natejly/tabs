@@ -2,8 +2,9 @@ import { redactSecrets } from '../../redact.js'
 import { postInstead, wakeFailed, wakeRuns } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
-import { execFileSync } from 'node:child_process'
-import { commitsSince, killPid, pidAlive } from '../../jobs.js'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { commitsSince, commitsSinceAsync, killPid, pidAlive } from '../../jobs.js'
 import { ntfyNotifier } from '../notify/push.js'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
@@ -31,7 +32,8 @@ import { CtxWeakMap } from '../../rawctx.js'
 /** The last message kept per session, for claude_code_status (the UI gets 2 KB of it). */
 const LAST = 16_384
 const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
-export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => report(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
+/** `report` reads the git facts off the event path, then posts. */
+export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => { if (/^is waiting/.test(what)) return report(ctx, s, what); void evidenceOfAsync(s).then((ev) => report(ctx, s, what, ev)) }, resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
   /** Is this pid a `claude` process (guards pid reuse after a restart)? */
   isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
   kill: (pid: number): void => killPid(pid) }
@@ -280,17 +282,28 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
   if (Object.keys(mu).length) s.tokens = tot
 }
 
-/** Git facts for an ended session: commits since it started and whether files are uncommitted. Read-only; says so when the folder is not a repo. */
+const GIT_TAIL = 'A check not shown in its output was not run.'
+const gitDown = (e: unknown): string => {
+  const x = e as { code?: string; stderr?: unknown }
+  return /not a git repository/i.test(String(x.stderr)) ? `Git: not in a git repo, so there is no commit count; judge the work from the files themselves. ${GIT_TAIL}` : `Git: couldn't be read (${x.code === 'ETIMEDOUT' ? 'it timed out' : 'an error'}), so there is no claim either way. ${GIT_TAIL}`
+}
+const gitLine = (dirty: boolean, c: string[]): string => redactSecrets(`Git: ${c.length ? `${c.length} commit${c.length > 1 ? 's' : ''} since it started (${c.slice(0, 3).join('; ')}); ` : 'no commits since it started; '}${dirty ? 'uncommitted changes remain' : 'working tree clean'}.${c.length ? '' : ' Work on files outside this repo does not show here.'} ${GIT_TAIL}`)
+const gone = (): string => `Git: couldn't be read (the folder is gone), so there is no claim either way. ${GIT_TAIL}`
+
+/** Git facts for an ended session: commits since it started and whether files are uncommitted. Read-only; says so when the folder is not a repo. Blocks the event loop while git runs: the event path uses `evidenceOfAsync`. */
 export function evidenceOf(s: Rec): string {
-  const tail = 'A check not shown in its output was not run.'
-  if (!fs.existsSync(s.cwd)) return `Git: couldn't be read (the folder is gone), so there is no claim either way. ${tail}`
+  if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
-  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) {
-    const x = e as { code?: string; stderr?: unknown }
-    return /not a git repository/i.test(String(x.stderr)) ? `Git: not in a git repo, so there is no commit count; judge the work from the files themselves. ${tail}` : `Git: couldn't be read (${x.code === 'ETIMEDOUT' ? 'it timed out' : 'an error'}), so there is no claim either way. ${tail}`
-  }
-  const c = commitsSince(s.cwd, s.startedAt ?? s.createdAt)
-  return redactSecrets(`Git: ${c.length ? `${c.length} commit${c.length > 1 ? 's' : ''} since it started (${c.slice(0, 3).join('; ')}); ` : 'no commits since it started; '}${dirty ? 'uncommitted changes remain' : 'working tree clean'}.${c.length ? '' : ' Work on files outside this repo does not show here.'} ${tail}`)
+  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
+  return gitLine(dirty, commitsSince(s.cwd, s.startedAt ?? s.createdAt))
+}
+
+/** `evidenceOf` without freezing the server: each git call is bounded by `timing.gitMs`, and nothing else waits on it. */
+export async function evidenceOfAsync(s: Rec): Promise<string> {
+  if (!fs.existsSync(s.cwd)) return gone()
+  let dirty: boolean
+  try { dirty = !!(await promisify(execFile)('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
+  return gitLine(dirty, await commitsSinceAsync(s.cwd, s.startedAt ?? s.createdAt))
 }
 
 /** Phone push for a session the Bot will not be woken about (a plan Bot, or a restart). Not for an owner-opened session: it would ping every turn and eat the push budget approvals use. No worker text, no tool names. */
@@ -300,10 +313,10 @@ function pushEnded(ctx: Ctx, s: Rec, what: string): void {
 }
 
 /** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
-export function report(ctx: Ctx, s: Rec, what: string): void {
+export function report(ctx: Ctx, s: Rec, what: string, evidence?: string): void {
   try {
     const ended = !/^is waiting/.test(what)
-    const ev = ended ? evidenceOf(s) : ''
+    const ev = ended ? (evidence ?? evidenceOf(s)) : ''
     if (!wakeRuns(ctx, s.agentId)) { // this Bot's model refuses unattended turns: show the report, make no model call
       const say = (n: number) => redactSecrets(`Claude Code session "${s.title}" ${what}.${s.lastText ? ` ${s.lastText.slice(0, n)}` : ''}`)
       // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
