@@ -238,7 +238,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
         sid = p.entries[0].sessionId
         shown.current.add(sid)
       }
-      const r = await api.transcript(agentId, first.seq, PAGE, sid)
+      const r = await api.transcript(agentId, older ? undefined : first.seq, PAGE, sid) // the previous chat is read from its newest entry: a reply that landed after New chat has a higher seq than the first entry shown
       keepScroll()
       add(r.entries)
       setHasMore(r.entries.length >= PAGE)
