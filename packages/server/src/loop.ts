@@ -39,7 +39,7 @@ import { HttpError, cap, errMsg, uid } from './util.js'
 import { recordError } from './errors.js'
 import { buildPresentation } from './present.js'
 import { SURFACE_TITLES, isNoReply, noReplyHoldback, stripNoReply, whereOverride } from '@boathouse/protocol'
-import { claimsDone, dangerHit, DONE_NUDGE, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, looksVerified, resumeBlock, rollMemo, saveMemo } from './feel.js'
+import { dangerHit, skipFloor, errorNudge, GIVEUP_CONTINUES, planBlocked, planNudge, PROMISE_NUDGE, PROMISE_NUDGES, promisesAction, givesUp, giveUpNudge, untriedRoutes, isNarration, loadMemo, resumeBlock, rollMemo, saveMemo } from './feel.js'
 
 const NO_IMAGES_NOTICE = "This model can't read images, so it didn't see the image you sent. Pick another model and send it again."
 
@@ -52,7 +52,6 @@ const START_MS = 40 // a lone owner message starts once this grace passes; a sec
 const BATCH_CAP_MS = 5000 // a burst is read together for at most this long after its first message
 // P4 wake limits
 const WAKE_GAP_MS = 30_000
-const SUPERSEDE_MAX = 400 // a nudged done-claim this short is blanked once the correction lands; a longer report stays on screen
 const FLOOD_MAX = 5
 const FLOOD_WINDOW_MS = 60_000
 const FLOOD_PAUSE_MS = 300_000
@@ -188,9 +187,6 @@ class Guard {
   stuck = new StuckTracker()
   denied = 0
   consecutiveDenied = 0
-  /** A tool actually ran (not a plan write). */
-  ran = false
-  verified = false
   wrotePlan = false
   /** Failed calls: run total, and per tool (one flaky tool must not use up the budget of unrelated ones). */
   toolFails = 0
@@ -1178,7 +1174,7 @@ export class Loop {
     saveMemo(this.ctx.db, t.mSessionId, rollMemo(prev, user, assistant, todos, Date.now()))
   }
 
-  /** Hide a streamed line the owner should not keep (narration, or a done-claim that was not verified). */
+  /** Hide a streamed line the owner should not keep (narration, or a one-line plan announcement). */
   private blankText(t: Target, text: string): void {
     if (!text.trim()) return
     const e = [...this.ctx.tx.page(t.tAgentId, undefined, 40, t.tSessionId)].reverse().find((x) => x.body.kind === 'assistant_text' && x.body.text === text)
@@ -1328,15 +1324,14 @@ export class Loop {
       ctx.agents.setStatus(t.tAgentId, s)
     }
     let finalText = ''
-    let nudged = false
-    let superseded: string | undefined // a nudged reply stays until a real follow-up replaces it, so a failed retry can't erase it
+    let superseded: string | undefined // a plan-nudged reply stays until a real follow-up replaces it, so a failed retry can't erase it
     const persistence = loopCfg.persistence
     const turnStart = Date.now()
     const acc = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0, usd: 0, tools: 0 }
 
     // One nudge = one user note after a reply that should not have ended the turn; counted and traced the same way for every kind.
     // `lead` blocks (tool results answering a cut-off call) ride in the same user message.
-    const nudge = (kind: 'done' | 'giveup' | 'promise' | 'plan' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
+    const nudge = (kind: 'giveup' | 'promise' | 'plan' | 'cutoff' | 'empty', text: string | undefined, round: number, lead: Block[] = []) => {
       guard.nudges++
       ctx.trace.event({ type: 'nudge', kind, round, turnId: guard.turnId, agentId: t.agent.id, child: !!o.child })
       ctx.msgs.append(t.mSessionId, { role: 'user', content: [...lead, ...(text ? [{ type: 'text' as const, text }] : [])] as never })
@@ -1465,12 +1460,6 @@ export class Loop {
         return carry + finalText
       }
       if (!uses.length) {
-        if (!nudged && !quiet && !o.child && source === 'user' && claimsDone(finalText) && guard.ran && !guard.verified) {
-          nudged = true
-          superseded = finalText.length < SUPERSEDE_MAX ? finalText : undefined
-          nudge('done', DONE_NUDGE, round)
-          continue
-        }
         // Gave up with routes untried: send it back, bounded by persistence.
         if (!quiet && (source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && guard.giveUps < GIVEUP_CONTINUES[persistence] && givesUp(finalText)) {
           const untried = untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used)
@@ -1656,8 +1645,6 @@ export class Loop {
       } else if (s !== 'cancelled') guard.consecutiveDenied = 0
       if (s === 'done') {
         if (u.name === 'todo_write') this.planned.add(t.mSessionId)
-        else guard.ran = true
-        if (looksVerified(u.name, input, output, false)) guard.verified = true
       }
       closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
       ctx.trace.event({ type: 'tool', turnId: guard.turnId, name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started })

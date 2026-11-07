@@ -6,7 +6,6 @@ import { gitForceOrReset, parse, unwrap } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
-export const DONE_NUDGE = 'You said this is done. Verify it (the tests, the merge, or the commit) before you say done. If you cannot, say the true state in one sentence: waiting on X, or failed because Y. Do not invent a result.'
 export const CORRECTION_PREFIX = 'Correction: '
 export const CONFIRMED_PREFIX = 'Confirmed: '
 
@@ -62,15 +61,6 @@ export function isNarration(text: string): boolean {
   if (MILE.test(t)) return false
   return NARR.test(t)
 }
-
-/** A claim that work finished, not a bare "Done." */
-export function claimsDone(text: string): boolean {
-  if (/\b(not done|isn't done|is not done|waiting on|failed because)\b/i.test(text)) return false
-  return text.split(/[.!?\n]+/).some((s) => CLAIM.test(s) && !NOT_CLAIM.test(s))
-}
-const CLAIM = /\b(all set|merged|committed|tests pass|shipped|it's done|it is done)\b/i
-/** Negated, conditional, or third-party uses: "isn't committed", "once it's merged", "a shipped project", "shipped by the vendor". */
-const NOT_CLAIM = /\b(no|not|nothing|never|yet|if|once|until|unless|before|when|who|already)\b|n't|\b(a|an|the) (shipped|merged|committed)\b|\b(shipped|merged|committed) by\b/i
 
 const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
 

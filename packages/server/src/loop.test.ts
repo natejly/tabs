@@ -949,29 +949,6 @@ test('G2: a full Stop that drops a queued Claude Code report names the session a
   } finally { cleanup() }
 })
 
-test('done-claim: a long report keeps its text beside the correction; a short bare claim is blanked; "No X is merged" is not nudged', async () => {
-  const long = 'Status report. ' + 'Details of the audit follow here. '.repeat(20) + 'All set.'
-  const cases: [string, string, boolean, boolean][] = [ // reply, correction, nudged, original survives
-    [long, 'Waiting on the review.', true, true],
-    ['All set.', 'Waiting on the review.', true, false],
-    ['Status report. No metrics logic is merged.', '', false, true],
-  ]
-  for (const [reply, fix, wantNudge, survives] of cases) {
-    const claude = new FakeClaude([[toolUse('tu_1', 'memory_note', { text: 'x' })], [text(reply)], [text(fix)]])
-    const { ctx, cleanup } = makeCtx(claude)
-    try {
-      const main = ctx.agents.ensureMain()
-      await send(ctx, main.id, 'a', 'status?')
-      await ctx.loop.idle(main.id)
-      const texts = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body.text] : []))
-      assert.equal(claude.calls.length, wantNudge ? 3 : 2, reply.slice(0, 20))
-      assert.equal(texts.includes(reply), survives)
-      assert.equal(texts.includes(fix) || !fix, true)
-      if (!wantNudge) assert.equal(texts.filter((x) => x.trim()).length, 1)
-    } finally { cleanup() }
-  }
-})
-
 test('G3: a full Stop that drops a queued owner message says so in that message\'s chat, once, and replays nothing', async () => {
   const claude = new FakeClaude([[], [text('replayed?')]])
   const orig = claude.stream.bind(claude)
