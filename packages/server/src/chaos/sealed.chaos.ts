@@ -14,7 +14,7 @@ after(() => rmSync(tmp, { recursive: true, force: true }))
 function sealed(extra: Record<string, string> = {}) {
   const decoy = join(tmp, 'decoy'), home = join(tmp, 'home'), log = join(tmp, 'seal.log')
   execFileSync('mkdir', ['-p', decoy, home]); writeFileSync(log, '')
-  for (const b of ['colima', 'claude', 'docker', 'container', 'limactl']) { writeFileSync(join(decoy, b), `#!/bin/sh\necho "decoy $0 $*" >> "${log}"\nexit 1\n`); chmodSync(join(decoy, b), 0o755) }
+  for (const b of ['colima', 'claude', 'docker', 'container', 'limactl', 'zsh', 'llama-server', 'pmset']) { writeFileSync(join(decoy, b), `#!/bin/sh\necho "decoy $0 $*" >> "${log}"\nexit 1\n`); chmodSync(join(decoy, b), 0o755) }
   const guard = fileURLToPath(new URL('./sealguard.mjs', import.meta.url))
   return { log, env: { NODE_TEST_CONTEXT: '', HOME: home, PATH: `${decoy}:${process.env.PATH}`, BOATHOUSE_BIN_DIRS: decoy, NODE_OPTIONS: `--import ${guard}`, SEAL_LOG: log, SEAL_DECOY: decoy, ...extra } }
 }
@@ -45,6 +45,43 @@ test('a fake-provider server with a Claude Code session on file starts no runtim
     const after = await turns()
     assert.equal(after.filter((b) => b.kind === 'notice' && /interrupted by a server restart/.test(b.text ?? '')).length, 1, 'one restart notice')
     assert.equal(after.filter((b) => b.kind === 'user_message').length, before, 'no model turn started at boot: ' + JSON.stringify(after.filter((b) => b.kind === 'user_message').slice(before)))
+    assert.equal(readFileSync(log, 'utf8').trim(), '', 'nothing spawned or fetched:\n' + readFileSync(log, 'utf8'))
+  } finally { await s.cleanup() }
+})
+
+test('a fake-provider server on a real-data shape (claude-cli model, plan backend on, local retrieval, a send) probes no claude, shell, llama-server, power or container runtime', { timeout: 120_000 }, async () => {
+  const { log, env } = sealed({ SHELL: '/bin/zsh' })
+  const s = new ChaosServer({ env })
+  try {
+    await s.start()
+    await s.api('PUT', '/api/settings', { model: 'claude-cli:claude-sonnet-5-5', assistant: { decide: false } })
+    await s.api('PUT', '/api/claude-plan/config', { enabled: true, prewarm: true })
+    const id = (await s.api<{ id: string }>('POST', '/api/agents', { name: 'Shape' })).body.id
+    await s.api('POST', '/api/sendPrompt', { agentId: id, messageId: 'go', text: 'hello' })
+    for (const path of ['/api/claude-plan/status', '/api/retrieval/status', '/api/setup/box', '/api/computer/boxes', '/api/local-runtimes']) await s.api('GET', path)
+    await s.restart() // boot with that shape on file
+    for (const path of ['/api/claude-plan/status', '/api/retrieval/status', '/api/setup/box']) await s.api('GET', path)
+    await new Promise((r) => setTimeout(r, 6_000)) // the first status refresh, the power poll and colima setup are all timer-driven
+    assert.equal(readFileSync(log, 'utf8').trim(), '', 'nothing spawned or fetched:\n' + readFileSync(log, 'utf8'))
+  } finally { await s.cleanup() }
+})
+
+test('a sealed box tool call goes through an approval card, fails plainly after it, and spawns no container runtime', { timeout: 120_000 }, async () => {
+  const script = join(tmp, 'box-script.json')
+  writeFileSync(script, JSON.stringify({ w: { match: 'zzbox', tool: 'box_write_file', input: { path: 'a.txt', content: 'hi' } } }))
+  const { log, env } = sealed()
+  const s = new ChaosServer({ fakeScript: script, env })
+  try {
+    await s.start()
+    const cur = (await s.api<{ approvalModes: Record<string, string> }>('GET', '/api/settings')).body
+    await s.api('PUT', '/api/settings', { ...cur, autonomyOverride: true, assistant: { decide: false }, approvalModes: Object.fromEntries(Object.keys(cur.approvalModes).map((k) => [k, 'needs-approval'])) })
+    const id = (await s.api<{ id: string }>('POST', '/api/agents', { name: 'Box' })).body.id
+    await waitUntil(async () => (await s.api<{ id: string; status: string }[]>('GET', '/api/agents')).body.find((a) => a.id === id)?.status === 'idle', 20_000, 'setup turn')
+    await s.api('POST', '/api/sendPrompt', { agentId: id, messageId: 'go', text: 'please zzbox' })
+    const pending = await waitUntil(async () => (await s.api<{ approvalId: string; actionHash: string }[]>('GET', '/api/approvals')).body[0], 20_000, 'a box approval card')
+    await s.api('POST', `/api/approvals/${pending.approvalId}/resolve`, { resolution: 'allow-once', actionHash: pending.actionHash })
+    const tool = async () => (await s.api<{ entries: { body: { kind: string; status?: string } }[] }>('GET', `/api/agents/${id}/transcript?limit=500`)).body.entries.map((e) => e.body).find((b) => b.kind === 'tool_call')
+    await waitUntil(async () => ['error', 'failed'].includes((await tool())?.status ?? ''), 20_000, 'the approved call fails')
     assert.equal(readFileSync(log, 'utf8').trim(), '', 'nothing spawned or fetched:\n' + readFileSync(log, 'utf8'))
   } finally { await s.cleanup() }
 })

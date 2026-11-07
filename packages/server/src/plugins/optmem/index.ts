@@ -1,4 +1,4 @@
-import type { Agent, MemoryScope } from '@boathouse/protocol'
+import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { MemoryStore } from '../../slots.js'
@@ -36,13 +36,6 @@ const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && c.turn.sources.size ==
 const scopeOf = (i: Record<string, unknown>): Scope => (i.scope === 'owner' || i.shared === true ? 'owner' : 'bot')
 const refusal = (c: ToolCtx) => (c.turn.tainted || c.turn.sources.size ? 'untrusted content was read this turn' : 'this turn was not started by the owner')
 
-/** A compression is due (own or shared), or this chat's pinned wake already asked for one: memory_nap is then in the tool list from the first round, with no tool_search (which restarts a claude-cli process). The pin keeps it for the rest of the chat once the naps are done, so the list does not change under a stale nap line. */
-const napDue = (ctx: Ctx, agent: Agent): boolean => {
-  if ([agent.id, OWNER].some((k) => mem(ctx).pending(k).length)) return true
-  const pin = readPin(ctx, agent.id)
-  return !!pin && pin.session === agent.currentSessionId && pin.blocks.some((b) => b.includes('Call memory_nap'))
-}
-
 const tools: ToolDef[] = [
   {
     name: 'memory_nap',
@@ -50,7 +43,6 @@ const tools: ToolDef[] = [
     properties: { range: RANGE, text: S('The summary, one line'), scope: SCOPE },
     required: ['range', 'text'],
     parentOnly: true,
-    when: napDue,
     summary: (i) => `Compress #${i.range}`,
     async run(i, c) {
       const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
@@ -157,7 +149,7 @@ const optmem: PluginManifest = {
   version: '1.0.0',
   description: 'Local memory: append-only log with a summary tree',
   tools,
-  hot: [],
+  hot: ['memory_nap'], // always listed: memory_note asks for a nap mid-turn, after the tool list is fixed, and a list that changed with the nap would restart a claude-cli process twice a cycle
   outbound: [],
   hidden: true,
   suggestable: false,

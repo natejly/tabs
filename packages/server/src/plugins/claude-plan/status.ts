@@ -4,6 +4,7 @@ import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
 import { cliEnv } from './client.js'
+import { offline } from '../../offline.js'
 
 /** The owner's installed CLI first (its login is what `auth status` reports), the SDK's bundled binary only as a fallback. */
 export const defaultBin = (): string => resolveClaudeCli(undefined, { preferInstalled: true }) ?? 'claude'
@@ -44,6 +45,7 @@ const run = (bin: string, args: string[]): Promise<{ code: number | null | strin
   })
 
 async function fetchRaw(bin: string): Promise<Raw> {
+  if (offline()) return { at: Date.now(), installed: false, loggedIn: false } // sealed server: never runs the owner's claude
   const st = await run(bin, ['auth', 'status', '--json'])
   if (st.code === 'ENOENT' || st.code === 'EACCES') return { at: Date.now(), installed: false, loggedIn: false }
   let loggedIn = false

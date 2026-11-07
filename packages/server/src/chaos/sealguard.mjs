@@ -1,4 +1,4 @@
-// Preloaded (NODE_OPTIONS --import) into a sealed-test server: logs and defuses any spawn of a container runtime or the claude CLI, and any non-loopback network use.
+// Preloaded (NODE_OPTIONS --import) into a sealed-test server: logs and defuses any spawn of a container runtime, the claude CLI, the login shell (`zsh -ilc`), llama-server or pmset, and any non-loopback network use.
 import cp from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { promisify } from 'node:util'
 
 const LOG = process.env.SEAL_LOG, DECOY = process.env.SEAL_DECOY
-const WATCH = /^(colima|claude|docker|container|limactl)$/
+const WATCH = /^(colima|claude|docker|container|limactl|zsh|llama-server|pmset)$/
 const note = (m) => { try { fs.appendFileSync(LOG, `${process.pid} ${m}\n`) } catch { /* the log is best effort */ } }
 const swap = (c) => { const b = basename(String(c)); if (!WATCH.test(b)) return c; note(`spawn ${c}`); return `${DECOY}/${b}` }
 for (const fn of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
@@ -18,7 +18,7 @@ for (const fn of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
 }
 for (const fn of ['exec', 'execSync']) {
   const o = cp[fn]
-  const w = function (c, ...r) { const m = /(^|[\s/])(colima|claude|docker|container|limactl)(\s|$)/.exec(String(c)); if (m) { note(`${fn} ${c}`); c = `${DECOY}/${m[2]}` } return o.call(this, c, ...r) }
+  const w = function (c, ...r) { const m = /(^|[\s/])(colima|claude|docker|container|limactl|zsh|llama-server|pmset)(\s|$)/.exec(String(c)); if (m) { note(`${fn} ${c}`); c = `${DECOY}/${m[2]}` } return o.call(this, c, ...r) }
   if (o[promisify.custom]) w[promisify.custom] = o[promisify.custom]
   cp[fn] = w
 }

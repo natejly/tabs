@@ -18,6 +18,8 @@ export interface CodingRow {
   /** Set for Claude Code. A click opens that session page. */
   sessionId?: string
   open: boolean
+  /** Claude Code only: cut by a server restart and not resumed since (idle with no end time), so Resume is still on offer. */
+  interrupted?: boolean
 }
 
 type Repo = { id: string; label: string; path: string }
@@ -70,7 +72,8 @@ export function codingRows(sessions: CodeSession[], tasks: Job[], repos: Repo[],
     return {
       id: s.id, cli: 'Claude Code' as const, title: s.title, place: placeOf(s.cwd, r, s.repoId),
       status: confirmedStatus(job?.status, s.state, job && workerState(job)), activity: lastActivity(job, s), commit: lastCommit(job),
-      at: s.createdAt, sessionId: s.id, open: s.live || s.state === 'queued' || s.state === 'running' || s.state === 'waiting',
+      at: Math.max(s.createdAt, s.endedAt ?? 0, ...tasks.filter((t) => t.handle === `claude-code:${s.id}`).map((t) => t.startedAt)), // last activity: each spawn starts a task, each end stamps endedAt; createdAt alone hid a session that ran today
+      interrupted: !s.live && s.state === 'idle' && !s.endedAt && !!s.sdkSessionId, sessionId: s.id, open: s.live || s.state === 'queued' || s.state === 'running' || s.state === 'waiting',
     }
   })
   const cursor: CodingRow[] = tasks.filter((t) => t.agentId === agentId && t.status !== 'cancelled' && isCursor(t)).map((t) => ({

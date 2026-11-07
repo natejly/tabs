@@ -917,7 +917,8 @@ test('G: a full Stop that drops a queued worker result posts a notice saying whe
     const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
     assert.equal(ns.length, 1)
     assert.match(ns[0], /Subagent "Scan" finished/)
-    assert.match(ns[0], /Tasks/)
+    assert.match(ns[0], /Dev mode/, 'a subagent result is listed only in Dev mode, under Settings > Routines')
+    assert.doesNotMatch(ns[0], /Coding tab/)
     assert.equal(claude.calls.length, 0) // the hung call never recorded, and nothing was replayed
   } finally { cleanup() }
 })
@@ -969,4 +970,82 @@ test('done-claim: a long report keeps its text beside the correction; a short ba
       if (!wantNudge) assert.equal(texts.filter((x) => x.trim()).length, 1)
     } finally { cleanup() }
   }
+})
+
+test('G3: a full Stop that drops a queued owner message says so in that message\'s chat, once, and replays nothing', async () => {
+  const claude = new FakeClaude([[], [text('replayed?')]])
+  const orig = claude.stream.bind(claude)
+  let hung = 0
+  claude.stream = async (req, h) => {
+    if (hung++ === 0) return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const oldSid = main.currentSessionId
+    await send(ctx, main.id, 'u1', 'long job')
+    await waitFor(() => hung === 1)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'u2', text: 'queued in the old chat', queue: true })
+    const newSid = ctx.agents.fresh(main.id).currentSessionId
+    await send(ctx, main.id, 'u3', 'asked in the new chat')
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const ns = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(ns(oldSid).filter((t) => /not sent to the Bot/.test(t)).length, 1, 'the old chat\'s queued message')
+    const fresh = ns(newSid)
+    assert.equal(fresh.filter((t) => /not sent to the Bot/.test(t)).length, 1, 'the new chat\'s message, in the new chat')
+    assert.match(fresh.join('\n'), /Send it again/)
+    assert.equal(fresh.filter((t) => /waiting for a reply/.test(t)).length, 1, 'the earlier waiting notice is not duplicated')
+    assert.equal(claude.calls.length, 0)
+  } finally { cleanup() }
+})
+
+test('G4: an old chat\'s reply finishing after New chat leaves one notice in the current chat saying where the answer is; a normal reply leaves none', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let began = 0
+  const claude = new FakeClaude([[text('first answer')], [text('queued answer')], [text('plain answer')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (!began++) { began = 1; await gate }
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const oldSid = main.currentSessionId
+    await send(ctx, main.id, 'a', 'first question')
+    await waitFor(() => began === 1)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'queued in the old chat', queue: true })
+    const newSid = ctx.agents.fresh(main.id).currentSessionId
+    release()
+    await ctx.loop.idle(main.id)
+    const ns = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    const pointers = ns(newSid).filter((t) => /previous conversation/.test(t))
+    assert.equal(pointers.length, 1, 'two replies in the old chat, one notice')
+    assert.match(pointers[0], /Show previous conversation/)
+    assert.equal(ns(oldSid).filter((t) => /previous conversation/.test(t)).length, 0)
+    await send(ctx, main.id, 'c', 'plain question')
+    await ctx.loop.idle(main.id)
+    assert.equal(ns(newSid).filter((t) => /previous conversation/.test(t)).length, 1, 'a reply in the current chat adds none')
+  } finally { cleanup() }
+})
+
+test('G5: the Stop notice for a dropped job or Cursor/Codex result names the place the owner can really look', async () => {
+  const claude = new FakeClaude([[]])
+  claude.stream = async (req) => new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'u1', 'work on it')
+    await waitFor(() => claude.calls.length === 0 && (ctx.loop as unknown as { runs: Map<string, unknown> }).runs.has(main.id))
+    for (const [i, why] of ['Background job "Build" finished', 'Cursor run "Fix" finished', 'Codex run "Fix" failed'].entries()) await ctx.loop.sendPrompt({ agentId: main.id, messageId: `k${i}`, text: 'R', initiator: 'task', why, hidden: true, plain: true })
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(ns.length, 3)
+    assert.match(ns[0], /Dev mode.*Tasks/)
+    for (const n of ns.slice(1)) assert.match(n, /Coding tab/)
+  } finally { cleanup() }
 })
