@@ -415,7 +415,7 @@
       },
       {
         "name": "output_read",
-        "description": "Read more of a long tool result that was cut short (the cut-off message gives the id). Pass offset and limit in characters.",
+        "description": "Read more of a long tool result that was cut short (the cut-off message gives the id). Pass offset and limit in characters, or query to find lines containing some text.",
         "strict": true,
         "input_schema": {
           "type": "object",
@@ -431,6 +431,10 @@
             "limit": {
               "type": "number",
               "description": "How many characters (default 8000)"
+            },
+            "query": {
+              "type": "string",
+              "description": "Plain text (not a regex): return matching lines with line numbers instead"
             }
           },
           "required": [
@@ -442,7 +446,6 @@
       {
         "name": "react",
         "description": "React to one of the owner's messages with an emoji instead of (or beside) a text reply. React instead of replying when their message only acknowledges (thanks, ok, 👍). Alongside a reply, do it sparingly. Never react to every message. Defaults to the message you are answering; message_id is the id from its <msg> tag.",
-        "strict": true,
         "input_schema": {
           "type": "object",
           "properties": {
@@ -469,8 +472,7 @@
           },
           "required": [
             "emoji"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       {
@@ -1098,7 +1100,7 @@
       },
       {
         "name": "output_read",
-        "description": "Read more of a long tool result that was cut short (the cut-off message gives the id). Pass offset and limit in characters.",
+        "description": "Read more of a long tool result that was cut short (the cut-off message gives the id). Pass offset and limit in characters, or query to find lines containing some text.",
         "input_schema": {
           "type": "object",
           "properties": {
@@ -1113,6 +1115,10 @@
             "limit": {
               "type": "number",
               "description": "How many characters (default 8000)"
+            },
+            "query": {
+              "type": "string",
+              "description": "Plain text (not a regex): return matching lines with line numbers instead"
             }
           },
           "required": [
