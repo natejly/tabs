@@ -804,6 +804,39 @@ test('C: a message sent after New chat is not steered into the old chat\'s turn;
   } finally { cleanup() }
 })
 
+test('C2: a message queued in the old chat (Alt+Enter) is answered in the old chat after New chat, and the new chat stays empty', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let began = 0
+  const claude = new FakeClaude([[text('first answer')], [text('queued answer')], [text('new chat answer')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (!began++) { began = 1; await gate }
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const oldSid = main.currentSessionId
+    await send(ctx, main.id, 'a', 'first question')
+    await waitFor(() => began === 1)
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'QUEUED-IN-OLD-CHAT', queue: true })).mode, 'queued')
+    const newSid = ctx.agents.fresh(main.id).currentSessionId
+    release()
+    await ctx.loop.idle(main.id)
+    const inSession = (sid: string) => ctx.tx.page(main.id, undefined, 200, sid).flatMap((e) => (e.body.kind === 'assistant_text' || e.body.kind === 'user_message' ? [`${e.body.kind}:${e.body.text}`] : []))
+    assert.equal(inSession(oldSid).length, 4)
+    assert.ok(inSession(oldSid).includes('assistant_text:queued answer'), 'the queued message is answered where it was asked')
+    assert.deepEqual(inSession(newSid), [], 'nothing leaks into the new chat')
+    assert.equal(JSON.stringify(ctx.msgs.load(newSid)).includes('QUEUED-IN-OLD-CHAT'), false)
+    // and the new chat still works on its own
+    await send(ctx, main.id, 'c', 'fresh question')
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(inSession(newSid), ['user_message:fresh question', 'assistant_text:new chat answer'])
+    assert.equal(JSON.stringify(claude.calls[2].messages).includes('QUEUED-IN-OLD-CHAT'), false)
+  } finally { cleanup() }
+})
+
 const notices = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string) => ctx.tx.page(id).filter((e) => e.body.kind === 'notice' && /without a reply/.test(e.body.text))
 for (const [name, silent] of [['thinking only', [thinking('pondering')]], ['empty content', []]] as const) {
   test(`D: an owner turn that ends with no reply and no tool calls (${name}) is nudged once, then gets the notice`, async () => {
