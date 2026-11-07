@@ -44,12 +44,12 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   const box = page.locator('.composer textarea')
   await box.fill(PROMPT)
   await box.press('Enter')
-  const card = page.locator('.transcript .gu-card-chat').filter({ has: page.locator('iframe.canvas-card-frame') }).first()
+  const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await closePanel()
 
   const content = (sel: string) => page.frameLocator(sel)
-  const frame = () => content('.transcript iframe.canvas-card-frame')
+  const frame = () => content('.transcript .canvas-card iframe')
   const renders = async (f: ReturnType<typeof frame>) => {
     await expect(f.getByText('Done item')).toBeVisible({ timeout: 15_000 })
     await expect(f.locator('table')).toBeVisible()
@@ -77,7 +77,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   await expect(again.getByRole('checkbox')).toBeChecked()
   await expect(again.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 
-  await page.locator('.transcript .gu-card-chat').filter({ has: page.locator('iframe.canvas-card-frame') }).first().getByRole('button', { name: 'Open in panel' }).click()
+  await page.locator('.transcript .canvas-card:has(iframe)').first().getByRole('button', { name: 'Open in panel' }).click()
   const pf = content('aside[aria-label="Bot panel"] iframe.viewer-frame')
   await renders(pf)
   await expect(pf.getByRole('button', { name: 'Count: 2' })).toBeVisible()
