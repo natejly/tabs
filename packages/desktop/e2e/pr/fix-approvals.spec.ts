@@ -7,7 +7,7 @@ const openAutonomy = async (page: import('@playwright/test').Page) => {
 
 test('Settings > Autonomy: trusted domains add and remove', async ({ page }) => {
   await openAutonomy(page)
-  const sec = page.getByRole('region', { name: 'Trusted domains' })
+  const sec = page.getByRole('region', { name: 'Exceptions' }) // one section since f61ea6a0, was Trusted domains and Standing permissions
   await expect(sec).toContainText('even after reading untrusted content')
   await sec.getByRole('textbox', { name: 'Add a trusted domain' }).fill('*.github.com')
   await sec.getByRole('button', { name: 'Add', exact: true }).click()
@@ -24,7 +24,7 @@ test('Settings > Autonomy: empty "Needs your OK" and a Bot\'s standing permissio
   await expect(page.getByRole('region', { name: 'Needs your OK' }).getByText('Nothing is waiting.')).toBeVisible()
   const r = await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers, body: JSON.stringify({ allowTools: ['box_write_file'] }) })
   expect(r.ok).toBe(true)
-  const sec = page.getByRole('region', { name: 'Standing permissions' })
+  const sec = page.getByRole('region', { name: 'Exceptions' }) // see f61ea6a0
   await expect(sec.getByText('box_write_file')).toBeVisible()
   await sec.getByRole('button', { name: 'Remove box_write_file for Bot 01' }).click()
   await expect(sec.getByText('box_write_file')).toHaveCount(0)
