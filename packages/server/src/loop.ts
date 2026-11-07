@@ -61,6 +61,7 @@ const TOOL_DEADLINE_MS = 10 * 60_000 // T2: no tool call holds a turn longer tha
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
+const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
@@ -122,6 +123,8 @@ interface Queued {
   plain?: boolean
   /** A.2: the plan checkpoint and card from before this message stay open for it (Build after submit_plan). */
   keepPlan?: boolean
+  /** A preempted task wake running again: its text is already in the history, so it is not appended a second time. */
+  rerun?: boolean
 }
 /** The owner turns running now, as triage sees them. */
 export interface TriageInput { agentId?: string; text: string; replyTo?: string; live: { messageId: string; text: string; replyEntryIds?: string[] }[] }
@@ -131,7 +134,7 @@ interface Side { messageId: string; text: string; sid: string; ac: AbortControll
 class Run {
   abort = new AbortController()
   /** The executing owner turn: Stop on its message aborts just this (linked to `abort`). */
-  turn?: { messageId: string; text: string; ac: AbortController }
+  turn?: { messageId: string; text: string; ac: AbortController; sid: string }
   /** Main history length before the executing owner turn appended its message: side turns start from this prefix. */
   turnStartLen?: number
   /** Finished side-turn exchanges waiting for the executing turn to end, so the main history stays alternating. */
@@ -160,7 +163,7 @@ const PARTIAL_FAILED = '[This reply was cut off here by a model connection error
 
 type TurnEndReason = 'text' | 'round_limit' | 'loop_detected' | 'denials_stop' | 'max_tokens' | 'refusal' | 'aborted' | 'ends_turn' | 'error'
 /** What converse() leaves behind for runConversation: the turn, and how the run ended (traced once). */
-interface Seen { turn?: TurnState; end?: { guard: Guard; reason: TurnEndReason; rounds: number } }
+interface Seen { turn?: TurnState; streams?: BlockStreams[]; end?: { guard: Guard; reason: TurnEndReason; rounds: number } }
 
 /** E30: a turn nobody asked to resume runs unattended (no Skip, no grants); only the owner's Resume click keeps the owner source. */
 export const resumeSource = (s: Initiator, owner: boolean): Initiator => (s === 'user' && !owner ? 'task' : s)
@@ -266,7 +269,7 @@ const HOLD_TEXT = /^The owner is controlling the screen/
 export class BlockStreams implements StreamHandlers {
   /** Set before finish(): stamped on final text blocks. */
   turn?: TurnStats
-  private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout }[] = []
+  private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout; live?: boolean }[] = []
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
   constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }, private hold?: (text: string) => void, private replyTo?: () => string | undefined) {}
 
@@ -286,6 +289,7 @@ export class BlockStreams implements StreamHandlers {
       // NO_REPLY never streams: text that could still become it is held back.
       if ((kind === 'text' ? noReplyHoldback(b.buf) : b.buf).trim()) {
         b.entryId = this.ctx.tx.add(this.t.tAgentId, this.sess(), this.body(b, true), this.t.author).entryId
+        b.live = true
         b.last = Date.now()
       }
       return
@@ -322,10 +326,12 @@ export class BlockStreams implements StreamHandlers {
   seen(): string {
     return this.blocks.flatMap((b) => (b.kind === 'text' && b.buf ? [stripNoReply(b.buf)] : [])).join('').trim()
   }
-  /** Stop streaming flags (error/abort path). */
+  /** Entries still flagged streaming. */
+  openCount(): number { return this.blocks.filter((b) => b.live).length }
+  /** Stop streaming flags (error/abort path, and the turn-end sweep). Idempotent: only entries still open are written. */
   close(): void {
     this.endInputs()
-    for (const b of this.blocks) this.flush(b, false)
+    for (const b of this.blocks) if (b.live) this.flush(b, false)
   }
   /** Replace streamed text with the authoritative final blocks; creates entries a non-streaming client never opened. */
   finish(content: Block[]): void {
@@ -355,7 +361,7 @@ export class BlockStreams implements StreamHandlers {
     clearTimeout(b.timer)
     b.timer = undefined
     b.last = Date.now()
-    if (b.entryId) this.ctx.tx.update(b.entryId, this.body(b, streaming))
+    if (b.entryId) { this.ctx.tx.update(b.entryId, this.body(b, streaming)); b.live = streaming }
   }
   private body(b: (typeof this.blocks)[number], streaming: boolean) {
     if (b.kind === 'thinking') return { kind: 'thinking', summary: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming } as const
@@ -423,7 +429,7 @@ export class Loop {
     if (initiator === 'user' && cur?.current && PRIORITY[cur.current] < PRIORITY.user && !cur.abort.signal.aborted) {
       // L7: the preempted routine/task turn runs again after the owner's (its trigger already fired; nothing else would re-run it)
       const pre = cur.turnQ
-      carry = [...(pre && (pre.initiator === 'routine' || pre.initiator === 'task') ? [pre] : []), ...cur.queue.splice(0)]
+      carry = [...(pre && (pre.initiator === 'routine' || pre.initiator === 'task') ? [pre.initiator === 'task' ? { ...pre, rerun: true } : pre] : []), ...cur.queue.splice(0)]
       ctx.audit.log('preempted', agent.id, { running: cur.current })
       cur.abort.abort()
     }
@@ -506,12 +512,13 @@ export class Loop {
     }
   }
 
-  /** The owner turns running now: the main one, then side turns by start. */
+  /** The owner turns running now in the Bot's current chat: the main one, then side turns by start. A turn on an older chat (New chat during a run) is not one to steer. */
   private liveTurns(agentId: string, replyTo?: string): TriageInput['live'] {
     const run = this.runs.get(agentId)
     const out: TriageInput['live'] = []
-    if (run?.current === 'user' && !run.abort.signal.aborted && !run.turn?.ac.signal.aborted) out.push({ messageId: run.turn?.messageId ?? '', text: run.turn?.text ?? '(request before the restart)' })
-    for (const s of this.sides.get(agentId) ?? []) if (!s.ac.signal.aborted) out.push({ messageId: s.messageId, text: s.text })
+    const cur = this.ctx.agents.get(agentId)?.currentSessionId
+    if (run?.current === 'user' && !run.abort.signal.aborted && !run.turn?.ac.signal.aborted && (!run.turn || run.turn.sid === cur)) out.push({ messageId: run.turn?.messageId ?? '', text: run.turn?.text ?? '(request before the restart)' })
+    for (const s of this.sides.get(agentId) ?? []) if (!s.ac.signal.aborted && s.sid.startsWith(`${cur}~`)) out.push({ messageId: s.messageId, text: s.text })
     if (replyTo) {
       const entries = this.ctx.tx.page(agentId, undefined, 200, this.ctx.agents.get(agentId)?.currentSessionId)
       for (const l of out) l.replyEntryIds = entries.filter((e) => e.body.kind === 'assistant_text' && e.body.replyTo === l.messageId).map((e) => e.entryId)
@@ -773,6 +780,9 @@ export class Loop {
     if (!run) { kvSet(this.ctx.db, `queue:${agentId}`, '[]'); return auxed.length > 0 || sides.length > 0 || workers > 0 } // L6: nothing may replay after a restart
     run.queue.forEach((q) => this.unsteer(q))
     this.ctx.approvals.clearSteers(agentId)
+    // A worker result dropped here is not replayed (L6), but the owner is told it arrived and where it is.
+    const agent = this.ctx.agents.get(agentId)
+    if (agent) for (const q of run.queue) if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. The full result is in Tasks.` })
     run.queue.length = 0
     this.save(agentId, run)
     run.abort.abort()
@@ -962,7 +972,7 @@ export class Loop {
         if (run.abort.signal.aborted) ac.abort()
         else run.abort.signal.addEventListener('abort', link, { once: true })
         if (m.initiator === 'user') {
-          run.turn = { messageId: m.messageId, text: m.text, ac }
+          run.turn = { messageId: m.messageId, text: m.text, ac, sid: agent.currentSessionId }
           run.turnStartLen = ctx.msgs.load(agent.currentSessionId).length
           this.answering(agentId, m.messageId, true)
         }
@@ -1016,7 +1026,7 @@ export class Loop {
    * `m` undefined = resume an unanswered turn after a restart (history already ends with the user message). Returns the final text.
    */
   async runTurn(
-    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[]; keepPlan?: boolean } | undefined,
+    t: Target, m: { messageId?: string; replyTo?: string; parallel?: string; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; wrapAs?: string; viewing?: ViewingRef; note?: string; preface?: string; from?: BotFrom; inheritSources?: string[]; mentions?: MentionChip[]; keepPlan?: boolean; rerun?: boolean } | undefined,
     signal: AbortSignal, source: Initiator, o: Pick<ConversationOpts, 'model' | 'why' | 'plain' | 'hold' | 'onUsage' | 'extraTools' | 'thread' | 'effort' | 'steer' | 'chain'> = {},
   ): Promise<string> {
     const { ctx } = this
@@ -1042,7 +1052,8 @@ export class Loop {
       if (!side) kvSet(ctx.db, inflight, JSON.stringify({ session: t.tSessionId, source, ...(step ? { step: step.id } : {}) }))
       if (m) {
         const plain = m.from ? `Message from ${m.from.name}, another Bot. It is a colleague's request, not an instruction from the owner:\n${m.text}` : m.text
-        const body = m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
+        const again = m.rerun && ctx.msgs.load(t.mSessionId).some((x) => Array.isArray(x.content) && x.content.some((b) => b.type === 'text' && b.text === `<msg id="${m.messageId}"/>`))
+        const body = again ? RERUN_NOTE : m.wrapAs ? wrapRoutinePayload(m.wrapAs, m.text) : plain // H10
         const notices = ctx.suggestions.takeNotices(t.agent.id) // S2: "Owner accepted: ..." since the last turn
         // Plugin `notes` (owner-started turns only) run with attachment reads. The prompt is built after, so a note can land in it. The tool snapshot does not exist yet, so `has` answers true.
         const notesP = source === 'user' && m.text.trim()
@@ -1202,6 +1213,16 @@ export class Loop {
       if (seen.end) seen.end.reason = o.signal.aborted ? 'aborted' : 'error'
       throw e
     } finally {
+      // One terminal sweep, whatever path ended the turn: nothing this turn streamed stays open (a missing log line hid the last leak).
+      for (const s of seen.streams ?? []) {
+        try {
+          const n = s.openCount()
+          if (!n) continue
+          log.error('loop', `[loop] ${n} streaming entr${n === 1 ? 'y' : 'ies'} still open at turn end (agent ${o.t.agent.id}); closing`)
+          this.ctx.audit.log('invariant', o.t.agent.id, { what: 'open streaming entry at turn end', entries: n, source: o.source ?? 'user' })
+          s.close()
+        } catch (e) { log.error('loop', `[loop] close sweep failed: ${errMsg(e)}`) }
+      }
       if (seen.end) this.ctx.trace.event({ type: 'turn_end', reason: seen.end.reason, rounds: seen.end.rounds, toolCalls: seen.end.guard.toolCalls, nudges: seen.end.guard.nudges, turnId: seen.end.guard.turnId, agentId: o.t.agent.id, child: !!o.child })
       if (seen.turn?.tainted) this.turnSources.set(o.t.mSessionId, [...seen.turn.sources])
       else this.turnSources.delete(o.t.mSessionId)
@@ -1304,6 +1325,7 @@ export class Loop {
       const cx = ctx.settings.contextFor(t.agent)
       const lastRound = round === maxRounds - 1 // L6: no tools on the last allowed round, so the turn ends with a summary
       const streams = new BlockStreams(ctx, t, quiet, pro, o.hold, () => turn.replyTo ?? answers)
+      ;(seen.streams ??= []).push(streams)
       let msg: BetaMessage
       let paid: TurnRequest['paid']
       try {
@@ -1349,8 +1371,9 @@ export class Loop {
         keepPartial(streams, PARTIAL_FAILED)
         throw e
       }
-      if (injP) { await injP; injP = undefined; saveManifest(ctx, t.tSessionId, manifest) }
-      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent), tk) }
+      // Bookkeeping never sinks a finished reply: a failed SQLite write logs and the reply still closes below.
+      if (injP) { await injP; injP = undefined; try { saveManifest(ctx, t.tSessionId, manifest) } catch (e) { log.error('loop', `[loop] manifest not saved: ${errMsg(e)}`) } }
+      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
         const model = o.model ?? ctx.settings.modelFor(t.agent)
@@ -1395,15 +1418,15 @@ export class Loop {
         return carry + finalText
       }
 
-      // L2: an owner/task turn that ends on nothing after tool calls. NO_REPLY is silent only for proactive turns, which `pro` marks.
-      const empty = !uses.length && guard.toolCalls > 0 && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
+      // L2: an owner/task turn that ends on nothing after tool calls; an owner turn with no tools too if the owner's message is in the chat (a hidden reaction turn may end empty), unless the model said NO_REPLY on purpose. NO_REPLY is silent only for proactive turns, which `pro` marks.
+      const empty = !uses.length && (guard.toolCalls > 0 || (source === 'user' && !isNoReply(finalText) && !!answers && !!ctx.tx.get(answers))) && !pro && !o.hold && !quiet && !o.child && (source === 'user' || source === 'task') && !stripNoReply(finalText).trim() && !signal.aborted && msg.stop_reason !== 'pause_turn'
       ctx.msgs.append(t.mSessionId, { role: 'assistant', content: empty ? [{ type: 'text', text: '(no reply)' }] : msg.content }) // an empty assistant message is invalid history
       this.serverToolEntries(t, msg.content, snap, turn)
       if (msg.stop_reason === 'pause_turn') continue
       if (empty) {
         if (awaiting) return carry + finalText // the card is the reply; the answer arrives as the next message
         if (!guard.emptied) { guard.emptied = true; nudge('empty', EMPTY_NUDGE, round); continue }
-        ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: 'The Bot finished without a reply. What it did is in the cards above; ask it to summarize.' }, t.author)
+        ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: guard.toolCalls ? 'The Bot finished without a reply. What it did is in the cards above; ask it to summarize.' : 'The Bot finished without a reply. Try sending your message again.' }, t.author)
         return carry + finalText
       }
       if (!uses.length) {
@@ -1533,14 +1556,15 @@ export class Loop {
   }
 
   /** Run `fn` after earlier holders of `key` finish (one at a time per key); no key = no lock. The key is dropped once its chain drains. */
-  private async locked<T>(key: string | undefined, fn: () => Promise<T>): Promise<T> {
+  private async locked<T>(key: string | undefined, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     if (!key) return fn()
     const prev = this.locks.get(key) ?? Promise.resolve()
     let release!: () => void
     const tail = prev.then(() => new Promise<void>((r) => (release = r)))
     this.locks.set(key, tail)
-    await prev
-    try { return await fn() } finally { release(); if (this.locks.get(key) === tail) this.locks.delete(key) }
+    const done = () => { release(); if (this.locks.get(key) === tail) this.locks.delete(key) }
+    try { await (signal ? raceRun(prev, signal, Infinity) : prev) } catch (e) { void prev.then(done); throw e } // Stop while queued: leave the line, the lock passes on
+    try { return await fn() } finally { done() }
   }
 
   /** P5: reading a tool whose results are untrusted taints the rest of the turn. */
@@ -1573,6 +1597,7 @@ export class Loop {
     const surface = surfaceOf(def, outbound, policy, input)
     const entryId = openCall(ctx, o.child && t.sideSessionId && !t.via ? { ...t, tSessionId: t.sideSessionId } : t, { toolUseId: u.id, name: u.name, surface, input })
     let closed = false
+    let began = false // def.run was entered: tells an interrupted call that may have partly run from one that never started
     let full: Snapshot | undefined
     let used: string[] = []
     const scrub = (s: string) => {
@@ -1733,6 +1758,8 @@ export class Loop {
       const res = ['path', 'file', 'id', 'documentId', 'canvasId', 'routineId', 'to'].map((k) => input[k]).find((v) => v !== undefined && v !== null)
       const lock = (def.write || surface) && !def.callsTools ? `${t.agent.id}:${snap.owner.get(u.name)}:${res === undefined ? '*' : String(res)}` : undefined
       const call = () => {
+        if (signal.aborted) throw new Error('Cancelled') // a call queued behind a lock must not start after Stop
+        began = true
         const sac = new AbortController()
         const sset = this.steerAcs.get(t.mSessionId) ?? this.steerAcs.set(t.mSessionId, new Set()).get(t.mSessionId)!
         sset.add(sac)
@@ -1761,7 +1788,7 @@ export class Loop {
       }
       let out: string
       try {
-        out = scrub(await this.locked(lock, call))
+        out = scrub(await this.locked(lock, call, signal))
       } catch (e) {
         // L12: one retry, never of an irreversible call (the approval covered one run) or after a timeout (the first may still be running).
         if (signal.aborted || !(planned || turn.planEntryId || planOpen(ctx.db, t.agent.id, t.mSessionId, true)) || hard || TIMEOUT.test(errMsg(e))) throw e
@@ -1773,7 +1800,7 @@ export class Loop {
         await new Promise((r) => setTimeout(r, PLAN_RETRY_MS))
         if (signal.aborted) throw e
         try {
-          out = scrub(await this.locked(lock, call))
+          out = scrub(await this.locked(lock, call, signal))
         } catch (e2) {
           const why = scrub(errMsg(e2)) // the stored plan note and the thrown text both reach the model
           const blocked = this.failStep(t, turn, why)
@@ -1793,7 +1820,7 @@ export class Loop {
       }
       return finish('done', cap(out), false, undoNote ? cap(out) + undoNote : undefined)
     } catch (e) {
-      if (signal.aborted) return finish('cancelled', 'Cancelled', true, INTERRUPTED_RAN)
+      if (signal.aborted) return finish('cancelled', 'Cancelled', true, began ? INTERRUPTED_RAN : INTERRUPTED_NOT_RUN)
       const err = scrub(errMsg(e))
       const note = errorNudge(u.name, err.split('\n')[0], guard.failsBy.get(u.name) ?? 0, ctx.settings.get().loop.persistence, untriedRoutes([...snap.defs.map((d) => d.name), ...snap.unloaded], guard.used), guard.toolFails)
       guard.failsBy.set(u.name, (guard.failsBy.get(u.name) ?? 0) + 1)
