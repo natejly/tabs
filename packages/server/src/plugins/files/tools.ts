@@ -226,7 +226,7 @@ export const find = (c: ToolCtx, i: Record<string, unknown>): BotFile => {
   for (const id of s.crews) files(c.ctx).reconcile({ id, shared: true }, by)
   if (i.id !== undefined || i.path === undefined) {
     const f = files(c.ctx).get(str(i.id, 'id'))
-    if (!f || !canTouch(f, scopeIds(c))) throw new Error('No such file')
+    if (!f || !canTouch(f, scopeIds(c))) throw new Error(`No such file with id "${str(i.id, 'id')}". Ids from memory can be stale, or this may be a canvas: try canvas_read, or file_list to find the file.`)
     return f
   }
   const { ref, rel } = ownerOf(c, str(i.path, 'path'))
