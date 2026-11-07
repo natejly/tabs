@@ -151,6 +151,8 @@ class Run {
   resume?: { source: Initiator }
   /** The old-chat turn the "waiting" notice was already posted for. */
   waitNoted?: string
+  /** The old chat whose finished reply the current chat was already pointed to. */
+  lateNoted?: string
   /** The queued message whose turn is executing now (a preempted routine/task is re-queued). */
   turnQ?: Queued
 }
@@ -491,7 +493,7 @@ export class Loop {
       const t = active.turn
       if (q.initiator === 'user' && t && !t.ac.signal.aborted && t.sid !== agent.currentSessionId && active.waitNoted !== t.messageId) {
         active.waitNoted = t.messageId
-        ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'Your message is waiting for a reply that is still running in the previous chat. It will start when that reply ends. To end it now, press "Stop this reply".' })
+        ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: 'Your message is waiting for a reply that is still running in the previous conversation. It will start when that reply ends. To end it now, press "Stop this reply".' })
       }
       return { dispatched: true, mode: 'queued' }
     }
@@ -1001,6 +1003,12 @@ export class Loop {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
             const text = await this.runTurn(t, m, ac.signal, m.initiator, { why: m.why, ...(m.plain ? { plain: true } : {}), ...(m.initiator === 'user' ? { steer: () => this.takeSteers(t, run) } : {}) })
             if (!ac.signal.aborted) this.afterTurn(agent, m, text, this.takeSources(t.mSessionId))
+            // An owner message answered in an older chat (New chat came first): the reply is out of sight, so say where it is, once per chat.
+            const here = ctx.agents.get(agentId)?.currentSessionId
+            if (m.initiator === 'user' && !ac.signal.aborted && text.trim() && here && sid !== here && run.lateNoted !== sid) {
+              run.lateNoted = sid
+              ctx.tx.add(agentId, here, { kind: 'notice', text: 'The answer to your earlier message is in the previous conversation. Scroll to the top of this chat and press "Show previous conversation" to read it.' })
+            }
           }
         } finally {
           run.abort.signal.removeEventListener('abort', link)
