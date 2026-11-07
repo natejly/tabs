@@ -133,6 +133,7 @@ test('Mod+Shift+M in the composer cycles Auto -> Plan -> Skip -> Normal -> Auto;
   expect(await mode()).toBe('false/false/true')
   await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('true/false/false')
   await page.keyboard.press(`${MOD}+Shift+m`); await page.getByRole('dialog', { name: 'Skip permissions?' }).getByRole('button', { name: 'Turn on' }).click(); await expect.poll(mode).toBe('false/true/false') // Skip via the cycle asks first
+  await expect(composer(page)).toBeFocused() // the server flips before the app refetches agents; cycleMode refocuses the composer only then, and a chord sent earlier lands on <body>
   await page.keyboard.press(`${MOD}+Shift+m`); await expect.poll(mode).toBe('false/false/false')
   await composer(page).fill('/skip'); await page.keyboard.press('Enter')
   // the cycle above already confirmed Skip for this chat, so /skip does not ask again
