@@ -117,9 +117,18 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     await page.evaluate(async () => { try { localStorage.clear(); sessionStorage.clear() } catch { /* */ } try { await (window as any).desktop?.setDevMode?.(false) } catch { /* */ } })
     await page.reload()
     await page.locator('.rail').waitFor()
+    // The page lives for the whole worker and Playwright cannot remove an init script, so a spec's page.addInitScript (a transcript or fetch stub) would stay live for every later spec: u1's stub of the Throwaway's transcript broke Z3's "Show previous conversation". Gate each script on a marker only this test sets; the clear above removed the last test's marker, so stale scripts are inert from here on.
+    const testId = testInfo.testId
+    await page.evaluate((t) => localStorage.setItem('__e2e_test', t), testId)
+    const addInitScript = page.addInitScript
+    page.addInitScript = (async (script: unknown, arg?: unknown) => {
+      if (typeof script !== 'function') return addInitScript.call(page, script as never, arg)
+      return addInitScript.call(page, { content: `(() => { try { if (localStorage.getItem('__e2e_test') !== ${JSON.stringify(testId)}) return } catch { return } (${script.toString()})(${JSON.stringify(arg)}) })()` })
+    }) as typeof page.addInitScript
     const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
     expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
     await use(page)
+    page.addInitScript = addInitScript
     stubs.delete(page)
     await page.unrouteAll({ behavior: 'ignoreErrors' }) // the page is shared by the worker: a spec's route stubs must not slow or break the next spec
     page.off('console', onConsole)
