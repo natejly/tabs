@@ -312,20 +312,25 @@ function pushEnded(ctx: Ctx, s: Rec, what: string): void {
   void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: 'Claude Code', message: `"${s.title}" ${what.split(/[:;]/)[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
 }
 
+const cutNote = (id: string): string => `(cut; claude_code_status ${id} has the whole text)`
+
 /** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
 export function report(ctx: Ctx, s: Rec, what: string, evidence?: string): void {
   try {
     const ended = !/^is waiting/.test(what)
     const ev = ended ? (evidence ?? evidenceOf(s)) : ''
     if (!wakeRuns(ctx, s.agentId)) { // this Bot's model refuses unattended turns: show the report, make no model call
-      const say = (n: number) => redactSecrets(`Claude Code session "${s.title}" ${what}.${s.lastText ? ` ${s.lastText.slice(0, n)}` : ''}`)
+      // The owner gets the whole stored text under a one-sentence header (the UI splits on the first newline); the Bot's note is short.
+      const head = `Claude Code session "${s.title}" ${what.replace(/; claude_code_resume.*$/, '')}.`
+      const body = s.lastText ?? ''
+      const note = redactSecrets(head + (body ? `\n${body}` : '')) + (body.length >= LAST ? '\nThis report was cut at 16,384 characters; the rest is in the Coding tab.' : '') + (ev ? `\n${ev}` : '')
       // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
       if (ended) pushEnded(ctx, s, what) // the notice and unread dot are silent on the phone
-      postInstead(ctx, s.agentId, say(2000) + (ev ? `\n${ev}` : ''), s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : say(600) + (ev ? ` ${ev}` : ''))
+      postInstead(ctx, s.agentId, note, s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : redactSecrets(`Claude Code session "${s.title}" ${what}.${body ? ` ${body.slice(0, 600)}` : ''}`) + (body.length > 600 ? ` ${cutNote(s.id)}` : '') + (ev ? ` ${ev}` : ''))
       return
     }
     const last = s.lastText ?? '(none)'
-    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets(last.slice(0, 600))}${last.length > 600 ? ` (cut; claude_code_status ${s.id} has the whole text)` : ''}. ${ev ? `${ev} ` : ''}Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
+    const text = `[Claude Code] Session "${s.title}" (${s.id}) ${what}. Last message: ${redactSecrets(last.slice(0, 600))}${last.length > 600 ? ` ${cutNote(s.id)}` : ''}. ${ev ? `${ev} ` : ''}Tell the owner the result in a sentence or two. Do not start QA, a PR or a merge unless they asked.`
     void Promise.resolve(ctx.loop.sendPrompt({ agentId: s.agentId, messageId: uid(), text, initiator: 'agent', why: `Claude Code session "${s.title}" (${s.id}) ${what}`, hidden: true, queue: true, ...(s.tainted ? { inheritSources: ['claude-code'] } : {}) })).catch((e) => wakeFailed(ctx, s.agentId, `Claude Code session "${s.title}"`, e))
   } catch { /* no loop (tests) */ }
 }

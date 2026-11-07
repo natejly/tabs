@@ -16,7 +16,7 @@ import { FileThumb } from '../FileThumb'
 import { DocCard } from '../../plugins/docs/DocCard'
 import { ChangesMenu } from '../../plugins/docs/DiffLines'
 import { openEventLine } from '../../lib/eventline'
-import { costLabel, decisionWidget, errorView, formatMs, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, decisionWidget, errorView, formatMs, noticeBlock, replyText, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -346,8 +346,11 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       return b.open
         ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text, kind: tasks.find((t) => t.id === id)?.handle?.startsWith('codex:') ? 'codex' : undefined }, entry.agentId))}>{b.text}</button>
         : <div className="sysline">{b.text}</div>
-    case 'notice':
+    case 'notice': {
+      const nb = noticeBlock(b.text)
+      if (nb) return <div className="notice-block"><div>{nb.head}</div><details className="quiet-more" open><summary>Full report</summary><div className="notice-body">{nb.body}</div></details></div>
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : b.text}</span></div>
+    }
     case 'error': {
       const v = errorView(b, devMode)
       const again = retryText(entries)
