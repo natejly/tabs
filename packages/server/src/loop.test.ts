@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
+import { newRec } from './plugins/claude-code/fakesdk.js'
+import { report } from './plugins/claude-code/runner.js'
 import { createApp } from './http.js'
 import { loadCheckpoint, saveCheckpoint } from './checkpoint.js'
 import { floorIdle } from './plugins/crew/driver.js'
@@ -865,5 +867,31 @@ test('G: a full Stop that drops a queued worker result posts a notice saying whe
     assert.match(ns[0], /Subagent "Scan" finished/)
     assert.match(ns[0], /Tasks/)
     assert.equal(claude.calls.length, 0) // the hung call never recorded, and nothing was replayed
+  } finally { cleanup() }
+})
+
+test('G2: a full Stop that drops a queued Claude Code report names the session and says where it is, and replays nothing', async () => {
+  const claude = new FakeClaude([[], [text('replayed?')]])
+  const orig = claude.stream.bind(claude)
+  let hung = 0
+  claude.stream = async (req, h) => {
+    if (hung++ === 0) return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'u1', 'work on it')
+    await waitFor(() => hung === 1)
+    report(ctx, newRec(main.id, '/w', { id: 'sess-42', title: 'Fix login', lastText: 'done' }), 'finished its turn')
+    await waitFor(() => (ctx.loop as unknown as { runs: Map<string, { queue: unknown[] }> }).runs.get(main.id)!.queue.length === 1)
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(ns.length, 1)
+    assert.match(ns[0], /Fix login/)
+    assert.match(ns[0], /sess-42/)
+    assert.match(ns[0], /Coding tab/)
+    assert.equal(claude.calls.length, 0)
   } finally { cleanup() }
 })
