@@ -7,7 +7,7 @@ import { hostTools } from '../mac/tools.js'
 import { boxTools } from './tools.js'
 import { describeCommand } from './present.js'
 
-const o = { agent: {} as Agent }
+const o = { agent: { name: 'Ava' } as Agent }
 const ctx = {} as Ctx
 
 test('describeCommand: small table, omitted when unsure or chained', () => {
@@ -24,7 +24,7 @@ test('box_shell and host_shell present the command verbatim plus cwd', async () 
   const box = boxTools.find((t: ToolDef) => t.name === 'box_shell')!
   const host = hostTools.find((t: ToolDef) => t.name === 'host_shell')!
   const b = await box.present!(ctx, { command: 'echo a\necho b' }, o)
-  assert.equal(b.title, 'Run a command in the box?')
+  assert.equal(b.title, "Run a command on Ava's computer?")
   assert.deepEqual(b.fields, [{ label: 'Command', value: 'echo a\necho b' }])
   assert.equal(b.summary, undefined)
   const h = await host.present!(ctx, { command: 'rm -rf ~/x', cwd: '/tmp' }, o)
