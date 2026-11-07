@@ -179,3 +179,9 @@ export async function stubApi(page: Page, pattern: RegExp, handler: StubHandler)
   }
   await page.evaluate(() => localStorage.setItem('__stubApi', '1'))
 }
+
+/** Resize the main window. BrowserWindow.getAllWindows()[0] is sometimes the Quick panel (see mainWindow.ts), so ask Playwright for the page's own window. */
+export const setMainSize = async (app: ElectronApplication, page: Page, w: number, h: number): Promise<void> => {
+  const win = await app.browserWindow(page)
+  await win.evaluate((b, [cw, ch]) => b.setContentSize(cw!, ch!), [w, h])
+}

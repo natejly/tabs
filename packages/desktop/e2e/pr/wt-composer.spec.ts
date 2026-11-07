@@ -11,7 +11,7 @@ async function openBot(page: Page) {
 }
 
 /** Plus sits left of the field; mic sits beside send and matches its size. */
-async function row(page: Page, dev: boolean) {
+async function row(page: Page, _dev: boolean) {
   const composer = page.locator('.composer')
   const plus = composer.getByRole('button', { name: 'Attach files' })
   const input = composer.getByRole('textbox', { name: 'Message' })
@@ -30,13 +30,10 @@ async function row(page: Page, dev: boolean) {
   expect(Math.abs(mid(p) - mid(t))).toBeLessThan(8)
   expect(Math.abs(mid(m) - mid(s))).toBeLessThan(2)
   expect(Math.abs(mid(m) - mid(t))).toBeLessThan(8)
-  if (dev) {
-    const model = await boxOf(composer.getByLabel('Model'))
-    expect(model.x).toBeGreaterThan(t.x + t.width - 1)
-    expect(model.x + model.width).toBeLessThanOrEqual(m.x + 1)
-  } else {
-    await expect(composer.getByLabel('Model')).toHaveCount(0)
-  }
+  // The model picker is shown in plain mode too since 6a52a00d; `dev` only changes what else the row holds.
+  const model = await boxOf(composer.getByLabel('Model'))
+  expect(model.x).toBeGreaterThan(t.x + t.width - 1)
+  expect(model.x + model.width).toBeLessThanOrEqual(m.x + 1)
   const wrap = await boxOf(page.locator('.composer-wrap'))
   const view = await viewport(page)
   expect(wrap.x).toBeGreaterThanOrEqual(-1)
@@ -46,6 +43,7 @@ async function row(page: Page, dev: boolean) {
 test('composer: plus, field, and a send-sized mic, with and without Dev mode', async ({ page }) => {
   await openBot(page)
   await page.waitForFunction(() => !!(window as unknown as { __voice?: { down(): void } }).__voice)
+  await page.evaluate(() => { (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio = true }) // no microphone in the rig: getUserMedia fails, so record against the mock
   await page.evaluate(() => (window as unknown as { __voice: { down(): void } }).__voice.down())
   await expect(page.getByRole('status', { name: 'Recording' })).toBeVisible()
   await expect(page.getByText('Hold fn to talk')).toHaveCount(0)
