@@ -8,6 +8,7 @@ import { codexApi } from '../codex/api'
 import { cursorApi } from '../cursor/api'
 import { terminalsApi } from './api'
 import { stateBadge, stateLabel } from '../claude-code/text'
+import { workerState } from '../../lib/tasks'
 import { sessionView, setSessionView, subscribeCodingView, type CodeView } from './view'
 import { Banner, Segmented, Spinner } from '../../ui'
 import { Icon } from '../../components/icons'
@@ -64,13 +65,15 @@ function WaitingBanner({ w, agentId, onDone }: { w: CodeWaiting; agentId: string
   )
 }
 
-/** Title, view toggle, and close. Close only detaches the viewer. */
-export function SessionChrome({ title, badge, badgeClass, view, onView, onClose }: {
+/** Title, view toggle, Stop (live) or Resume (ended), and close. Close only detaches the viewer. */
+export function SessionChrome({ title, badge, badgeClass, view, onView, onStop, onResume, onClose }: {
   title: string
   badge: string
   badgeClass?: string
   view: CodeView
   onView(v: CodeView): void
+  onStop?(): void
+  onResume?(): void
   onClose?(): void
 }) {
   return (
@@ -78,6 +81,8 @@ export function SessionChrome({ title, badge, badgeClass, view, onView, onClose 
       <h2 className="truncate">{title}</h2>
       <span className={`badge ${badgeClass ?? ''}`}>{badge}</span>
       <Segmented<CodeView> label="Coding session view" value={view} onChange={onView} options={[{ value: 'summary', label: 'Summary' }, { value: 'terminal', label: 'Terminal' }]} />
+      {onStop && <button type="button" className="btn sm" onClick={onStop}>Stop</button>}
+      {onResume && <button type="button" className="btn sm" onClick={onResume}>Resume</button>}
       {onClose && <button type="button" className="btn ghost icon sm" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>}
     </header>
   )
@@ -128,7 +133,7 @@ export function CodeSessionPage({ id, kind, onClose }: { id: string; kind?: stri
 
 function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
   usePanelOpen()
-  const { devMode } = useApp()
+  const { devMode, tasks } = useApp()
   const [view, setView] = useCodeView(id)
   const leave = useCallback(() => { requestPane('Coding'); onClose?.() }, [onClose])
   useDetach(view === 'terminal', leave)
@@ -150,10 +155,19 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
     setActErr(null)
     void codeApi.input(id, { text: t }).then(() => reload()).catch((e) => { setText(t); setActErr(errText(e)) })
   }
+  const act = (run: () => Promise<unknown>) => { setActErr(null); void run().then(() => reload()).catch((e) => setActErr(errText(e))) }
+  const stop = () => act(() => codeApi.stop(id))
+  const resume = () => act(async () => {
+    const r = await codeApi.resume(id)
+    if ('needsConfirmation' in r) throw new Error(`Only ${r.freeMemoryPct}% of memory is free. Resume it again once memory is free.`)
+  })
   if (!s) return <div className="code-page">{err ? <Banner kind="error" onRetry={() => void reload()}>{err}</Banner> : <Spinner label="Loading…" />}</div>
+  const job = tasks.find((t) => t.handle === `claude-code:${id}`)
+  const stalled = s.state === 'running' && !!job && workerState(job) === 'stalled'
   return (
     <div className="code-page">
-      <SessionChrome title={s.title} badge={stateLabel(s)} badgeClass={stateBadge(s.state)} view={view} onView={setView} onClose={leave} />
+      <SessionChrome title={s.title} badge={stalled ? 'Stalled' : stateLabel(s)} badgeClass={stalled ? 'warn' : stateBadge(s.state)} view={view} onView={setView}
+        onStop={s.live || s.state === 'queued' ? stop : undefined} onResume={!s.live && (s.state === 'idle' || s.state === 'stopped') ? resume : undefined} onClose={leave} />
       {s.error && <p className="error-text" role="alert">{errText(s.error)}</p>}
       {s.waiting && <WaitingBanner w={s.waiting} agentId={s.agentId} onDone={() => void reload()} />}
       {actErr && <p className="error-text" role="alert">{actErr}</p>}

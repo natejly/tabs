@@ -11,8 +11,13 @@ test('activity tabs follow one rule and a missing tab falls back to Details', ()
   assert.equal(paneTabs({ ...idle, dev: true, coding: true }).includes('Coding'), true)
   assert.deepEqual(paneTabs({ ...idle, dev: true, meeting: true, crew: true }), ['Details'])
   assert.equal(shownPaneTab('Meetings', paneTabs(idle)), 'Details')
-  assert.equal(codingActive([{ open: false, status: 'Done' }]), false)
-  assert.equal(codingActive([{ open: true, status: null }]), true)
+  const DAY = 86_400_000
+  const now = 100 * DAY
+  assert.equal(codingActive([], now), false) // a Bot that never coded keeps the quiet pane
+  assert.equal(codingActive([{ open: true, status: null, at: 1 }], now), true)
+  assert.equal(codingActive([{ open: false, status: 'Done', at: now - DAY }], now), true) // finished yesterday: still reachable
+  assert.equal(codingActive([{ open: false, status: 'Failed', at: now - 2 * DAY }], now), true)
+  assert.equal(codingActive([{ open: false, status: 'Done', at: now - 30 * DAY }], now), false) // long gone: quiet again
   assert.equal(subagentsRunning([{ agentId: 'a', kind: 'subagent', status: 'done' }], 'a'), false)
   assert.equal(subagentsRunning([{ agentId: 'a', kind: 'subagent', status: 'running' }], 'a'), true)
   assert.equal(subagentsRunning([{ agentId: 'b', kind: 'subagent', status: 'running' }], 'a'), false)

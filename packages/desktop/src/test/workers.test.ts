@@ -4,6 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { Task } from '@boathouse/protocol'
 import { WorkerList, canRetry } from '../renderer/src/components/Workers'
+import { workerState } from '../renderer/src/lib/tasks'
 
 const job = (over: Partial<Task> = {}): Task => ({
   id: 'j1', agentId: 'a', kind: 'cli', title: 'cursor agent', status: 'running', startedAt: 1_000, pid: 4242, ...over,
@@ -67,4 +68,22 @@ test('a failed retryable worker shows Retry, which reports its id', () => {
 test('a worker waiting on the owner reads "needs you", an idle one "idle"', () => {
   assert.match(html(true, [job({ waitingAt: 50_000 })], 'chat'), /needs you/)
   assert.match(html(true, [job({ idleAt: 50_000 })], 'chat'), /idle/)
+})
+
+test('workerState: one word per worker, shared by the pane, the Coding tab and Dev', () => {
+  assert.equal(workerState(job()), 'running')
+  assert.equal(workerState(job({ status: 'done' })), 'done')
+  assert.equal(workerState(job({ status: 'failed', retryable: true })), 'failed')
+  assert.equal(workerState(job({ idleAt: 1 })), 'idle')
+  assert.equal(workerState(job({ idleAt: 1, waitingAt: 2 })), 'needs you')
+  assert.equal(workerState(job({ idleAt: 1, waitingAt: 2, stalledAt: 3 })), 'stalled')
+})
+
+test('the pane does not call a stalled, idle or waiting worker Running', () => {
+  assert.match(html(false, [job()]), /aria-label="Running"/)
+  for (const [over, word] of [[{ stalledAt: 5 }, 'Stalled'], [{ idleAt: 5 }, 'Idle'], [{ waitingAt: 5 }, 'Needs you']] as const) {
+    const pane = html(false, [job(over)])
+    assert.doesNotMatch(pane, /aria-label="Running"/, word)
+    assert.match(pane, new RegExp(word), word)
+  }
 })

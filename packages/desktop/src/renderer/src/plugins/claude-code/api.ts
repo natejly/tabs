@@ -19,6 +19,9 @@ export const codeApi = {
   session: (id: string) => req<CodeSession>('GET', `${B}/sessions/${id}`),
   events: async (id: string, after = 0, limit = 1000) => arr<CodeEvent>(await req('GET', `${B}/sessions/${id}/events?after=${after}&limit=${limit}`), 'events'),
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
+  stop: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/stop`),
+  /** Continues an ended session. Free memory under the floor returns `needsConfirmation` and starts nothing. */
+  resume: (id: string) => req<CodeSession | { needsConfirmation: true; freeMemoryPct: number }>('POST', `${B}/sessions/${id}/resume`, {}),
   /** Owner text into the live session, or a viewport size. Does not stop or resume it. */
   input: (id: string, body: { text?: string; cols?: number; rows?: number }) => req<{ ok: true }>('POST', `${B}/sessions/${id}/steer`, body),
 }

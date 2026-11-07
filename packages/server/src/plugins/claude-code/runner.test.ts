@@ -558,6 +558,17 @@ t('boot recovery: live sessions become idle and not live with a note', [[]], asy
   assert.equal(x.get(f.id).state, 'failed')
 })
 
+t('a session cut off by a restart is listed idle and Resume (the Coding tab button) continues it', [[init('sdk-9')]], async (x) => {
+  const r = newRec(x.agentId, x.root, { state: 'running', live: true, sdkSessionId: 'sdk-9' })
+  sessions(x.ctx).put(r) // the persisted store, not the in-memory terminal registry
+  recoverSessions(x.ctx)
+  assert.deepEqual([x.get(r.id).state, x.get(r.id).live], ['idle', false])
+  assert.ok(sessions(x.ctx).list().some((s) => s.id === r.id)) // what GET /sessions, and so the Coding tab, reads
+  assert.equal(await resume(x.ctx, r.id), undefined)
+  assert.equal(x.fakes[0]!.options.resume, 'sdk-9')
+  assert.equal(x.get(r.id).live, true)
+})
+
 t('card sync is throttled to 500 ms per session and the final state flushes', [[
   init(), ...Array.from({ length: 10 }, (_, i) => toolUse(`t${i}`, 'Edit', { file_path: `${'/'}x/f${i}.ts` })), done({ cost: 1.25 }),
 ]], async (x) => {
