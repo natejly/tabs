@@ -72,7 +72,7 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
   })
   try {
     await send(page, 'please start a coding session')
-    await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'Code', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Show side panel' }).click()
     await page.getByRole('tab', { name: 'Coding' }).click()
     const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })

@@ -261,7 +261,8 @@ export class Slots {
   constructor(private ctx: Ctx, readonly defaults: Record<SlotId, string>, private dynamic: Partial<Record<SlotId, (ctx: Ctx) => string>> = {}) {}
 
   providers(slot: SlotId): { pluginId: string; p: Provision }[] {
-    return this.ctx.plugins.list().filter((m) => !this.ctx.plugins.isOff(m.id)).flatMap((m) => (m.provides ?? []).filter((p) => p.slot === slot).map((p) => ({ pluginId: m.id, p })))
+    const off = this.ctx.plugins.offTest()
+    return this.ctx.plugins.list().filter((m) => !off(m.id)).flatMap((m) => (m.provides ?? []).filter((p) => p.slot === slot).map((p) => ({ pluginId: m.id, p })))
   }
 
   /**

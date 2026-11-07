@@ -58,7 +58,7 @@ test.describe('no per-message timestamps', () => {
     await page.getByRole('button', { name: 'Show side panel' }).click()
     await page.getByRole('tab', { name: 'Subagents' }).click()
     await page.locator('.task-list > li').first().locator('button.task-head').click()
-    const log = page.locator('.pane-body').getByRole('log', { name: 'Subagent conversation' })
+    const log = page.locator('.pane-body').getByRole('log', { name: 'Helper conversation' })
     await expect(log).toBeVisible()
     await expect(log).toContainText('All fine.')
     await expect(log.locator('time')).toHaveCount(0)

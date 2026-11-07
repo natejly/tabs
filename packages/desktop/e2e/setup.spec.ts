@@ -1,5 +1,6 @@
 import { expect, test, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
-import { spawn, type ChildProcess } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { spawnServer } from './serverProc'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -28,10 +29,7 @@ test('fresh setup: fail a check, skip, pause, resume from the card, finish', asy
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const data = join(root, 'data')
-  const server: ChildProcess = spawn('node', ['--import', 'tsx', 'src/main.ts'], {
-    cwd: serverDir, stdio: 'ignore',
-    env: { ...process.env, PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake' },
-  })
+  const server: ChildProcess = spawnServer(serverDir, { PORT: String(port), BOATHOUSE_DATA_ROOT: data, BOATHOUSE_FAKE_PROVIDER: '1', ANTHROPIC_API_KEY: 'sk-ant-fake' })
   let app: ElectronApplication | undefined
   const errors: string[] = []
   try {
