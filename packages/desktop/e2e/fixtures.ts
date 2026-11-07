@@ -127,8 +127,19 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     }) as typeof page.addInitScript
     const lum = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number); return (r! + g! + b!) / 3 })
     expect(lum > 128 ? 'light' : 'dark', 'the seeded theme is applied').toBe(theme)
+    const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+    const modes = new Map<string, { planMode: boolean; skipPermissions: boolean; autoMode: boolean }>()
+    for (const b of await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }[]) modes.set(b.id, { planMode: !!b.planMode, skipPermissions: !!b.skipPermissions, autoMode: !!b.autoMode })
     await use(page)
     page.addInitScript = addInitScript
+    // Composer mode (Auto / Plan / Skip / Normal) is per Bot on the server and every spec shares the seeded Bots: fix-design-qa left Bot 01 in Normal, and fix-qa-1026 then found no "Auto" label. Put back what this test changed.
+    try {
+      const bots = await (await fetch(`${env.url}/api/agents`, { headers: auth })).json() as { id: string; planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }[]
+      for (const b of bots) {
+        const was = modes.get(b.id)
+        if (was && (!!b.planMode !== was.planMode || !!b.skipPermissions !== was.skipPermissions || !!b.autoMode !== was.autoMode)) await fetch(`${env.url}/api/agents/${b.id}`, { method: 'PATCH', headers: auth, body: JSON.stringify(was) })
+      }
+    } catch { /* the server may be gone when a spec killed it on purpose */ }
     stubs.delete(page)
     await page.unrouteAll({ behavior: 'ignoreErrors' }) // the page is shared by the worker: a spec's route stubs must not slow or break the next spec
     page.off('console', onConsole)
