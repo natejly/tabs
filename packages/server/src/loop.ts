@@ -780,6 +780,9 @@ export class Loop {
     if (!run) { kvSet(this.ctx.db, `queue:${agentId}`, '[]'); return auxed.length > 0 || sides.length > 0 || workers > 0 } // L6: nothing may replay after a restart
     run.queue.forEach((q) => this.unsteer(q))
     this.ctx.approvals.clearSteers(agentId)
+    // A worker result dropped here is not replayed (L6), but the owner is told it arrived and where it is.
+    const agent = this.ctx.agents.get(agentId)
+    if (agent) for (const q of run.queue) if (q.initiator === 'task') this.ctx.tx.add(agentId, agent.currentSessionId, { kind: 'notice', text: `A result arrived while the Bot was stopped and was not passed on: ${q.why ?? 'a background job finished'}. The full result is in Tasks.` })
     run.queue.length = 0
     this.save(agentId, run)
     run.abort.abort()

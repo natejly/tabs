@@ -843,3 +843,27 @@ test('E: a task wake preempted by the owner and re-run keeps ONE copy of its tex
     assert.ok(ctx.tx.page(main.id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'worker result noted'))
   } finally { cleanup() }
 })
+
+test('G: a full Stop that drops a queued worker result posts a notice saying where it is, and replays nothing', async () => {
+  const claude = new FakeClaude([[], [text('replayed?')]])
+  const orig = claude.stream.bind(claude)
+  let hung = 0
+  claude.stream = async (req, h) => {
+    if (hung++ === 0) return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'u1', 'work on it')
+    await waitFor(() => hung === 1)
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'k1', text: 'RESULT-A', initiator: 'task', why: 'Subagent "Scan" finished', hidden: true, plain: true })).mode, 'queued')
+    assert.equal(ctx.loop.interrupt(main.id), true)
+    await ctx.loop.idle(main.id)
+    const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.equal(ns.length, 1)
+    assert.match(ns[0], /Subagent "Scan" finished/)
+    assert.match(ns[0], /Tasks/)
+    assert.equal(claude.calls.length, 0) // the hung call never recorded, and nothing was replayed
+  } finally { cleanup() }
+})
