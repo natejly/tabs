@@ -3,6 +3,7 @@ import { OPENAI_CHEAP, providerOf } from '../../providers/models.js'
 
 export const MAX_WORDS = 12
 export const THROTTLE_MS = 4000
+export const CLEAR_MS = 1500
 const MAX_LINE = 100 // chars: a long URL-ish word must not fill the chat
 const MAX_CHARS = 6000 // ~1.5k tokens of summarizer input
 const MAX_TOOLS = 5
@@ -119,7 +120,7 @@ export function pickModel(a: ActivitySettings, botModel: string, reviewerModel: 
   return p === 'anthropic' ? (providerOf(reviewerModel) === 'anthropic' ? reviewerModel : REVIEWER_MODEL) : p === 'openai' ? OPENAI_CHEAP : undefined
 }
 
-interface State { act: Activity; seen: Set<string>; pending: Set<string>; label?: string; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout }
+interface State { act: Activity; seen: Set<string>; pending: Set<string>; label?: string; dirty: boolean; last: number; gen: number; inflight: boolean; errors: number; timer?: NodeJS.Timeout; /** The last line published, the tool's own, and the entry it came from; the hold timer that clears it. */ shown?: string; toolLine?: string; toolEntry?: string; clear?: NodeJS.Timeout }
 
 /**
  * Per-turn narration. A tool call publishes its fallback label at once; a cheap-model summary follows at most once per
@@ -131,6 +132,8 @@ export class Narrator {
     summarize(agentId: string, prompt: string): Promise<string | undefined>
     publish(agentId: string, line: string | null): void
     throttleMs?: number
+    /** How long a finished tool's phrase stays before the line clears; a next tool inside it replaces the phrase with no gap. */
+    clearMs?: number
     now?: () => number
   }) {}
 
@@ -150,7 +153,10 @@ export class Narrator {
 
   private pub(id: string, line: string): void {
     const l = clip(scrub(line))
-    if (l) this.o.publish(id, l)
+    if (!l) return
+    const s = this.s.get(id)
+    if (s) { clearTimeout(s.clear); s.clear = undefined; s.shown = l }
+    this.o.publish(id, l)
   }
 
   /** An approval card is waiting on the owner (or was decided): show that, hold summaries, then bring back the last tool label. */
@@ -166,15 +172,28 @@ export class Narrator {
   }
 
   /** `entryId` is the transcript entry's own id: tool ids like Ultrafast's `u1` repeat across calls in a turn. */
-  tool(agentId: string, entryId: string, name: string, input: unknown): void {
+  tool(agentId: string, entryId: string, name: string, input: unknown, status = 'running'): void {
     const s = this.state(agentId)
-    if (s.seen.has(entryId)) return
+    if (s.seen.has(entryId)) {
+      // The same call finishing: after a short hold drop its phrase (unless a summary or newer tool replaced it), so the line reads Thinking instead of a tool that is over.
+      if (status !== 'running' && s.toolEntry === entryId && s.shown !== undefined && s.shown === s.toolLine) {
+        clearTimeout(s.clear)
+        s.clear = setTimeout(() => {
+          s.clear = undefined
+          if (this.s.get(agentId) !== s || s.pending.size || s.shown !== s.toolLine) return
+          s.shown = undefined
+          this.o.publish(agentId, null)
+        }, this.o.clearMs ?? CLEAR_MS)
+      }
+      return
+    }
     s.seen.add(entryId)
     s.act.tools.push({ name, input })
     s.act.tools.splice(0, s.act.tools.length - MAX_TOOLS)
     s.dirty = true
     s.label = describe(name, input)
-    if (!s.pending.size) this.pub(agentId, s.label)
+    s.toolEntry = entryId
+    if (!s.pending.size) { this.pub(agentId, s.label); s.toolLine = s.shown }
     this.schedule(agentId, s)
   }
 
@@ -182,7 +201,7 @@ export class Narrator {
   end(agentId: string): void {
     const s = this.s.get(agentId)
     if (!s) return
-    clearTimeout(s.timer)
+    clearTimeout(s.timer); clearTimeout(s.clear)
     s.gen++
     this.s.delete(agentId)
     this.o.publish(agentId, null)
