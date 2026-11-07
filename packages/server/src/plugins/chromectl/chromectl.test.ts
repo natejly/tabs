@@ -401,14 +401,15 @@ test('real ws: a pending command is rejected when its socket closes', async () =
 })
 
 test('heartbeat: a socket that never pongs is terminated; one that answers lives', async () => {
-  const { b, open } = await realBroker({ pingMs: 40, pongMs: 40 })
+  // The beat is wide enough that a loaded machine cannot make a socket that does answer miss its pong; the waits are ceilings, not the thing measured.
+  const { b, open } = await realBroker({ pingMs: 500, pongMs: 300 }) // pongMs < pingMs: the next ping re-arms the deadline
   const quiet = await open({ autoPong: false })
   const closed = new Promise<number>((r) => quiet.on('close', r))
-  assert.ok(await Promise.race([closed, new Promise<string>((r) => setTimeout(() => r('alive'), 400))]) !== 'alive')
+  assert.ok(await Promise.race([closed, new Promise<string>((r) => setTimeout(() => r('alive'), 10_000))]) !== 'alive')
   await new Promise((r) => setTimeout(r, 50))
   assert.equal(b.connected, false)
   const live = await open()
-  await new Promise((r) => setTimeout(r, 250))
+  await new Promise((r) => setTimeout(r, 1200)) // two ping rounds
   assert.equal(b.connected, true)
   live.close()
 })

@@ -24,6 +24,14 @@ test.afterEach(async ({ env }) => {
   if (saved) await api(env, 'PUT', '/api/settings', { ...(await api(env, 'GET', '/api/settings')), ...saved })
 })
 
+// Each test gets its own new Bot: the seeded Bots are shared with every other spec on this worker (feat-chat-activity cycles through Bot 05-24 with a failing calendar_list), so a leftover failed-step footer or finished turn would answer for ours.
+const freshBot = async (env: { url: string; token: string }, name: string) => {
+  const bot = (await api(env, 'POST', '/api/agents', { name: `${name} ${Date.now()}` })) as { id: string; name: string }
+  // A new Bot starts its own setup turn; let it finish so it cannot swallow or interleave with ours.
+  await expect.poll(async () => (((await api(env, 'GET', `/api/agents/${bot.id}/transcript?limit=20`)) as unknown as { entries: { body: { kind: string } }[] }).entries ?? []).some((e) => e.body.kind === 'assistant_text'), { timeout: 30_000 }).toBe(true)
+  return bot
+}
+
 async function ask(page: Page, bot: string, text: string) {
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter')
   const box = page.getByRole('textbox', { name: 'Message' })
@@ -31,8 +39,8 @@ async function ask(page: Page, bot: string, text: string) {
   await box.fill(text); await box.press('Enter')
 }
 
-test('chrome with no extension: the footer says why, in plain words', async ({ page }) => {
-  await ask(page, 'Bot 09', 'u4 chrome')
+test('chrome with no extension: the footer says why, in plain words', async ({ page, env }) => {
+  await ask(page, (await freshBot(env, 'U4 chrome')).name, 'u4 chrome')
   const foot = page.locator('.failed-steps')
   await expect(foot).toHaveCount(1, { timeout: 30_000 })
   await foot.locator('.tool-group-head').click()
@@ -46,10 +54,10 @@ test('chrome with no extension: the footer says why, in plain words', async ({ p
 })
 
 test('ask_owner on a reversible change at high autonomy: no failed step, no card', async ({ page, env }) => {
-  await ask(page, 'Bot 10', 'u4 ask')
+  const bot = await freshBot(env, 'U4 ask')
+  await ask(page, bot.name, 'u4 ask')
   // Positive evidence the guard ran and the turn ended: the footer is hidden while a turn is live, so absence alone proves nothing.
-  const agents = (await api(env, 'GET', '/api/agents')) as unknown as { id: string; name: string }[] | { agents: { id: string; name: string }[] }
-  const id = (Array.isArray(agents) ? agents : agents.agents).find((a) => a.name === 'Bot 10')!.id
+  const id = bot.id
   await expect.poll(async () => {
     const t = (await api(env, 'GET', `/api/agents/${id}/transcript?limit=100`)) as unknown as { entries: { body: { kind: string; name?: string; status?: string; output?: string } }[] }
     const bodies = t.entries.map((e) => e.body)
