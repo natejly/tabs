@@ -92,6 +92,61 @@ test('note: nap becomes due on the second memory, one merge at a time, with OptM
   })
 })
 
+test('nap: a line over the limit is cut to fit, not refused, and the reply says so', async () => {
+  const stored = (ctx: Ctx, a: string) => mem(ctx).node(a, 0, 2)!
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 2)
+    const sentences = Array.from({ length: 12 }, (_, i) => `School fact number ${i} is kept here.`).join(' ')
+    const r = await call(ctx, a, 'memory_nap', { range: '0-1', text: sentences })
+    assert.match(r, /^0-1 saved, cut from \d+ to \d+ bytes at a sentence end \(the limit is 280\)/)
+    const t = stored(ctx, a)
+    assert.ok(Buffer.byteLength(t) <= ENTRY_BYTES && Buffer.byteLength(t) > ENTRY_BYTES - 40 && t.endsWith('is kept here.') && sentences.startsWith(t), t) // the longest run of whole sentences
+    assert.match(r, /memory_forget/)
+  })
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 2)
+    await call(ctx, a, 'memory_nap', { range: '0-1', text: 'word '.repeat(80) })
+    const t = stored(ctx, a)
+    assert.ok(Buffer.byteLength(t) <= ENTRY_BYTES && t.endsWith('word…'), t)
+  })
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 2)
+    await call(ctx, a, 'memory_nap', { range: '0-1', text: 'é'.repeat(200) })
+    const t = stored(ctx, a)
+    assert.ok(Buffer.byteLength(t) <= ENTRY_BYTES && /^é+…$/.test(t), t)
+  })
+  await withCtx([], async ({ ctx, a }) => {
+    fill(ctx, a, 2)
+    assert.doesNotMatch(await call(ctx, a, 'memory_nap', { range: '0-1', text: 'fits' }), /cut/)
+    assert.equal(stored(ctx, a), 'fits')
+  })
+})
+
+test('memory_nap is in the tool list only while a compression is due (own or shared), so it needs no tool_search', async () => {
+  await withCtx([], async ({ ctx, a }) => {
+    const agent = ctx.agents.get(a)!
+    const has = () => buildSnapshot(ctx, agent).owner.has('memory_nap')
+    assert.equal(has(), false)
+    fill(ctx, a, 1)
+    assert.equal(has(), false)
+    fill(ctx, a, 1)
+    assert.equal(has(), true)
+    for (const p of ['claude-cli', 'openai', 'anthropic']) {
+      const s = buildSnapshot(ctx, agent, { provider: p as never })
+      assert.ok(s.defs.some((d) => d.name === 'memory_nap') && s.params.some((t) => (t as { name?: string }).name === 'memory_nap'), p) // sent to the model and callable now, not behind tool_search
+    }
+    await nap(ctx, a)
+    assert.equal(has(), false)
+    const pin = { session: agent.currentSessionId, blocks: ['Your memory, oldest first (2 memories).\nCall memory_nap {range: "0-1", text: "<your line>"}'] }
+    kvSet(ctx.db, `optmem.wake:${a}`, JSON.stringify(pin))
+    assert.equal(has(), true, 'a chat whose pinned wake asked for a nap keeps the tool, so a stale nap line never points at a missing tool')
+    kvSet(ctx.db, `optmem.wake:${a}`, JSON.stringify({ ...pin, session: 'other-chat' }))
+    assert.equal(has(), false)
+    mem(ctx).append(OWNER, 'o1'); mem(ctx).append(OWNER, 'o2')
+    assert.equal(has(), true, 'a due shared compression counts')
+  })
+})
+
 test('nap validation: shape, order, size, settled blocks', async () => {
   await withCtx([], async ({ ctx, a }) => {
     fill(ctx, a, 4)
@@ -100,7 +155,6 @@ test('nap validation: shape, order, size, settled blocks', async () => {
     await assert.rejects(nap('x'), /not a block id/)
     await assert.rejects(nap('2-3'), /not due.*next is 0-1/)
     await assert.rejects(nap('0-3'), /not due/)
-    await assert.rejects(nap('0-1', 'a'.repeat(ENTRY_BYTES + 1)), /Too long/)
     await assert.rejects(nap('0-1', 'two\nlines'), /one line/)
     await assert.rejects(nap('0-1', ' '), /Empty/)
     assert.equal(mem(ctx).node(a, 0, 2), undefined)

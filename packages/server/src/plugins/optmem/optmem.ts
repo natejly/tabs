@@ -69,6 +69,22 @@ export function oneLine(text: string): string {
   return t
 }
 
+/**
+ * `oneLine` for a summary: a line over ENTRY_BYTES is cut to fit instead of refused (models miscount bytes, and a refusal costs a round to redo a lossy summary).
+ * Cut at the last sentence end past the half, else the last word (with …), else mid-word; `cut` says how and from what size. The limit itself still holds.
+ */
+export function fitLine(text: string): { text: string; cut?: { from: number; at: string } } {
+  const t = text.trim()
+  const n = bytes(t)
+  if (!t || /[\r\n]/.test(t) || n <= ENTRY_BYTES) return { text: oneLine(t) }
+  const part = (max: number) => Buffer.from(t).subarray(0, max).toString().replace(/\uFFFD$/, '') // a char split by the byte cut
+  const head = part(ENTRY_BYTES), ahead = t.slice(0, head.length + 1)
+  const end = [...ahead.matchAll(/[.!?](?=\s)/g)].at(-1)?.index
+  if (end !== undefined && bytes(ahead.slice(0, end + 1)) > ENTRY_BYTES / 2) return { text: ahead.slice(0, end + 1), cut: { from: n, at: 'a sentence end' } }
+  const room = part(ENTRY_BYTES - 3), sp = room.lastIndexOf(' ')
+  return { text: `${(sp > 0 ? room.slice(0, sp) : room).trimEnd()}…`, cut: { from: n, at: sp > 0 ? 'a word' : 'the limit' } }
+}
+
 /** `lo-hi` (inclusive, optional leading #) as printed by wake: an aligned power-of-two block of 2+ memories. */
 export function parseBlock(s: string): Range {
   const m = /^#?(\d+)-(\d+)$/.exec(s.trim())
