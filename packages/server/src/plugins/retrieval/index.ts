@@ -2,6 +2,7 @@ import { log } from '../../log.js';
 import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { MemoryStore, Provision, RagDoc, Retrieval } from '../../slots.js'
+import { offline } from '../../offline.js'
 import { resolveKey } from '../../providers/keys.js'
 import { errMsg } from '../../util.js'
 import { files } from '../files/tools.js'
@@ -31,7 +32,7 @@ const choice = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); 
 /** OpenAI or Fireworks chosen but its key is missing: the local engine stands in, so indexing keeps going instead of pausing. Adding the key later flips back (one re-index: the vectors differ). */
 const resolve = (ctx: Ctx, id: Engine): Engine => ((id === 'openai' || id === 'fireworks') && !resolveKey(ctx, id) ? 'local' : id)
 /** The engine in use: the choice, or its local stand-in. */
-const chosen = (ctx: Ctx): Engine => resolve(ctx, choice(ctx))
+const chosen = (ctx: Ctx): Engine => (offline() ? 'keyword' : resolve(ctx, choice(ctx))) // a sealed server embeds nothing: no OpenAI call, no model download
 
 function statusOf(ctx: Ctx, id: Engine): PluginStatus {
   if (id === 'fireworks') return resolveKey(ctx, 'fireworks') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_KEY }
@@ -195,7 +196,7 @@ const retrieval: PluginManifest = {
   },
   start: (ctx) => {
     setModelsDir(path.join(ctx.cfg.dataRoot, 'models'))
-    void warmLlamaInfo()
+    if (!offline()) void warmLlamaInfo()
     const s = state(ctx)
     s.watch.start()
     let dead = false

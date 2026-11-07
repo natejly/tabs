@@ -3,6 +3,7 @@ import type { Hono } from 'hono'
 import type { BoxRuntimeInfo, SetupBoxStatus } from '@boathouse/protocol'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { offline } from '../../offline.js'
 import { rawCtx } from '../../rawctx.js'
 import { createImageBuilder } from './image.js'
 import { autoProvider, detect, installPlan, runInstall, startRuntime } from './runtime.js'
@@ -11,7 +12,7 @@ const images = createImageBuilder()
 const op: { starting: boolean; startError?: string; install: 'idle' | 'installing' | 'done' | 'error'; installError?: string } = { starting: false, install: 'idle' }
 let cached: { at: number; v: BoxRuntimeInfo[] } | undefined
 
-export const underTest = (): boolean => !!process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))
+export const underTest = (): boolean => offline() || !!process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))
 
 const runtimes = async (fresh = false): Promise<BoxRuntimeInfo[]> => {
   if (!fresh && cached && Date.now() - cached.at < 3_000) return cached.v
@@ -35,6 +36,7 @@ export async function boxSetupStatus(ctx: Ctx): Promise<SetupBoxStatus> {
 let running: Promise<void> | undefined
 /** Pick the runtime, start it if it is stopped, then make sure the box image exists. Single flight; progress is read through `boxSetupStatus`. */
 export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void> {
+  if (offline()) return Promise.resolve() // sealed server: never starts the owner's runtime or builds an image
   return (running ??= (async () => {
     let rs = await runtimes(true)
     const pick = autoProvider(rs, ctx.settings.get().capabilities.sandbox)
@@ -56,7 +58,7 @@ export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void>
 export const buildImageSoon = (kind: string): void => { if (!underTest()) void images.ensure(binOf(kind)) }
 
 export function installRuntime(ctx: Ctx): void {
-  if (op.install === 'installing') return
+  if (offline() || op.install === 'installing') return
   const plan = installPlan()
   op.install = 'installing'; op.installError = undefined
   void runInstall(plan).then((err) => {
