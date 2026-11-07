@@ -9,6 +9,7 @@ import { OPENAI_CHEAP, providerOf, splitModel } from './providers/models.js'
 import { readResponse } from './providers/openai.js'
 import { postJson } from './providers/wire.js'
 import { PLAN_POLICY } from './util.js'
+import { offline } from './offline.js'
 import type { BillingSource, PayReason } from '@boathouse/protocol'
 
 /** Default id of the OpenAI model quick checks use (the OpenAI low tier). */
@@ -63,7 +64,7 @@ const wireQuestion = (q: Question) => q.options
 
 async function decisionsCall(ctx: Ctx, input: string, questions: Question[], o: Opts): Promise<RawA[]> {
   const key = resolveKey(ctx, 'openai')?.key
-  if (!key) throw new Error('No OpenAI key')
+  if (!key || (offline() && !o.fetch)) throw new Error('No OpenAI key') // a sealed server makes no network call; a test's injected fetch still runs
   // /v1/decisions has no plan path, so "ChatGPT plan only" means no call at all while signed in
   const plan = planFor(ctx)
   if (plan?.planOnly() && (await plan.token(false)).token) throw new Error('ChatGPT plan only is on')

@@ -66,6 +66,26 @@ test('a fake-provider server on a real-data shape (claude-cli model, plan backen
   } finally { await s.cleanup() }
 })
 
+test('a sealed box tool call goes through an approval card, fails plainly after it, and spawns no container runtime', { timeout: 120_000 }, async () => {
+  const script = join(tmp, 'box-script.json')
+  writeFileSync(script, JSON.stringify({ w: { match: 'zzbox', tool: 'box_write_file', input: { path: 'a.txt', content: 'hi' } } }))
+  const { log, env } = sealed()
+  const s = new ChaosServer({ fakeScript: script, env })
+  try {
+    await s.start()
+    const cur = (await s.api<{ approvalModes: Record<string, string> }>('GET', '/api/settings')).body
+    await s.api('PUT', '/api/settings', { ...cur, autonomyOverride: true, assistant: { decide: false }, approvalModes: Object.fromEntries(Object.keys(cur.approvalModes).map((k) => [k, 'needs-approval'])) })
+    const id = (await s.api<{ id: string }>('POST', '/api/agents', { name: 'Box' })).body.id
+    await waitUntil(async () => (await s.api<{ id: string; status: string }[]>('GET', '/api/agents')).body.find((a) => a.id === id)?.status === 'idle', 20_000, 'setup turn')
+    await s.api('POST', '/api/sendPrompt', { agentId: id, messageId: 'go', text: 'please zzbox' })
+    const pending = await waitUntil(async () => (await s.api<{ approvalId: string; actionHash: string }[]>('GET', '/api/approvals')).body[0], 20_000, 'a box approval card')
+    await s.api('POST', `/api/approvals/${pending.approvalId}/resolve`, { resolution: 'allow-once', actionHash: pending.actionHash })
+    const tool = async () => (await s.api<{ entries: { body: { kind: string; status?: string } }[] }>('GET', `/api/agents/${id}/transcript?limit=500`)).body.entries.map((e) => e.body).find((b) => b.kind === 'tool_call')
+    await waitUntil(async () => ['error', 'failed'].includes((await tool())?.status ?? ''), 20_000, 'the approved call fails')
+    assert.equal(readFileSync(log, 'utf8').trim(), '', 'nothing spawned or fetched:\n' + readFileSync(log, 'utf8'))
+  } finally { await s.cleanup() }
+})
+
 test('offline() is on only for BOATHOUSE_FAKE_PROVIDER=1, so production is unchanged', async () => {
   const { offline } = await import('../offline.js')
   const was = process.env.BOATHOUSE_FAKE_PROVIDER

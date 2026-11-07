@@ -5,7 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { BoxRuntimeInfo } from '@boathouse/protocol'
 import type { CliResult } from './backend.js'
-import { binDirs, cliEnv, findCli } from './backend.js'
+import { binDirs, cliEnv, findCli, spawnCli } from './backend.js'
 import { boxContext, createImageBuilder } from './image.js'
 import { autoProvider, detect, installPlan, startRuntime, type Deps, type Exec } from './runtime.js'
 
@@ -165,4 +165,14 @@ test('findCli: PATH first, then the extra bin dirs; BOATHOUSE_BIN_DIRS overrides
     process.env.PATH = pathEnv
     if (dirs === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = dirs
   }
+})
+
+test('sealed server: docker looks installed so box tools stay offered, other runtimes do not, and nothing can be spawned', () => {
+  const was = process.env.BOATHOUSE_FAKE_PROVIDER
+  try {
+    process.env.BOATHOUSE_FAKE_PROVIDER = '1'
+    assert.equal(findCli('docker'), 'docker')
+    for (const n of ['colima', 'limactl', 'container']) assert.equal(findCli(n), undefined)
+    assert.throws(() => spawnCli('docker', ['ps']), /sealed/)
+  } finally { if (was === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = was }
 })
