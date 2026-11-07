@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams, type SpawnOptions } from 'n
 import { accessSync, constants } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { homedir, totalmem } from 'node:os'
+import { offline } from '../../offline.js'
 
 /** What `docker` prints and what the box manager already reads. Apple's CLI is translated into this shape. */
 export interface CliResult {
@@ -38,6 +39,7 @@ const seen = new Map<string, { at: number; path: string; found?: string }>()
 /** Absolute path of executable `name` on PATH, else in `binDirs()`. Cached for 30s per PATH value. Status is read on every render and turn. */
 export function findCli(name: string, dirs?: string[]): string | undefined {
   if (name.includes('/')) return name
+  if (offline()) return undefined // sealed server: no container runtime is installed as far as it knows
   const pathEnv = `${process.env.PATH ?? ''}${delimiter}${binDirs().join(delimiter)}`
   const hit = !dirs && seen.get(name)
   if (hit && hit.path === pathEnv && Date.now() - hit.at < 30_000) return hit.found
