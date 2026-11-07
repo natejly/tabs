@@ -282,10 +282,21 @@ function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
 
 /** Git facts for an ended session: commits since it started and whether files are uncommitted. Read-only; says so when the folder is not a repo. */
 export function evidenceOf(s: Rec): string {
+  const tail = 'A check not shown in its output was not run.'
+  if (!fs.existsSync(s.cwd)) return `Git: couldn't be read (the folder is gone), so there is no claim either way. ${tail}`
   let dirty: boolean
-  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: 5000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() } catch { return 'Git: not in a git repo, so there is no commit count; judge the work from the files themselves. A check not shown in its output was not run.' }
+  try { dirty = !!execFileSync('git', ['-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) {
+    const x = e as { code?: string; stderr?: unknown }
+    return /not a git repository/i.test(String(x.stderr)) ? `Git: not in a git repo, so there is no commit count; judge the work from the files themselves. ${tail}` : `Git: couldn't be read (${x.code === 'ETIMEDOUT' ? 'it timed out' : 'an error'}), so there is no claim either way. ${tail}`
+  }
   const c = commitsSince(s.cwd, s.startedAt ?? s.createdAt)
-  return redactSecrets(`Git: ${c.length ? `${c.length} commit${c.length > 1 ? 's' : ''} since it started (${c.slice(0, 3).join('; ')}); ` : 'no commits since it started; '}${dirty ? 'uncommitted changes remain' : 'working tree clean'}.${c.length ? '' : ' Work on files outside this repo does not show here.'} A check not shown in its output was not run.`)
+  return redactSecrets(`Git: ${c.length ? `${c.length} commit${c.length > 1 ? 's' : ''} since it started (${c.slice(0, 3).join('; ')}); ` : 'no commits since it started; '}${dirty ? 'uncommitted changes remain' : 'working tree clean'}.${c.length ? '' : ' Work on files outside this repo does not show here.'} ${tail}`)
+}
+
+/** Phone push for a session the Bot will not be woken about (a plan Bot, or a restart). Not for an owner-opened session: it would ping every turn and eat the push budget approvals use. No worker text, no tool names. */
+function pushEnded(ctx: Ctx, s: Rec, what: string): void {
+  if (originOf(s) !== 'agent') return
+  void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: 'Claude Code', message: `"${s.title}" ${what.split(/[:;]/)[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
 }
 
 /** Tell the owning Bot (hidden turn) that a session turn ended or failed, so it reports in chat. Never throws. */
@@ -293,10 +304,10 @@ export function report(ctx: Ctx, s: Rec, what: string): void {
   try {
     const ended = !/^is waiting/.test(what)
     const ev = ended ? evidenceOf(s) : ''
-    if (ended) void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: 'Claude Code', message: `"${s.title}" ${what.split(':')[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {}) // the notice and unread dot are silent on the phone
     if (!wakeRuns(ctx, s.agentId)) { // this Bot's model refuses unattended turns: show the report, make no model call
       const say = (n: number) => redactSecrets(`Claude Code session "${s.title}" ${what}.${s.lastText ? ` ${s.lastText.slice(0, n)}` : ''}`)
       // A tainted session's text stays out of the Bot's notes: a notice carries no taint.
+      if (ended) pushEnded(ctx, s, what) // the notice and unread dot are silent on the phone
       postInstead(ctx, s.agentId, say(2000) + (ev ? `\n${ev}` : ''), s.tainted ? `Claude Code session ${s.id} reported to the owner in this chat; the owner can read the report there.` : say(600) + (ev ? ` ${ev}` : ''))
       return
     }
@@ -496,7 +507,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
 
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
-export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150 }
+export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000 }
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
 // eslint-disable-next-line no-control-regex
 /** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
@@ -825,7 +836,11 @@ export function recoverSessions(ctx: Ctx): void {
     delete s.step
     note(ctx, s, 'Server restarted; Resume continues it')
     save(ctx, s, true)
-    if (cut) env.report(ctx, s, `was interrupted by a server restart; claude_code_resume ${s.id} continues it`)
+    if (cut) try { // a notice, never a wake: boot must not start a model turn
+      const text = `Claude Code session "${s.title}" (${s.id}) was interrupted by a server restart. Its work is kept; ask the Bot to continue it (claude_code_resume ${s.id}) or press Resume in the Coding tab.`
+      postInstead(ctx, s.agentId, text, s.tainted ? `Claude Code session ${s.id} was interrupted by a server restart; the owner was told in this chat.` : text)
+      pushEnded(ctx, s, 'was interrupted by a server restart')
+    } catch { /* agents or transcript not ready: the session note stays */ }
   }
 }
 
