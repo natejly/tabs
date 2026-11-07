@@ -101,7 +101,7 @@ test('six tiles rebalance, and every close button matches', async ({ page, env }
   }))
   expect(boxes).toHaveLength(6)
   expect(new Set(boxes).size).toBe(1)
-  expect(boxes[0]).toBe('28px 28px absolute 8px 8px')
+  expect(boxes[0]).toBe('28px 28px static auto auto') // in the chat header since fd0a750b (absolute overlays covered the right panel's close X)
   const first = page.locator('.tile-close').first()
   const idle = await first.evaluate((e) => getComputedStyle(e).backgroundColor)
   await first.hover()
