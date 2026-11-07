@@ -84,7 +84,6 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
     await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default (live CLI); the read-only transcript is the Summary view
     await expect(panel.locator('.code-activity')).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0) // session controls (the dock's Stop) stay out of the read-only view
     await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
     await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
     await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)

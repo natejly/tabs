@@ -6,7 +6,7 @@ import { codingRows, type CodingRow } from './rows'
 import { EmptyState } from '../../ui'
 import { useCodeConfig, usePoll, useVisible } from './hooks'
 
-const tone: Record<string, string> = { Running: 'info', Waiting: 'warn', Done: 'ok', Failed: 'bad' }
+const tone: Record<string, string> = { Running: 'info', Waiting: 'warn', Stalled: 'warn', Done: 'ok', Failed: 'bad' }
 
 /** This Bot's Claude Code sessions. Polls while the window is visible; null until the first answer. */
 export function useBotSessions(agentId: string, on = true): { sessions: CodeSession[] | null; reload: () => Promise<void> } {

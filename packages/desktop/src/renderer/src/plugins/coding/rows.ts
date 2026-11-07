@@ -1,7 +1,8 @@
 import type { CodeSession, Task, TaskStatus } from '@boathouse/protocol'
+import { workerState } from '../../lib/tasks'
 
 /** Labels the Coding tab is allowed to show. Anything else is not confirmed. */
-export type CodingStatus = 'Running' | 'Waiting' | 'Done' | 'Failed'
+export type CodingStatus = 'Running' | 'Waiting' | 'Stalled' | 'Idle' | 'Done' | 'Failed'
 
 export interface CodingRow {
   id: string
@@ -20,14 +21,14 @@ export interface CodingRow {
 }
 
 type Repo = { id: string; label: string; path: string }
-type Job = Pick<Task, 'id' | 'agentId' | 'kind' | 'title' | 'status' | 'handle' | 'result' | 'cwd' | 'startedAt' | 'commit'>
+type Job = Pick<Task, 'id' | 'agentId' | 'kind' | 'title' | 'status' | 'handle' | 'result' | 'cwd' | 'startedAt' | 'commit'> & Partial<Pick<Task, 'stalledAt' | 'idleAt' | 'waitingAt'>>
 
 const RECENT = 8
 
-/** Supervisor task status. `waiting` is the only session fact used, and only while the job is still running. */
-export function confirmedStatus(status: TaskStatus | undefined, sessionState?: string): CodingStatus | null {
+/** Supervisor task status. `waiting` is the only session fact used, and only while the job is still running; `worker` is its `workerState`. */
+export function confirmedStatus(status: TaskStatus | undefined, sessionState?: string, worker?: string): CodingStatus | null {
   if (!status) return null
-  if (status === 'running') return sessionState === 'waiting' ? 'Waiting' : 'Running'
+  if (status === 'running') return sessionState === 'waiting' || worker === 'needs you' ? 'Waiting' : worker === 'stalled' ? 'Stalled' : worker === 'idle' ? 'Idle' : 'Running'
   if (status === 'done') return 'Done'
   return 'Failed'
 }
@@ -68,18 +69,18 @@ export function codingRows(sessions: CodeSession[], tasks: Job[], repos: Repo[],
     const r = repo(s.repoId)
     return {
       id: s.id, cli: 'Claude Code' as const, title: s.title, place: placeOf(s.cwd, r, s.repoId),
-      status: confirmedStatus(job?.status, s.state), activity: lastActivity(job, s), commit: lastCommit(job),
+      status: confirmedStatus(job?.status, s.state, job && workerState(job)), activity: lastActivity(job, s), commit: lastCommit(job),
       at: s.createdAt, sessionId: s.id, open: s.live || s.state === 'queued' || s.state === 'running' || s.state === 'waiting',
     }
   })
   const cursor: CodingRow[] = tasks.filter((t) => t.agentId === agentId && t.status !== 'cancelled' && isCursor(t)).map((t) => ({
     id: t.id, cli: 'Cursor' as const, title: t.title, place: t.cwd || 'Cursor',
-    status: confirmedStatus(t.status), activity: lastActivity(t), commit: lastCommit(t),
+    status: confirmedStatus(t.status, undefined, workerState(t)), activity: lastActivity(t), commit: lastCommit(t),
     at: t.startedAt, open: t.status === 'running',
   }))
   const codex: CodingRow[] = tasks.filter((t) => t.agentId === agentId && t.status !== 'cancelled' && isCodex(t)).map((t) => ({
     id: t.id, cli: 'Codex' as const, title: t.title, place: t.cwd || 'Codex',
-    status: confirmedStatus(t.status), activity: lastActivity(t), commit: lastCommit(t),
+    status: confirmedStatus(t.status, undefined, workerState(t)), activity: lastActivity(t), commit: lastCommit(t),
     at: t.startedAt, open: t.status === 'running',
   }))
   const byNew = (a: CodingRow, b: CodingRow) => b.at - a.at || (a.id < b.id ? -1 : 1)
