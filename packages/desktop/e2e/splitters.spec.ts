@@ -1,4 +1,4 @@
-import { test, expect, boxOf } from './fixtures'
+import { test, expect, boxOf, setMainSize } from './fixtures'
 import type { Page } from '@playwright/test'
 
 async function go(page: Page, label: string) {
@@ -142,11 +142,11 @@ test('panes are re-clamped when the window shrinks and stay on screen', async ({
   const before = await num(page, s, 'aria-valuenow')
   const win = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
   const small = Math.max(780, Math.round(win.w * 0.7))
-  await env.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [small, win.h])
+  await setMainSize(env.app, page, small, win.h)
   await expect.poll(() => num(page, s, 'aria-valuenow')).toBeLessThanOrEqual(Math.round(small * 0.7))
   const b = await boxOf(page.locator(s.pane))
   expect(b.x).toBeGreaterThanOrEqual(0)
   expect(b.x + b.width).toBeLessThanOrEqual(small + 2) // sub-pixel layout
-  await env.app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!), [win.w, win.h])
+  await setMainSize(env.app, page, win.w, win.h)
   expect(before).toBeGreaterThan(0)
 })

@@ -12,6 +12,7 @@ test('attachment cards are compact, side by side, and open the document', async 
     { name: 'data.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') },
   ])
   await box.fill('two docs')
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled() // Enter while a chip uploads only toasts (friction u6)
   await box.press('Enter')
   const cards = page.locator('.transcript .doc-card')
   await expect(cards).toHaveCount(2, { timeout: 20_000 })

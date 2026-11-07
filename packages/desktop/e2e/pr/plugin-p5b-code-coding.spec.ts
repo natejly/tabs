@@ -9,6 +9,6 @@ test('a Bot opens with the coding UI modules moved into plugins/coding', async (
     await tab.click()
     await expect(page.getByText('No coding sessions').or(page.locator('.item-title').first())).toBeVisible()
   } else {
-    await expect(page.locator('.chat-head').first()).toBeVisible()
+    await expect(page.getByTestId('chat-identity')).toBeVisible() // a Bot's own chat has no .chat-head bar, only split tiles do
   }
 })

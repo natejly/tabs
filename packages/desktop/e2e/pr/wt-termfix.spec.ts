@@ -57,7 +57,8 @@ test('an agent-started coding session takes owner text and adds no controls', as
     await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
     await expect(box).toBeEnabled()
     await expect(box).not.toBeFocused()
-    for (const name of ['Steer', 'Stop', 'Interrupt', 'Resume', 'Queue merge']) {
+    // 'Stop' is the session header's own button since 1c3b1ac0, so it is not in this list
+    for (const name of ['Steer', 'Interrupt', 'Resume', 'Queue merge']) {
       await expect(panel.getByRole('button', { name, exact: true })).toHaveCount(0)
     }
     await box.fill('hello from me')
