@@ -231,7 +231,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
     reconcile?(ctx: Ctx): InboxPublish[]
   }
   /** Called by recover() after every `migrate`; the returned function stops it on shutdown. */
-  start?(ctx: Ctx): () => void
+  start?(ctx: Ctx): () => unknown
   /** Called at the end of recover(), after the main Bot exists. */
   booted?(ctx: Ctx): void
   /** Boot resume (P6): true holds this Bot's interrupted turn or plan continuation (queued messages still restore); `ctx.loop.resumeHeld(agent.id)` runs it later. Errors count as no hold. */
