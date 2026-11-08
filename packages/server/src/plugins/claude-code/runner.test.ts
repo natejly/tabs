@@ -1043,6 +1043,30 @@ ti('completion: an agent-run session is closed on Stop with a one-line result an
   assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; claude_code_resume continues it'])
 })
 
+ti('Stop counts a turn and sums transcript tokens once per message id, recording no spend', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'user' })
+  const cfgDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-cfg-'))
+  const prev = process.env.CLAUDE_CONFIG_DIR
+  process.env.CLAUDE_CONFIG_DIR = cfgDir
+  try {
+    const f = path.join(cfgDir, 'tr.jsonl')
+    const out = path.join(os.tmpdir(), `cc-out-${id}.jsonl`)
+    const line = (mid: string, i: number, o: number) => JSON.stringify({ type: 'assistant', message: { id: mid, model: 'claude-sonnet-4-5', usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 5 } } })
+    const body = [line('a', 10, 2), line('a', 10, 2), line('b', 20, 3)].join('\n') + '\n'
+    fs.writeFileSync(f, body)
+    fs.writeFileSync(out, body)
+    pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'ok', transcript_path: out })
+    await idle(x, id)
+    assert.deepEqual([x.get(id).turns, x.get(id).tokens.input], [1, 0]) // outside the config dir: ignored
+    pty().hook({ hook_event_name: 'UserPromptSubmit' })
+    await waitFor(() => x.get(id).state === 'running')
+    pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'ok', transcript_path: f })
+    await waitFor(() => x.get(id).turns === 2)
+    assert.deepEqual(x.get(id).tokens, { input: 30, output: 5, cacheRead: 10, cacheWrite: 0 })
+    assert.equal((x.ctx.db.prepare("SELECT count(*) n FROM usage WHERE source='claude-code'").get() as { n: number }).n, 0)
+  } finally { prev === undefined ? delete process.env.CLAUDE_CONFIG_DIR : (process.env.CLAUDE_CONFIG_DIR = prev) }
+})
+
 ti('completion: an owner-opened session stays live after Stop', async (x, pty) => {
   const id = await started(x, pty, { origin: 'user' })
   pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' })

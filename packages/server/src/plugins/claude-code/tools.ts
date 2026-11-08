@@ -23,6 +23,7 @@ const readTainted = (c: ToolCtx, s: Rec): void => { if (!s.tainted) return; c.tu
 const GATED = { parentOnly: true, outboundWhenTainted: true } as const // ponytail: gated only once tainted (an always-outbound listing would card every owner start)
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const usd = (n: number): string => `$${n.toFixed(2)}`
+const cost = (s: Rec): string => (s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : usd(s.costUsd)) // live terminal turns carry no cost; 0 would read as free
 const oneLine = (e: CodeEvent): string => {
   switch (e.kind) {
     case 'text': return `text: ${e.text.slice(0, 120)}`
@@ -37,7 +38,7 @@ const row = (s: Rec): string => {
   const p = s.parent
   const by = !p ? '' : p.agentId === 'owner' ? 'owner' : `${p.name ?? p.agentId}${p.sessionId ? ` (chat ${p.sessionId})` : ''}`
   const brief = s.lastBrief ? `brief: "${s.lastBrief.replace(/\s+/g, ' ').slice(0, 120)}"` : ''
-  return `${s.id} · ${s.title} · ${s.state} · ${usd(s.costUsd)}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
+  return `${s.id} · ${s.title} · ${s.state} · ${cost(s)}${s.step ? ` · ${s.step}` : ''}${repoShipsRules(s.cwd) ? ` · ${REPO_RULES_WARNING}` : ''}${s.turnId ? ` · turn ${s.turnId}` : ''}${by || brief ? `\n  ${[by && `parent: ${by}`, brief].filter(Boolean).join(' · ')}` : ''}`
 }
 const NEWS = new Set(['waiting', 'idle', 'failed', 'stopped'])
 

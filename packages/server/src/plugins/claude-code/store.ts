@@ -98,7 +98,7 @@ export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
   ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), ...(s.merge ? { merge: s.merge } : {}),
 })
 export const fallback = (s: Rec): string =>
-  `Coding "${s.title}" · ${s.state} · ${s.step ?? '-'} · ${s.files.length} files · $${s.costUsd.toFixed(2)}`.slice(0, 600)
+  `Coding "${s.title}" · ${s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}`.slice(0, 600)
 
 /** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
 export function syncCard(ctx: Ctx, s: Rec): void {
