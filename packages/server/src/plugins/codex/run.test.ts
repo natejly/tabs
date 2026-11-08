@@ -14,7 +14,7 @@ const fold = (lines: object[]): Parsed => lines.reduce<Parsed>((p, l) => ingest(
 test('Codex is an app with the code icon and the codex_run tool', () => {
   assert.equal(plugin.id, 'codex')
   assert.equal(plugin.app, true)
-  assert.equal(plugin.defaultEnabled, true)
+  assert.equal(plugin.defaultEnabled, false)
   assert.deepEqual(plugin.tools.map((t) => t.name), ['codex_run'])
 })
 

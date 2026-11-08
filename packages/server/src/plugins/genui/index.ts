@@ -13,7 +13,6 @@ const genui: PluginManifest = {
   hot: [],
   outbound: [],
   defaultEnabled: false,
-  partOfCore: true,
   collections: ['genui', 'genui_versions', 'genui_state'],
   guide: UI_GUIDE,
   opened: (ctx, _a, tool, i) => (tool === 'ui_read' ? [opened('genui', 'ui', String(i.id), uis(ctx).get(String(i.id))?.title ?? String(i.id))] : []),

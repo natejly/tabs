@@ -114,7 +114,7 @@ const plugin: PluginManifest = {
   tools,
   hot: [],
   outbound: [],
-  defaultEnabled: true,
+  defaultEnabled: false,
   guide: GUIDE,
   routes(app, ctx) {
     app.get('/api/cursor/runs/:taskId', (c) => c.json(runView(ctx, c.req.param('taskId'))))

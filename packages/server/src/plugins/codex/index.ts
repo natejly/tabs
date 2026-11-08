@@ -122,7 +122,7 @@ const plugin: PluginManifest = {
   tools,
   hot: [],
   outbound: [],
-  defaultEnabled: true,
+  defaultEnabled: false,
   guide: GUIDE,
   routes(app, ctx) {
     /** Installed + signed in, as yes/no and a method word. Never the CLI's raw output. */
