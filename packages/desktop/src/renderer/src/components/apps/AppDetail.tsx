@@ -6,6 +6,7 @@ import { defaultBadge, pillOf } from '../../lib/apps'
 import { connectLabels } from '../../plugins/google/accountsLib'
 import { formatRelative } from '../../lib/format'
 import { ErrorBanner, Sec } from '../../pages/common'
+import { Tag } from '../../pages/settingRow'
 import { Avatar, Segmented, Switch } from '../../ui'
 import { Icon } from '../icons'
 import { AppIcon } from './AppIcon'
@@ -86,7 +87,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
               {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
-              {row.id === 'memory' && <MemoryMove />}</div>
+              {row.id === 'memory' && <Tag setting="apps.memory-io"><MemoryMove /></Tag>}</div>
           ))}
         </div>
         <div className="page-actions">
@@ -126,8 +127,8 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </Sec>
       )}
 
-      {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
-      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> : null })()}
+      {row.id === 'notify' && <Tag setting="apps.notify"><NotifySetup onChanged={onChanged} /></Tag>}
+      {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <Tag setting={`apps.view.${row.id}`}><V plugin={row} onChanged={onChanged} reconnect={reconnect} /></Tag> : null })()}
 
       {extra}
 
@@ -142,15 +143,18 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
       ) : null}
 
       <Sec title="Used by">
+        <Tag setting="apps.used-by">
         {row.alwaysOn ? <p className="hint">{row.partOfCore ? 'Part of Core. On for every Bot.' : 'On for every Bot.'}</p> : <ul className="list">
           {bots.map((a) => (
             <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
               <Switch label={`${a.name} can use ${row.name}`} checked={row.usedBy.includes(a.id)} disabled={busy || (!row.enabledGlobally && !row.usedBy.includes(a.id))} onChange={(v) => act(() => api.setAppAgent(row.id, a.id, v))} /></li>
           ))}
         </ul>}
+        </Tag>
       </Sec>
 
       <Sec title="What it can do">
+        <Tag setting="apps.tools">
         {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (
           <ul className="list">
             {row.tools.map((t) => (
@@ -161,6 +165,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
             ))}
           </ul>
         )}
+        </Tag>
       </Sec>
     </div>
   )

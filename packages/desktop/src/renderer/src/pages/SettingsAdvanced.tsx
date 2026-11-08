@@ -8,7 +8,7 @@ import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { QuickChecks } from './SettingsVoice'
-import { SettingRow } from './settingRow'
+import { SettingRow, Tag, rowShown } from './settingRow'
 import { shownError } from '../lib/visibility'
 import { Sec, type Save } from './common'
 
@@ -26,7 +26,7 @@ export function ModelsPage({ save }: { save: Save }) {
     api.updateAgent(a.id, { model }).then(refreshAgents).catch((e) => setErr(errText(e)))
   }
   const pick = (label: string, hint: string, key: 'model' | 'reviewerModel') => (
-    <SettingRow label={label} desc={hint}>
+    <SettingRow setting="models.default" label={label} desc={hint}>
       {(id) => (list ? <ModelSelect id={id} list={list} value={settings[key]} label={label} onChange={(v) => save({ [key]: v })} /> : <Skeleton lines={1} />)}
     </SettingRow>
   )
@@ -37,21 +37,21 @@ export function ModelsPage({ save }: { save: Save }) {
         id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} {id.slice(7)} is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
       {pick('Default model', 'Used by every Bot that has no model of its own.', 'model')}
-      <SettingRow label="Reviewer model" desc="A second model checks risky actions before they run.">
+      <SettingRow setting="models.reviewer" label="Reviewer model" desc="A second model checks risky actions before they run.">
         {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
       <LocalFallbackHint feature="background" />
-      <SettingRow label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
+      <SettingRow setting="models.activity" label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
         <Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
       </SettingRow>
       {settings.activity.enabled && (
-        <SettingRow label="Activity line model" desc="Which model writes that line.">
+        <SettingRow setting="models.activity-model" label="Activity line model" desc="Which model writes that line.">
           {(id) => (list
             ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
             : <Skeleton lines={1} />)}
         </SettingRow>
       )}
-      <SettingRow label="Effort" desc="Higher effort costs more and thinks longer.">
+      <SettingRow setting="models.effort" label="Effort" desc="Higher effort costs more and thinks longer.">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
             {EFFORTS.map((x) => <option key={x} value={x}>{cap(x)}</option>)}
@@ -62,7 +62,7 @@ export function ModelsPage({ save }: { save: Save }) {
     <Sec title="Per Bot">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {bots.length === 0 ? <EmptyState title="No Bots yet" /> : (
-          <table className="table">
+          <table className="table" data-setting="models.per-bot">
             <thead><tr><th>Bot</th><th>Model</th></tr></thead>
             <tbody>
               {bots.map((a) => (
@@ -80,8 +80,8 @@ export function ModelsPage({ save }: { save: Save }) {
         )}
     </Sec>
     <Sec title="Quick checks">
-      <QuickChecks save={save} part="switch" />
-      <QuickChecks save={save} part="model" />
+      <QuickChecks save={save} part="switch" setting="models.quick-checks" />
+      <QuickChecks save={save} part="model" setting="models.quick-model" />
     </Sec>
     <Sec title="Replies"><SaveLongReplies /></Sec>
     <Sec title="Providers">
@@ -89,8 +89,8 @@ export function ModelsPage({ save }: { save: Save }) {
         <p className="hint">API keys are stored encrypted and are not shown again.</p>
         <ChatGptPlan />
         <PluginSettings place="models" />
-        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
-        {devMode && <LocalBackends reload={reload} />}
+        {!list ? <Skeleton lines={3} /> : <Tag setting="models.providers">{list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}</Tag>}
+        {rowShown('models.local-backend', devMode) && <LocalBackends reload={reload} />}
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
     </Sec>
@@ -105,7 +105,7 @@ function SaveLongReplies() {
   if (on === null) return null
   const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
   return (
-    <SettingRow label="Save long replies as files">
+    <SettingRow setting="models.save-long-replies" label="Save long replies as files">
       <Switch checked={on} label="Save long replies as files" onChange={set} />
     </SettingRow>
   )
@@ -128,7 +128,7 @@ function ChatGptPlan() {
   const on = row?.status === 'connected' && row.sharing
   const again = row?.status === 'reauth_required'
   return (
-    <div className="card" role="group" aria-label="ChatGPT plan">
+    <div className="card" role="group" aria-label="ChatGPT plan" data-setting="models.chatgpt-plan">
       <div className="row gap">
         <strong className="grow">ChatGPT plan</strong>
         {on ? <span className="badge ok">Connected</span> : <span className="badge">{again ? 'Needs sign-in' : 'Not connected'}</span>}
@@ -142,10 +142,10 @@ function ChatGptPlan() {
         {!on && <button className="btn sm primary" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.connectApp('chatgpt', { step: 'start' }))}>Sign in with ChatGPT</button>}
         {on && <button className="btn sm ghost danger" disabled={busy} onClick={() => void run(() => api.disconnectApp('chatgpt'))}>Sign out</button>}
       </div>
-      <SettingRow label="Plan fallback" desc="When the ChatGPT plan runs out, use the API key.">
+      <SettingRow setting="models.plan-fallback" label="Plan fallback" desc="When the ChatGPT plan runs out, use the API key.">
         <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback !== false} onChange={(v) => void patchSettings({ planFallback: v })} />
       </SettingRow>
-      <SettingRow label="ChatGPT plan only" desc="Never bill your API key while signed in. Messages the plan can't take stop with a note instead.">
+      <SettingRow setting="models.plan-only" label="ChatGPT plan only" desc="Never bill your API key while signed in. Messages the plan can't take stop with a note instead.">
         <Switch label="ChatGPT plan only" checked={settings.planOnly === true} onChange={(v) => void patchSettings({ planOnly: v })} />
       </SettingRow>
       {note && <div className="error-text" role="alert">{note}</div>}
@@ -172,7 +172,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   }
   const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
   return (
-    <Field label="Local backend">
+    <Field setting="models.local-backend" label="Local backend">
       {(id) => (
         <>
           <select id={id} aria-label="Local backend" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
@@ -250,8 +250,8 @@ const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
 export function LimitsPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const l = settings.loop, c = settings.crew
-  const num = (label: string, hint: string, value: number, min: number, max: number, int: boolean, commit: (n: number) => void, unit = '') => (
-    <Field label={label}>
+  const num = (setting: string, label: string, hint: string, value: number, min: number, max: number, int: boolean, commit: (n: number) => void, unit = '') => (
+    <Field setting={setting} label={label}>
       {(id) => (
         <>
           <NumberInput id={id} value={value} min={min} max={max} int={int} unit={unit} onCommit={commit} />
@@ -262,8 +262,8 @@ export function LimitsPage({ save }: { save: Save }) {
   )
   return (
     <Sec title="Limits">
-      {num('Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
-      <Field label="Persistence">
+      {num('limits.max-steps', 'Max steps per turn', 'Model rounds (each may call tools) before a turn stops.', l.maxRounds, 1, 200, true, (n) => save({ loop: { ...l, maxRounds: n } }))}
+      <Field setting="limits.persistence" label="Persistence">
         {(id) => (
           <>
             <select id={id} value={l.persistence} onChange={(e) => void save({ loop: { ...l, persistence: e.target.value as Persistence } })}>
@@ -273,11 +273,11 @@ export function LimitsPage({ save }: { save: Save }) {
           </>
         )}
       </Field>
-      {num('Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
-      {num('Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}
-      {num('Job stall', 'Wake the Bot when a background job\'s log has not grown for this long.', l.jobStallMin, 1, 240, true, (n) => save({ loop: { ...l, jobStallMin: n } }), 'min')}
+      {num('limits.subagent-steps', 'Max steps per subagent', 'Rounds a subagent may run.', l.subagentMaxRounds, 1, 100, true, (n) => save({ loop: { ...l, subagentMaxRounds: n } }))}
+      {num('limits.subagent-parallel', 'Parallel subagents', 'How many subagents one turn may run at once.', l.subagentMaxConcurrent, 1, 10, true, (n) => save({ loop: { ...l, subagentMaxConcurrent: n } }))}
+      {num('limits.job-stall', 'Job stall', 'Wake the Bot when a background job\'s log has not grown for this long.', l.jobStallMin, 1, 240, true, (n) => save({ loop: { ...l, jobStallMin: n } }), 'min')}
       <span className="item-title">Crew</span>
-      <Field label="Cost cap per owner message">
+      <Field setting="limits.crew-cost-cap" label="Cost cap per owner message">
         {(id) => (
           <>
             <NumberInput id={id} value={c.costCapUsd} min={0.01} max={1000} int={false} unit="$" onCommit={(n) => save({ crew: { ...c, costCapUsd: n } })} />
@@ -285,7 +285,7 @@ export function LimitsPage({ save }: { save: Save }) {
           </>
         )}
       </Field>
-      <Field label="Concierge routing">
+      <Field setting="limits.concierge" label="Concierge routing">
         {(id) => (
           <>
             <select id={id} value={c.concierge} onChange={(e) => void save({ crew: { ...c, concierge: e.target.value as ConciergeMode } })}>
@@ -295,10 +295,10 @@ export function LimitsPage({ save }: { save: Save }) {
           </>
         )}
       </Field>
-      <Field label="Bot-started chats, per crew, per hour">
+      <Field setting="limits.bot-hourly" label="Bot-started chats, per crew, per hour">
         {(id) => <UsdSelect id={id} value={c.botHourlyUsd} presets={[0.25, 0.5, 1, 2, 5]} onPick={(n) => save({ crew: { ...c, botHourlyUsd: n } })} hint="How much a quiet crew may spend in an hour on chats a Bot starts." />}
       </Field>
-      <Field label="Bot-to-Bot chats, all crews, per hour">
+      <Field setting="limits.bot-global-hourly" label="Bot-to-Bot chats, all crews, per hour">
         {(id) => <UsdSelect id={id} value={c.botGlobalHourlyUsd} presets={[1, 3, 5, 10, 20]} onPick={(n) => save({ crew: { ...c, botGlobalHourlyUsd: n } })} hint="The same limit across every crew together." />}
       </Field>
       <span className="hint">Fixed brakes: at most 16 Bot messages per message from you, 6 per Bot, and 5 minutes of crew chatter.</span>

@@ -20,6 +20,7 @@ import { EmptyState, SkeletonList } from '../ui'
 import { visibleSlots } from '../lib/capabilities'
 import { ErrorBanner } from './common'
 import { Catalog, Engines, PluginAdmin } from './SettingsPlugins'
+import { Tag, rowShown } from './settingRow'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
 
@@ -33,12 +34,12 @@ function Card({ icon, title, desc, pill, tone, sub, badge, onClick, footer }: { 
   return footer ? <div className="app-cell">{card}<div className="app-cell-foot">{footer}</div></div> : card // the Connect button is a sibling of the card button, never nested in it
 }
 
-function AddCard({ label, onClick }: { label: string; onClick(): void }) {
-  return <button type="button" className="app-card app-add" onClick={onClick}><Icon name="plus" size={16} /> {label}</button>
+function AddCard({ label, onClick, setting }: { label: string; onClick(): void; setting: string }) {
+  return <button type="button" className="app-card app-add" data-setting={setting} onClick={onClick}><Icon name="plus" size={16} /> {label}</button>
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="sec" aria-label={title}><h2 className="sec-title">{title}</h2><div className="app-grid">{children}</div></section>
+function Group({ title, setting, children }: { title: string; setting: string; children: ReactNode }) {
+  return <section className="sec" aria-label={title} data-setting={setting}><h2 className="sec-title">{title}</h2><div className="app-grid">{children}</div></section>
 }
 
 /** Settings > Apps: apps (accounts, Claude Code, Cursor, MCP servers), plugins (built in + packages) and skills as one card grid. */
@@ -70,7 +71,7 @@ export function Apps() {
   // cursor and codex are app cards; it keeps the same whole-app switch as when it lived under Plugins
   const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:') || row.id === 'cursor' || row.id === 'codex')
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
-  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{row.id === 'codex' && <CodexStatus />}{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
+  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{row.id === 'codex' && <Tag setting="apps.codex-status"><CodexStatus /></Tag>}{isPlugin ? <Tag setting="apps.plugin-admin"><PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /></Tag> : undefined}</>} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
 
   const g = groupPage(rows ?? [], q, devMode)
@@ -87,22 +88,22 @@ export function Apps() {
     <div className="page">
       <div className="page-head"><div><h2 className="sec-title">Apps</h2><p className="hint">Accounts, plugins, and skills a Bot can use.</p></div></div>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <input className="input" type="search" aria-label="Search apps and plugins" placeholder="Search apps and plugins" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input data-setting="apps.search" className="input" type="search" aria-label="Search apps and plugins" placeholder="Search apps and plugins" value={q} onChange={(e) => setQ(e.target.value)} />
       {rows === null || skills === null ? <SkeletonList rows={4} /> : (
         <div className="stack apps-groups">
-          <Group title="Apps">{g.apps.map(appCard)}<AddCard label="Add server" onClick={() => setDialog('mcp')} /></Group>
-          {devMode && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
-          <Group title="Plugins">{plugins.map(appCard)}</Group>
-          <Group title="Skills">
+          <Group title="Apps" setting="apps.list">{g.apps.map(appCard)}<AddCard setting="apps.add-server" label="Add server" onClick={() => setDialog('mcp')} /></Group>
+          {rowShown('apps.engines', devMode) && visibleSlots(slots).length > 0 && <Engines slots={slots} reload={loadSlots} onError={onError} />}
+          <Group title="Plugins" setting="apps.plugins">{plugins.map(appCard)}</Group>
+          <Group title="Skills" setting="apps.skills">
             {mine.map((s) => (
               <Card key={s.name} icon={<AppIcon icon="sparkle" name={s.name} />} title={s.name} desc={s.description}
                 pill={s.status === 'ok' ? '' : 'Review changes'} tone="warn" onClick={() => setOpen({ type: 'skill', name: s.name })} />
             ))}
-            <AddCard label="Add skill" onClick={() => setDialog('skill')} />
+            <AddCard setting="apps.add-skill" label="Add skill" onClick={() => setDialog('skill')} />
           </Group>
           {q && !g.apps.length && !plugins.length && !mine.length && <EmptyState title="No matches" />}
-          {devMode && (
-            <section className="stack gap" aria-label="Get more plugins">
+          {rowShown('apps.catalog', devMode) && (
+            <section className="stack gap" aria-label="Get more plugins" data-setting="apps.catalog">
               <div className="row gap"><h3 className="sec-title grow">Get more plugins</h3><button className="btn" onClick={() => setDialog('install')}>Install from URL or file…</button></div>
               <Catalog installed={rows} onStage={setReview} onError={onError} />
             </section>

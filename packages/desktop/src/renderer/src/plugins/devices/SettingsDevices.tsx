@@ -7,6 +7,7 @@ import { deviceKindLabel, pairGate, pairLink } from './devices'
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, useNow } from '../../ui'
 import { Sec } from '../../pages/common'
+import { Tag, rowShown } from '../../pages/settingRow'
 
 export function DevicesPage() {
   const { settings, patchSettings, devMode } = useApp()
@@ -21,6 +22,7 @@ export function DevicesPage() {
   return (
     <>
       <Sec title="Paired devices">
+        <Tag setting="devices.paired">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
         {devices && devices.length === 0 && <EmptyState title="No devices yet" />}
@@ -51,10 +53,11 @@ export function DevicesPage() {
             )
           })}
         </ul>
+        </Tag>
       </Sec>
-      <PairDevice />
-      <PairWithHome />
-      {devMode && <Capture />}
+      <Tag setting="devices.pair-phone"><PairDevice /></Tag>
+      <Tag setting="devices.pair-home"><PairWithHome /></Tag>
+      {rowShown('devices.capture', devMode) && <Tag setting="devices.capture"><Capture /></Tag>}
     </>
   )
 }

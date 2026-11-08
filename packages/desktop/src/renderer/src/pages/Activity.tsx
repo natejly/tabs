@@ -9,6 +9,7 @@ import { isMock, mockAudit } from '../lib/mock'
 import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
+import { Tag } from './settingRow'
 import { takeAutomated } from '../lib/tour'
 
 const PAGE = 200
@@ -95,8 +96,8 @@ export function Activity() {
 
   return (
     <>
-    <Sec title="Bot messages"><BotMessages /></Sec>
-    <section className="sec">
+    <Sec title="Bot messages"><Tag setting="activity.bot-messages"><BotMessages /></Tag></Sec>
+    <section className="sec" data-setting="activity.feed">
       <div className="page-head">
         <h2 className="sec-title">Activity</h2>
         <div className="page-actions">

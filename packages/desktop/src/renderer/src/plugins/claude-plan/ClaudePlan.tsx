@@ -33,7 +33,7 @@ export function ClaudePlan() {
   const badge = st ? BADGE[st.state] : { text: 'Checking', cls: 'badge' }
   const line = [st?.plan ? `${cap(st.plan)} plan` : '', st?.version ? `CLI ${st.version}` : ''].filter(Boolean).join(' · ')
   return (
-    <div className="card" role="group" aria-label="Claude plan (CLI)">
+    <div className="card" role="group" aria-label="Claude plan (CLI)" data-setting="models.claude-plan">
       <div className="row gap">
         <strong className="grow">Claude plan (CLI)</strong>
         <span className={badge.cls}>{badge.text}</span>

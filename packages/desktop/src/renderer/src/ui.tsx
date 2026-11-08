@@ -163,14 +163,16 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 }
 
 /** Label + control + error stack. `children` may be a function receiving the control id. */
-export function Field({ label, error, children }: {
+export function Field({ label, error, setting, children }: {
   label: ReactNode
+  /** Registry id of this row (see pages/settingRow.tsx). */
+  setting?: string
   error?: ReactNode
   children: ReactNode | ((id: string) => ReactNode)
 }) {
   const id = useId()
   return (
-    <div className="field">
+    <div className="field" data-setting={setting}>
       <label htmlFor={id}>{label}</label>
       {typeof children === 'function' ? children(id) : children}
       {error && <div className="error-text" role="alert">{error}</div>}

@@ -2211,3 +2211,4 @@ export { SPOKEN_CODE, SPOKEN_SENTENCES, SPOKEN_WORDS, takeSpoken, toSpeakable, V
 export * from './bui/index.js'
 export { localFallbacks, type LocalFallback, type LocalFallbackInput } from './voice/localFallbacks.js'
 export { HIDDEN, HIDDEN_ID, knownSecrets, redact, redactDeep, redactSecrets, rememberSecret } from './redact.js'
+export * from './settings-registry.js'
