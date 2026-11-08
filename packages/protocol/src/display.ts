@@ -206,6 +206,10 @@ const TOOLS: Record<string, [string, string]> = {
   routine_delete: ['Delete a routine', 'changing routines'],
   spawn_subagent: ['Start a helper', 'starting helpers'],
   task: ['Start a helper', 'starting helpers'],
+  claude_code_start: ['Start a Claude Code session on your computer', 'starting Claude Code sessions'],
+  claude_code_steer: ['Send a message to a Claude Code session', 'messaging Claude Code sessions'],
+  claude_code_resume: ['Continue a Claude Code session', 'continuing Claude Code sessions'],
+  claude_code_merge: ['Run checks and merge a Claude Code session', 'merging Claude Code sessions'],
 }
 
 /** Card title by what will actually happen, not the gate class. A title a tool or plugin chose itself is kept. `bot` is the chat's Bot name. */
