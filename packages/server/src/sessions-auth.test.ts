@@ -64,12 +64,15 @@ test('websocket upgrades: no or invalid bearer subprotocol is refused; Origin nu
   }
 })
 
-test('/health reports the data root id, not the path', async () => {
+test('/health reports the data root id (not the path) to loopback callers only', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const body = await (await createApp(ctx, 'tok').request('/health')).json() as { dataRootId?: string }
-    assert.equal(body.dataRootId, dataRootId(ctx.cfg.dataRoot))
-    assert.ok(!JSON.stringify(body).includes(ctx.cfg.dataRoot))
+    const app = createApp(ctx, 'tok')
+    const local = await (await app.request('/health', {}, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).json() as { dataRootId?: string }
+    assert.equal(local.dataRootId, dataRootId(ctx.cfg.dataRoot))
+    assert.ok(!JSON.stringify(local).includes(ctx.cfg.dataRoot))
+    const remote = await (await app.request('/health', {}, { incoming: { socket: { remoteAddress: '100.64.0.5' } } })).json() as object
+    assert.ok(!('dataRootId' in remote))
   } finally { cleanup() }
 })
 
