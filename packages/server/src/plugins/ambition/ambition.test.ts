@@ -11,6 +11,12 @@ test('sizeOf table', () => {
   const chat = ['thanks!', 'hi', 'what time is it', 'what is the capital of France?', 'ok sounds good', 'who won the game last night']
   const task = ['fix the login bug', 'write a summary of this thread', 'debug why the build is slow', 'compare Postgres and MySQL for me']
   const big = ['build the whole app end to end', 'audit the entire codebase thoroughly', 'one? two? three? four?', 'word '.repeat(160)]
+  chat.push('whats the update on the kigo audit', "what's the status of the deploy", 'any update?', "how's the refactor going", 'is the build done yet', 'did the audit finish', 'where are we on the migration', 'progress on the review?', 'staus?', 'lmk', 'update?')
+  task.push('update the README and fix the build', 'check the status of every PR and fix the failing ones', 'what is the status of the deploy and then fix it')
+  big.push('build a status page for the app')
+  task.push('is there a way to fix the build so the tests are working')
+  chat.push('what is the best approach at scale for building the pipeline', 'any way we can get the migration done by Friday?') // old size: chat (no action word); must not be matched by STATUS for the wrong reason
+  big.push('is there any way to build an app that\'s working offline')
   for (const t of chat) assert.equal(sizeOf(t), 'chat', t)
   for (const t of task) assert.equal(sizeOf(t), 'task', t)
   for (const t of big) assert.equal(sizeOf(t), 'big', t)
