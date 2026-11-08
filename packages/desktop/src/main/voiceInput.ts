@@ -106,7 +106,7 @@ export function startVoiceInput(d: { getWindow: () => BrowserWindow | null; shor
     if (wakeChild || !getVoice().wake) return
     let bin: string
     try { bin = await wakeBins.resolve() } catch (e) { send('voice:wake-state', { armed: false, reason: e instanceof Error ? e.message : 'The wake word helper is not available.' }); return }
-    const child = spawn(bin, [], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(bin, [], { stdio: PTT_STDIO }) // open stdin pipe: the helper exits on EOF when we die
     wakeChild = child
     lines(child.stderr, (line) => {
       const ev = parseWakeLine(line)
