@@ -28,6 +28,6 @@ test('Shift+Tab into Skip permissions asks first; Cancel leaves Plan, Turn on en
   await expect(box).toBeFocused()
   await box.press('Shift+Tab') // leaving Skip: no dialog
   await expect(dlg).toHaveCount(0)
-  await expect(label).toHaveCount(0)
+  await expect(label).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
 })
