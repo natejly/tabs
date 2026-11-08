@@ -8,7 +8,7 @@ const ANDROID = 'https://play.google.com/store/apps/details?id=io.heckel.ntfy'
 const open = (url: string) => void window.desktop.openExternal(url).catch(() => {})
 
 /** Phone notifications onboarding: install ntfy, get a private topic, send a test. */
-export function NotifySetup({ onChanged }: { onChanged(): void }) {
+export function NotifySetup({ onChanged, setting }: { onChanged(): void; setting?: string }) {
   const [cfg, setCfg] = useState<NotifyView | null>(null)
   const [fresh, setFresh] = useState<{ topic: string; link: string } | null>(null)
   const [own, setOwn] = useState({ topic: '', server: '' })
@@ -25,7 +25,7 @@ export function NotifySetup({ onChanged }: { onChanged(): void }) {
   })
 
   return (
-    <section className="sec notify-setup" aria-label="Phone notifications">
+    <section className="sec notify-setup" aria-label="Phone notifications" data-setting={setting}>
       <h2 className="sec-title">Phone notifications</h2>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <ol className="stack steps">

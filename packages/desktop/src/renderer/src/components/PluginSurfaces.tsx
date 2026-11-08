@@ -37,8 +37,8 @@ export function PluginSettings({ place }: { place: string }) {
 }
 
 /** A titled Settings section for a place, hidden while no enabled plugin contributes to it. */
-export function Placed({ title, place }: { title: string; place: string }) {
+export function Placed({ title, place, setting }: { title: string; place: string; /** Registry id of the whole section. */ setting?: string }) {
   const n = useDesktopPlugins().settings.filter((s) => s.place === place).length
   if (n === 0) return null
-  return <Sec title={title}><PluginSettings place={place} /></Sec>
+  return <Sec title={title} setting={setting}><PluginSettings place={place} /></Sec>
 }

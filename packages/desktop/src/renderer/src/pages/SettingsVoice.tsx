@@ -16,7 +16,7 @@ import type { Save } from './common'
 
 
 /** Cheap yes/no helper. Switch and model picker are both plain mode. */
-export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'model' }) {
+export function QuickChecks({ save, part, setting }: { save: Save; part: 'switch' | 'model'; /** Registry id of this part's row. */ setting: string }) {
   const { settings } = useApp()
   const { list } = useProviders()
   const q = settings.quickChecks ?? DEFAULT_QUICK_CHECKS
@@ -29,7 +29,7 @@ export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'mode
   if (part === 'switch') {
     return (
       <>
-      <SettingRow label="Quick checks" desc="A cheaper model answers simple checks.">
+      <SettingRow setting={setting} label="Quick checks" desc="A cheaper model answers simple checks.">
         <Switch checked={q.enabled} label="Quick checks" onChange={(v) => void save({ quickChecks: { ...q, enabled: v } })} />
       </SettingRow>
       <LocalFallbackHint feature="quick-checks" />
@@ -37,7 +37,7 @@ export function QuickChecks({ save, part }: { save: Save; part: 'switch' | 'mode
     )
   }
   return (
-    <SettingRow label="Quick check model">
+    <SettingRow setting={setting} label="Quick check model">
       {(id) => <ModelPicker id={id} label="Quick check model" value={q.model} options={[]} groups={groupQuick(QUICK_CHECK_MODELS, planIds, localOk)} onChange={(model) => void save({ quickChecks: { ...q, model } })} />}
     </SettingRow>
   )

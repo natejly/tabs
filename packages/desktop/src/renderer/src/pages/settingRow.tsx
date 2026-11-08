@@ -1,8 +1,11 @@
+import { settingsEntry } from '@boathouse/protocol'
 import { useId, type ReactNode } from 'react'
 
 /** One settings row: label and at most one sentence on the left, control on the right. */
-export function SettingRow({ label, desc, block, children }: {
+export function SettingRow({ label, desc, block, setting, children }: {
   label: string
+  /** Registry id (packages/protocol/src/settings-registry.ts): marks the row for search, deep links and the one-home test. */
+  setting?: string
   desc?: string
   /** Control needs the full width (theme swatches). */
   block?: boolean
@@ -11,7 +14,7 @@ export function SettingRow({ label, desc, block, children }: {
   const id = useId()
   const fn = typeof children === 'function'
   return (
-    <div className={block ? 'set-row block' : 'set-row'}>
+    <div className={block ? 'set-row block' : 'set-row'} data-setting={setting}>
       <div className="set-row-copy">
         {fn ? <label className="set-row-label" htmlFor={id}>{label}</label> : <span className="set-row-label">{label}</span>}
         {desc ? <span className="set-row-desc">{desc}</span> : null}
@@ -21,21 +24,10 @@ export function SettingRow({ label, desc, block, children }: {
   )
 }
 
-/** Rows that stay hidden until Dev mode is on. */
-export const DEV_ONLY_ROWS = ['dictation', 'whisper', 'ptt', 'wake-engine', 'spoken-engine', 'pause', 'quick-model', 'replay'] as const
-
-/** Everyday rows. `web-pages` is retired and never shown. */
-export const EVERYDAY_ROWS = [
-  'model', 'autonomy', 'prompt-size', 'notifications', 'long-replies', 'quick-checks',
-  'morning', 'timezone', 'webhooks', 'dev-mode',
-  'shortcut', 'voice', 'speed', 'hands-free', 'wake', 'mic', 'spoken-model',
-  'coding', 'notch', 'dictate', 'effort', 'reviewer',
-] as const
-
+/** Whether a registry row shows: dev-tier rows wait for Dev mode. A row with no registry entry never shows. */
 export function rowShown(id: string, dev: boolean): boolean {
-  if (id === 'web-pages') return false
-  if ((DEV_ONLY_ROWS as readonly string[]).includes(id)) return dev
-  return (EVERYDAY_ROWS as readonly string[]).includes(id)
+  const e = settingsEntry(id)
+  return !!e && (e.tier !== 'dev' || dev)
 }
 
 /** One sentence, or empty. A trailing period does not count as a second sentence. */
