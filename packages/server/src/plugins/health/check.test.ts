@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
-import { accounts, FULL_PERMS, scopesFor } from '../google/client.js'
+import { accounts, FULL_PERMS, scopesFor, sealRefresh } from '../google/client.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { disk } from '../../uploads/blobs.js'
@@ -144,6 +144,16 @@ test('health row: a finding fixed and later broken again with the same id alerts
     assert.equal(s.row()!.read, true)
     s.pass({ cursor: false, claude: false }) // claude broken again: same ids as before
     assert.equal(s.row()!.read, false)
+  } finally { s.cleanup() }
+})
+
+test('an account with Calendar off is a health finding naming the account', () => {
+  const s = quiet()
+  try {
+    accounts(s.ctx).put({ id: 'school', email: 'school@x.co', color: '#000', refresh: sealRefresh(s.ctx, 'r'), connectedAt: 1, perms: { gmail: 'read', calendar: 'off', drive: 'off' } })
+    const f = collectHealth(s.ctx, bins).find((x) => x.id === 'calendar:school')
+    assert.match(f!.title, /Calendar is off for school@x\.co/)
+    assert.match(f!.summary, /in Apps/)
   } finally { s.cleanup() }
 })
 
