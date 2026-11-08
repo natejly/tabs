@@ -1043,6 +1043,17 @@ ti('completion: an agent-run session is closed on Stop with a one-line result an
   assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; claude_code_resume continues it'])
 })
 
+ti('Stop counts a turn and accrues the transcript usage once per message id (no SDK result on the pty path)', async (x, pty) => {
+  const id = await started(x, pty, { origin: 'user' })
+  const f = path.join(x.ctx.cfg.dataRoot, 'tr.jsonl')
+  const line = (mid: string, i: number, o: number) => JSON.stringify({ type: 'assistant', message: { id: mid, model: 'claude-sonnet-4-5', usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: 5 } } })
+  fs.writeFileSync(f, [line('a', 10, 2), line('a', 10, 2), line('b', 20, 3)].join('\n') + '\n')
+  pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'ok', transcript_path: f })
+  await idle(x, id)
+  assert.equal(x.get(id).turns, 1)
+  assert.deepEqual(x.get(id).tokens, { input: 30, output: 5, cacheRead: 10, cacheWrite: 0 })
+})
+
 ti('completion: an owner-opened session stays live after Stop', async (x, pty) => {
   const id = await started(x, pty, { origin: 'user' })
   pty().hook({ hook_event_name: 'Stop', last_assistant_message: 'ok' })

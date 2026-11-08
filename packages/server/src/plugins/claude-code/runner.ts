@@ -262,6 +262,28 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   try { ctx.tasks.touchHandle(`claude-code:${s.id}`, l.base ?? s.step ?? 'working') } catch { /* not registered */ }
 }
 
+/** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id) into accrue's shape. Cost stays 0: the CLI reports none. */
+function transcriptUsage(file: unknown): Record<string, ModelUsage> {
+  const mu: Record<string, ModelUsage> = {}
+  if (typeof file !== 'string') return mu
+  const ids = new Set<string>()
+  let raw = ''
+  try { raw = fs.readFileSync(file, 'utf8') } catch { return mu } // ponytail: whole-file read per turn; tail by offset if transcripts get huge
+  for (const ln of raw.split('\n')) {
+    let m: { type?: string; message?: { id?: string; model?: string; usage?: Record<string, number> } }
+    try { m = JSON.parse(ln) } catch { continue }
+    const u = m.message?.usage
+    if (m.type !== 'assistant' || !u || (m.message!.id && ids.has(m.message!.id))) continue
+    if (m.message!.id) ids.add(m.message!.id)
+    const t = (mu[m.message!.model ?? 'unknown'] ??= { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 0 } as ModelUsage)
+    t.inputTokens += u.input_tokens ?? 0
+    t.outputTokens += u.output_tokens ?? 0
+    t.cacheReadInputTokens += u.cache_read_input_tokens ?? 0
+    t.cacheCreationInputTokens += u.cache_creation_input_tokens ?? 0
+  }
+  return mu
+}
+
 /** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
 function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
   const s = l.rec
@@ -570,6 +592,8 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     setState(ctx, s, 'waiting')
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
   } else if (ev === 'Stop') {
+    s.turns++ // no SDK result on this path: a Stop is one turn
+    accrue(ctx, l, transcriptUsage(h.transcript_path))
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
       s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
