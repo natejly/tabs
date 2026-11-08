@@ -1,7 +1,7 @@
 import type { InboxItem } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { applyInbox, botNeedsYou, pendingApprovals, filterInbox, inboxCrews, inboxRowTitle, parseHref, splitSections, unreadCount } from '../renderer/src/lib/inbox'
+import { applyInbox, botNeedsYou, pendingApprovals, filterInbox, inboxCrews, inboxRowTitle, parseHref, needsYouUnread, splitSections, unreadCount } from '../renderer/src/lib/inbox'
 
 const item = (id: string, o: Partial<InboxItem> = {}): InboxItem => ({
   id, pluginId: 'p', agentId: 'a1', kind: 'result', title: id, summary: '', createdAt: 1, actionable: false, href: `chat/a1?entry=${id}`, read: false, archived: false, ...o,
@@ -61,4 +61,9 @@ test('botNeedsYou: waiting status or a pending approval for that Bot', () => {
 test('inboxRowTitle names the Bot, falling back to "Bot"', () => {
   assert.equal(inboxRowTitle(item('x', { title: 'Run a command?' }), [{ id: 'a1', name: 'Wren' }]), 'Wren: Run a command?')
   assert.equal(inboxRowTitle(item('x', { title: 'Run a command?', agentId: 'gone' }), [{ id: 'a1', name: 'Wren' }]), 'Bot: Run a command?')
+})
+
+test('needsYouUnread: an unread info is 0, an unread approval is 1', () => {
+  assert.equal(needsYouUnread([item('a', { kind: 'info' })]), 0)
+  assert.equal(needsYouUnread([item('a', { kind: 'approval' }), item('b', { kind: 'approval', read: true }), item('c', { kind: 'result' })]), 1)
 })
