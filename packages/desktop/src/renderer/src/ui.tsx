@@ -351,7 +351,8 @@ export function Tip({ label, side = 'bottom', children }: { label: ReactNode; si
   const ref = useRef<HTMLElement>(null)
   const p = children.props as Record<string, ((e: never) => void) | undefined>
   const show = () => {
-    const r = ref.current!.getBoundingClientRect()
+    const r = ref.current?.getBoundingClientRect() // null when the child dropped the ref or already unmounted
+    if (!r) return
     const cx = Math.min(Math.max(r.left + r.width / 2, 140), window.innerWidth - 140)
     setPos(side === 'right' ? { x: r.right + 10, y: r.top + r.height / 2 } : { x: cx, y: side === 'top' ? r.top - 8 : r.bottom + 8 })
   }
@@ -388,10 +389,11 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     return () => window.removeEventListener('resize', on)
   }, [])
   useLayoutEffect(() => {
-    const r = ref.current!.getBoundingClientRect()
+    const r = ref.current?.getBoundingClientRect()
+    if (!r) return
     setPos({ x: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), y: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) })
   }, [x, y, openSub, vw])
-  useEffect(() => { ref.current!.querySelector<HTMLElement>('button')?.focus() }, [])
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('button')?.focus() }, [])
   useEffect(() => {
     const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) onClose() }
     window.addEventListener('mousedown', down)
@@ -401,7 +403,8 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
     if (e.key === 'Escape') { e.preventDefault(); return onClose() }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     e.preventDefault()
-    const b = Array.from(ref.current!.querySelectorAll<HTMLElement>('button'))
+    const b = Array.from(ref.current?.querySelectorAll<HTMLElement>('button') ?? [])
+    if (!b.length) return
     const i = b.indexOf(document.activeElement as HTMLElement)
     b[(i + (e.key === 'ArrowDown' ? 1 : -1) + b.length) % b.length]?.focus()
   }
