@@ -84,7 +84,7 @@ export function Switcher() {
     return paletteCmds(all, query, voiceOn)
   }, [query, selected, resumeSetup, voiceOn, pluginRows, halted])
   const shown = q ? hits.hits : []
-  const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more), [pluginRows, query, devMode, plugins.more, plugins.enabled])
+  const more = useMemo(() => moreEntries(rowsForMore(pluginRows, desktopPlugins.ids(), plugins.enabled), query, devMode, plugins.more, devMode), [pluginRows, query, devMode, plugins.more, plugins.enabled])
   const loading = !!q && hits.q !== q && !hits.hits.length
   const settings = useMemo(() => settingsEntries(query, devMode), [query, devMode])
   const rows = useMemo(() => layout<Item>([

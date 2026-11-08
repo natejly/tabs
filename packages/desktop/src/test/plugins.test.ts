@@ -64,6 +64,11 @@ test('moreEntries: installed plugins, then New bot and New crew', () => {
   assert.equal(moreEntries(rows, 'meet').find((e) => e.pluginId === 'meetings')?.pluginId, 'meetings')
 })
 
+test('moreEntries: crews=false drops New crew', () => {
+  assert.deepEqual(moreEntries([], '', false, [], false).map((e) => e.id), ['new-bot', 'routines', 'new-routine'])
+  assert.deepEqual(moreEntries([], 'new', false, [], false).map((e) => e.id), ['new-bot', 'new-routine'])
+})
+
 test('summarizeDiff: callouts first (version, MCP URLs, skills, guide), then a file count', () => {
   const s = summarizeDiff(diff({
     version: { from: '1.0.0', to: '1.1.0' }, guideChanged: true, skills: { added: ['new-one'], removed: ['old'] },
