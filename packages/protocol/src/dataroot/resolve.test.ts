@@ -3,21 +3,51 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { resolveDataRoot } from '../dataroot.js'
+import { dataRootWarning, resolveDataRoot } from '../dataroot.js'
 
-test('resolveDataRoot: env, then a legacy dir that has data, else the new dir', () => {
-  const home = mkdtempSync(join(tmpdir(), 'bh-root-'))
-  const env = {} as NodeJS.ProcessEnv
-  assert.equal(resolveDataRoot(env, home), join(home, '.boathouse'))
-  mkdirSync(join(home, '.grokbot-clone'))
-  writeFileSync(join(home, '.grokbot-clone', 'server.json'), '{}')
-  assert.equal(resolveDataRoot(env, home), join(home, '.grokbot-clone'))
-  mkdirSync(join(home, '.boathouse'))
-  writeFileSync(join(home, '.boathouse', 'server.json'), '{}')
-  assert.equal(resolveDataRoot(env, home), join(home, '.boathouse'))
+const touch = (home: string, dir: string, ...files: string[]) => {
+  mkdirSync(join(home, dir), { recursive: true })
+  for (const f of files) writeFileSync(join(home, dir, f), '{}')
+}
+const mk = () => mkdtempSync(join(tmpdir(), 'bh-root-'))
+
+test('resolveDataRoot: env always wins', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone', 'server.db')
   assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: '/new' }, home), '/new')
   assert.equal(resolveDataRoot({ GROKBOT_DATA_ROOT: '/old' }, home), '/old')
   assert.equal(resolveDataRoot({ BOATHOUSE_DATA_ROOT: '/new', GROKBOT_DATA_ROOT: '/old' }, home), '/new')
+})
+
+test('resolveDataRoot: neither folder has data -> new default', () => {
+  const home = mk()
+  assert.equal(resolveDataRoot({}, home), join(home, '.boathouse'))
+  touch(home, '.grokbot-clone', 'server.json') // json alone is not data
+  assert.equal(resolveDataRoot({}, home), join(home, '.boathouse'))
+})
+
+test('resolveDataRoot: legacy with data, new has only a stray server.json -> legacy', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone', 'server.db')
+  touch(home, '.boathouse', 'server.json', 'settings.json')
+  assert.equal(resolveDataRoot({}, home), join(home, '.grokbot-clone'))
+  assert.equal(dataRootWarning({}, home), null)
+})
+
+test('resolveDataRoot: both folders populated, no marker -> legacy, with a warning', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone', 'server.db')
+  touch(home, '.boathouse', 'server.db', 'server.json')
+  assert.equal(resolveDataRoot({}, home), join(home, '.grokbot-clone'))
+  assert.match(dataRootWarning({}, home) ?? '', /both .* hold data/)
+})
+
+test('resolveDataRoot: migration marker in new -> new, no warning', () => {
+  const home = mk()
+  touch(home, '.grokbot-clone', 'server.db')
+  touch(home, '.boathouse', 'server.db', '.migrated-from-grokbot-clone')
+  assert.equal(resolveDataRoot({}, home), join(home, '.boathouse'))
+  assert.equal(dataRootWarning({}, home), null)
 })
 
 test('leaveAppBundle: only a cwd inside the bundle moves to the data root (and sets PYTHONDONTWRITEBYTECODE)', async () => {

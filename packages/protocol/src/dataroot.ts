@@ -6,19 +6,31 @@ export const DATA_DIR = '.boathouse'
 /** Previous data directory. Used when it already has data and the new directory does not. */
 export const LEGACY_DATA_DIR = '.grokbot-clone'
 
-const hasData = (dir: string) => existsSync(join(dir, 'server.db')) || existsSync(join(dir, 'server.json')) || existsSync(join(dir, 'settings.json'))
+/** The DB is the data. server.json and settings.json are written on every boot, so a stray start would fake "data". */
+const hasData = (dir: string) => existsSync(join(dir, 'server.db'))
+/** Written into the new dir by the owner's (future) migration; until it exists the legacy dir stays the data root. */
+export const MIGRATED_MARKER = '.migrated-from-grokbot-clone'
+const migrated = (home: string) => existsSync(join(home, DATA_DIR, MIGRATED_MARKER))
 
 /**
  * Explicit BOATHOUSE_DATA_ROOT, else GROKBOT_DATA_ROOT, else ~/.boathouse.
- * An existing ~/.grokbot-clone is kept until ~/.boathouse itself has data, so a rename does not start empty.
+ * A legacy ~/.grokbot-clone with data wins until ~/.boathouse has the migration marker, whatever else ~/.boathouse holds
+ * (a stray boot without BOATHOUSE_DATA_ROOT creates files there and must not hide the owner's chats). Nothing is moved here.
  */
 export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home = homedir()): string {
   const explicit = env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT
   if (explicit) return explicit
+  if (hasData(join(home, LEGACY_DATA_DIR)) && !migrated(home)) return join(home, LEGACY_DATA_DIR)
+  return join(home, DATA_DIR)
+}
+
+/** One loud line when both folders hold a DB and no marker says which won: new data may be splitting. Null otherwise. */
+export function dataRootWarning(env: NodeJS.ProcessEnv = process.env, home = homedir()): string | null {
+  if (env.BOATHOUSE_DATA_ROOT || env.GROKBOT_DATA_ROOT) return null
   const next = join(home, DATA_DIR)
   const prev = join(home, LEGACY_DATA_DIR)
-  if (hasData(prev) && !hasData(next)) return prev
-  return next
+  if (!hasData(prev) || !hasData(next) || migrated(home)) return null
+  return `DATA ROOT WARNING: both ${prev} and ${next} hold data; using ${prev}. Merge or remove ${next}, then create ${join(next, MIGRATED_MARKER)} to switch.`
 }
 
 /** True when `cwd` is inside the signed app bundle (`resources` or any `*.app/Contents`): a relative write there breaks the codesign seal. */
