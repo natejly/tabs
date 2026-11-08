@@ -1,3 +1,4 @@
+import { dataRootId } from '@boathouse/protocol/dataroot'
 import assert from 'node:assert/strict'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -61,6 +62,18 @@ test('websocket upgrades: no or invalid bearer subprotocol is refused; Origin nu
     server.close()
     cleanup()
   }
+})
+
+test('/health reports the data root id (not the path) to loopback callers only', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = createApp(ctx, 'tok')
+    const local = await (await app.request('/health', {}, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).json() as { dataRootId?: string }
+    assert.equal(local.dataRootId, dataRootId(ctx.cfg.dataRoot))
+    assert.ok(!JSON.stringify(local).includes(ctx.cfg.dataRoot))
+    const remote = await (await app.request('/health', {}, { incoming: { socket: { remoteAddress: '100.64.0.5' } } })).json() as object
+    assert.ok(!('dataRootId' in remote))
+  } finally { cleanup() }
 })
 
 test('CORS: Origin null gets no allow-origin header; the dev server origin does', async () => {

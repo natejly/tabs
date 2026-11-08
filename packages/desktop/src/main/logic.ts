@@ -137,3 +137,9 @@ export function rotateLog(file: string, max = 5 * 1024 * 1024): void {
     renameSync(file, `${file}.1`)
   } catch { /* rotation must not block startup */ }
 }
+
+/** Whether to adopt the server already answering on our port: it must serve the data root we expect. An old server (no id) is adopted with a warning. */
+export function attachDecision(expected: string, served: string | undefined): 'attach' | 'refuse' | 'attach-unverified' {
+  if (served === undefined) return 'attach-unverified'
+  return served === expected ? 'attach' : 'refuse'
+}

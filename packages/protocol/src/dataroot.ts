@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { createHash } from 'node:crypto'
 import { join, resolve, sep } from 'node:path'
 
 export const DATA_DIR = '.boathouse'
@@ -23,6 +24,9 @@ export function resolveDataRoot(env: NodeJS.ProcessEnv = process.env, home = hom
   if (hasData(join(home, LEGACY_DATA_DIR)) && !migrated(home)) return join(home, LEGACY_DATA_DIR)
   return join(home, DATA_DIR)
 }
+
+/** Short stable id of a data root (hash of the path, not secret). The server serves it on /health so the desktop can tell its own server from a stray one on the same port. */
+export const dataRootId = (root: string): string => createHash('sha256').update(resolve(root)).digest('hex').slice(0, 12)
 
 /** One loud line when both folders hold a DB and no marker says which won: new data may be splitting. Null otherwise. */
 export function dataRootWarning(env: NodeJS.ProcessEnv = process.env, home = homedir()): string | null {
