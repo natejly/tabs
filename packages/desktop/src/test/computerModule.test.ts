@@ -22,3 +22,12 @@ test('old paths are gone; new modules exist in plugins/computer', () => {
 test('ScreenCard imports the plugin-local screen module', () => {
   assert.match(read('plugins/computer/ScreenCard.tsx'), /from '\.\/screen'/)
 })
+
+test('screenShown: Dev mode, or a handoff click for that Bot', () => {
+  const { grantScreen, screenShown } = newScreen
+  assert.equal(screenShown(false, 'b1'), false)
+  assert.equal(screenShown(true, 'b1'), true)
+  grantScreen('b1')
+  assert.equal(screenShown(false, 'b1'), true)
+  assert.equal(screenShown(false, 'b2'), false)
+})
