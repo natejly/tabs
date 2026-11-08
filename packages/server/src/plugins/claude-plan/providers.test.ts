@@ -129,7 +129,11 @@ test('14. routes: a paired device gets 403, settings cannot enable it, /health i
 
     // switched off again: nothing to report, even on loopback
     await hit(ensureToken(root), 'PUT', '/api/claude-plan/config', { enabled: false })
-    assert.deepEqual(await (await app.request('/health', {}, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).json(), { ok: true })
+    const off = (await (await app.request('/health', {}, { incoming: { socket: { remoteAddress: '127.0.0.1' } } })).json()) as { ok: boolean; dataRootId: string; plugins?: unknown }
+    assert.equal(off.ok, true)
+    assert.equal(typeof off.dataRootId, 'string')
+    assert.equal(off.dataRootId.length, 12)
+    assert.equal('plugins' in off, false)
     // the authenticated summary carries the same map
     const sum = (await (await hit(ensureToken(root), 'GET', '/api/health/summary')).json()) as Record<string, unknown>
     assert.equal('plugins' in sum, false)
