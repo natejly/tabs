@@ -139,6 +139,8 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await expect(sh(page)).toHaveClass(/wide/)
   await expect(nav().getByRole('button', { name: 'Files', exact: true })).toBeVisible()
   await expect(sh(page).getByRole('button', { name: 'New crew', exact: true })).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+Shift+t') // New crew is Dev mode only; the fixture resets Dev mode per test
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await sh(page).getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()

@@ -97,6 +97,8 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   expect(pb!.x + pb!.width - (after!.x + after!.width)).toBeLessThan(32)
   await shot(page, 'cmd-i')
 
+  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await pane.getByRole('tab', { name: 'Computer' }).click()
   await pane.getByRole('button', { name: 'Screen', exact: true }).click()
   // A shared React key used to leak another Screen card on each poll. Hold the count.

@@ -1,6 +1,8 @@
 import { test, expect } from '../fixtures'
 
 test('Routines and New routine appear in palette without query', async ({ page }) => {
+  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
+  await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
   const list = page.locator('.palette-list')
   await expect(list).toBeVisible()

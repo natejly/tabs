@@ -9,7 +9,7 @@ import { agentStatusLabel } from '../lib/groupEntries'
 import { previewText } from '../lib/preview'
 import { botNeedsYou, pendingApprovals } from '../lib/inbox'
 import { agentForDigit } from '../lib/shortcuts'
-import { dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
+import { crewsForRail, dropOn, moveToCrew, nudge, pin, railModel, railSections, removeFromCrew, rowZone, unlistedBots, unpin, wideRail, type DropTarget, type RailSection, type Zone } from '../lib/rail'
 import { Avatar, ContextMenu, CrewAvatar, Tip, type MenuItem } from '../ui'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
@@ -105,7 +105,7 @@ export function Sidebar() {
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
-  useEffect(() => on('new-crew', () => setNaming([])), [])
+  useEffect(() => on('new-crew', () => { if (devMode) setNaming([]) }), [devMode])
   const [settingsId, setSettingsId] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   /** The New crew dialog, open with the Bots it starts with. */
@@ -126,7 +126,7 @@ export function Sidebar() {
   const crewIds = st.crews.map((s) => s.id)
   const layout = normalizeLayout(st.layout, railAgents, crewIds)
   const now = Date.now()
-  const model = railModel(railAgents, st, { keep: view === 'chat' ? selectedId : null, now, unread })
+  const model = railModel(railAgents, crewsForRail(st, devMode), { keep: view === 'chat' ? selectedId : null, now, unread })
   const isOpen = (g: Group) => !collapsed.includes(g)
   const toggle = (g: Group) => setCollapsed((c) => { const n = c.includes(g) ? c.filter((x) => x !== g) : [...c, g]; saveCollapsed(n); return n })
 
@@ -325,13 +325,13 @@ export function Sidebar() {
       edit,
       unread,
       { label: pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => apply(pinned ? unpin(layout, a.id) : pin(layout, a.id)) },
-      {
-        label: 'Move to crew', icon: 'folder', sub: [
+      ...(!devMode ? [] : [{
+        label: 'Move to crew', icon: 'folder' as const, sub: [
           ...st.crews.map((s) => ({ label: s.name, checked: s.id === mine, onSelect: () => apply(moveToCrew(layout, a.id, s.id)) })),
           { label: 'New crew…', onSelect: () => setNaming([a.id]) },
           ...(mine ? [{ label: 'Remove from crew', onSelect: () => apply(removeFromCrew(layout, a.id)) }] : []),
         ],
-      },
+      }]),
       newChat,
       ...copyId,
       'sep',

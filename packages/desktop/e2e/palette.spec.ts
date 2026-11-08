@@ -1,6 +1,9 @@
 import { test, expect, inside, boxOf, viewport, expectInside } from './fixtures'
 import type { Page } from '@playwright/test'
 
+/** New crew is a Dev mode action (cuts/dev-only-surfaces). */
+const devOn = async (page: Page) => { await page.keyboard.press('ControlOrMeta+Shift+t'); await expect(page.getByText('Dev mode on')).toBeVisible() }
+
 const open = async (page: Page) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette-list').waitFor()
@@ -33,6 +36,7 @@ async function walk(page: Page) {
 }
 
 test('palette: every item reachable by ArrowDown', async ({ page }) => {
+  await devOn(page)
   await open(page)
   expect(await page.locator('.palette-list li[role=option]').count()).toBeGreaterThan(25)
   await expect(page.getByRole('option', { name: 'New bot', exact: true })).toBeVisible()
@@ -60,6 +64,7 @@ test('palette: type-to-filter keeps every match visible', async ({ page }) => {
 })
 
 test('palette: ArrowUp from the top wraps to the last item, scrolled into view', async ({ page }) => {
+  await devOn(page)
   await open(page)
   // Sections run Bots, Actions (… Routines, New routine), Apps (Memory). Apps arrive from /api/apps after the palette opens, and the selection is an index, so wait for the final list before wrapping.
   await expect(page.locator('.palette-list li', { hasText: 'Memory' })).toBeVisible()
