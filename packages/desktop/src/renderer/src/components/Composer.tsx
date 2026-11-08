@@ -2,7 +2,8 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
-import { COMMANDS, MODE_LABEL, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
+import { displayedAutonomy } from '../lib/nav'
+import { COMMANDS, MODE_LABEL, modeLabel, type ComposerMode, composerMode, findCommand, isModeCycleKey, matchCommands, modePatch, modelChoices, nextComposerMode, parseCommand, SKIP_COPY, type PaneTab } from '../lib/commands'
 import { emit, on } from '../lib/bus'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -54,7 +55,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   onNewChat(): void
   onPane(tab: PaneTab): void
 }) {
-  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page } = useApp()
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page, settings } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const inCrew = crewId ?? (isCrew ? agentId : undefined)
   // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
@@ -407,7 +408,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           />
           <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
             onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-          {mode !== 'normal' && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={`Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Auto, Plan, Skip permissions, Normal`}>{MODE_LABEL[mode]}</button>}
+          {!isCrew && <button type="button" className="mode-label" aria-label={`${MODE_LABEL[mode]} mode on. Change mode`} aria-live="polite" onClick={cycleMode} title={modeLabel(mode, displayedAutonomy(settings), mac).title}>{MODE_LABEL[mode]}</button>}
           {!isCrew && (
             <span className="composer-model">
               <ModelField value={agents.find((x) => x.id === agentId)?.model ?? ''} none="Default" label="Model" onChange={(v) => { api.updateAgent(agentId, { model: v }).then(() => refreshAgents()).catch((e) => setError(errText(e))) }} />

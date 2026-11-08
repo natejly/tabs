@@ -2110,7 +2110,7 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-menu > summary { list-style: none; cursor: pointer; }
 .version-menu > summary::-webkit-details-marker { display: none; }
 .version-list { position: absolute; right: 0; top: 100%; z-index: 20; margin: 2px 0 0; padding: var(--s-2) var(--s-3); list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); }
-.mode-label { flex: none; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; }
+.mode-label { flex: none; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
 .mode-label:hover { text-decoration: underline; }
 .composer.mode-auto .mode-label { color: var(--text-2); }
 .composer.mode-plan .mode-label { color: var(--warn); }

@@ -27,7 +27,7 @@ test('/auto turns Auto on; Shift+Tab cycles Auto -> Plan -> Skip -> Normal -> Au
   expect(await flags(env)).toEqual([true, false, false])
   await box.press('Shift+Tab'); await confirmSkip(page); await expect(label).toHaveText('Skip permissions')
   expect(await flags(env)).toEqual([false, true, false])
-  await box.press('Shift+Tab'); await expect(label).toHaveCount(0)
+  await box.press('Shift+Tab'); await expect(label).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
   await box.press('Shift+Tab'); await expect(label).toHaveText('Auto')
   expect(await flags(env)).toEqual([false, false, true])

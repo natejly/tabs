@@ -31,7 +31,7 @@ test('#253 composer: Mod+Shift+M cycles Auto -> Plan -> Skip -> Normal -> Auto w
   await expect(label).toHaveText('Skip permissions')
   expect(await flags()).toEqual([false, true, false])
   await box.press(CHORD)
-  await expect(label).toHaveCount(0) // Normal shows no label
+  await expect(label).toHaveText('Ask')
   expect(await flags()).toEqual([false, false, false])
 
   // /skip is explicit (/skip) and asks once per chat per run: accept the confirm.
