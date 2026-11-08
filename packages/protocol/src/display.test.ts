@@ -12,6 +12,9 @@ test('approvalTitle: every gated tool gets a specific title with the Bot name, n
   assert.equal(approvalTitle({ title: SURFACE_TITLES.box_shell }, 'Wren'), "Run a command on Wren's computer") // old card without toolName
   assert.equal(approvalTitle({ title: `${SURFACE_TITLES.box_shell}?`, toolName: 'box_write_file' }, 'Wren'), "Write a file on Wren's computer?") // server adds the ?
   assert.equal(approvalTitle({ title: 'Archive 2 emails', toolName: 'box_shell' }, 'Wren'), 'Archive 2 emails') // a tool's own title wins
+  assert.equal(approvalTitle({ title: `${SURFACE_TITLES.outbound}?`, toolName: 'claude_code_start' }, 'Wren'), 'Start a Claude Code session on your computer?')
+  assert.equal(approvalTitle({ title: SURFACE_TITLES.outbound, toolName: 'claude_code_steer' }, 'Wren'), 'Send a message to a Claude Code session')
+  assert.equal(approvalTitle({ title: 'Claude Code: run QA command', toolName: 'claude_code_merge' }, 'Wren'), 'Claude Code: run QA command') // a tool's own title wins
 })
 
 test('chatScopeHint / grantHint are words, not ids', () => {
