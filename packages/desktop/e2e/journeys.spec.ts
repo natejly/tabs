@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { boxOf, expect, test } from './fixtures'
+import { boxOf, deleteBotsItCreates, expect, test } from './fixtures'
 
 /**
  * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
@@ -43,6 +43,7 @@ const openBot = async (page: Page, name: string) => {
 }
 
 test.describe.configure({ mode: 'serial' })
+deleteBotsItCreates()
 test.afterEach(async ({ page }, info) => {
   if (info.status === info.expectedStatus) return
   mkdirSync(join(ART, 'failures'), { recursive: true })

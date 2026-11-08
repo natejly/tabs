@@ -2,7 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { deleteBotsItCreates, expect, test } from './fixtures'
+
+deleteBotsItCreates()
 
 /** Adds scripted replies for one test. The fake model re-reads the file on every call. */
 function script(file: string, extra: Record<string, { match: string; tool: string; input: Record<string, unknown> }>) {
