@@ -8,7 +8,29 @@ import { createApp } from './http.js'
 import { HttpError } from './util.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import os from 'node:os'
-import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, setErrorReporter, postInstead, wakeRuns } from './errors.js'
+import { clearErrors, initErrors, installProcessHandlers, onUncaughtException, onUnhandledRejection, recentErrors, recordError, repeatedErrors, setErrorReporter, postInstead, wakeRuns, watchRepeats } from './errors.js'
+
+test('repeated soft errors: 3 of the same (scope, message) count, 50 still one per scope, another scope is a second, silent and loud never', () => {
+  clearErrors()
+  let fired = 0
+  const off = watchRepeats(() => fired++)
+  try {
+    const soft = (scope: string, msg: string) => recordError(new Error(msg), { source: 'test', scope, level: 'soft' })
+    soft('memory', 'capture lost'); soft('memory', 'capture lost')
+    assert.deepEqual(repeatedErrors(), [])
+    soft('memory', 'capture lost')
+    assert.deepEqual(repeatedErrors().map((r) => [r.scope, r.msg, r.count]), [['memory', 'capture lost', 3]])
+    for (let i = 0; i < 47; i++) soft('memory', 'capture lost')
+    assert.equal(repeatedErrors().length, 1)
+    assert.equal(repeatedErrors()[0]!.count, 50)
+    assert.equal(fired, 1) // the listener runs when the threshold is crossed, not on every repeat
+    for (let i = 0; i < 3; i++) soft('retrieval', 'llama too old')
+    assert.deepEqual(repeatedErrors().map((r) => r.scope).sort(), ['memory', 'retrieval'])
+    for (let i = 0; i < 5; i++) { recordError(new Error('x'), { source: 'test', scope: 'q', level: 'silent' }); recordError(new Error('y'), { source: 'test', scope: 'q', level: 'loud' }) }
+    assert.equal(repeatedErrors().length, 2)
+    assert.deepEqual(repeatedErrors(Date.now() + 25 * 3_600_000), []) // stopped for 24 h: gone
+  } finally { off(); clearErrors() }
+})
 
 describe('errors', { concurrency: 1 }, () => {
 const httpErr: PluginManifest = {
