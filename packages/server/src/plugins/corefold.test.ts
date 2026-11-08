@@ -9,7 +9,7 @@ import { FakeClaude, makeCtx } from '../testutil.js'
 import { defaultOn } from './registry.js'
 import { migrateFold } from './core/fold.js'
 
-const FOLDED = ['memory', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files']
+const FOLDED = ['memory', 'web', 'routines', 'agents', 'docs', 'canvas', 'files']
 const H = { authorization: 'Bearer tok' }
 const call = (app: ReturnType<typeof createApp>, method: string, path: string, body?: unknown) =>
   app.request(path, { method, headers: { ...H, ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined })
@@ -63,7 +63,7 @@ test('a stale disabledPlugins entry for a folded id: on, ready, scrubbed, audite
     assert.equal(ev.length, 1)
     assert.deepEqual(ev[0]!.data.undisabled, ['web'])
     const newly = ev[0]!.data.newlyOn as Record<string, string[]>
-    assert.ok(Object.values(newly).some((l) => l.includes('genui')))
+    assert.ok(Object.values(newly).some((l) => l.includes('files')))
   } finally { cleanup() }
 })
 
@@ -114,7 +114,7 @@ test('GATES: block removes a folded tool from a narrow Bot; children and allowli
     // allowlists stay exact
     const only = defs({ child: true, only: [T] })
     assert.ok(only.includes(T))
-    for (const id of ['memory', 'docs', 'canvas', 'genui', 'web']) for (const t of toolsOf(ctx, id)) assert.ok(!only.includes(t), `${id}:${t}`)
+    for (const id of ['memory', 'docs', 'canvas', 'web']) for (const t of toolsOf(ctx, id)) assert.ok(!only.includes(t), `${id}:${t}`)
     for (const id of FOLDED) for (const t of ctx.plugins.get(id)!.tools) assert.equal(ctx.plugins.policy(id, t.name), ctx.plugins.defaultPolicy(id, t.name))
   } finally { cleanup() }
 })
@@ -150,5 +150,24 @@ test('invariant: a built-in row (not always on, not pkg:) is defaultOn exactly w
     const mismatch = ctx.plugins.list().filter((m) => !m.alwaysOn && !m.partOfCore && m.id !== 'core' && !m.id.startsWith('pkg:') && (m.listed || !(m.hidden || m.suggestable === false || (!!m.provides?.length && !m.tools.length && !m.consumes?.length))))
       .filter((m) => defaultOn(m) !== bot.plugins!.includes(m.id)).map((m) => m.id)
     assert.deepEqual(mismatch, [])
+  } finally { cleanup() }
+})
+
+const OFF = ['deck', 'meetings', 'genui', 'codex', 'cursor']
+test('deck, meetings, genui, codex, cursor are off for a new Bot but stay installable', async () => {
+  const { ctx, app, cleanup } = mk()
+  try {
+    const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
+    for (const id of OFF) assert.ok(!bot.plugins!.includes(id) && !ctx.plugins.idsFor(bot).includes(id), id)
+    assert.ok(!ctx.plugins.get('genui')!.alwaysOn && !ctx.plugins.get('genui')!.partOfCore)
+    // explicit opt-in still works
+    const opt = ctx.agents.create({ name: 'O', instructions: 'x', plugins: ['core', 'deck'] })
+    assert.ok(ctx.plugins.idsFor(opt).includes('deck'))
+    assert.ok(ctx.plugins.activeFor(opt).some((m) => m.id === 'deck'))
+    // the Apps catalog still lists all five as available, and none claims "default on"
+    const cat = ctx.plugins.catalog(bot)
+    for (const id of OFF) assert.equal(cat.find((p) => p.id === id)?.state, id === 'meetings' ? 'needs_connection' : 'available', id) // meetings needs a transcriber key
+    const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
+    for (const id of OFF) { const r = rows.find((x) => x.id === id); assert.ok(r, id); assert.equal(r!.defaultOn, false, id) }
   } finally { cleanup() }
 })

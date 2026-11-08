@@ -2,42 +2,32 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { test } from 'node:test'
 import { recover } from './ctx.js'
-import { kvSet } from './db.js'
 import { migrateOfficeSkills, OFFICE_SKILLS } from './plugins/core/office-skills.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
-test('deck skills are pinned, enabled for existing and later Bots once, and repaired when tampered', async () => {
+test('deck skills are pinned and repaired when tampered, but no longer granted to any Bot', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const old = ctx.agents.create({ name: 'Old' })
   await recover(ctx)
   for (const s of OFFICE_SKILLS) {
     assert.equal(ctx.skills.get(s)?.source, 'builtin', s)
     assert.ok(ctx.skills.verified(s), s)
-    assert.ok(ctx.agents.get(old.id)!.skills!.includes(s), s)
-    assert.ok(ctx.agents.get(ctx.agents.ensureMain().id)!.skills!.includes(s), s)
+    assert.ok(!ctx.agents.get(old.id)!.skills?.includes(s), s)
+    assert.ok(!ctx.agents.get(ctx.agents.ensureMain().id)!.skills?.includes(s), s)
   }
   assert.match(ctx.skills.get('pptx')!.description, /PowerPoint/)
-  const late = ctx.agents.create({ name: 'Late' })
-  migrateOfficeSkills(ctx)
-  assert.ok(OFFICE_SKILLS.every((s) => ctx.agents.get(late.id)!.skills!.includes(s)))
-  // owner opt-out sticks; tampering is repaired
-  ctx.agents.update(late.id, { skills: [] })
+  // an owner's existing grant is left alone; tampering is repaired
+  const late = ctx.agents.create({ name: 'Late', skills: ['pptx'] })
   fs.appendFileSync(`${ctx.skills.dir('pptx')}/SKILL.md`, 'evil')
   migrateOfficeSkills(ctx)
-  assert.deepEqual(ctx.agents.get(late.id)!.skills, [])
+  assert.deepEqual(ctx.agents.get(late.id)!.skills, ['pptx'])
   assert.ok(ctx.skills.verified('pptx'))
   cleanup()
 })
 
-test('migrateOfficeSkills is idempotent and survives corrupt bookkeeping', () => {
+test('migrateOfficeSkills is idempotent', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  const a = ctx.agents.create({ name: 'A' })
   migrateOfficeSkills(ctx)
-  migrateOfficeSkills(ctx)
-  assert.equal(ctx.agents.get(a.id)!.skills!.filter((s) => s === 'pptx').length, 1)
-  kvSet(ctx.db, 'officeskills.granted', '{not json')
-  assert.doesNotThrow(() => migrateOfficeSkills(ctx))
-  kvSet(ctx.db, 'officeskills.granted', '"str"')
   assert.doesNotThrow(() => migrateOfficeSkills(ctx))
   cleanup()
 })
