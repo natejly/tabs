@@ -133,10 +133,12 @@ export async function recover(ctx: Ctx): Promise<void> {
     if (a) ctx.tx.add(a.id, main, { kind: 'assistant_text', text: 'A side request was interrupted by a restart. Send it again if you still need it.', streaming: false })
   }
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE '%~p%'").run()
-  ctx.tx.closeStreaming()
-  ctx.approvals.recover()
-  ctx.loop.resume() // P6; runs first, before tasks.recover or catch-up routines can start a fresh Run, which would drop the persisted queue and the interrupted-turn marker
-  ctx.tasks.recover()
+  // Each step guarded: one bad row (a disk-full day) must not crash-loop the server before it can serve /health.
+  const step = (name: string, fn: () => void) => { try { fn() } catch (e) { log.error('recover', `[recover] ${name}:`, { extra: errMsg(e) }) } }
+  step('closeStreaming', () => ctx.tx.closeStreaming())
+  step('approvals', () => ctx.approvals.recover())
+  step('loop.resume', () => ctx.loop.resume()) // P6; runs first, before tasks.recover or catch-up routines can start a fresh Run, which would drop the persisted queue and the interrupted-turn marker
+  step('tasks', () => ctx.tasks.recover())
   ctx.agents.resetStatuses()
   ctx.agents.migratePlugins() // v3 P2
   ctx.agents.migrateAutoMode()

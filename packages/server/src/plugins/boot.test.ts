@@ -45,3 +45,17 @@ test('boot -> hooks -> Stop all -> stop with every built-in: no plugin scope vio
     assert.ok(ctx.plugins.list().length >= BUILTIN.length)
   } finally { log.error = orig; cleanup() }
 })
+
+test('boot survives a throwing recovery step: logs it and still serves /health', async () => {
+  const errs: string[] = []
+  const orig = log.error
+  log.error = ((_c: string, m: string, f?: { extra?: unknown }) => { errs.push(`${m} ${String(f?.extra ?? '')}`) }) as typeof log.error
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    ctx.approvals.recover = () => { throw new Error('disk full') }
+    await recover(ctx)
+    const res = await createApp(ctx, ensureToken(root)).request('/health')
+    assert.equal(res.status, 200)
+    assert.ok(errs.some((e) => /approvals.*disk full/.test(e)))
+  } finally { log.error = orig; cleanup() }
+})
