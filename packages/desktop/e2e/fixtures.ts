@@ -151,6 +151,18 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
 })
 export { expect }
 
+/**
+ * Call in a spec file that creates Bots (UI or API): every Bot made while its tests ran is deleted afterwards, because the seeded roster is shared by the whole worker
+ * and a leaked 'Inbox Pilot' broke name matches in later specs (feat-keyboard-nav) while a leaked reply broke first-Bot clicks (wt-mem-eventlines).
+ */
+export function deleteBotsItCreates(): void {
+  let before = new Set<string>()
+  const h = (env: { token: string }) => ({ authorization: `Bearer ${env.token}`, 'content-type': 'application/json' })
+  const list = async (env: { url: string; token: string }) => (await (await fetch(`${env.url}/api/agents`, { headers: h(env) })).json() as { id: string }[]).map((b) => b.id)
+  test.beforeAll(async ({ env }) => { before = new Set(await list(env)) })
+  test.afterAll(async ({ env }) => { for (const id of await list(env)) if (!before.has(id)) await fetch(`${env.url}/api/agents/${id}`, { method: 'DELETE', headers: h(env) }).catch(() => {}) })
+}
+
 export type Box = { x: number; y: number; width: number; height: number }
 /** True when `inner` lies fully inside `outer` (1px tolerance for borders and rounding). */
 export const inside = (inner: Box, outer: Box, tol = 1) =>
