@@ -37,7 +37,14 @@ export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'auto'
 export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && (e.key === 'Tab' ? !e.metaKey && !e.ctrlKey : e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey))
 export const modePatch = (m: ComposerMode): { planMode: boolean; skipPermissions: boolean; autoMode: boolean } => ({ planMode: m === 'plan', skipPermissions: m === 'skip', autoMode: m === 'auto' })
-export const MODE_LABEL: Record<ComposerMode, string> = { normal: '', auto: 'Auto', plan: 'Plan', skip: 'Skip permissions' }
+export const MODE_LABEL: Record<ComposerMode, string> = { normal: 'Ask', auto: 'Auto', plan: 'Plan', skip: 'Skip permissions' }
+const POSTURE = { high: 'Act on its own, asks before risky things', balanced: 'A reviewer checks writes and sends', careful: 'Asks before every write', custom: 'Set by hand' } as const
+/** Composer mode label + tooltip. Normal reads "Ask": the Bot asks per the Autonomy setting, unlike Plan/Skip. */
+export function modeLabel(mode: ComposerMode, autonomy: keyof typeof POSTURE, mac: boolean): { text: string; title: string } {
+  const text = MODE_LABEL[mode]
+  const cycle = `Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Auto, Plan, Skip permissions, Normal`
+  return { text, title: mode === 'normal' ? `${text} · Autonomy: ${POSTURE[autonomy]}. ${cycle}` : cycle }
+}
 export interface Command {
   name: string
   aliases?: string[]

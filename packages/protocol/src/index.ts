@@ -465,8 +465,8 @@ export const BROWSER_AGENTS = ['default', 'openai-decisions', 'openai-ultrafast'
 export type BrowserAgent = (typeof BROWSER_AGENTS)[number]
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
-/** Attended (owner-turn) approval cards expire after this long too. */
-export const ATTENDED_APPROVAL_TTL_MS = 3_600_000
+/** Attended (owner-turn) approval cards expire after this long too. 12 h: 22 of 180 cards expired unseen at 1 h. */
+export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 /** Env var names whose values are secrets: scrubbed from spawn envs and redacted from chat text. One definition for daemon, desktop and server. */
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i

@@ -1,9 +1,10 @@
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, BudgetFeature, Proactivity, ProviderId, UsageResponse, UsageRow } from '@boathouse/protocol'
 
-/** m:ss for a remaining duration; "expired" at <= 0. */
+/** m:ss for a remaining duration (whole hours past 1 h, e.g. "11 h"); "expired" at <= 0. */
 export function formatCountdown(msRemaining: number): string {
   if (!(msRemaining > 0)) return 'expired'
+  if (msRemaining >= 3_600_000) return `${Math.floor(msRemaining / 3_600_000)} h`
   const total = Math.ceil(msRemaining / 1000)
   const m = Math.floor(total / 60)
   const s = total % 60

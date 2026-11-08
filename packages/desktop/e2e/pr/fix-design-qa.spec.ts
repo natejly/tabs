@@ -33,7 +33,7 @@ test('Shift+Tab in the composer cycles Auto -> Plan -> Skip (asks first) -> Norm
   await expect(box).toBeFocused()
   expect(await flags(env)).toEqual([false, true, false])
   await box.press('Shift+Tab')
-  await expect(label).toHaveCount(0)
+  await expect(label).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
   await box.press('Shift+Tab')
   await expect(label).toHaveText('Auto')
@@ -65,7 +65,7 @@ test('Mod+Shift+M also cycles; composer border never changes color', async ({ pa
   await expect(page.locator('.composer .mode-label')).toHaveText('Skip permissions')
   expect(await border()).toBe(idle) // skip
   await box.press(CHORD)
-  await expect(page.locator('.composer .mode-label')).toHaveCount(0)
+  await expect(page.locator('.composer .mode-label')).toHaveText('Ask')
   expect(await flags(env)).toEqual([false, false, false])
 })
 
