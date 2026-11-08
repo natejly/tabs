@@ -32,7 +32,7 @@ const plugin: PluginManifest = {
   hot: ['meeting_get'],
   outbound: [],
   untrusted: ['meeting_transcript', 'meeting_search'],
-  defaultEnabled: true,
+  defaultEnabled: false,
   collections: ['meetings', 'meeting_segments', 'meeting_speakers', 'meeting_hints'],
   guide: GUIDE,
   widgets: { 'meetings.card': { parse: parseCard, actions: {} } },
