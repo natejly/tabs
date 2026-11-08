@@ -140,6 +140,19 @@ test('expiry: attended cards expire (clock check beats a stalled timer): 410, st
   } finally { Date.now = realNow; s.cleanup() }
 })
 
+test('expiry: an attended card is still live after 1 h + 1 min (TTL is 12 h)', async () => {
+  const s = setup()
+  const realNow = Date.now
+  try {
+    assert.equal(ATTENDED_APPROVAL_TTL_MS, 12 * 3_600_000)
+    const a = await s.ask(s.agent, { command: 'ls' }, { source: 'user' })
+    const t0 = Date.now()
+    Date.now = () => t0 + 3_660_000
+    assert.equal(s.ctx.approvals.isPending(a.id), true)
+    assert.equal((await s.resolve(a.id, 'allow-once', a.hash)).status, 200)
+  } finally { Date.now = realNow; s.cleanup() }
+})
+
 test('cross-Bot: a hash from Bot A cannot approve Bot B; "always" never sweeps or grants across Bots', async () => {
   const s = setup()
   try {

@@ -157,7 +157,7 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId 
   const remaining = expiring ? approval.expiresAt! - now : Infinity
   // Display only; the server is authoritative.
   const status: Approval['status'] = approval.status === 'pending' && remaining <= 0 ? 'expired' : approval.status
-  // Unattended and Touch ID cards always show the clock; attended ones (1 hour) only in the last 5 minutes.
+  // Unattended and Touch ID cards always show the clock; attended ones (12 hours) only in the last 5 minutes.
   const showClock = expiring && (approval.unattended === true || touchid || remaining < 5 * 60_000)
   const pending = status === 'pending'
   const canRule = approval.unattended === true && (pending || status === 'expired')
