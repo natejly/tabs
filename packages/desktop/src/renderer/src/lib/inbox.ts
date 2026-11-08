@@ -10,6 +10,9 @@ export function applyInbox(list: InboxItem[], m: SseChannelMap['inbox']): InboxI
 
 export const unreadCount = (list: InboxItem[]): number => list.filter((i) => !i.archived && !i.read).length
 
+/** The bell's number: unread items that need the owner (approval/question/held), not results or files. */
+export const needsYouUnread = (list: InboxItem[]): number => list.filter((i) => !i.archived && !i.read && NEEDS_YOU.has(i.kind)).length
+
 /** Approvals still waiting on the owner (resolved ones are retracted by the server), read or not. */
 export const pendingApprovals = (list: InboxItem[]): InboxItem[] => list.filter((i) => i.kind === 'approval' && !i.archived && i.actionable)
 
