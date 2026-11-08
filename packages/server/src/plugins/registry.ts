@@ -94,7 +94,7 @@ export const toDto = (m: PluginManifest): Omit<PluginInfo, 'state' | 'error'> =>
 export class Plugins {
   private map = new Map<string, PluginManifest>()
   private factories = new Map<string, Factory>()
-  private stops: (() => void)[] = []
+  private stops: (() => unknown)[] = []
   constructor(private ctx: Ctx) {
     for (const m of BUILTIN) this.register(m)
   }
@@ -307,8 +307,19 @@ export class Plugins {
     }
     this.stops.push(startJobs(this.ctx, this.list()))
   }
-  stop(): void {
-    for (const s of this.stops.splice(0)) try { s() } catch (e) { log.error('plugin', `[plugin] stop failed: ${errMsg(e)}`) }
+  /** Runs every stop; resolves once the async ones settle, or after `timeoutMs` so a hung stop cannot hold shutdown. */
+  async stop(timeoutMs = 3000): Promise<void> {
+    const pending: Promise<unknown>[] = []
+    for (const s of this.stops.splice(0)) {
+      try {
+        const r = s()
+        if (r instanceof Promise) pending.push(r.catch((e) => log.error('plugin', `[plugin] stop failed: ${errMsg(e)}`)))
+      } catch (e) { log.error('plugin', `[plugin] stop failed: ${errMsg(e)}`) }
+    }
+    if (!pending.length) return
+    let t: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([Promise.allSettled(pending), new Promise((r) => { t = setTimeout(r, timeoutMs) })])
+    clearTimeout(t)
   }
 
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
