@@ -487,7 +487,7 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
             return st ? <Fragment key={`f-${eid}`}>{n}<FailedSteps steps={st} /></Fragment> : n
           }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
+          {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} stop={stop} turnStart={turnStart} entryAt={entryAt} />}
           {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} />} stop={stop} />)}

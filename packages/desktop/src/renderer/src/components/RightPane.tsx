@@ -339,7 +339,7 @@ function BotLibrary({ agent, onView }: { agent: Agent; onView(item: PanelItem): 
 }
 
 function Computer({ agent }: { agent: Agent }) {
-  const { tasks } = useApp()
+  const { tasks, devMode } = useApp()
   const [box, setBox] = useState<BoxResponse | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const [resetting, setResetting] = useState(false)
@@ -347,7 +347,8 @@ function Computer({ agent }: { agent: Agent }) {
   const [snapAt, setSnapAt] = useState<number | undefined>()
   const [snap, setSnap] = useState<'loading' | 'ok' | 'err'>('loading')
   const [stopping, setStopping] = useState(false)
-  const [view, setView] = useState<'terminal' | 'screen'>('screen') // Screen first; Terminal is one click away
+  const [pick, setView] = useState<'terminal' | 'screen'>('screen') // Screen first; Terminal is one click away
+  const view = devMode ? pick : 'terminal' // the screen view is Dev mode only; shell and files stay
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
   useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(false), 8000); return () => clearTimeout(h) }, [armed])
@@ -388,7 +389,7 @@ function Computer({ agent }: { agent: Agent }) {
         {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
-    {agent.kind === 'bot' && (
+    {agent.kind === 'bot' && devMode && (
       <div className="seg" role="group" aria-label="Computer view" data-testid="computer-view">
         <button aria-pressed={view === 'terminal'} onClick={() => setView('terminal')}>Terminal</button>
         <button aria-pressed={view === 'screen'} onClick={() => setView('screen')}>Screen</button>
