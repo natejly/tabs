@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataRootWarning, resolveDataRoot } from '../dataroot.js'
+import { dataRootId, dataRootWarning, resolveDataRoot } from '../dataroot.js'
 
 const touch = (home: string, dir: string, ...files: string[]) => {
   mkdirSync(join(home, dir), { recursive: true })
@@ -65,4 +65,10 @@ test('leaveAppBundle: only a cwd inside the bundle moves to the data root (and s
   const kept: NodeJS.ProcessEnv = { PYTHONDONTWRITEBYTECODE: '0' }
   leaveAppBundle(root, kept, '/x.app/Contents/Resources', () => {})
   assert.equal(kept.PYTHONDONTWRITEBYTECODE, '0')
+})
+
+test('dataRootId: 12 hex, stable, path-normalised, differs per root', () => {
+  assert.match(dataRootId('/a/b'), /^[0-9a-f]{12}$/)
+  assert.equal(dataRootId('/a/b'), dataRootId('/a/b/../b'))
+  assert.notEqual(dataRootId('/a/b'), dataRootId('/a/c'))
 })

@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dataRootId } from '@boathouse/protocol/dataroot'
 import { rememberSecret } from '@boathouse/protocol/redact'
 import { getRemoteServer } from './local-settings'
-import { isServerCommand, pidAlive, rotateLog, sseBackoffMs } from './logic'
+import { attachDecision, isServerCommand, pidAlive, rotateLog, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
@@ -32,13 +33,26 @@ function ownsLock(pid: number): boolean {
 }
 const lockedPid = (): number => { try { return Number(readFileSync(pidFile(), 'utf8')) } catch { return 0 } }
 
+/** True when a server answers /health and is ours; throws when the port is held by a Boathouse server on another data folder (a stray dev/test server would 401 every call). */
 async function healthy(): Promise<boolean> {
+  let res: Response
   try {
-    return (await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(1500) })).ok
+    res = await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(1500) })
   } catch {
     return false
   }
+  if (!res.ok || remoteServer()) return res.ok // a remote server has its own data folder
+  const served = ((await res.json().catch(() => null)) as { dataRootId?: unknown } | null)?.dataRootId
+  const verdict = attachDecision(dataRootId(dataRoot()), typeof served === 'string' ? served : undefined)
+  if (verdict === 'refuse') {
+    const msg = `port ${new URL(serverUrl()).port} is held by another Boathouse server using a different data folder. Quit it, or free the port, then restart the app.`
+    console.error('[desktop]', msg)
+    throw new Error(msg[0]!.toUpperCase() + msg.slice(1))
+  }
+  if (verdict === 'attach-unverified' && !warnedUnverified) (warnedUnverified = true, console.warn('[desktop] attached to a server that does not report its data folder (older build)'))
+  return true
 }
+let warnedUnverified = false
 
 /** Resolves once the server answers /health; spawns and supervises it if it is down (rejects only on a crash loop or quit). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
