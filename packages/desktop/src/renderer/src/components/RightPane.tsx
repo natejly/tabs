@@ -24,10 +24,10 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { codingActive, PANE_TABS, paneTabs, shownPaneTab, subagentsRunning, type PaneTab } from '../lib/paneTabs'
 import { CodingSessions, useBotSessions } from '../plugins/coding/BotCoding'
 import { useRecorder } from '../plugins/meetings/hooks'
-import { notePane } from '../lib/bus'
+import { notePane, on } from '../lib/bus'
 import { loadPaneState, rightPaneMax, savePaneState, type PaneState } from '../lib/paneState'
 import { BackgroundWorkers } from './Workers'
-import { BOX_RESET_FAIL, BOX_STOP_FAIL } from '../plugins/computer/screen'
+import { BOX_RESET_FAIL, BOX_STOP_FAIL, screenShown } from '../plugins/computer/screen'
 import { clickConfirm, resetCopy } from '../plugins/computer/boxes'
 import { ChromeImport } from '../plugins/chromeimport/ChromeImport'
 import { PlanCard } from './entries/PlanCard'
@@ -348,7 +348,9 @@ function Computer({ agent }: { agent: Agent }) {
   const [snap, setSnap] = useState<'loading' | 'ok' | 'err'>('loading')
   const [stopping, setStopping] = useState(false)
   const [pick, setView] = useState<'terminal' | 'screen'>('screen') // Screen first; Terminal is one click away
-  const view = devMode ? pick : 'terminal' // the screen view is Dev mode only; shell and files stay
+  const [, bump] = useState(0)
+  useEffect(() => { const a = on('open-pane', () => bump((n) => n + 1)); const b = on('take-control', () => bump((n) => n + 1)); return () => { a(); b() } }, []) // a handoff click grants the screen
+  const view = screenShown(devMode, agent.id) ? pick : 'terminal' // the screen view is Dev mode only (a handoff click grants it); shell and files stay
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
   useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(false), 8000); return () => clearTimeout(h) }, [armed])
@@ -389,7 +391,7 @@ function Computer({ agent }: { agent: Agent }) {
         {armed && <div className="hint">{snap === 'loading' ? <><Spinner label="Checking" /> Checking for a snapshot…</> : snap === 'err' ? "Couldn't check for a snapshot" : resetCopy(snapAt).text}</div>}
       </div>
     </section>
-    {agent.kind === 'bot' && devMode && (
+    {agent.kind === 'bot' && screenShown(devMode, agent.id) && (
       <div className="seg" role="group" aria-label="Computer view" data-testid="computer-view">
         <button aria-pressed={view === 'terminal'} onClick={() => setView('terminal')}>Terminal</button>
         <button aria-pressed={view === 'screen'} onClick={() => setView('screen')}>Screen</button>

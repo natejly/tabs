@@ -6,7 +6,7 @@ import { useApp } from '../../context'
 import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { emit, requestPane } from '../../lib/bus'
-import { requestTakeover } from './screen'
+import { grantScreen, requestTakeover } from './screen'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 
 const HANDOFF: Record<string, string> = { login: 'Sign-in', '2fa': 'Verification code', captcha: 'Captcha', payment: 'Payment', help: 'Help' }
@@ -104,7 +104,7 @@ function HandoffShot({ id, onOpen }: { id: string; onOpen: () => void }) {
 
 function Handoff({ data, state, act }: WidgetProps) {
   const id = String(data?.agentId ?? '')
-  const take = () => { requestTakeover(id); requestPane('Computer'); emit('take-control', id) }
+  const take = () => { grantScreen(id); requestTakeover(id); requestPane('Computer'); emit('take-control', id) }
   const reason = HANDOFF[String(data?.reason ?? '')] ?? 'Help'
   return (
     <Card label="Needs you">
@@ -113,7 +113,7 @@ function Handoff({ data, state, act }: WidgetProps) {
       {state === 'active' && id && <HandoffShot id={id} onOpen={take} />}
       {state === 'active' && (
         <Actions>
-          <ActionButton primary label="Open screen" onClick={() => requestPane('Computer')} />
+          <ActionButton primary label="Open screen" onClick={() => { grantScreen(id); requestPane('Computer') }} />
           <ActionButton label="Take control" onClick={take} />
           <ActionButton label="Cancel" onClick={() => void act('cancel')} />
         </Actions>
