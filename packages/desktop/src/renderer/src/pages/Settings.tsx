@@ -69,7 +69,7 @@ const NAV_MAX = () => 320
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { settings, patchSettings, reloadSettings, devMode, setDevMode, page, setPage } = useApp()
+  const { settings, patchSettings, devMode, setDevMode, page, setPage } = useApp()
   const interrupted = pending(useRecovery().items).length
   const [err, setErr] = useState<string | null>(null)
   const allowed = visibleSettingsPages(devMode)
@@ -77,18 +77,10 @@ export function Settings() {
   const cur = currentSettingsPage(page, pages.map((p) => p.id))
   const Active = PLUGIN_PAGES[cur]?.Page
 
-  /** Optimistic save (context applies it immediately); on failure show the error and roll back. */
+  /** Optimistic save (context applies it immediately); on failure show the error. patchSettings re-reads the server's settings when a write fails, so the page shows what was saved. No write-back of the old values: a reply lost to a reload or a dropped connection may mean the write did land, and the write-back would revert it. */
   const save: Save = async (patch) => {
     setErr(null)
-    const prev = Object.fromEntries(Object.keys(patch).map((k) => [k, settings[k as keyof SettingsT]])) as Partial<SettingsT>
-    try { await patchSettings(patch) } catch (e) {
-      setErr(errText(e))
-      void patchSettings(prev).catch(() => {
-        setErr(`${errText(e)}. The change couldn't be undone; showing the saved settings.`)
-        // re-read what the server has (no write)
-        void reloadSettings().catch(() => {})
-      })
-    }
+    try { await patchSettings(patch) } catch (e) { setErr(errText(e)) }
   }
 
   // ArrowUp/Down moves focus between pages; Enter / click selects.
