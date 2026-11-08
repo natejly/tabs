@@ -101,7 +101,7 @@ const WIDE_W = 264
 function defaultWidth(): number { try { return localStorage.getItem('rail-expanded') === '1' ? WIDE_W : RAIL_MIN } catch { return RAIL_MIN } }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, inboxUnread, inbox, switcherOpen, setSwitcherOpen, devMode, failedChats } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, previews, navigate, refreshAgents, inboxUnread, inboxNeeds, inbox, switcherOpen, setSwitcherOpen, devMode, failedChats } = useApp()
   const [menu, setMenu] = useState<Menu | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
@@ -411,10 +411,10 @@ export function Sidebar() {
   }, [select])
   const shownPins = model.pinned.length > 0 || !!dragId
   const pendingOk = pendingApprovals(inbox).length
-  const badgeN = pendingOk || inboxUnread
-  const badgeWhat = pendingOk ? `${pendingOk} waiting for approval` : `${inboxUnread} unread`
-  const inboxTip = badgeN > 0 ? `Inbox · ${badgeWhat}` : 'Inbox'
-  const inboxBadge = badgeN > 0 ? <span className={`badge rail-badge${pendingOk ? ' needs-you' : ''}`} aria-label={badgeWhat}>{badgeN > 99 ? '99+' : badgeN}</span> : null
+  const badgeN = pendingOk || inboxNeeds
+  const badgeWhat = pendingOk ? `${pendingOk} waiting for approval` : `${inboxNeeds} need you`
+  const inboxTip = badgeN > 0 ? `Inbox · ${badgeWhat}` : inboxUnread > 0 ? 'Inbox · unread' : 'Inbox'
+  const inboxBadge = badgeN > 0 ? <span className={`badge rail-badge${pendingOk ? ' needs-you' : ''}`} aria-label={badgeWhat}>{badgeN > 99 ? '99+' : badgeN}</span> : inboxUnread > 0 ? <span className="rail-dot" aria-label="unread" /> : null
   const navBtn = (n: (typeof FOOT)[number]) => {
     const on = view === n.view
     const open = () => setView(n.view)
@@ -485,8 +485,8 @@ export function Sidebar() {
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} />More</button></Tip>
-          : <Tile id="more" shortcut="switcher" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>}
+          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} />More</button></Tip>
+          : <Tile id="more" shortcut="switcher" label="More" tip={`Search · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>}
         {navBtn(FOOT[1]!)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}

@@ -9,7 +9,7 @@ import { replyText } from './lib/visibility'
 import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
-import { applyInbox, parseHref, unreadCount } from './lib/inbox'
+import { applyInbox, needsYouUnread, parseHref, unreadCount } from './lib/inbox'
 import { isMock, mockInboxSink } from './lib/mock'
 import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
 import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
@@ -62,6 +62,7 @@ interface AppState {
   /** Agent inbox rows (archived included) and the unread count behind the rail bell. */
   inbox: InboxItem[]
   inboxUnread: number
+  inboxNeeds: number
   /** Chat entry to scroll to and highlight once its Bot's transcript has loaded; Chat clears it. */
   focusEntry: { agentId: string; entryId: string } | null
   setFocusEntry(f: { agentId: string; entryId: string } | null): void
@@ -411,7 +412,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     },
     activity, devMode, setDevMode, page, setPage,
-    inbox, inboxUnread: unreadCount(inbox), focusEntry, setFocusEntry, openHref,
+    inbox, inboxUnread: unreadCount(inbox), inboxNeeds: needsYouUnread(inbox), focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
     offline, eventAt: (id) => seenAt.current[id],
