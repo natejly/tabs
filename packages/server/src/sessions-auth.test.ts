@@ -1,3 +1,4 @@
+import { dataRootId } from '@boathouse/protocol/dataroot'
 import assert from 'node:assert/strict'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -61,6 +62,15 @@ test('websocket upgrades: no or invalid bearer subprotocol is refused; Origin nu
     server.close()
     cleanup()
   }
+})
+
+test('/health reports the data root id, not the path', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const body = await (await createApp(ctx, 'tok').request('/health')).json() as { dataRootId?: string }
+    assert.equal(body.dataRootId, dataRootId(ctx.cfg.dataRoot))
+    assert.ok(!JSON.stringify(body).includes(ctx.cfg.dataRoot))
+  } finally { cleanup() }
 })
 
 test('CORS: Origin null gets no allow-origin header; the dev server origin does', async () => {
