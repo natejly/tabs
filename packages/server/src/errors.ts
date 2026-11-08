@@ -83,10 +83,45 @@ export function initErrors(dataRoot: string): void {
     }
     recent.splice(0, recent.length, ...seeded.slice(0, MAX))
     stats.splice(0, stats.length, ...seeded.map(stat))
+    for (const r of seeded.slice().reverse()) countRepeat(r, Date.parse(r.ts)) // oldest first; a restart keeps the count
   } catch { /* no file yet */ }
 }
 
-export function clearErrors(): void { recent.length = 0; stats.length = 0; counters.clear() }
+/**
+ * Soft errors are log-only, so a failure that repeats (memory capture, indexing, STT) never reaches the owner. This counts
+ * (scope, message) pairs over the last 24 h; Health turns a pair seen REPEAT_AT+ times into one finding per scope.
+ * ponytail: in-memory plus the seeded jsonl; messages that embed ids or times count as different pairs.
+ */
+export const REPEAT_AT = 3
+const REPEAT_MS = 24 * 3_600_000
+const REPEAT_KEYS_MAX = 500
+const repeats = new Map<string, { scope: string; msg: string; ts: number[] }>()
+let onRepeat: (() => void) | null = null
+/** Called when a pair first reaches REPEAT_AT (Health re-checks). Returns an unsubscribe. */
+export function watchRepeats(fn: () => void): () => void { onRepeat = fn; return () => { if (onRepeat === fn) onRepeat = null } }
+
+function countRepeat(r: Pick<ErrorRecord, 'scope' | 'msg' | 'level'>, at: number): void {
+  if (r.level !== 'soft' || Number.isNaN(at)) return // loud ones already reach the owner; silent ones are meant to stay in the log
+  const key = `${r.scope}\0${r.msg}`
+  const e = repeats.get(key) ?? { scope: r.scope, msg: r.msg, ts: [] }
+  e.ts = e.ts.filter((t) => at - t <= REPEAT_MS)
+  e.ts.push(at)
+  repeats.delete(key); repeats.set(key, e) // most recent last
+  if (repeats.size > REPEAT_KEYS_MAX) repeats.delete(repeats.keys().next().value!)
+  if (e.ts.length === REPEAT_AT) try { onRepeat?.() } catch { /* a listener must not break the caller */ }
+}
+
+/** One entry per scope: its most repeated message, for pairs seen REPEAT_AT+ times in the last 24 h. Clears itself 24 h after the last one. */
+export function repeatedErrors(now = Date.now()): { scope: string; msg: string; count: number }[] {
+  const best = new Map<string, { scope: string; msg: string; count: number }>()
+  for (const e of repeats.values()) {
+    const count = e.ts.filter((t) => now - t <= REPEAT_MS).length
+    if (count >= REPEAT_AT && count > (best.get(e.scope)?.count ?? 0)) best.set(e.scope, { scope: e.scope, msg: e.msg, count })
+  }
+  return [...best.values()]
+}
+
+export function clearErrors(): void { recent.length = 0; stats.length = 0; counters.clear(); repeats.clear() }
 export function recentErrors(): ErrorRecord[] { return recent.slice() }
 
 function text(err: unknown): string {
@@ -114,6 +149,7 @@ export function recordError(err: unknown, ctx: { source: string; scope?: string;
   if (recent.length > MAX) recent.pop()
   stats.unshift(stat(rec))
   if (stats.length > STATS_MAX) stats.pop()
+  countRepeat(rec, Date.now())
   log.error(rec.scope, rec.msg, { source: rec.source, level: rec.level, surface: rec.surface, ...(rec.botId ? { botId: rec.botId } : {}), ...fields })
   try { reporter.report(err, { source: rec.source, scope: rec.scope, ...(rec.botId ? { botId: rec.botId } : {}) }) } catch { /* a reporter must not break the caller */ }
   if (!root || !fs.existsSync(root)) return

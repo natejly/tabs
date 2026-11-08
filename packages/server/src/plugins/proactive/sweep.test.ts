@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { mock } from 'node:test'
 import { proactivityOf } from '../../agents.js'
 import { log } from '../../log.js'
-import { accounts, sealRefresh } from '../google/client.js'
+import { accounts, net, sealRefresh } from '../google/client.js'
 import { pickAll, pickReadable } from '../google/accounts.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
@@ -13,6 +13,7 @@ import type { Nudge } from './state.js'
 import { calSignal, DEFAULTS, getConfig, nudges, overlapOn, recordOwnerMessage, rowOf, runSweep, setConfig, sources, sweepDue } from './sweep.js'
 
 const HOUR = 3_600_000
+const real_sources = { ...sources } // run() swaps the collectors for fakes
 const NOW = Date.now()
 const mail = (id: string, o: Partial<Signal> = {}): Signal =>
   ({ source: 'gmail', key: `gmail:a:${id}`, title: `Subject ${id}`, text: 'Could you send the report?', from: 'Sam', at: NOW - HOUR, threadId: id, account: 'me@x.co', link: `https://mail.google.com/#inbox/${id}`, ...o })
@@ -203,6 +204,24 @@ test('background collectors skip accounts whose level for the service is Off', a
     accounts(ctx).put(mk('home', { perms: { gmail: 'read', calendar: 'read', drive: 'read' } }))
     assert.deepEqual(pickReadable(ctx, main, 'calendar').map((a) => a.id), ['home'])
     assert.deepEqual(pickReadable(ctx, main, 'gmail').map((a) => a.id), ['home', 'school'])
+  })
+})
+
+test('calendar and tasks sweeps make no Google call for an account whose Calendar is Off, and still call for one that is On', async () => {
+  await run(async ({ ctx, main }) => {
+    const mk = (id: string, calendar: 'off' | 'read') => ({ id, email: `${id}@x.co`, color: '#000', refresh: sealRefresh(ctx, 'r'), connectedAt: 1, perms: { gmail: 'read' as const, calendar, drive: 'off' as const } })
+    const real = net.fetch
+    const urls: string[] = []
+    net.fetch = async (u) => { urls.push(String(u)); throw new Error('stop') } // any call proves the account was not skipped
+    try {
+      accounts(ctx).put(mk('school', 'off'))
+      await real_sources.calendar(ctx, main, NOW)
+      await real_sources.gtasks(ctx, main, NOW)
+      assert.deepEqual(urls, [])
+      accounts(ctx).put(mk('home', 'read'))
+      // no OAuth client in the test ctx, so the On account fails past the permission check: proof it was not skipped
+      await assert.rejects(real_sources.calendar(ctx, main, NOW), (e: Error) => !/allows Off/.test(e.message))
+    } finally { net.fetch = real }
   })
 })
 
