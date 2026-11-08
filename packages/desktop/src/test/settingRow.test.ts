@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { DEV_ONLY_ROWS, EVERYDAY_ROWS, SettingRow, rowShown, sentenceCount } from '../renderer/src/pages/settingRow'
+import { SettingRow, rowShown, sentenceCount } from '../renderer/src/pages/settingRow'
 
 test('setting row puts the label and one sentence on the left', () => {
   const html = renderToStaticMarkup(createElement(SettingRow, {
@@ -20,8 +20,9 @@ test('setting row puts the label and one sentence on the left', () => {
 })
 
 test('dev mode gates technical rows and never shows the retired web-pages setting', () => {
-  for (const id of EVERYDAY_ROWS) assert.equal(rowShown(id, false), true, id)
-  for (const id of DEV_ONLY_ROWS) {
+  // ids are registry ids (the old DEV_ONLY_ROWS / EVERYDAY_ROWS lists, now tiers in the registry)
+  for (const id of ['general.notifications', 'models.default', 'autonomy.level', 'voice.speed', 'voice.wake', 'voice.mic', 'routines.morning', 'general.timezone', 'health.webhooks', 'general.dev-mode', 'voice.model', 'models.effort', 'models.reviewer']) assert.equal(rowShown(id, false), true, id)
+  for (const id of ['voice.stt-engine', 'voice.transcriber', 'voice.ptt', 'voice.wake-engine', 'voice.tts-engine', 'voice.pause', 'autonomy.quick-model']) {
     assert.equal(rowShown(id, false), false, id)
     assert.equal(rowShown(id, true), true, id)
   }

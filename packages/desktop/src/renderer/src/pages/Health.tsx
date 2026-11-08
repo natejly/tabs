@@ -25,7 +25,7 @@ export function HealthPage({ save }: { save: Save }) {
   )
   return (
     <>
-      <Sec title="Raw health" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
+      <Sec title="Raw health" setting="rawhealth.summary" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {s && (
           <>
@@ -41,7 +41,7 @@ export function HealthPage({ save }: { save: Save }) {
           </>
         )}
       </Sec>
-      <Sec title="Errors by surface">
+      <Sec title="Errors by surface" setting="rawhealth.errors">
         {s && !s.recent.length && <p className="hint">No recent errors</p>}
         {s && groupBySurface(s.recent).map((g) => (
           <div key={g.surface}>
@@ -57,10 +57,10 @@ export function HealthPage({ save }: { save: Save }) {
         ))}
       </Sec>
       <Sec title="Daily digest">
-        <SettingRow label="Tell me when things keep failing" desc="One inbox item a day when failures in the last 24 hours reach the threshold.">
+        <SettingRow setting="rawhealth.digest" label="Tell me when things keep failing" desc="One inbox item a day when failures in the last 24 hours reach the threshold.">
           <Switch label="Daily digest" checked={digest.enabled} onChange={(v) => void save({ healthDigest: { ...digest, enabled: v } })} />
         </SettingRow>
-        <SettingRow label="Failures needed">
+        <SettingRow setting="rawhealth.digest-threshold" label="Failures needed">
           {(id) => (
             <select id={id} value={digest.threshold} disabled={!digest.enabled} onChange={(e) => void save({ healthDigest: { ...digest, threshold: Number(e.target.value) } })}>
               {[...new Set([...THRESHOLDS, digest.threshold])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}

@@ -3,6 +3,7 @@ import { api } from '../../api'
 import { useApp } from '../../context'
 import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../../lib/memoryView'
 import { ErrorBanner, Sec } from '../../pages/common'
+import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
 import { askConfirm, Field } from '../../ui'
 
@@ -42,25 +43,26 @@ export function MemoryPage() {
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {bots.length === 0 ? <p className="hint">No Bots.</p> : (
         <>
-          <Field label="Bot">{(fid) => (
+          <Field setting="memory.bot" label="Bot">{(fid) => (
             <select id={fid} value={botId} onChange={(e) => setId(e.target.value)}>
               {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}</Field>
-          <input className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
-          <MemoryList title="This Bot" rows={own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          <MemoryList title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          {own && <Conflicts rows={rows} q={q} />}
-          {ownTree !== undefined && sharedTree !== undefined && <Summaries own={ownTree} shared={sharedTree} q={q} />}
+          <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
+          <MemoryList setting="memory.this-bot" title="This Bot" rows={own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
+          <MemoryList setting="memory.shared" title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
+          {own && <Conflicts setting="memory.conflicts" rows={rows} q={q} />}
+          {ownTree !== undefined && sharedTree !== undefined && <Summaries setting="memory.summaries" own={ownTree} shared={sharedTree} q={q} />}
         </>
       )}
       <LocalFallbackHint feature="search" />
-      {devMode && <SearchModelStatus />}
+      {rowShown('memory.search-model', devMode) && <SearchModelStatus setting="memory.search-model" />}
     </Sec>
   )
 }
 
-function MemoryList({ title, rows, q, edit, setEdit, save, del }: {
+function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
+  setting: string
   title: string
   rows: MemoryViewLine[] | null
   q: string
@@ -71,7 +73,7 @@ function MemoryList({ title, rows, q, edit, setEdit, save, del }: {
 }) {
   const shown = (rows ?? []).filter((row) => lineMatches(row, q))
   return (
-    <div className="stack gap">
+    <div className="stack gap" data-setting={setting}>
       <span className="item-title">{title}</span>
       {rows && rows.length === 0 && <span className="hint">Nothing yet.</span>}
       {rows && rows.length > 0 && shown.length === 0 && <span className="hint">No match</span>}
@@ -103,11 +105,11 @@ function MemoryList({ title, rows, q, edit, setEdit, save, del }: {
 }
 
 /** Both sides, and the question. No keep control until a run publishes one. */
-function Conflicts({ rows, q }: { rows: MemoryViewLine[]; q: string }) {
+function Conflicts({ setting, rows, q }: { setting: string; rows: MemoryViewLine[]; q: string }) {
   const all = visibleConflicts(rows, '')
   const shown = visibleConflicts(rows, q)
   return (
-    <section className="stack gap" aria-label="Conflicts">
+    <section className="stack gap" aria-label="Conflicts" data-setting={setting}>
       <span className="item-title">Conflicts</span>
       {all.length === 0 && <span className="hint">Nothing yet.</span>}
       {all.length > 0 && shown.length === 0 && <span className="hint">No match</span>}
@@ -125,9 +127,9 @@ function Conflicts({ rows, q }: { rows: MemoryViewLine[]; q: string }) {
   )
 }
 
-function Summaries({ own, shared, q }: { own: SummaryNode[] | null; shared: SummaryNode[] | null; q: string }) {
+function Summaries({ setting, own, shared, q }: { setting: string; own: SummaryNode[] | null; shared: SummaryNode[] | null; q: string }) {
   return (
-    <section className="stack gap" aria-label="Summaries">
+    <section className="stack gap" aria-label="Summaries" data-setting={setting}>
       <span className="item-title">Summaries</span>
       {own === null && shared === null ? <span className="hint">Not available yet</span> : (
         <>

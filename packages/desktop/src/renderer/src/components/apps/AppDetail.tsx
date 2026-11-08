@@ -20,7 +20,7 @@ export function Back({ onBack }: { onBack(): void }) {
 }
 
 /** Memory export/import: JSON lines, the owner's way to move memories between engines. */
-function MemoryMove() {
+function MemoryMove({ setting }: { setting: string }) {
   const [note, setNote] = useState<unknown>(null)
   const pick = useRef<HTMLInputElement>(null)
   const run = async (fn: () => Promise<string>) => { try { setNote(await fn()) } catch (e) { setNote(e) } }
@@ -34,7 +34,7 @@ function MemoryMove() {
   })
   return (
     <>
-      <button type="button" className="btn sm" onClick={exportAll}>Export</button>
+      <button type="button" className="btn sm" data-setting={setting} onClick={exportAll}>Export</button>
       <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Import…</button>
       <input ref={pick} type="file" accept=".jsonl,.txt" hidden onChange={(e) => {
         const f = e.target.files?.[0]
@@ -75,7 +75,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
   const managed = row.source ?? (row.id.startsWith('pkg:') ? row.id : undefined) // owned by a plugin package
 
   return (
-    <div className="page app-detail">
+    <div className="page app-detail" data-setting={appViews[row.id] && (row.state === 'ready' || appViews[row.id]!.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? `apps.view.${row.id}` : undefined}>
       <Back onBack={onBack} />
       <div className="page-head">
         <AppIcon icon={row.icon} name={row.name} size={52} homepage={row.homepage} />
@@ -86,7 +86,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
               {devMode && <button type="button" className="btn ghost sm" onClick={() => navigate('settings:apps')}>Change in Settings › Apps</button>}
-              {row.id === 'memory' && <MemoryMove />}</div>
+              {row.id === 'memory' && <MemoryMove setting="apps.memory-io" />}</div>
           ))}
         </div>
         <div className="page-actions">
@@ -126,7 +126,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </Sec>
       )}
 
-      {row.id === 'notify' && <NotifySetup onChanged={onChanged} />}
+      {row.id === 'notify' && <NotifySetup setting="apps.notify" onChanged={onChanged} />}
       {(() => { const V = appViews[row.id]; return V && (row.state === 'ready' || V.showWhenNotReady || viewsWhenNotReady.has(row.id)) ? <V plugin={row} onChanged={onChanged} reconnect={reconnect} /> : null })()}
 
       {extra}
@@ -141,7 +141,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </Sec>
       ) : null}
 
-      <Sec title="Used by">
+      <Sec title="Used by" setting="apps.used-by">
         {row.alwaysOn ? <p className="hint">{row.partOfCore ? 'Part of Core. On for every Bot.' : 'On for every Bot.'}</p> : <ul className="list">
           {bots.map((a) => (
             <li key={a.id}><Avatar agent={a} size="sm" /><span className="grow truncate">{a.name}</span>
@@ -150,7 +150,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </ul>}
       </Sec>
 
-      <Sec title="What it can do">
+      <Sec title="What it can do" setting="apps.tools">
         {row.tools.length === 0 ? <p className="hint">Nothing yet.</p> : (
           <ul className="list">
             {row.tools.map((t) => (
