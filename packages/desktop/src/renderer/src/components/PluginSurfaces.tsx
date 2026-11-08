@@ -2,7 +2,6 @@ import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { Sec } from '../pages/common'
-import { Tag } from '../pages/settingRow'
 import { TalkProvider } from './TalkProvider'
 
 type PanelProps = { agentId?: string }
@@ -41,6 +40,5 @@ export function PluginSettings({ place }: { place: string }) {
 export function Placed({ title, place, setting }: { title: string; place: string; /** Registry id of the whole section. */ setting?: string }) {
   const n = useDesktopPlugins().settings.filter((s) => s.place === place).length
   if (n === 0) return null
-  const sec = <Sec title={title}><PluginSettings place={place} /></Sec>
-  return setting ? <Tag setting={setting}>{sec}</Tag> : sec
+  return <Sec title={title} setting={setting}><PluginSettings place={place} /></Sec>
 }

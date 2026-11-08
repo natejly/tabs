@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { formatUptime, groupBySurface, levelBadge, type HealthSummary } from '../lib/health'
-import { SettingRow, Tag } from './settingRow'
+import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec, type Save } from './common'
 import { Switch } from '../ui'
 
@@ -25,10 +25,10 @@ export function HealthPage({ save }: { save: Save }) {
   )
   return (
     <>
-      <Sec title="Raw health" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
+      <Sec title="Raw health" setting="rawhealth.summary" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {s && (
-          <Tag setting="rawhealth.summary">
+          <>
             {stat('Crashes (24 h)', s.crashes)}
             {stat('Failed background wakes', s.failedWakes)}
             {stat('Stuck jobs', s.stuckJobs.length)}
@@ -38,11 +38,10 @@ export function HealthPage({ save }: { save: Save }) {
             <SettingRow label="Server up for"><span className="badge">{formatUptime(s.uptimeMs)}</span></SettingRow>
             {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it in Apps → Google Workspace.</p>)}
             {s.stuckJobs.map((j) => <p key={j.id} className="hint">Stuck {j.kind}: {j.title} (since {new Date(j.since).toLocaleString()})</p>)}
-          </Tag>
+          </>
         )}
       </Sec>
-      <Sec title="Errors by surface">
-        <Tag setting="rawhealth.errors">
+      <Sec title="Errors by surface" setting="rawhealth.errors">
         {s && !s.recent.length && <p className="hint">No recent errors</p>}
         {s && groupBySurface(s.recent).map((g) => (
           <div key={g.surface}>
@@ -56,7 +55,6 @@ export function HealthPage({ save }: { save: Save }) {
             </ul>
           </div>
         ))}
-        </Tag>
       </Sec>
       <Sec title="Daily digest">
         <SettingRow setting="rawhealth.digest" label="Tell me when things keep failing" desc="One inbox item a day when failures in the last 24 hours reach the threshold.">

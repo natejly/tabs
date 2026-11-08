@@ -4,7 +4,7 @@ import { useApp } from '../../context'
 import { MORNING_OFF, morningValue, withMorningChoice } from '../../lib/briefing'
 import { PLAIN } from '../../lib/plain'
 import { ErrorBanner, Sec, type Save } from '../../pages/common'
-import { SettingRow, Tag } from '../../pages/settingRow'
+import { SettingRow } from '../../pages/settingRow'
 import { Switch } from '../../ui'
 import { SchemaSettings } from '../SchemaSettings'
 
@@ -71,7 +71,7 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
           </select>
         )}
       </SettingRow>
-      {cfg.enabled && <Tag setting="routines.proactive-schema"><SchemaSettings id="proactive" save={saveSettings} /></Tag>}
+      {cfg.enabled && <SchemaSettings id="proactive" save={saveSettings} setting="routines.proactive-schema" />}
       <SettingRow setting="routines.run-now" label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
         <button className="btn" disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>Run now</button>
       </SettingRow>
@@ -84,8 +84,7 @@ function BotSchedules() {
   const { agents, setEditor } = useApp()
   const bots = agents.filter((a) => a.kind === 'bot' && !a.archived)
   return (
-    <Sec title="Each Bot's schedule">
-      <Tag setting="routines.bot-schedules">
+    <Sec title="Each Bot's schedule" setting="routines.bot-schedules">
       <p className="hint">Heartbeat, active hours and daily digest are set per Bot.</p>
       {bots.length === 0 && <span className="hint">No Bots yet.</span>}
       {bots.map((a) => (
@@ -93,7 +92,6 @@ function BotSchedules() {
           <button type="button" className="btn sm" aria-label={`Edit ${a.name}'s schedule`} onClick={() => setEditor({ agent: a, tab: 'proactivity' })}>Edit schedule</button>
         </SettingRow>
       ))}
-      </Tag>
     </Sec>
   )
 }

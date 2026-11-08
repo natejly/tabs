@@ -8,7 +8,7 @@ import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
 import { Banner, EmptyState, Field, Segmented, Skeleton, Switch } from '../ui'
 import { QuickChecks } from './SettingsVoice'
-import { SettingRow, Tag, rowShown } from './settingRow'
+import { SettingRow, rowShown } from './settingRow'
 import { shownError } from '../lib/visibility'
 import { Sec, type Save } from './common'
 
@@ -84,12 +84,12 @@ export function ModelsPage({ save }: { save: Save }) {
       <QuickChecks save={save} part="model" setting="models.quick-model" />
     </Sec>
     <Sec title="Replies"><SaveLongReplies /></Sec>
-    <Sec title="Providers">
+    <Sec title="Providers" setting="models.providers">
       <div className="stack gap">
         <p className="hint">API keys are stored encrypted and are not shown again.</p>
         <ChatGptPlan />
         <PluginSettings place="models" />
-        {!list ? <Skeleton lines={3} /> : <Tag setting="models.providers">{list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}</Tag>}
+        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => <ProviderCard key={p.id} p={p} reload={reload} />)}
         {rowShown('models.local-backend', devMode) && <LocalBackends reload={reload} />}
       </div>
       {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
@@ -336,7 +336,7 @@ function NumberInput({ id, value, min, max, int, unit, onCommit }: { id: string;
 }
 
 /** Local vs remote server, with a live connection check against the server this app is using now. */
-export function ServerSection() {
+export function ServerSection({ setting }: { setting?: string }) {
   const [remote, setRemote] = useState(false)
   const [url, setUrl] = useState('')
   const [token, setToken] = useState('')
@@ -371,7 +371,7 @@ export function ServerSection() {
   })
   return (
     <>
-      <div className="field">
+      <div className="field" data-setting={setting}>
         <span className="item-title">Current server</span>
         {!cur ? <Skeleton lines={1} /> : cur.error
           ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>

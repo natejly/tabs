@@ -24,11 +24,6 @@ export function SettingRow({ label, desc, block, setting, children }: {
   )
 }
 
-/** Wraps a block (list, card, section) as one registry row without changing layout. */
-export function Tag({ setting, children }: { setting: string; children: ReactNode }) {
-  return <div data-setting={setting} style={{ display: 'contents' }}>{children}</div>
-}
-
 /** Whether a registry row shows: dev-tier rows wait for Dev mode. A row with no registry entry never shows. */
 export function rowShown(id: string, dev: boolean): boolean {
   const e = settingsEntry(id)

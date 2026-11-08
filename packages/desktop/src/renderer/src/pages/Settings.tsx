@@ -20,7 +20,7 @@ import { shownError } from '../lib/visibility'
 import { ModelSelect, useProviders } from '../components/ModelSelect'
 import { Activity } from './Activity'
 import { ErrorBanner, Sec, type Save } from './common'
-import { SettingRow, Tag, rowShown } from './settingRow'
+import { SettingRow, rowShown } from './settingRow'
 import { LimitsPage, ModelsPage, ServerSection } from './SettingsAdvanced'
 import { ContextPage } from './SettingsContext'
 import { Placed } from '../components/PluginSurfaces'
@@ -148,8 +148,8 @@ export function Settings() {
           {cur === 'limits' && <LimitsPage save={save} />}
           {cur === 'health' && (
             <Sec title="Health">
-              <Tag setting="health.checklist"><SetupChecklist /></Tag>
-              {rowShown('health.server', devMode) && <Tag setting="health.server"><ServerSection /></Tag>}
+              <SetupChecklist setting="health.checklist" />
+              {rowShown('health.server', devMode) && <ServerSection setting="health.server" />}
               <KillSwitch />
               <LocalExecution />
               <Webhooks save={save} />
@@ -337,15 +337,13 @@ function LoopLog() {
   }, [])
   return (
     <>
-      <Sec title="Loop log">
-        <Tag setting="loop.log">
-          <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-          <div><button className="btn sm" onClick={load}>Refresh</button></div>
-          <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
-        </Tag>
+      <Sec title="Loop log" setting="loop.log">
+        <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
+        <div><button className="btn sm" onClick={load}>Refresh</button></div>
+        <pre className="pane-instructions">{lines?.length ? lines.join('\n') : lines ? 'Empty' : ''}</pre>
       </Sec>
-      <Sec title="Recent errors">
-        <Tag setting="loop.errors">{errors ? <RecentErrors rows={errors} /> : null}</Tag>
+      <Sec title="Recent errors" setting="loop.errors">
+        {errors ? <RecentErrors rows={errors} /> : null}
       </Sec>
     </>
   )
@@ -481,7 +479,7 @@ function AutonomyPage({ save, devMode }: { save: Save; devMode: boolean }) {
       <Sec title="Activity">
         <SettingRow setting="autonomy.activity-link" label="Automated actions" desc="What the Bot did on its own, with Undo.">{link('View activity', () => { openAutomatedNext(); goto('activity') })}</SettingRow>
       </Sec>
-      {rowShown('autonomy.corrections', devMode) && <Sec title="Per-action approvals"><ApprovalSection save={save} /><Tag setting="autonomy.corrections"><Corrections /></Tag><QuickChecks save={save} part="model" setting="autonomy.quick-model" /></Sec>}
+      {rowShown('autonomy.corrections', devMode) && <Sec title="Per-action approvals"><ApprovalSection save={save} /><Corrections setting="autonomy.corrections" /><QuickChecks save={save} part="model" setting="autonomy.quick-model" /></Sec>}
     </>
   )
 }
@@ -513,8 +511,8 @@ function StandingPermissions() {
   const rows = agents.flatMap((a) => (a.allowTools ?? []).map((tool) => ({ a, tool })))
   const [err, setErr] = useState<string | null>(null)
   return (
-    <Tag setting="autonomy.standing">
-      <p className="hint desc">Tools a Bot may use without asking. Sends and other forced requests still ask.</p>
+    <>
+      <p className="hint desc" data-setting="autonomy.standing">Tools a Bot may use without asking. Sends and other forced requests still ask.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {rows.length === 0 && <span className="hint">None yet.</span>}
       {rows.map(({ a, tool }) => (
@@ -523,7 +521,7 @@ function StandingPermissions() {
           <button type="button" className="btn sm ghost" aria-label={`Remove ${tool} for ${a.name}`} onClick={() => api.updateAgent(a.id, { allowTools: (a.allowTools ?? []).filter((t) => t !== tool) }).then(() => setErr(null)).catch((e) => setErr(errText(e)))}>Remove</button>
         </div>
       ))}
-    </Tag>
+    </>
   )
 }
 
@@ -533,8 +531,8 @@ function TrustedDomains({ save }: { save: Save }) {
   const [draft, setDraft] = useState('')
   const add = () => { if (draft.trim()) { void save({ trustedDomains: [...list, draft.trim()] }); setDraft('') } }
   return (
-    <Tag setting="autonomy.trusted-domains">
-      <p className="hint desc">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content. Chrome matches each entry's exact host; web fetch and search also cover its subdomains.</p>
+    <>
+      <p className="hint desc" data-setting="autonomy.trusted-domains">Web fetch, search and Chrome skip approval on these sites, even after reading untrusted content. Chrome matches each entry's exact host; web fetch and search also cover its subdomains.</p>
       {list.map((d) => (
         <div key={d} className="row gap">
           <span className="grow">{d}</span>
@@ -545,7 +543,7 @@ function TrustedDomains({ save }: { save: Save }) {
         <input className="grow" aria-label="Add a trusted domain" placeholder="github.com or *.example.org" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
         <button type="button" className="btn sm" onClick={add}>Add</button>
       </div>
-    </Tag>
+    </>
   )
 }
 
@@ -580,16 +578,14 @@ function DangerList({ save }: { save: Save }) {
       <SettingRow setting="autonomy.decide" label="Let the Bot decide" desc={settings.autonomyOverride ? 'Auto-approves tool calls except the ones checked below.' : 'Set by your autonomy level.'}>
         <Switch disabled={!settings.autonomyOverride} checked={a.decide} label="Let the Bot decide" onChange={(v) => save({ assistant: { ...a, decide: v } })} />
       </SettingRow>
-      <Tag setting="autonomy.danger">
-        {DANGER_IDS.map((id) => (
-          <label key={id} className="check"><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
-        ))}
-      </Tag>
+      {DANGER_IDS.map((id, i) => (
+        <label key={id} className="check" data-setting={i === 0 ? 'autonomy.danger' : undefined}><input type="checkbox" checked={a.danger.includes(id)} onChange={() => toggle(id)} /> {DANGER_LABELS[id]}</label>
+      ))}
     </>
   )
 }
 
-function Corrections() {
+function Corrections({ setting }: { setting: string }) {
   const { agents } = useApp()
   const main = agents.find((a) => a.isMain)
   const [rows, setRows] = useState<{ id: string; text: string; draft: string }[]>([])
@@ -610,7 +606,7 @@ function Corrections() {
     } catch (e) { setErr(errText(e)) }
   }
   return (
-    <div className="stack gap">
+    <div className="stack gap" data-setting={setting}>
       <span className="item-title">Corrections</span>
       <span className="hint desc">Corrections this Bot picked up from chat. It applies them next time.</span>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}

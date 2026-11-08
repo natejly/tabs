@@ -26,13 +26,13 @@ function TextField({ f, value, htmlId, set }: { f: Extract<Field, { kind: 'text'
 }
 
 /** Props-only renderer of a plugin's settings schema as rows (testable without the app context). */
-export function SchemaForm({ id, fields, settings, devMode, save, devOnly }: { id: string; fields: Field[]; settings: Pick<Settings, 'plugins'> & Record<string, unknown>; devMode: boolean; save: Save; devOnly?: string[] }) {
+export function SchemaForm({ id, fields, settings, devMode, save, devOnly, setting }: { id: string; /** Registry id of the group: marks its first row. */ setting?: string; fields: Field[]; settings: Pick<Settings, 'plugins'> & Record<string, unknown>; devMode: boolean; save: Save; devOnly?: string[] }) {
   return (
     <>
-      {fields.filter((f) => devMode || !devOnly?.includes(f.key)).map((f) => {
+      {fields.filter((f) => devMode || !devOnly?.includes(f.key)).map((f, i) => {
         const v = fieldValue(settings, id, f), set = (x: unknown) => save(schemaPatch(id, f.key, x))
         return (
-          <SettingRow key={f.key} label={f.label} desc={f.desc} block={f.kind === 'text' && f.multiline}>
+          <SettingRow key={f.key} setting={i === 0 ? setting : undefined} label={f.label} desc={f.desc} block={f.kind === 'text' && f.multiline}>
             {f.kind === 'toggle' ? <Switch checked={v === true} label={f.label} onChange={set} />
               : (htmlId) => f.kind === 'select' ? <select id={htmlId} value={String(v)} onChange={(e) => set(e.target.value)}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
               : f.kind === 'number' ? <input id={htmlId} type="number" min={f.min} max={f.max} value={Number(v)} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n >= f.min && n <= f.max) set(n) }} />
@@ -45,9 +45,9 @@ export function SchemaForm({ id, fields, settings, devMode, save, devOnly }: { i
 }
 
 /** The settings a plugin declares in its manifest, as rows. */
-export function SchemaSettings({ id, save }: { id: string; save: Save }) {
+export function SchemaSettings({ id, save, setting }: { id: string; save: Save; setting?: string }) {
   const { settings, devMode } = useApp()
   const [schema, setSchema] = useState<Schema>({ fields: [] })
   useEffect(() => { (schemas ??= api.plugins().catch((e) => { schemas = undefined; throw e })).then((l) => setSchema(l.find((p) => p.id === id)?.settings ?? { fields: [] })).catch(() => {}) }, [id])
-  return <SchemaForm id={id} fields={schema.fields} devOnly={schema.devOnly} settings={settings as never} devMode={devMode} save={save} />
+  return <SchemaForm id={id} fields={schema.fields} devOnly={schema.devOnly} settings={settings as never} devMode={devMode} save={save} setting={setting} />
 }

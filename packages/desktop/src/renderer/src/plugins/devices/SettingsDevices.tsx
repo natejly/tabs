@@ -7,7 +7,7 @@ import { deviceKindLabel, pairGate, pairLink } from './devices'
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, useNow } from '../../ui'
 import { Sec } from '../../pages/common'
-import { Tag, rowShown } from '../../pages/settingRow'
+import { rowShown } from '../../pages/settingRow'
 
 export function DevicesPage() {
   const { settings, patchSettings, devMode } = useApp()
@@ -21,8 +21,7 @@ export function DevicesPage() {
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
     <>
-      <Sec title="Paired devices">
-        <Tag setting="devices.paired">
+      <Sec title="Paired devices" setting="devices.paired">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
         {devices && devices.length === 0 && <EmptyState title="No devices yet" />}
@@ -53,17 +52,16 @@ export function DevicesPage() {
             )
           })}
         </ul>
-        </Tag>
       </Sec>
-      <Tag setting="devices.pair-phone"><PairDevice /></Tag>
-      <Tag setting="devices.pair-home"><PairWithHome /></Tag>
-      {rowShown('devices.capture', devMode) && <Tag setting="devices.capture"><Capture /></Tag>}
+      <PairDevice setting="devices.pair-phone" />
+      <PairWithHome />
+      {rowShown('devices.capture', devMode) && <Capture />}
     </>
   )
 }
 
 /** Also used by the first-run wizard. */
-export function PairDevice() {
+export function PairDevice({ setting }: { setting?: string } = {}) {
   const { devMode } = useApp()
   const [local, setLocal] = useState<boolean | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
@@ -124,7 +122,7 @@ export function PairDevice() {
     )
   }
   return (
-    <Sec title="Pair a phone">
+    <Sec title="Pair a phone" setting={setting}>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {body()}
     </Sec>
@@ -144,7 +142,7 @@ function PairWithHome() {
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
   }
   return (
-    <Sec title="Pair this computer with a home device">
+    <Sec title="Pair this computer with a home device" setting="devices.pair-home">
       <p className="hint">Connects this Mac to a Boathouse on another computer.</p>
       <Field label="Home address">{(id) => <input id={id} value={url} placeholder="https://home.tailnet.ts.net" onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={6} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
@@ -166,7 +164,7 @@ function Capture() {
   useEffect(load, [load])
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
-    <Sec title="Browser & Mac capture">
+    <Sec title="Browser & Mac capture" setting="devices.capture">
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <p className="hint">{st?.paired ? `Active since ${new Date(st.createdAt ?? 0).toLocaleDateString()}.` : 'Not set up.'} The token can only send captures. Install steps are in clients/README.md.</p>
       {token && (

@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { SETTINGS_CONTEXT_FIELDS, SETTINGS_REGISTRY, settingsEntry } from '@boathouse/protocol'
 import { FIELDS } from '../renderer/src/lib/context'
 import { ADVANCED_PAGES, SETTINGS_PAGES } from '../renderer/src/lib/nav'
-import { SettingRow, Tag, rowShown } from '../renderer/src/pages/settingRow'
+import { SettingRow, rowShown } from '../renderer/src/pages/settingRow'
 
 const R = path.join(import.meta.dirname, '../renderer/src')
 const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : /\.tsx$/.test(e.name) ? [path.join(d, e.name)] : [])
@@ -58,11 +58,10 @@ test('tier gating: dev rows wait for Dev mode, everything else shows, unknown id
   assert.equal(rowShown('web-pages', true), false)
 })
 
-test('a row and a block carry their registry id', () => {
+test('a row carries its registry id', () => {
   const row = renderToStaticMarkup(createElement(SettingRow, { label: 'Timezone', setting: 'general.timezone' }, createElement('select')))
   assert.match(row, /data-setting="general\.timezone"/)
   assert.equal(renderToStaticMarkup(createElement(SettingRow, { label: 'x' })).includes('data-setting'), false)
-  assert.match(renderToStaticMarkup(createElement(Tag, { setting: 'memory.shared', children: 'x' })), /data-setting="memory\.shared" style="display:contents"/)
 })
 
 test('iOS marks match the Swift Settings views', () => {
