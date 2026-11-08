@@ -822,7 +822,10 @@ button.sysline:hover { color: var(--text-2); }
 .session-card:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
 .session-card[aria-current='true'] { background: var(--surface-hover); outline: 1px solid var(--border); outline-offset: -1px; }
 @media (max-width: 1000px) {
-  .right-pane { position: absolute; top: 0; right: 0; bottom: 0; z-index: 5; box-shadow: var(--shadow-2); }
+  /* Stay in flow: an overlay hid the composer's mode/model/mic/send. Inline width from the splitter is overridden here. */
+  .right-pane { width: min(300px, 40vw) !important; max-width: none; }
+  .pane-tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .pane-tabs > * { flex: none; }
   .chat-head, .transcript { padding-inline: var(--s-4); }
   .composer-wrap { padding-inline: var(--s-4); }
 }
