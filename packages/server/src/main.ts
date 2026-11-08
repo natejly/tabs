@@ -1,4 +1,4 @@
-import { leaveAppBundle, resolveDataRoot } from '@boathouse/protocol/dataroot'
+import { dataRootWarning, leaveAppBundle, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { log } from './log.js';
 import { serve } from '@hono/node-server'
 import { installProcessHandlers } from './errors.js'
@@ -19,6 +19,8 @@ import { attachBind, LOCAL_HOST, closeExtra, listenExtra, readExtraBind } from '
 installProcessHandlers()
 const left = leaveAppBundle(resolveDataRoot()) // before anything reads or spawns relative to cwd: a write into the signed bundle breaks its seal
 if (left) log.info('server', `[server] ${left}`)
+const split = dataRootWarning()
+if (split) log.error('server', `[server] ${split}`)
 loadEnvFiles()
 rememberEnvSecrets()
 const cfg = loadConfig()
