@@ -4,7 +4,7 @@ import type { PluginManifest } from '../types.js'
 import { collectHealth, probeBins, publishHealth, RESUME_HALT, watchDisk, watchResume, watchUnattended } from './check.js'
 import { HttpError } from '../../util.js'
 import { digestItem } from './digest.js'
-import { countEvent } from '../../errors.js'
+import { countEvent, watchRepeats } from '../../errors.js'
 import { healthSummary } from './summary.js'
 import { pluginHealth } from '../pluginhealth.js'
 
@@ -51,7 +51,9 @@ const health: PluginManifest = {
     const stopWatch = watchResume(ctx, check, RESUME_CHECK_MS)
     const stopUnattended = watchUnattended(ctx, check, UNATTENDED_CHECK_MS)
     const stopDisk = watchDisk(ctx, check, DISK_CHECK_MS)
-    return () => { clearTimeout(first); clearInterval(daily); stopWatch(); stopUnattended(); stopDisk() }
+    let repeat: ReturnType<typeof setTimeout> | undefined
+    const stopRepeats = watchRepeats(() => { clearTimeout(repeat); repeat = setTimeout(check, UNATTENDED_CHECK_MS); repeat.unref() })
+    return () => { clearTimeout(repeat); stopRepeats(); clearTimeout(first); clearInterval(daily); stopWatch(); stopUnattended(); stopDisk() }
   },
   inbox: {
     // Same effect as /api/resume with resumeHaltPaused, for the row's button. Never while Stop all is on.

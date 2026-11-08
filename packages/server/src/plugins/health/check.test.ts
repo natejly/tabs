@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { FakeClaude, addMac, makeCtx } from '../../testutil.js'
 import { accounts, FULL_PERMS, scopesFor, sealRefresh } from '../google/client.js'
 import type { Ctx } from '../../ctx.js'
+import { clearErrors, recordError } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
@@ -155,6 +156,20 @@ test('an account with Calendar off is a health finding naming the account', () =
     assert.match(f!.title, /Calendar is off for school@x\.co/)
     assert.match(f!.summary, /in Apps/)
   } finally { s.cleanup() }
+})
+
+test('a repeating soft error is one finding per scope, naming the scope and message', () => {
+  const s = quiet()
+  clearErrors()
+  try {
+    for (let i = 0; i < 50; i++) recordError(new Error('capture lost'), { source: 'test', scope: 'memory', level: 'soft' })
+    for (let i = 0; i < 3; i++) recordError(new Error('llama too old'), { source: 'test', scope: 'retrieval', level: 'soft' })
+    const f = collectHealth(s.ctx, bins).filter((x) => x.id.startsWith('repeat:'))
+    assert.deepEqual(f.map((x) => x.id).sort(), ['repeat:memory', 'repeat:retrieval'])
+    assert.match(f.find((x) => x.id === 'repeat:memory')!.summary, /capture lost.*50 times/)
+    clearErrors()
+    assert.equal(collectHealth(s.ctx, bins).filter((x) => x.id.startsWith('repeat:')).length, 0)
+  } finally { clearErrors(); s.cleanup() }
 })
 
 test('health row: all clear retracts, and the next finding is a fresh unread row', () => {
