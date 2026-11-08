@@ -485,8 +485,8 @@ export function Sidebar() {
       <div className="rail-nav">
         {navBtn(FOOT[0]!)}
         {wide
-          ? <Tip label={`More · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} />More</button></Tip>
-          : <Tile id="more" shortcut="switcher" label="More" tip={`More · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>}
+          ? <Tip label={`Search · ${kbd}`} side="right"><button data-id="more" data-shortcut="switcher" className={`rail-row rail-row-nav${switcherOpen ? ' active' : ''}`} aria-label="More" aria-current={switcherOpen ? 'page' : undefined} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} />More</button></Tip>
+          : <Tile id="more" shortcut="switcher" label="More" tip={`Search · ${kbd}`} active={switcherOpen} onClick={() => setSwitcherOpen(true)}><Icon name="search" size={20} /></Tile>}
         {navBtn(FOOT[1]!)}
       </div>
       {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
