@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
 import { Field, Segmented, Switch } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
-import { SettingRow } from './settingRow'
+import { SettingRow, Tag } from './settingRow'
 import { Sec, type Save } from './common'
 
 /** The global values as one object (the server keeps three of them under `loop`). */
@@ -16,11 +16,12 @@ export const toPatch = (s: Settings, v: ResolvedContext): Partial<Settings> => {
 }
 
 /** Preset buttons and every Context field as a select. Shared by the global page and the Bot editor. */
-export function ContextFields({ value, onChange }: { value: ResolvedContext; onChange(v: ResolvedContext): void }) {
+export function ContextFields({ value, onChange, tagged }: { value: ResolvedContext; onChange(v: ResolvedContext): void; /** Mark the rows with registry ids: only the Settings page does, the Bot editor shows the same fields again. */ tagged?: boolean }) {
   const preset = presetOf(value)
+  const tag = (id: string) => (tagged ? id : undefined)
   return (
     <>
-      <div className="stack gap">
+      <div className="stack gap" data-setting={tag('context.preset')}>
         <span className="item-title">Preset</span>
         <div className="row gap">
           <Segmented<ContextPresetId | 'custom'>
@@ -32,7 +33,7 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
         <span className="hint">Lean costs less and Generous remembers more.</span>
       </div>
       {FIELDS.map((f) => (
-        <Field key={f.key} label={f.label}>
+        <Field key={f.key} setting={tag(`context.field.${f.key}`)} label={f.label}>
           {(id) => (
             <>
               <select id={id} value={value[f.key]} onChange={(e) => onChange({ ...value, [f.key]: Number(e.target.value) })}>
@@ -43,7 +44,7 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
           )}
         </Field>
       ))}
-      <Field label="Tool search">
+      <Field setting={tag('context.tool-search')} label="Tool search">
         {(id) => (
           <>
             <select id={id} value={value.toolSearch} onChange={(e) => onChange({ ...value, toolSearch: e.target.value as ToolSearchMode })}>
@@ -53,13 +54,13 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
           </>
         )}
       </Field>
-      <SettingRow label="Compaction" desc="A very long chat is shortened instead of failing.">
+      <SettingRow setting={tag('context.compaction')} label="Compaction" desc="A very long chat is shortened instead of failing.">
         <Switch checked={value.compaction} label="Compaction" onChange={(v) => onChange({ ...value, compaction: v })} />
       </SettingRow>
-      <SettingRow label="Context index" desc="Files and notes stay out of the prompt until the Bot opens them.">
+      <SettingRow setting={tag('context.index')} label="Context index" desc="Files and notes stay out of the prompt until the Bot opens them.">
         <Switch checked={value.contextIndex} label="Context index" onChange={(v) => onChange({ ...value, contextIndex: v })} />
       </SettingRow>
-      <SettingRow label="Quote relevant passages" desc="Matching notes are added to the message, with sources.">
+      <SettingRow setting={tag('context.excerpts')} label="Quote relevant passages" desc="Matching notes are added to the message, with sources.">
         <Switch checked={value.retrieveExcerpts} label="Quote relevant file passages" onChange={(v) => onChange({ ...value, retrieveExcerpts: v })} />
       </SettingRow>
     </>
@@ -67,7 +68,7 @@ export function ContextFields({ value, onChange }: { value: ResolvedContext; onC
 }
 
 /** What the prompt weighs under these (unsaved) values, from the server's own breakdown. */
-export function ContextPreview({ agentId, value }: { agentId: string; value: ResolvedContext }) {
+export function ContextPreview({ agentId, value, tagged }: { agentId: string; value: ResolvedContext; tagged?: boolean }) {
   const [data, setData] = useState<ContextResponse | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const key = JSON.stringify(value)
@@ -81,7 +82,7 @@ export function ContextPreview({ agentId, value }: { agentId: string; value: Res
   const rows = data?.breakdown.filter((b) => b.label !== 'Conversation') ?? []
   const total = rows.reduce((n, r) => n + r.tokens, 0)
   return (
-    <div className="card stack gap" role="group" aria-label="Prompt size preview">
+    <div className="card stack gap" role="group" aria-label="Prompt size preview" data-setting={tagged ? 'context.preview' : undefined}>
       <div className="row gap"><strong className="grow">Prompt size</strong><span className="tnum">{data ? `~${total.toLocaleString()} tokens` : '…'}</span></div>
       {err && <div className="error-text" role="alert">{err}</div>}
       {rows.map((r) => (
@@ -107,19 +108,19 @@ export function ContextPage({ save }: { save: Save }) {
   const reset = (id: string) => api.updateAgent(id, { context: {} }).then(refreshAgents).catch((e) => setErr(errText(e)))
   return (
     <Sec title="Context">
-      <SettingRow label="Conversation tree" desc="Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.">
+      <SettingRow setting="context.tree" label="Conversation tree" desc="Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.">
         <Switch checked={settings.loop.ctxtree ?? false} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </SettingRow>
-      <ContextFields value={global} onChange={(v) => save(toPatch(settings, v))} />
-      <SchemaSettings id="retrieval" save={save} />
+      <ContextFields tagged value={global} onChange={(v) => save(toPatch(settings, v))} />
+      <Tag setting="context.retrieval"><SchemaSettings id="retrieval" save={save} /></Tag>
       {bots.length > 0 && (
         <>
-          <Field label="Preview for">{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
-          {botId && <ContextPreview agentId={botId} value={global} />}
+          <Field setting="context.preview-for" label="Preview for">{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>
+          {botId && <ContextPreview tagged agentId={botId} value={global} />}
         </>
       )}
       {err && <div className="error-text" role="alert">{err}</div>}
-      <div className="stack gap">
+      <div className="stack gap" data-setting="context.overrides">
         <span className="item-title">Per-Bot overrides</span>
         <table className="table">
           <thead><tr><th>Bot</th><th>Context</th><th /></tr></thead>

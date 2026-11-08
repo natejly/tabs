@@ -3,6 +3,7 @@ import { api } from '../../api'
 import { useApp } from '../../context'
 import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../../lib/memoryView'
 import { ErrorBanner, Sec } from '../../pages/common'
+import { Tag, rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
 import { askConfirm, Field } from '../../ui'
 
@@ -42,20 +43,20 @@ export function MemoryPage() {
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {bots.length === 0 ? <p className="hint">No Bots.</p> : (
         <>
-          <Field label="Bot">{(fid) => (
+          <Field setting="memory.bot" label="Bot">{(fid) => (
             <select id={fid} value={botId} onChange={(e) => setId(e.target.value)}>
               {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}</Field>
-          <input className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
-          <MemoryList title="This Bot" rows={own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          <MemoryList title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          {own && <Conflicts rows={rows} q={q} />}
-          {ownTree !== undefined && sharedTree !== undefined && <Summaries own={ownTree} shared={sharedTree} q={q} />}
+          <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Tag setting="memory.this-bot"><MemoryList title="This Bot" rows={own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} /></Tag>
+          <Tag setting="memory.shared"><MemoryList title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} /></Tag>
+          {own && <Tag setting="memory.conflicts"><Conflicts rows={rows} q={q} /></Tag>}
+          {ownTree !== undefined && sharedTree !== undefined && <Tag setting="memory.summaries"><Summaries own={ownTree} shared={sharedTree} q={q} /></Tag>}
         </>
       )}
       <LocalFallbackHint feature="search" />
-      {devMode && <SearchModelStatus />}
+      {rowShown('memory.search-model', devMode) && <Tag setting="memory.search-model"><SearchModelStatus /></Tag>}
     </Sec>
   )
 }

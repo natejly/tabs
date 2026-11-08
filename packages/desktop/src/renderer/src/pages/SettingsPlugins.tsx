@@ -112,7 +112,7 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
     return confirmText(slot.id, from, next) ? setAsk({ slot, to }) : set(slot, to)
   }
   return (
-    <section className="stack gap" aria-label="Engines">
+    <section className="stack gap" aria-label="Engines" data-setting="apps.engines">
       <h3 className="sec-title">Engines</h3>
       <p className="hint desc">Which implementation runs each capability. Changing one takes effect at the next turn.</p>
       <ul className="list">{visibleSlots(slots).filter((s) => s.id !== 'local-runtime').map((s) => {

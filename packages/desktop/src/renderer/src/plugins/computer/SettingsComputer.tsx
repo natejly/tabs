@@ -18,7 +18,7 @@ export function ComputerRuntime({ value, appleAvailable, note, onChange }: {
 }) {
   return (
     <>
-      <SettingRow label="Bot computers run in" desc="Where a Bot's screen and files live.">
+      <SettingRow setting="computer.runtime" label="Bot computers run in" desc="Where a Bot's screen and files live.">
         {(id) => (
           <select id={id} value={value} onChange={(e) => onChange(e.target.value as 'docker' | 'apple-container')}>
             <option value="docker">Docker</option>
@@ -108,7 +108,7 @@ function BotComputers() {
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {note && <p className="hint" role="status">{note}</p>}
       {!rows ? null : rows.length === 0 ? <EmptyState title="No Bots yet" /> : (
-        <ul className="plain">
+        <ul className="plain" data-setting="computer.boxes">
           {rows.map((b) => {
             const on = b.state === 'running', mine = armed?.id === b.agentId ? armed.kind : null, off = busy !== null || b.state === 'unavailable'
             const reset = resetCopy(b.snapshotAt)
@@ -147,7 +147,7 @@ function BotComputers() {
           })}
         </ul>
       )}
-      <SettingRow label="Unused storage" desc="Removes files left behind by deleted Bots. Other Docker data is never touched.">
+      <SettingRow setting="computer.unused-storage" label="Unused storage" desc="Removes files left behind by deleted Bots. Other Docker data is never touched.">
         {orphan
           ? <><button className="btn sm danger" onClick={() => arm('', 'orphans', async () => { const r = await api.cleanupOrphans(); setNote(r.removed.length ? `Removed ${r.removed.length} unused volume${r.removed.length === 1 ? '' : 's'}.` : 'Nothing to clean up.') })}>Confirm clean up</button><button className="btn sm" onClick={() => setArmed(null)}>Cancel</button></>
           : <button className="btn sm" disabled={busy !== null} onClick={() => arm('', 'orphans', async () => {})}>Clean up unused storage</button>}

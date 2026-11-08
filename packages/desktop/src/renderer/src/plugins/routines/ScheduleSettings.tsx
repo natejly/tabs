@@ -4,7 +4,7 @@ import { useApp } from '../../context'
 import { MORNING_OFF, morningValue, withMorningChoice } from '../../lib/briefing'
 import { PLAIN } from '../../lib/plain'
 import { ErrorBanner, Sec, type Save } from '../../pages/common'
-import { SettingRow } from '../../pages/settingRow'
+import { SettingRow, Tag } from '../../pages/settingRow'
 import { Switch } from '../../ui'
 import { SchemaSettings } from '../SchemaSettings'
 
@@ -29,7 +29,7 @@ export function MorningNote() {
   return (
     <>
       <ErrorBanner error={err} onRetry={() => saveChoice(morningValue(cfg.morning))} onDismiss={() => setErr(null)} />
-      <SettingRow label={PLAIN.morningLabel} desc={PLAIN.morningHint}>
+      <SettingRow setting="routines.morning" label={PLAIN.morningLabel} desc={PLAIN.morningHint}>
         {(id) => (
           <select id={id} aria-label={PLAIN.morningLabel} value={morningValue(cfg.morning)} onChange={(e) => saveChoice(e.target.value)}>
             <option value={MORNING_OFF}>Off</option>
@@ -61,18 +61,18 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <SettingRow label="Proactive check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in the Inbox when something needs you. It never sends or books anything.">
+      <SettingRow setting="routines.proactive" label="Proactive check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in the Inbox when something needs you. It never sends or books anything.">
         <Switch checked={cfg.enabled} label="Proactive check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
       </SettingRow>
-      <SettingRow label="Check every" desc="How often it looks.">
+      <SettingRow setting="routines.proactive-every" label="Check every" desc="How often it looks.">
         {(id) => (
           <select id={id} aria-label="Check every" value={cfg.everyHours} disabled={!cfg.enabled} onChange={(e) => save({ ...cfg, everyHours: Number(e.target.value) })}>
             {(CHECK_HOURS.includes(cfg.everyHours) ? CHECK_HOURS : [cfg.everyHours, ...CHECK_HOURS]).map((h) => <option key={h} value={h}>{h === 1 ? '1 hour' : `${h} hours`}</option>)}
           </select>
         )}
       </SettingRow>
-      {cfg.enabled && <SchemaSettings id="proactive" save={saveSettings} />}
-      <SettingRow label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
+      {cfg.enabled && <Tag setting="routines.proactive-schema"><SchemaSettings id="proactive" save={saveSettings} /></Tag>}
+      <SettingRow setting="routines.run-now" label="Run a check now" desc={ran ?? 'Runs one check immediately.'}>
         <button className="btn" disabled={!cfg.enabled || ran === 'Checking…'} onClick={run}>Run now</button>
       </SettingRow>
     </>
@@ -85,6 +85,7 @@ function BotSchedules() {
   const bots = agents.filter((a) => a.kind === 'bot' && !a.archived)
   return (
     <Sec title="Each Bot's schedule">
+      <Tag setting="routines.bot-schedules">
       <p className="hint">Heartbeat, active hours and daily digest are set per Bot.</p>
       {bots.length === 0 && <span className="hint">No Bots yet.</span>}
       {bots.map((a) => (
@@ -92,6 +93,7 @@ function BotSchedules() {
           <button type="button" className="btn sm" aria-label={`Edit ${a.name}'s schedule`} onClick={() => setEditor({ agent: a, tab: 'proactivity' })}>Edit schedule</button>
         </SettingRow>
       ))}
+      </Tag>
     </Sec>
   )
 }
