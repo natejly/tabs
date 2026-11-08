@@ -45,15 +45,18 @@ const server = serve({ fetch: app.fetch, port: cfg.port, hostname: LOCAL_HOST },
 })
 server.on('upgrade', onUp)
 
-const shutdown = () => {
+let stopping = false
+const shutdown = async () => {
+  if (stopping) return // SIGINT then SIGTERM must not run it twice
+  stopping = true
   stopBackups()
   ctx.tasks.stop()
-  ctx.plugins.stop()
+  await ctx.plugins.stop() // async stops (child kill escalation) get up to 3 s before exit
   ctx.scheduler.stop()
   closeExtra()
   server.close()
   ctx.db.close()
   process.exit(0)
 }
-process.on('SIGINT', shutdown)
-process.on('SIGTERM', shutdown)
+process.on('SIGINT', () => void shutdown())
+process.on('SIGTERM', () => void shutdown())
