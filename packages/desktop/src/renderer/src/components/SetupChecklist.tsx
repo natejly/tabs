@@ -6,7 +6,7 @@ import { TAILSCALE_DOWNLOAD } from './onboarding/cards'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
-export function SetupChecklist({ compact }: { compact?: boolean }) {
+export function SetupChecklist({ compact, setting }: { compact?: boolean; setting?: string }) {
   const [s, setS] = useState<SetupBoxStatus | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -40,7 +40,7 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
       : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, ...(ts.connected && serve ? { action: { label: 'Turn on access', run: async () => setTs(await serve()) } } : {}) })
   }
   return (
-    <div className="stack gap">
+    <div className="stack gap" data-setting={setting}>
       {rows.map((r) => <Row key={r.title} r={r} onErr={setErr} open={open} setOpen={setOpen} />)}
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
     </div>

@@ -140,7 +140,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('voice.on-device', 'On-device transcription', 'general', { g: 'voice', scope: 'mac', key: 'voice.transcriber', kw: ['apple', 'local'] }),
   e('voice.mic', 'Microphone', 'general', { g: 'voice', scope: 'mac', kw: ['permission', 'access'] }),
   e('voice.stt-engine', 'Dictation engine', 'advanced/voice-engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.stt', kw: ['whisper', 'openai', 'transcription'] }),
-  e('voice.transcriber', 'Local transcription model', 'advanced/voice-engines', { g: 'engines', scope: 'mac', tier: 'dev', kw: ['whisper.cpp', 'model size', 'homebrew'] }),
+  e('voice.transcriber', 'Local transcription model', 'advanced/voice-engines', { g: 'engines', scope: 'mac', tier: 'dev', cond: true, kw: ['whisper.cpp', 'model size', 'homebrew'] }),
   e('voice.setup-key', 'Dictation setup', 'advanced/voice-engines', { g: 'engines', scope: 'mac', tier: 'dev', cond: true, kw: ['openai key'] }),
   e('voice.shortcut', 'Open voice shortcut', 'general', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.shortcut', kw: ['fn', 'hotkey'] }),
   e('voice.ptt', 'Push-to-talk', 'advanced/voice-engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.pttShortcut', kw: ['input monitoring', 'fn'] }),

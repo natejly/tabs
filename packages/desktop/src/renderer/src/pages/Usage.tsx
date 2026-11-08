@@ -6,7 +6,7 @@ import { useApp } from '../context'
 import { isMock, mockUsage } from '../lib/mock'
 import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS, spendLabel, summarizeUsage } from '../lib/format'
 import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch } from '../ui'
-import { SettingRow, Tag, rowShown } from './settingRow'
+import { SettingRow, rowShown } from './settingRow'
 import { ErrorBanner, Sec } from './common'
 
 const DAY_OPTIONS = [{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]
@@ -95,7 +95,7 @@ export function Usage() {
       <div className="page-head">
         <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
-          <Tag setting="usage.range"><Segmented label="Range" value={days} options={DAY_OPTIONS} onChange={setDays} /></Tag>
+          <Segmented setting="usage.range" label="Range" value={days} options={DAY_OPTIONS} onChange={setDays} />
           <button className="btn" onClick={() => { setData(null); void load() }}>Refresh</button>
         </div>
       </div>
@@ -111,8 +111,7 @@ export function Usage() {
       )}
 
       {!unavailable && (<>
-      <Sec title="Today">
-        <Tag setting="usage.today">
+      <Sec title="Today" setting="usage.today">
         {!data && !error ? <SkeletonList rows={3} /> : data && (
           <div className="stack gap-1">
             <div className="stack gap-1">
@@ -133,7 +132,6 @@ export function Usage() {
             )}
           </div>
         )}
-        </Tag>
       </Sec>
 
       <section className="sec" data-setting="usage.chart">
@@ -154,24 +152,24 @@ export function Usage() {
                 )
               })}
             </div>
-            <Tag setting="usage.by-bot"><BreakdownTable title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} /></Tag>
-            {rowShown('usage.by-source', devMode) && <Tag setting="usage.by-source"><BreakdownTable title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} /></Tag>}
+            <BreakdownTable setting="usage.by-bot" title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} />
+            {rowShown('usage.by-source', devMode) && <BreakdownTable setting="usage.by-source" title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} />}
             {data.rows.some((r) => r.priced === false) && <p className="hint desc">Some models have no known price: their tokens are counted, their cost shows as —, and daily caps only count models with a known price.</p>}
           </div>
         ))}
       </section>
       </>)}
 
-      {data?.breakdown && <Sec title="Details"><Tag setting="usage.details"><Details data={data} /></Tag></Sec>}
+      {data?.breakdown && <Sec title="Details" setting="usage.details"><Details data={data} /></Sec>}
 
       <BudgetEditor spend={limitRows} />
     </>
   )
 }
 
-function BreakdownTable({ title, rows }: { title: string; rows: { key: string; name: string; usd: number; inputTokens: number; outputTokens: number; cacheTokens: number; priced: number; unpriced: number }[] }) {
+function BreakdownTable({ setting, title, rows }: { setting: string; title: string; rows: { key: string; name: string; usd: number; inputTokens: number; outputTokens: number; cacheTokens: number; priced: number; unpriced: number }[] }) {
   return (
-    <table className="table">
+    <table className="table" data-setting={setting}>
       <thead><tr><th>{title}</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache</th><th className="num">Spend</th></tr></thead>
       <tbody>
         {rows.map((r) => (

@@ -5,7 +5,7 @@ import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
 import { Field, Segmented, Switch } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
-import { SettingRow, Tag } from './settingRow'
+import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
 
 /** The global values as one object (the server keeps three of them under `loop`). */
@@ -112,7 +112,7 @@ export function ContextPage({ save }: { save: Save }) {
         <Switch checked={settings.loop.ctxtree ?? false} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </SettingRow>
       <ContextFields tagged value={global} onChange={(v) => save(toPatch(settings, v))} />
-      <Tag setting="context.retrieval"><SchemaSettings id="retrieval" save={save} /></Tag>
+      <SchemaSettings id="retrieval" save={save} setting="context.retrieval" />
       {bots.length > 0 && (
         <>
           <Field setting="context.preview-for" label="Preview for">{(id) => <select id={id} value={botId} onChange={(e) => setBotId(e.target.value)}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}</Field>

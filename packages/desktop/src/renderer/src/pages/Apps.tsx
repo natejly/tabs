@@ -20,7 +20,7 @@ import { EmptyState, SkeletonList } from '../ui'
 import { visibleSlots } from '../lib/capabilities'
 import { ErrorBanner } from './common'
 import { Catalog, Engines, PluginAdmin } from './SettingsPlugins'
-import { Tag, rowShown } from './settingRow'
+import { rowShown } from './settingRow'
 
 type Open = { type: 'app'; id: string; connect?: boolean; account?: string } | { type: 'skill'; name: string } | null
 
@@ -71,7 +71,7 @@ export function Apps() {
   // cursor and codex are app cards; it keeps the same whole-app switch as when it lived under Plugins
   const isPlugin = !!row && (row.kind === 'builtin' && !row.app || row.id.startsWith('pkg:') || row.id === 'cursor' || row.id === 'codex')
   const reviewer = review && <ReviewDialog stage={review} onClose={() => setReview(null)} onDone={load} />
-  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{row.id === 'codex' && <Tag setting="apps.codex-status"><CodexStatus /></Tag>}{isPlugin ? <Tag setting="apps.plugin-admin"><PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /></Tag> : undefined}</>} />{reviewer}</>
+  if (open?.type === 'app' && row) return <><AppDetail row={row} onBack={back} onChanged={load} autoConnect={open.connect} reconnect={open.account} onOpen={(id) => setOpen({ type: 'app', id })} extra={<>{row.id === 'codex' && <CodexStatus setting="apps.codex-status" />}{isPlugin ? <PluginAdmin r={row} onBack={back} reload={load} onStage={setReview} /> : undefined}</>} />{reviewer}</>
   if (open?.type === 'skill') return <SkillDetail name={open.name} onBack={back} onChanged={load} />
 
   const g = groupPage(rows ?? [], q, devMode)

@@ -7,9 +7,9 @@ import { Banner } from '../ui'
 
 export type Save = (patch: Partial<Settings>) => Promise<void>
 
-export function Sec({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+export function Sec({ title, children, actions, setting }: { title: string; children: ReactNode; actions?: ReactNode; /** Registry id of the whole section (the marker sits on the element the page CSS styles, never on a wrapper). */ setting?: string }) {
   return (
-    <section className="sec" aria-label={title}>
+    <section className="sec" aria-label={title} data-setting={setting}>
       {actions
         ? <div className="sec-head row" style={{ justifyContent: 'space-between' }}><h2 className="sec-title">{title}</h2><div className="row">{actions}</div></div>
         : <h2 className="sec-title">{title}</h2>}

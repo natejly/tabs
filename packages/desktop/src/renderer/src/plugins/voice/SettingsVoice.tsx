@@ -11,7 +11,7 @@ import { TranscriberFields } from '../../components/TranscriberFields'
 import { LocalFallbackHint } from '../../components/LocalFallbacks'
 import { Switch } from '../../ui'
 import { useApp } from '../../context'
-import { SettingRow, Tag, rowShown } from '../../pages/settingRow'
+import { SettingRow, rowShown } from '../../pages/settingRow'
 import { ShortcutField } from '../../pages/ShortcutField'
 import type { Save } from '../../pages/common'
 
@@ -149,7 +149,7 @@ export function VoiceAdvanced() {
           </select>
         )}
       </SettingRow>
-      <Tag setting="voice.transcriber"><TranscriberFields info={info} setInfo={setInfo} refresh={refresh} hideSelect /></Tag>
+      <TranscriberFields setting="voice.transcriber" info={info} setInfo={setInfo} refresh={refresh} hideSelect />
       {info && !info.dictation.available && (
         <SettingRow setting="voice.setup-key" label="Dictation setup" desc="Needs an OpenAI key, or a local model.">
           {!keying

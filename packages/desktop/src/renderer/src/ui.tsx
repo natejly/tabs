@@ -144,7 +144,9 @@ export function Switch({ checked, onChange, label, disabled }: {
 export const Kbd = ({ children }: { children: ReactNode }) => <kbd className="kbd">{children}</kbd>
 export const Spinner = ({ label = 'Loading' }: { label?: string }) => <span className="spinner" role="status" aria-label={label} />
 
-export function Segmented<T extends string>({ value, options, onChange, label }: {
+export function Segmented<T extends string>({ value, options, onChange, label, setting }: {
+  /** Registry id of this row (see pages/settingRow.tsx). */
+  setting?: string
   value: T
   options: { value: T; label: ReactNode }[] | readonly T[]
   onChange: (v: T) => void
@@ -152,7 +154,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 }) {
   const opts = (options as unknown[]).map((o) => (typeof o === 'string' ? { value: o as T, label: o } : (o as { value: T; label: ReactNode })))
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
+    <div className="seg" role="radiogroup" aria-label={label} data-setting={setting}>
       {opts.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
