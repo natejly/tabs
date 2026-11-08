@@ -72,6 +72,27 @@ export function revertChange(prev: string, ver: string, cur: string): string | n
   return lines.join('\n')
 }
 
+/** Whole-line match of `old` ignoring leading/trailing whitespace per line. Unique hit: `body` with `repl` swapped in (re-indented, CRLF kept). No hit: `line` of old's first line, if it occurs. */
+function looseMatch(body: string, old: string, repl: string): { body?: string; line?: number } {
+  const lines = body.split('\n')
+  const ol = old.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+  const at: number[] = []
+  for (let i = 0; i + ol.length <= lines.length; i++) if (ol.every((l, k) => l.trim() === lines[i + k]!.trim())) at.push(i)
+  if (at.length !== 1) {
+    const first = ol[0]!.trim()
+    const j = first ? lines.findIndex((l) => l.trim() === first) : -1
+    return at.length ? {} : { line: j < 0 ? undefined : j + 1 }
+  }
+  const i = at[0]!
+  const lead = (l: string) => /^[ \t]*/.exec(l)![0]
+  const want = lead(lines[i]!), had = lead(ol[0]!)
+  const cr = lines[i]!.endsWith('\r') ? '\r' : ''
+  const nl = repl.replace(/\r\n/g, '\n').replace(old.endsWith('\n') ? /\n$/ : /$^/, '').split('\n')
+    .map((l) => (l.trim() && l.startsWith(had) ? want + l.slice(had.length) : l) + cr)
+  lines.splice(i, ol.length, ...nl)
+  return { body: lines.join('\n') }
+}
+
 /** Shared by canvas and files: versions, restore, atomic str_replace ops, stale-base handling, title cap. Both publish on the 'canvas' SSE channel (panel tabs match by id). */
 export function versioned<T extends VItem>(s: VSpec) {
   type Row = { id: string; agentId: string; version: number; createdAt: number; author: 'agent' | 'owner'; [k: string]: unknown }
@@ -123,6 +144,11 @@ export function versioned<T extends VItem>(s: VSpec) {
       if (o.op === 'str_replace') {
         const old = str(o.old, 'old')
         const n = old ? body.split(old).length - 1 : 0
+        if (n === 0 && old) { // models drop indentation / CRLF: accept a line-trimmed match only when it is unique
+          const hit = looseMatch(body, old, str(o.new, 'new'))
+          if (hit.body !== undefined) { body = hit.body; return }
+          if (hit.line) throw new Error(`Op ${i + 1}: "old" not found; its first line appears at line ${hit.line} but the lines after it differ. Re-read the ${s.noun}.`)
+        }
         if (n !== 1) throw new Error(`Op ${i + 1}: "old" ${n ? `matches ${n} times` : 'not found'}; it must match exactly once. Add surrounding context or re-read the ${s.noun}.`)
         body = body.replace(old, () => str(o.new, 'new'))
       } else if (o.op === s.titleOp) title = title200(o[s.title])
