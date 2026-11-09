@@ -46,7 +46,7 @@ test('status: an unknown id is "not installed"; get throws SlotError and never r
 
 test('a consumer with a not-ready default provider is needs_connection with the slot hint and offers no tools', () => {
   const { ctx, cleanup } = mk([plug('cons', { consumes: ['search'] }), plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] })], { search: 'a' })
-  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search (L-a) is not ready: no key. Choose or fix a provider in Settings > Plugins.' })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('cons')!), { state: 'needs_connection', hint: 'Web search (L-a) is not ready: no key. Choose or fix a provider in Settings › Connections.' })
   const main = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: ['core', 'cons'] })
   assert.ok(!buildSnapshot(ctx, main).defs.some((d) => d.name === 'cons_tool'))
   cleanup()
@@ -171,7 +171,7 @@ test('no computer paired: the consumer hint has no provider advice and no platfo
   assert.doesNotMatch(h, /Choose or fix a provider|Not available on this platform/)
   cleanup()
   const b = mk([plug('pa', { provides: [prov('search', 'a', { status: notReady('no key') })] }), plug('cons', { consumes: ['search'] })], { search: 'a' })
-  assert.match((b.ctx.plugins.status(b.ctx.plugins.get('cons')!) as { hint: string }).hint, /Choose or fix a provider in Settings > Plugins\./)
+  assert.match((b.ctx.plugins.status(b.ctx.plugins.get('cons')!) as { hint: string }).hint, /Choose or fix a provider in Settings › Connections\./)
   b.cleanup()
 })
 
