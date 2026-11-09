@@ -37,6 +37,17 @@ export const inboxCrews = (list: InboxItem[]): string[] => [...new Set(list.flat
 export const inboxRowTitle = (item: Pick<InboxItem, 'agentId' | 'title'>, agents: { id: string; name: string }[]): string =>
   `${agents.find((a) => a.id === item.agentId)?.name ?? 'Bot'}: ${item.title}`
 
+/** Rows whose fix text must never be clipped: the action is in the summary. */
+export const showsFullSummary = (item: Pick<InboxItem, 'id'>): boolean => item.id.startsWith('classifier_unavailable:')
+
+/**
+ * Summary line. Rows stored before the check reported its cause always said "Add an OpenAI key", whatever failed; that blanket advice
+ * is replaced by a neutral line. A summary that names the cause (including a missing key) is shown as given.
+ */
+export function inboxRowSummary(item: Pick<InboxItem, 'id' | 'summary'>): string {
+  return showsFullSummary(item) ? item.summary.replace(/ ?Add an OpenAI key in Settings to turn the check on\.$/, ' The check itself failed, so nothing was auto-approved.') : item.summary
+}
+
 /** `chat/<agentId>?entry=<entryId>` */
 export function parseHref(href: string): { agentId: string; entryId?: string } | null {
   const m = /^chat\/([^?]+)(?:\?entry=(.+))?$/.exec(href)
