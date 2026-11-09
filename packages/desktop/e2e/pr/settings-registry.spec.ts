@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { SETTINGS_REGISTRY, settingsEntry } from '@boathouse/protocol'
 import { expect, test } from '../fixtures'
 
-/** Walks every Settings page with Dev mode off and on and compares the visible `data-setting` ids with a committed snapshot, so the IA reshuffle can diff against it. UPDATE_SNAPSHOT=1 rewrites it. */
+/** Walks every Settings page with Dev mode off and on (each page's "More" group opened) and compares the visible `data-setting` ids with a committed snapshot. UPDATE_SNAPSHOT=1 rewrites it. */
 const SNAP = join(import.meta.dirname, 'settings-registry.snapshot.json')
 type Snap = Record<'off' | 'on', Record<string, string[]>>
 
@@ -14,6 +14,12 @@ const setDev = async (page: Page, on: boolean) => {
   await page.locator('.rail').waitFor()
 }
 const ids = (page: Page) => page.locator('.settings-page [data-setting]').evaluateAll((els) => els.map((e) => e.getAttribute('data-setting')!))
+/** Open the page's "More" group(s), so the rows folded under them are counted. */
+async function openMore(page: Page) {
+  const toggles = page.locator('.settings-page .more-toggle[aria-expanded=false]')
+  for (let n = await toggles.count(), guard = 0; n > 0 && guard < 5; n = await toggles.count(), guard++) { await toggles.first().evaluate((el) => (el as HTMLElement).click()); await page.waitForTimeout(150) }
+  await page.waitForTimeout(600)
+}
 
 async function walk(page: Page): Promise<Record<string, string[]>> {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -22,12 +28,14 @@ async function walk(page: Page): Promise<Record<string, string[]>> {
   for (const n of names) {
     await page.locator('.set-nav').getByRole('tab', { name: n, exact: true }).click()
     await page.waitForTimeout(1200) // pages load their rows from the server
+    expect(await page.locator('.settings-page [data-more]').count(), `${n}: more than one "More" group`).toBeLessThanOrEqual(1) // each page has one collapsed group
+    await openMore(page)
     const found = await ids(page)
     expect(new Set(found).size, `${n}: a registry id is rendered twice`).toBe(found.length)
     out[n] = [...found].sort()
   }
-  // Apps: open every app once for the rows in its detail view (the card grid is the only way in)
-  await page.locator('.set-nav').getByRole('tab', { name: 'Apps', exact: true }).click()
+  // Connections: open every app once for the rows in its detail view (the card grid is the only way in)
+  await page.locator('.set-nav').getByRole('tab', { name: 'Connections', exact: true }).click()
   await page.waitForTimeout(800)
   const cards = await page.locator('.settings-page button.app-card:not(.app-add)').count()
   const detail = new Set<string>()
@@ -38,7 +46,7 @@ async function walk(page: Page): Promise<Record<string, string[]>> {
     await page.getByRole('button', { name: 'Apps', exact: true }).first().click()
     await page.waitForTimeout(300)
   }
-  out['Apps (details)'] = [...detail].sort()
+  out['Connections (details)'] = [...detail].sort()
   return out
 }
 

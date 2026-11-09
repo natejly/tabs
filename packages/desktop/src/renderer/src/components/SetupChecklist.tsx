@@ -1,12 +1,13 @@
 import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
+import { useApp } from '../context'
 import { Banner, Spinner } from '../ui'
-import { TAILSCALE_DOWNLOAD } from './onboarding/cards'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
 export function SetupChecklist({ compact, setting }: { compact?: boolean; setting?: string }) {
+  const { navigate } = useApp()
   const [s, setS] = useState<SetupBoxStatus | null>(null)
   const [ts, setTs] = useState<TailscaleStatus | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -33,11 +34,12 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
       : { title: 'Bot computer image', line: ready ? 'Not built yet' : 'Waiting for the container runtime', ok: false, action: ready ? { label: 'Build', run: act('image') } : undefined },
   ]
   if (!compact) {
-    const serve = window.desktop.tailscaleServe
+    // Pairing lives in one place, Connections > Devices; this row only reports it and links there.
+    const go = { label: 'Set up', run: async () => navigate('settings:connections') }
     rows.push(!ts ? (tsErr ? { title: 'Phone access', line: "Couldn't check", ok: false, bad: true, action: { label: 'Retry', run: async () => loadTs() } } : { title: 'Phone access', line: 'Checking…', ok: false, busy: true })
       : ts.serveUrl ? { title: 'Phone access', line: 'On', ok: true }
-      : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, action: { label: 'Get Tailscale', run: () => window.desktop.openExternal(TAILSCALE_DOWNLOAD) } }
-      : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, ...(ts.connected && serve ? { action: { label: 'Turn on access', run: async () => setTs(await serve()) } } : {}) })
+      : !ts.installed ? { title: 'Phone access', line: 'Tailscale is not installed', ok: false, action: go }
+      : { title: 'Phone access', line: ts.connected ? 'Off' : 'Tailscale is not connected', ok: false, action: go })
   }
   return (
     <div className="stack gap" data-setting={setting}>

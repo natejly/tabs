@@ -4,8 +4,8 @@ import { brandHomepage } from '../renderer/src/components/apps/AppIcon'
 import { linkIconPlan } from '../renderer/src/lib/linkicons/known'
 import { visibleSettingsPages } from '../renderer/src/lib/nav'
 
-test('models settings page shows without Dev mode', () => {
-  assert.ok(visibleSettingsPages(false).includes('models'))
+test('Bots & Models settings page shows without Dev mode', () => {
+  assert.ok(visibleSettingsPages(false).includes('bots'))
 })
 
 test('built-in coding apps resolve to a bundled brand mark', () => {

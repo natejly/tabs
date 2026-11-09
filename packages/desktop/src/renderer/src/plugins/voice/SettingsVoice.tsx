@@ -13,7 +13,7 @@ import { Switch } from '../../ui'
 import { useApp } from '../../context'
 import { SettingRow, rowShown } from '../../pages/settingRow'
 import { ShortcutField } from '../../pages/ShortcutField'
-import type { Save } from '../../pages/common'
+import { MoreRows, type Save } from '../../pages/common'
 
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
 const PAUSES = [500, 700, 1000, 1500]
@@ -92,16 +92,10 @@ export function VoiceSection() {
           </>
         )}
       </SettingRow>
-      <SettingRow setting="voice.model" label="Spoken replies model" desc={devModeHint(vs.voiceModel)}>
-        {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
-      </SettingRow>
       <SettingRow setting="voice.wake" label="Wake word" desc="Say “Hey Boathouse”.">
         <Switch checked={vs.wake} label="Wake word" onChange={(v) => void save({ wake: v })} />
       </SettingRow>
       {wakeNote && <span className="hint" role="status">{wakeNote}</span>}
-      <SettingRow setting="voice.on-device" label="On-device transcription">
-        <Switch checked={vs.transcriber === 'apple'} label="On-device transcription" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
-      </SettingRow>
       <SettingRow setting="voice.mic" label="Microphone" desc={mic && mic !== 'granted' ? 'Voice needs permission to use the microphone.' : undefined}>
         <>
           {mic && <span className={`badge ${mic === 'granted' ? 'ok' : ''}`}>{MIC_LABEL[mic]}</span>}
@@ -109,20 +103,25 @@ export function VoiceSection() {
           {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open Settings</button>}
         </>
       </SettingRow>
+      <MoreRows>
+        <SettingRow setting="voice.model" label="Spoken replies model" desc={devModeHint(vs.voiceModel)}>
+          {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
+        </SettingRow>
+        <SettingRow setting="voice.on-device" label="On-device transcription">
+          <Switch checked={vs.transcriber === 'apple'} label="On-device transcription" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
+        </SettingRow>
+      </MoreRows>
     </>
   )
 }
 
 /** Dictation engine, model download, and the other technical voice controls. Dev mode only. */
 export function VoiceAdvanced() {
-  const { devMode } = useApp()
+  const { devMode, navigate } = useApp()
   const [vs, update] = useVoiceSettings()
   const [info, setInfo] = useState<VoiceInfo | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [pttMode, setPttMode] = useState<'fn' | 'shortcut' | null>(null)
-  const [keying, setKeying] = useState(false)
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
   const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
   useEffect(() => {
     refresh()
@@ -132,10 +131,6 @@ export function VoiceAdvanced() {
     setErr(null)
     const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
     if (!r.ok) setErr(errText(r.error ?? 'Could not save'))
-  }
-  const saveKey = async () => {
-    setBusy(true); setErr(null)
-    try { await api.setProviderKey('openai', key.trim()); setKey(''); setKeying(false); refresh() } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   if (!rowShown('voice.stt-engine', devMode) || !vs) return null
   return (
@@ -151,16 +146,8 @@ export function VoiceAdvanced() {
       </SettingRow>
       <TranscriberFields setting="voice.transcriber" info={info} setInfo={setInfo} refresh={refresh} hideSelect />
       {info && !info.dictation.available && (
-        <SettingRow setting="voice.setup-key" label="Dictation setup" desc="Needs an OpenAI key, or a local model.">
-          {!keying
-            ? <button className="btn sm" onClick={() => setKeying(true)}>Add key</button>
-            : (
-              <>
-                <input aria-label="OpenAI API key" type="password" autoComplete="off" placeholder="Paste OpenAI API key" value={key} onChange={(e) => setKey(e.target.value)} />
-                <button className="btn sm primary" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => void saveKey()}>Save</button>
-                <button className="btn sm ghost" onClick={() => { setKeying(false); setKey('') }}>Cancel</button>
-              </>
-            )}
+        <SettingRow setting="voice.setup-key" label="Dictation setup" desc="Needs an OpenAI key, or a local model. Keys live under Bots & Models.">
+          <button className="btn sm" onClick={() => navigate('settings:bots')}>Open Providers</button>
         </SettingRow>
       )}
       <SettingRow setting="voice.shortcut" label="Open voice shortcut" desc="Used when fn cannot be captured.">

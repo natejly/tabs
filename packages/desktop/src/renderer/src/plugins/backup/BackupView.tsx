@@ -79,7 +79,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
 }
 
 /** Settings > Apps > Backup: turn encrypted backups on, pick where they go, run/verify, restore. */
-export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
+export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; setting?: string }) {
   const [st, setSt] = useState<BackupState | null>(null)
   const [cfg, setCfg] = useState<BackupConfig | null>(null)
   const [pass, setPass] = useState('')
@@ -91,7 +91,7 @@ export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
   const load = useCallback(() => backupApi.get().then((s) => { setSt(s); setCfg(s.config); setTick((t) => t + 1) }).catch((e) => setErr(errText(e))), [])
   useEffect(() => { void load() }, [load])
   useEffect(() => () => { setPass(''); setConfirm('') }, [])
-  if (!st || !cfg) return <Sec title="Backups">{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label="Loading…" />}</Sec>
+  if (!st || !cfg) return <Sec title="Backups" setting={setting}>{err ? <Banner kind="error" onRetry={() => { setErr(null); void load() }}>{err}</Banner> : <Spinner label="Loading…" />}</Sec>
 
   const pw = cfg.mode === 'passphrase'
   const passOk = !(pw && cfg.enabled) || (pass.length >= 8 && pass === confirm)
@@ -110,7 +110,7 @@ export function BackupView(_: { plugin: AppRow; onChanged(): void }) {
   const cloud = cfg.targets.cloud?.path ?? ''
 
   return (
-    <Sec title="Backups">
+    <Sec title="Backups" setting={setting}>
       <p className="hint desc">Encrypted, versioned copies of your Boathouse data (chats, memory, vault, files). Off by default.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="stack">

@@ -7,7 +7,7 @@ export const codingDesktop: DesktopPlugin = {
   id: 'coding',
   screens: [{ id: 'host', kind: 'panel', slot: 'shell' }],
   settings: [], // sessions always open in Terminal; no setting
-  more: { id: 'coding', label: 'Coding', to: 'settings:apps' },
+  more: { id: 'coding', label: 'Coding', to: 'settings:connections' },
 }
 
 const mod: PluginModule = { id: 'coding', desktop: codingDesktop, desktopOrder: 50 }
