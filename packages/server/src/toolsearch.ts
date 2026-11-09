@@ -22,26 +22,15 @@ export const LOAD_TOOLS_NAME = 'load_tools'
 /** A plugin's cold tools, named in `load_tools`. */
 export interface Namespace { id: string; name: string; tools: string[] }
 
-/** Most tools a description-only match may preload, and the most descriptions one word may appear in before it counts as too common to mean anything. */
-export const INTENT_DESC_MAX = 6
-const STOP = new Set(['this', 'that', 'with', 'from', 'your', 'have', 'what', 'when', 'will', 'then', 'them', 'they', 'there', 'about', 'into', 'some', 'just', 'please', 'could', 'would', 'should', 'want', 'need', 'make', 'does', 'using', 'used', 'tool', 'owner'])
-/** Loose stem: drop a trailing ing/ed/s so "invoices" meets "invoice". */
-const stem = (w: string): string => { const r = w.replace(/(ing|ed|s)$/, ''); return r.length >= 3 ? r : w }
-
-/** Tool names of plugins the text names (id, name, or tool name) as a whole word of 3+ letters, plus up to INTENT_DESC_MAX tools whose description shares a 4+ letter word with the text. */
-export function intentNames(docs: { name: string; plugin: string; pluginName: string; description?: string }[], text: string): string[] {
+/** Tool names of plugins the text names (id, name, or tool name) as a whole word of 3+ letters. */
+export function intentNames(docs: { name: string; plugin: string; pluginName: string }[], text: string): string[] {
   const words = new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3))
   const hit = new Set<string>()
   for (const d of docs) {
     const keys = [d.plugin, d.pluginName, d.name]
     if (keys.some((k) => k.toLowerCase().split(/[^a-z0-9]+/).some((p) => p.length >= 3 && words.has(p)))) hit.add(d.plugin)
   }
-  const named = docs.filter((d) => hit.has(d.plugin)).map((d) => d.name)
-  const q = new Set([...words].filter((w) => w.length >= 4 && !STOP.has(w)).map(stem))
-  const dw = docs.map((d) => new Set((d.description ?? '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4).map(stem)))
-  const common = new Set([...q].filter((w) => dw.filter((s) => s.has(w)).length > INTENT_DESC_MAX))
-  const scored = docs.map((d, i) => ({ name: d.name, n: [...q].filter((w) => !common.has(w) && dw[i]!.has(w)).length })).filter((x) => x.n >= 2 && !named.includes(x.name))
-  return [...named, ...scored.sort((a, b) => b.n - a.n || (a.name < b.name ? -1 : 1)).slice(0, INTENT_DESC_MAX).map((x) => x.name)]
+  return docs.filter((d) => hit.has(d.plugin)).map((d) => d.name)
 }
 
 /** One small tool whose description lists every cold namespace, so it does not change as namespaces load. */
