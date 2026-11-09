@@ -43,7 +43,7 @@ test('desktop descriptors keep their registration order', () => {
 test('surfaces exist for exactly the old panel/settings owners', () => {
   assert.deepEqual(ids(/^surfaces\.tsx$/), ['avatar', 'chromeimport', 'claude-plan', 'coding', 'commands', 'dictation', 'meetings', 'notch', 'voice'])
   const s = (id: string) => read(`plugins/${id}/surfaces.tsx`)
-  assert.match(s('voice'), /host:[\s\S]*widget:[\s\S]*voice: VoiceSection, engines: VoiceAdvanced/)
+  assert.match(s('voice'), /host:[\s\S]*widget:[\s\S]*voice: VoiceSection, more: VoiceMore, engines: VoiceAdvanced/)
   assert.match(s('meetings'), /panels.*host: MeetingHost/)
   assert.match(s('notch'), /panels.*host: NotchHost[\s\S]*notch: NotchSettings/)
   assert.match(s('coding'), /panels.*host: CodeDockHost/)

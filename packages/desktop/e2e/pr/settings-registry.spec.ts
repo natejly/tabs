@@ -29,6 +29,8 @@ async function walk(page: Page): Promise<Record<string, string[]>> {
     await page.locator('.set-nav').getByRole('tab', { name: n, exact: true }).click()
     await page.waitForTimeout(1200) // pages load their rows from the server
     expect(await page.locator('.settings-page [data-more]').count(), `${n}: more than one "More" group`).toBeLessThanOrEqual(1) // each page has one collapsed group
+    // a collapsed "More" toggle inside a card is that card's last row: nothing a plugin adds may render below it, where it would read as More's contents
+    expect(await page.locator('.settings-page [data-more] > .more-toggle[aria-expanded=false]').evaluateAll((els) => els.filter((e) => e.parentElement!.nextElementSibling !== null && e.parentElement!.parentElement!.matches('section.sec') && !e.closest('h2')).length), `${n}: rows render below a collapsed More`).toBe(0)
     await openMore(page)
     const found = await ids(page)
     expect(new Set(found).size, `${n}: a registry id is rendered twice`).toBe(found.length)

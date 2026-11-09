@@ -135,7 +135,7 @@ export function Settings() {
               <TimezoneSection save={save} />
               <ResumeSetting />
             </Sec>
-            <Placed title="Voice" place="voice" />
+            <Placed title="Voice" place="voice" morePlace="voice-more" />
             <Sec title="Setup">
               <SetupChecklist setting="health.checklist" />
               <SettingRow setting="general.setup" label="Setup" desc="Walk through sign-in, apps, permissions and your first Bot again.">

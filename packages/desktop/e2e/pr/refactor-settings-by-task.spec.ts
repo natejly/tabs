@@ -71,6 +71,8 @@ test('Notifications: one Phone alerts card, the morning briefing, check-ins; Run
   await expect(card.getByText('Install ntfy on your phone')).toBeVisible()
   await expect(page.getByLabel('Morning note')).toHaveCount(0) // folded into the morning briefing
   await expect(page.getByRole('region', { name: 'Morning briefing', exact: true })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Send a morning briefing' })).toBeVisible() // the card has its rows, not just a heading
+  await expect(page.getByRole('combobox', { name: 'Time' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Proactive check-ins' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Flag overlapping calendar events' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Run now' })).toHaveCount(0)
@@ -81,15 +83,12 @@ test('Notifications: one Phone alerts card, the morning briefing, check-ins; Run
   await setDev(page, false)
 })
 
-test('Bots & Models: Routines and each Bot schedule', async ({ page, env }) => {
+test('Bots & Models: Routines; schedules are set in each Bot editor, not in a table', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'Bots & Models')
-  await page.getByRole('button', { name: "Edit Bot 01's schedule" }).click()
-  const dlg = page.getByRole('dialog')
-  await expect(dlg.getByRole('tab', { name: 'Proactivity' })).toHaveAttribute('aria-selected', 'true')
-  await expect(dlg.getByRole('switch', { name: 'Heartbeat' })).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('Heartbeat, active hours and digest are set per Bot in its editor.')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Edit .*schedule$/ })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Per Bot', exact: true }).locator('table')).toHaveCount(0)
 
   // A routine that Stop all paused says so on its row.
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
@@ -122,13 +121,14 @@ test('General holds voice, dictation, instant commands; the notch is Appearance;
   await setDev(page, false)
 })
 
-test('Bots & Models: defaults, one per-Bot list with Reset, providers, spending caps; power rows under More', async ({ page }) => {
+test('Bots & Models: defaults, an overrides list with Reset, providers, spending caps; power rows under More', async ({ page, env }) => {
   await openSettings(page)
   await tab(page, 'Bots & Models')
   const heads = await page.locator('.settings-page h2.sec-title').allTextContents()
   const at = (h: string) => heads.findIndex((x) => x.startsWith(h))
   expect(['Defaults', 'Per Bot', 'Providers', 'Spending caps', 'More'].map(at).every((i, k, a) => i >= 0 && (k === 0 || i > a[k - 1]!)), heads.join(' | ')).toBe(true)
-  await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toBeVisible()
+  await expect(page.getByText('Every Bot uses the default model.')).toBeVisible() // only Bots with their own model are listed
+  await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toHaveCount(0)
   const pick = await page.getByRole('combobox', { name: 'Default model', exact: true }).boundingBox()
   const card = await page.getByRole('region', { name: 'Defaults', exact: true }).boundingBox()
   expect(pick!.x + pick!.width, 'Default model picker stays inside its card').toBeLessThanOrEqual(card!.x + card!.width)
@@ -142,14 +142,18 @@ test('Bots & Models: defaults, one per-Bot list with Reset, providers, spending 
   await expect(m.getByRole('switch', { name: 'Quick checks' })).toBeVisible()
   await expect(m.getByLabel('Quick check model')).toBeVisible()
   await expect(m.getByLabel('Effort')).toBeVisible()
-  // Reset appears on a row once that Bot has its own model, and puts it back on the default.
-  const sel = page.getByRole('combobox', { name: 'Bot 01 model' })
-  const own = (await sel.locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).find((v) => v)
-  if (own) {
-    await sel.selectOption(own)
-    await page.getByRole('button', { name: 'Reset Bot 01 to the default model' }).click()
-    await expect(page.getByRole('button', { name: 'Reset Bot 01 to the default model' })).toHaveCount(0)
-  }
+  // A Bot with its own model gets a row with a model select and Reset; Reset puts it back on the default and the row goes away.
+  const opts = await page.getByRole('combobox', { name: 'Default model', exact: true }).locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))
+  const own = opts.find((v) => v)!
+  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const bot = ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]).find((x) => x.name === 'Bot 01')!
+  await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ model: own }) })
+  await page.reload(); await page.locator('.rail').waitFor(); await openSettings(page); await tab(page, 'Bots & Models')
+  await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toBeVisible()
+  await expect(page.getByText('Every Bot uses the default model.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Reset Bot 01 to the default model' }).click()
+  await expect(page.getByRole('combobox', { name: 'Bot 01 model' })).toHaveCount(0)
+  await expect(page.getByText('Every Bot uses the default model.')).toBeVisible()
 })
 
 test('Setup checklist: Phone access reports and links to Connections; settings:system opens Server in Dev mode', async ({ page, env }) => {

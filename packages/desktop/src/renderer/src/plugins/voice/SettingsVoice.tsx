@@ -13,7 +13,7 @@ import { Switch } from '../../ui'
 import { useApp } from '../../context'
 import { SettingRow, rowShown } from '../../pages/settingRow'
 import { ShortcutField } from '../../pages/ShortcutField'
-import { MoreRows, type Save } from '../../pages/common'
+import type { Save } from '../../pages/common'
 
 const MIC_LABEL: Record<MicStatus, string> = { granted: 'Allowed', denied: 'Not allowed', 'not-determined': 'Not asked', restricted: 'Blocked by your Mac' }
 const PAUSES = [500, 700, 1000, 1500]
@@ -103,14 +103,29 @@ export function VoiceSection() {
           {mic === 'denied' && <button className="btn sm" onClick={() => void vd().openMicSettings()}>Open Settings</button>}
         </>
       </SettingRow>
-      <MoreRows>
-        <SettingRow setting="voice.model" label="Spoken replies model" desc={devModeHint(vs.voiceModel)}>
-          {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
-        </SettingRow>
-        <SettingRow setting="voice.on-device" label="On-device transcription">
-          <Switch checked={vs.transcriber === 'apple'} label="On-device transcription" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
-        </SettingRow>
-      </MoreRows>
+    </>
+  )
+}
+
+/** The power rows of Settings > Voice. A separate surface (place 'voice-more') so Placed renders them after every plugin's rows, under the one More toggle. */
+export function VoiceMore() {
+  const [vs, update] = useVoiceSettings()
+  const [err, setErr] = useState<string | null>(null)
+  const save = async (p: Partial<VoiceSettings>) => {
+    setErr(null)
+    const r = await update(p).catch((e) => ({ ok: false, error: errText(e) }))
+    if (!r.ok) setErr(errText(r.error ?? 'Could not save'))
+  }
+  if (!vs) return null
+  return (
+    <>
+      {err && <div className="error-text" role="alert">{err}</div>}
+      <SettingRow setting="voice.model" label="Spoken replies model" desc={devModeHint(vs.voiceModel)}>
+        {(id) => <ModelPicker id={id} label="Spoken replies model" value={vs.voiceModel} options={MODEL_MODES} onChange={(v) => void save({ voiceModel: v as VoiceModelMode })} />}
+      </SettingRow>
+      <SettingRow setting="voice.on-device" label="On-device transcription">
+        <Switch checked={vs.transcriber === 'apple'} label="On-device transcription" onChange={(v) => void save({ transcriber: v ? 'apple' : 'live' })} />
+      </SettingRow>
     </>
   )
 }
