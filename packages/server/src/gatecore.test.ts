@@ -125,14 +125,36 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
     assert.match(JSON.stringify(ctx.tx.page(main.id).map((e) => e.body)), /finished/) // two denials: the run went on
     assert.equal(pushes.length, 1)
     const firstId = cards(ctx, main.id)[0]!.approvalId
-    assert.deepEqual(pushes[0], { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox', id: `approval:${firstId}` })
-    assert.ok(removed.includes(`approval:${firstId}`), 'settling retracts the inbox item the push id names, which the notify plugin clears')
+    assert.deepEqual(pushes[0], { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox', id: pushes[0]!.id })
+    assert.match(pushes[0]!.id!, /^approvals:/)
+    assert.ok(removed.includes(pushes[0]!.id!), 'the last settle publishes the remove the push id names, which the notify plugin clears')
     await two.ctx.loop.sendPrompt({ agentId: two.main.id, messageId: 'm', text: 'go', initiator: 'task' })
     await two.ctx.loop.idle(two.main.id)
     const calls = two.ctx.tx.page(two.main.id).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'host_shell')
     assert.equal(calls.length, 3, 'halted after the third denial')
     assert.equal(pushes.length, 2, 'one push per run')
   } finally { ntfyNotifier.push = orig; cleanup(); two.cleanup() }
+})
+
+test('E23: a run with two pending approvals keeps its phone push until the last one settles', async () => {
+  const pushes: { id?: string }[] = []
+  const orig = ntfyNotifier.push
+  ntfyNotifier.push = (async (_c: unknown, _a: string, m: { id?: string }) => (pushes.push(m), 'sent')) as never
+  const { ctx, main, cleanup } = setup([[toolUse('h1', 'host_shell', { command: 'ls a' }), toolUse('h2', 'host_shell', { command: 'ls b' })], [text('done')]], { mac: 'always' })
+  try {
+    const removed: string[] = []
+    ctx.hub.subscribe((ch, p) => { if (ch === 'inbox' && (p as { type: string }).type === 'remove') removed.push((p as { id: string }).id) })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go', initiator: 'task' })
+    await waitFor(() => pend(ctx, main.id).length === 2, 3000)
+    assert.equal(pushes.length, 1)
+    const [a, b] = pend(ctx, main.id)
+    ctx.approvals.resolve(a!.approvalId, 'deny')
+    assert.ok(removed.includes(`approval:${a!.approvalId}`))
+    assert.ok(!removed.includes(pushes[0]!.id!), 'one approval still waits: the push stays')
+    ctx.approvals.resolve(b!.approvalId, 'deny')
+    assert.ok(removed.includes(pushes[0]!.id!), 'the last one settled: the push clears')
+    await ctx.loop.idle(main.id)
+  } finally { ntfyNotifier.push = orig; cleanup() }
 })
 
 test('repeat-denial only covers routine/heartbeat: a task or owner turn gets a card for every identical repeat after expiry', async () => {
