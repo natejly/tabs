@@ -76,6 +76,10 @@ a control. Every limit below is enforced in code, outside the model.
   `expired`, tool result "The approval request expired; the action did not run." Approval cards for those show
   a countdown. `POST /api/approvals/:id/rule` (only for pending/expired) turns the request into an
   auto-review allow rule derived from code (`Allow <tool> with <key params>`), without executing anything.
+  Cards raised in an owner (attended) turn live 12 h instead. A server restart denies every pending card
+  ("server restarted"). With Recovery `autoResume: 'auto'` the resumed turn runs as source `task`, so its new
+  card is unattended: 10 min TTL, and it does not use Auto mode. The default `ask` mode resumes only when the
+  owner taps Resume, as the owner, so the card is attended (12 h). This is intentional and left as is.
 - **H5 Reasoning-blind reviewer.** The auto-reviewer sees only: the owner's last 3 `user_message` texts
   (initiator user only), the Bot's instructions, the tool name, surface and raw input, and the allow/block
   rules. Never assistant text, thinking, tool results, web content, or routine payloads. For `host_*`

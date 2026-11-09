@@ -19,6 +19,8 @@ const chromectl: PluginManifest = {
   untrusted: ['chrome', 'browse'],
   guide: "The chrome tool acts in the owner's own signed-in Chrome. Pick it only when the task needs their logins or open pages; otherwise use the computer tool.",
   upgrades: chromeUpgrades,
+  // Not a status: that would hide `chrome` while the extension merely sleeps. Only a never-paired install gets the hint.
+  context: (ctx, _agent, has) => (has('chrome') && !extensionPaired(ctx) ? 'Chrome not paired yet: open the Boathouse extension in Chrome and grant access before using chrome.' : undefined),
   halt: () => { clearGrants() }, // Stop all ends every task grant
   // Once: existing Bots have an explicit plugin list, so defaultEnabled never reaches them. A later per-Bot disable sticks.
   migrate: (ctx) => {

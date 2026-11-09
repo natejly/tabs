@@ -17,6 +17,7 @@ import { trustedUrl } from '../web/gate.js'
 import { canTrust, classify, decide, getSites, hostAllowed, setSites } from './policy.js'
 import { act, chromeTool, handoffTiming, prepareChrome } from './tool.js'
 import { runCall } from './decisions-browser.js'
+import chromectl from './index.js'
 
 const H = { authorization: 'Bearer tok' }
 const cleanups: (() => unknown)[] = []
@@ -41,6 +42,16 @@ async function mk() {
 
 test('owner-facing strings stay within the 160 chars technicalError allows', () => {
   for (const m of [NOT_CONNECTED, NOT_CONNECTED_PAIRED, NEEDS_PERMISSION]) assert.ok(m.length <= 160, `${m.length}: ${m}`)
+})
+
+test('context: one not-paired line until the extension has paired', async () => {
+  const m = makeCtx(new FakeClaude([]))
+  cleanups.push(m.cleanup)
+  const main = m.ctx.agents.ensureMain()
+  assert.match(String(chromectl.context!(m.ctx, main, () => true)), /not paired yet/)
+  assert.equal(chromectl.context!(m.ctx, main, () => false), undefined) // chrome tool off for this Bot
+  pairExtensionToken(m.ctx)
+  assert.equal(chromectl.context!(m.ctx, main, () => true), undefined)
 })
 
 test('policy: classify and decide', () => {
