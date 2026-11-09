@@ -107,7 +107,7 @@ test('E12: a standing grant applies on an attended clean owner turn only', async
   assert.equal((await run({ command: 'git push --force origin main' })).pending, 1)
 })
 
-test('E23: an unattended denial or expiry returns a denied result and continues; the third halts; one generic push per run', async () => {
+test('E23: an unattended denial or expiry returns a denied result and continues; the third halts; a generic push whenever the run has nothing else pending', async () => {
   const pushes: { title?: string; message: string; id?: string }[] = []
   const orig = ntfyNotifier.push
   ntfyNotifier.push = (async (_c: unknown, _a: string, m: { title?: string; message: string }) => (pushes.push(m), 'sent')) as never
@@ -123,7 +123,7 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
     const results = JSON.stringify(claude.calls.at(-1)!.messages) // what the model was told
     assert.match(results, /nobody can approve this; do not retry or work around it/)
     assert.match(JSON.stringify(ctx.tx.page(main.id).map((e) => e.body)), /finished/) // two denials: the run went on
-    assert.equal(pushes.length, 1)
+    assert.equal(pushes.length, 2, 'each expiry emptied the run, so the next approval buzzes again')
     const firstId = cards(ctx, main.id)[0]!.approvalId
     assert.deepEqual(pushes[0], { title: 'Boathouse needs you', message: 'Boathouse needs you', urgent: true, click: 'boathouse://inbox', id: pushes[0]!.id })
     assert.match(pushes[0]!.id!, /^approvals:/)
@@ -132,7 +132,7 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
     await two.ctx.loop.idle(two.main.id)
     const calls = two.ctx.tx.page(two.main.id).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'host_shell')
     assert.equal(calls.length, 3, 'halted after the third denial')
-    assert.equal(pushes.length, 2, 'one push per run')
+    assert.equal(pushes.length, 5, 'one more per card of the second run')
   } finally { ntfyNotifier.push = orig; cleanup(); two.cleanup() }
 })
 
@@ -154,6 +154,7 @@ test('E23: a run with two pending approvals keeps its phone push until the last 
     ctx.approvals.resolve(b!.approvalId, 'deny')
     assert.ok(removed.includes(pushes[0]!.id!), 'the last one settled: the push clears')
     await ctx.loop.idle(main.id)
+    assert.equal((ctx.approvals as unknown as { pushed: Map<string, unknown> }).pushed.size, 0, 'the run entry is gone after the last settle')
   } finally { ntfyNotifier.push = orig; cleanup() }
 })
 
