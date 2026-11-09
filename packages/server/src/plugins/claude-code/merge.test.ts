@@ -213,7 +213,7 @@ t('recoverMerges fails a stale running job and aborts a leftover merge', async (
   assert.equal(sessions(x.ctx).get(s.id)!.merge!.state, 'failed')
 })
 
-t('routes: diff shape, merges list/create, DELETE only when queued', async (x) => {
+t('routes: diff shape; qa enqueue passes', async (x) => {
   const s = x.session('feat')
   fs.writeFileSync(path.join(s.cwd, 'untracked.txt'), 'u\n')
   const d = (await (await x.http(`/sessions/${s.id}/diff`)).json()) as { files: CodeDiffFile[] }
@@ -222,21 +222,10 @@ t('routes: diff shape, merges list/create, DELETE only when queued', async (x) =
   assert.match(d.files[1]!.patch!, /\+u/)
   assert.equal((await x.http('/sessions/nope/diff')).status, 404)
 
-  const queued = merges(x.ctx).put({ id: 'q1', sessionId: s.id, repoId: 'r1', branch: 'feat', cwd: s.cwd, mode: 'qa', state: 'queued', createdAt: 1 })
-  merges(x.ctx).put({ ...queued, id: 'r1j', state: 'running' })
-  assert.equal((await x.http('/merges/r1j', 'DELETE')).status, 409)
-  assert.equal((await x.http('/merges/q1', 'DELETE')).status, 200)
-  assert.equal(merges(x.ctx).get('q1'), undefined)
-  merges(x.ctx).del('r1j')
-
   fs.rmSync(path.join(s.cwd, 'untracked.txt'))
-  assert.equal((await x.http('/merges', 'POST', { sessionId: 'nope' })).status, 404)
-  const created = await x.http('/merges', 'POST', { sessionId: s.id, mode: 'qa' })
-  assert.equal(created.status, 201)
+  enqueue(x.ctx, s.id, 'qa')
   await idle(x.ctx)
-  const list = (await (await x.http('/merges')).json()) as { state: string }[]
-  assert.deepEqual(list.map((j) => j.state), ['passed'])
-  assert.equal((await x.http(`/merges/${(list[0] as unknown as { id: string }).id}/push`, 'POST')).status, 409)
+  assert.deepEqual(merges(x.ctx).list().map((j) => j.state), ['passed'])
 })
 
 t('enqueue refuses while the session is running or waiting', async (x) => {

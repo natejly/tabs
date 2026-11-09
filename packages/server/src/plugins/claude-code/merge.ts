@@ -233,28 +233,7 @@ export async function recoverMerges(ctx: Ctx): Promise<void> {
   if (merges(ctx).list().some((j) => j.state === 'queued')) kick(ctx)
 }
 
-const Create = z.object({ sessionId: z.string().min(1), mode: z.enum(['qa', 'merge']).default('merge') })
 export function mergeRoutes(app: Hono, ctx: Ctx): void {
-  const get = (id: string): CodeMergeJob => {
-    const j = merges(ctx).get(id)
-    if (!j) throw new HttpError(404, 'No such merge')
-    return j
-  }
-  app.get('/api/claude-code/merges', (c) => c.json(merges(ctx).list().sort((a, b) => b.createdAt - a.createdAt)))
-  app.post('/api/claude-code/merges', async (c) => {
-    const p = Create.safeParse(await c.req.json().catch(() => null))
-    if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
-    return c.json(enqueue(ctx, p.data.sessionId, p.data.mode), 201)
-  })
-  app.post('/api/claude-code/merges/:id/push', async (c) => (await push(ctx, get(c.req.param('id')).id), c.json(get(c.req.param('id')))))
-  app.delete('/api/claude-code/merges/:id', (c) => {
-    const j = get(c.req.param('id'))
-    if (j.state !== 'queued') throw new HttpError(409, 'Only a queued job can be removed')
-    merges(ctx).del(j.id)
-    const s = recOf(ctx, j.sessionId)
-    if (s?.merge?.jobId === j.id) (delete s.merge, save(ctx, s, true))
-    return c.json({ ok: true })
-  })
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {
     const s = sessions(ctx).get(c.req.param('id'))
     if (!s) throw new HttpError(404, 'No such session')

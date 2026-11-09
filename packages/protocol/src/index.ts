@@ -99,8 +99,6 @@ export interface Settings {
   accent: 'default' | AccentId
   radius: 'default' | 'sharp' | 'round'
   chatWidth: 'narrow' | 'default' | 'wide'
-  /** Where the agent runs commands and file work first: the owner's Mac (host_*) or its own box (box_*). It falls back to the other. */
-  taskLocation: 'host' | 'box'
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
   /** Show a diff (agent name, time, step through, revert) for each agent edit of a document or canvas. Versions are kept either way. */
@@ -351,7 +349,6 @@ export const DEFAULT_SETTINGS: Settings = {
   accent: 'default',
   radius: 'default',
   chatWidth: 'default',
-  taskLocation: 'box',
   messageBubbles: 'auto',
   docDiffs: true,
   dashboardStyle: 'apple-hig',
