@@ -157,14 +157,14 @@ test('listModels filters non-chat models', async () => {
   assert.deepEqual((await listOpenAI('k', f)).map((m) => m.id), ['openai:gpt-5', 'openai:gpt-5-mini'])
 })
 
-test('plan path: a 429 is one request (no retries) before the key fallback; the key path still retries', async () => {
+test('plan path: a 429 is one request (no retries) before the key fallback; the key path makes one request per attempt too (withGuards owns retries)', async () => {
   const auth: string[] = []
   const f = (async (_u: string, init: any) => { auth.push(init.headers.authorization); return new Response('{"error":{"message":"usage limit"}}', { status: 429 }) }) as unknown as typeof fetch
   const plan = { planOnly: () => false, serves: async () => true, token: async () => ({ token: 'plan-tok' }), allowFallback: () => true, apiKey: () => 'sk-key', note: () => {}, needsSignIn: () => {} }
   const c = createOpenAI({ key: () => 'sk-key', fetch: f, plan: () => plan as never })
   await assert.rejects(c.stream(req(), { start() {}, delta() {} }))
   assert.equal(auth.filter((a) => a === 'Bearer plan-tok').length, 1)
-  assert.ok(auth.filter((a) => a === 'Bearer sk-key').length > 1) // API key keeps the 429 retries
+  assert.equal(auth.filter((a) => a === 'Bearer sk-key').length, 1) // no fetch-layer retries on the key path either
 })
 
 const parallel = (): TurnRequest => req({ messages: [

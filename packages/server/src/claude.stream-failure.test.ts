@@ -3,6 +3,8 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { createClaude, describeApiError, guardTiming, withGuards, type TurnRequest } from './claude.js'
+import { createFireworks } from './providers/fireworks.js'
+import { createOpenAI } from './providers/openai.js'
 import { StreamStall } from './providers/wire.js'
 
 guardTiming.retryMs = 1
@@ -124,3 +126,35 @@ test('B12: a dropped connection is retried by the guard', async () => {
   const r = await run((res) => res.socket?.destroy())
   assert.equal(r.requests, 5)
 })
+
+// ---- the OpenAI/Fireworks wire must not retry under the guard (fetchWithPolicy used to: 503 = 15 requests, 429 = 9) ----
+async function wireRequests(make: (f: typeof fetch) => ReturnType<typeof createOpenAI>, status: number, headers: Record<string, string> = {}) {
+  let n = 0
+  const f = (async () => { n++; return new Response(JSON.stringify({ error: { message: 'nope' } }), { status, headers: { 'content-type': 'application/json', ...headers } }) }) as typeof fetch
+  const c = withGuards(make(f), { usage: { check: () => undefined, record() {}, pause() {} } as any, settings: () => ({ halted: false }) as any, onBudgetRefusal() {}, audit() {} })
+  const prev = guardTiming.scale
+  guardTiming.scale = 0.001
+  try { await c.stream({ model: 'x:m', system: [], messages: [{ role: 'user', content: 'go' }], tools: [], effort: 'low' } as TurnRequest, { start() {}, delta() {} }).then(() => assert.fail('should reject'), () => {}) } finally { guardTiming.scale = prev }
+  return n
+}
+const providers = {
+  OpenAI: (f: typeof fetch) => createOpenAI({ key: () => 'sk-test', fetch: f }),
+  Fireworks: (f: typeof fetch) => createFireworks({ key: () => 'fw-test', fetch: f }),
+}
+for (const [name, make] of Object.entries(providers)) {
+  test(`${name}: a 503 costs at most 5 requests (guard only, no fetch-layer retry)`, async () => {
+    const n = await wireRequests(make, 503)
+    assert.ok(n <= 5, `requests ${n}`)
+    console.log(`# ${name} 503 requests: ${n}`)
+  })
+  test(`${name}: a 429 with retry-after is retried twice (3 requests)`, async () => {
+    const n = await wireRequests(make, 429, { 'retry-after': '1' })
+    assert.equal(n, 3)
+    console.log(`# ${name} 429 requests: ${n}`)
+  })
+  test(`${name}: 408 is retried by the guard`, async () => {
+    const n = await wireRequests(make, 408)
+    assert.equal(n, 5)
+    console.log(`# ${name} 408 requests: ${n}`)
+  })
+}

@@ -5,7 +5,7 @@ import { payFor } from '../plugins/chatgpt/pay.js'
 import type { Tokens } from '../usage.js'
 import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { PLAN_POLICY } from '../util.js'
-import { failure, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
+import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
 export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
 const BASE = 'https://api.openai.com/v1'
@@ -103,7 +103,7 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
     async stream(req, h) {
       const modelId = splitModel(req.model).id
       const t0 = Date.now()
-      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, viaPlan ? PLAN_POLICY : undefined), h, { model: req.model, source: req.source, t0 })))
+      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })))
     },
     async review(req: ReviewRequest) {
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
