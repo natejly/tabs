@@ -65,14 +65,14 @@ const RERUN_NOTE = 'The owner interrupted the background result above before you
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
 /** T2: `p`, or a rejection as soon as `signal` aborts or `ms` pass, whether or not the work behind `p` ever honours either. */
-function raceRun<T>(p: Promise<T>, signal: AbortSignal, ms: number): Promise<T> {
+function raceRun<T>(p: Promise<T>, signal: AbortSignal, ms: number, onTimeout?: () => void): Promise<T> {
   return new Promise<T>((res, rej) => {
     let tm: NodeJS.Timeout | undefined
     const end = () => { clearTimeout(tm); signal.removeEventListener('abort', ab) }
     const ab = () => { end(); rej(new Error('Cancelled')) }
     if (signal.aborted) return ab()
     signal.addEventListener('abort', ab, { once: true })
-    if (Number.isFinite(ms)) tm = setTimeout(() => { end(); rej(new Error(`Tool timed out after ${Math.round(ms / 60_000)} min`)) }, ms)
+    if (Number.isFinite(ms)) tm = setTimeout(() => { end(); onTimeout?.(); rej(new Error(`Tool timed out after ${Math.round(ms / 60_000)} min and was told to stop. It may have partly run; check before retrying`)) }, ms)
     p.then((v) => { end(); res(v) }, (e) => { end(); rej(e) })
   })
 }
@@ -1578,7 +1578,7 @@ export class Loop {
     }
     // Out of rounds is a plain end, not a failure: the owner can say "continue", and a worker hands its parent what it has.
     end.reason = 'round_limit'
-    if (quiet || o.child) return finalText || `Stopped at the limit of ${maxRounds} tool rounds before finishing; what was done so far is in the tool results above.`
+    if (quiet || o.child) return (o.child ? `[partial: stopped at ${maxRounds} rounds] ` : '') + (finalText || `Stopped at the limit of ${maxRounds} tool rounds before finishing; what was done so far is in the tool results above.`)
     ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Stopped after ${maxRounds} tool rounds. Say "continue" and I'll pick up from here.` }, t.author)
     return finalText
   }
@@ -1788,11 +1788,12 @@ export class Loop {
         if (signal.aborted) throw new Error('Cancelled') // a call queued behind a lock must not start after Stop
         began = true
         const sac = new AbortController()
+        const cac = new AbortController() // aborts this call alone at the deadline; the lock is released then (ponytail: a tool that ignores the signal can still finish, the timeout text warns the model)
         const sset = this.steerAcs.get(t.mSessionId) ?? this.steerAcs.set(t.mSessionId, new Set()).get(t.mSessionId)!
         sset.add(sac)
         // T2: the turn does not wait on a tool that ignores the abort signal, and no call holds it past the deadline.
         return raceRun(def.run(sealed?.input ?? input, {
-        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal, steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
+        ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         readBefore: softTaint,
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         turnId: guard.turnId,
@@ -1811,7 +1812,7 @@ export class Loop {
           lastTail = Date.now()
           ctx.tx.update(entryId, { outputTail: redactWindow(scrub(s)) })
         },
-        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId) })
+        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs, () => cac.abort()).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId) })
       }
       let out: string
       try {
