@@ -24,7 +24,8 @@ test('every registry id is marked in the renderer exactly once, and nothing else
   const found = tags()
   const literal = found.filter((t) => !t.includes('${'))
   // the same template written at two render sites (the app detail page and the Settings section that hosts a moved view) is one mark: their conditions are disjoint
-  const templates = [...new Set(found.filter((t) => t.includes('${')))].map((t) => [t, asRegex(t)] as const)
+  const shapes = new Map(found.filter((t) => t.includes('${')).map((t) => [asRegex(t).source, t])) // `apps.view.${row.id}` and `apps.view.${BRIEFINGS}` are one shape
+  const templates = [...shapes.values()].map((t) => [t, asRegex(t)] as const)
   for (const id of literal) assert.ok(settingsEntry(id), `unregistered data-setting "${id}"`)
   const count = new Map<string, number>()
   for (const x of SETTINGS_REGISTRY) {

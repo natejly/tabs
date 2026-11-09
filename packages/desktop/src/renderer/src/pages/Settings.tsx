@@ -23,6 +23,7 @@ import { SettingRow, rowShown } from './settingRow'
 import { BotOverrides, LimitsPage, ModelDefaults, ModelsMore, ProvidersSec, ServerSection } from './SettingsAdvanced'
 import { EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
+import { BriefingsView } from '../plugins/briefings/BriefingsView'
 import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
 import { Placed } from '../components/PluginSurfaces'
@@ -69,6 +70,9 @@ const PAGES: { id: SettingsPage; label: string; icon: IconName }[] = SETTINGS_PA
 function PluginBlocks({ page, save, devMode }: { page: SettingsPage; save: Save; devMode: boolean }) {
   return <>{BLOCKS.filter((b) => b.page === page).map((b, i) => <b.Page key={i} save={save} devMode={devMode} />)}</>
 }
+
+/** Briefings has no Apps card and so no plugin row; Notifications mounts its view directly, marked like the other hosted app views. */
+const BRIEFINGS = 'briefings'
 
 const NAV_MAX = () => 320
 
@@ -159,7 +163,7 @@ export function Settings() {
           {cur === 'notifications' && (
             <>
             <NotifySetup setting="apps.notify" onChanged={() => {}} lead={<PhoneAlertsSwitch save={save} />} />
-            <AppViewBlock id="briefings" />
+            <BriefingsView setting={`apps.view.${BRIEFINGS}`} />
             {blocks}
             </>
           )}

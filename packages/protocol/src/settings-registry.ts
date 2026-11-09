@@ -113,7 +113,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.memory-io', 'Export and import memories', 'memory', { g: 'detail', cond: true, kw: ['jsonl', 'backup'] }),
   e('apps.codex-status', 'Codex status', 'connections', { g: 'detail', cond: true }),
   e('apps.view.backup', 'Backups', 'privacy', { g: 'detail', cond: true, kw: ['snapshots', 'encryption', 'restore'] }),
-  e('apps.view.briefings', 'Briefings', 'notifications', { g: 'detail', cond: true, kw: ['morning', 'meeting cards'] }),
+  e('apps.view.briefings', 'Briefings', 'notifications', { kw: ['morning', 'meeting cards'] }),
   e('apps.view.chromectl', 'Chrome connection', 'connections', { g: 'detail', cond: true, kw: ['extension', 'browser'] }),
   e('apps.view.claude-code', 'Claude Code', 'connections', { g: 'detail', cond: true, kw: ['repos', 'sessions', 'limits'] }),
   e('apps.view.google', 'Google accounts', 'connections', { g: 'detail', cond: true, kw: ['gmail', 'calendar', 'oauth'], was: ['Google Workspace'] }),
