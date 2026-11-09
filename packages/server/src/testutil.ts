@@ -12,6 +12,12 @@ import type { PluginManifest } from './plugins/types.js'
 import { BUILTIN } from './plugins/builtin.js'
 import { createCtx, type Ctx } from './ctx.js'
 
+// readPower() shells out to `pmset`; a PATH stub that reports mains keeps tests from depending on the host's battery (policy() pauses indexing under 20%).
+const pmsetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boathouse-pmset-'))
+fs.writeFileSync(path.join(pmsetDir, 'pmset'), "#!/bin/sh\necho \"Now drawing from 'AC Power'\"\n", { mode: 0o755 })
+process.env.PATH = `${pmsetDir}${path.delimiter}${process.env.PATH ?? ''}`
+process.on('exit', () => fs.rmSync(pmsetDir, { recursive: true, force: true }))
+
 /** Scripted Claude: stream() pops the next scripted message; review() uses `reviewer`. */
 export class FakeClaude implements ClaudeClient {
   calls: TurnRequest[] = []
