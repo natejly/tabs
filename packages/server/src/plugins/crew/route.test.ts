@@ -4,7 +4,7 @@ import type { ReviewRequest } from '../../claude.js'
 import { makeCtx, waitFor } from '../../testutil.js'
 import { runOwnerTool } from '../../toolpipeline.js'
 import { exchanges } from '../agents/exchange.js'
-import { routeNote, ROUTE_MIN } from './route.js'
+import { botText, mentionsOtherBot, pickBot, routeNote, ROUTE_MIN } from './route.js'
 import { Cast } from './testcast.js'
 
 /** A scripted router: `pick` answers the main-router review (or throws). */
@@ -222,4 +222,39 @@ test('router prefilter: with one other Bot an unrelated message still skips the 
   assert.equal(s.cast.reviews.length, 0)
   await s.note('how much did I spend?')
   assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a 3-letter role word ("tax", "SQL") calls the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'Finance', role: 'handles tax questions and SQL', instructions: 'x' })
+  await s.note('can you check my tax return')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a word only in the instructions calls the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'Zed', role: 'helper', instructions: 'Keeps track of homework and exams.' })
+  await s.note('homework due Friday')
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: a word only in the capabilities calls the model', run(async (s) => {
+  const z = s.ctx.agents.create({ name: 'Zed', role: 'helper', instructions: 'x' })
+  const caps = s.ctx.plugins.activeFor(z).filter((p) => p.id !== 'core' && !p.partOfCore && !p.hidden && p.suggestable !== false && p.tools.length).map((p) => p.name)
+  const word = caps.flatMap((n) => n.toLowerCase().match(/[a-z]{3,}/g) ?? []).find((w) => botText(s.ctx, z).includes(w))
+  assert.ok(word, 'fixture Bot has a capability word')
+  s.ctx.agents.update(s.budget.id, { archived: true }); s.ctx.agents.update(s.home.id, { archived: true })
+  await s.note(`please ${word}`)
+  assert.equal(s.cast.reviews.length, 1)
+}))
+
+test('router prefilter: thanks still skips the model', run(async (s) => {
+  s.ctx.agents.create({ name: 'School', instructions: 'Tracks homework and assignments.' })
+  await s.note('thanks!')
+  assert.equal(s.cast.reviews.length, 0)
+}))
+
+test('router prefilter: keywords come from exactly the per-Bot text in the router prompt', run(async (s) => {
+  await pickBot(s.ctx, [s.budget, s.home], 'hi')
+  const prompt = s.cast.reviews[0].user
+  for (const a of [s.budget, s.home]) assert.ok(prompt.includes(`- ${a.id}: ${botText(s.ctx, a)}`))
+  assert.equal(mentionsOtherBot(s.ctx, 'invoices', [s.budget]), true)
 }))
